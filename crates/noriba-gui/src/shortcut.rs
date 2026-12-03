@@ -254,10 +254,11 @@ pub fn key_equivalent_for(action: ShortcutAction, scheme: ShortcutScheme) -> Opt
 }
 
 /// Modifiers of the terminal copy / paste chords: Windows `Ctrl+Shift`
-/// (Alt not inspected, as before mac.4), Mac `Cmd` alone.
+/// without Alt (AltGr arrives as Ctrl+Alt and types a character, #11),
+/// Mac `Cmd` alone.
 fn clipboard_mods_match(mods: KeyMods, scheme: ShortcutScheme) -> bool {
     match scheme {
-        ShortcutScheme::Windows => mods.ctrl && mods.shift,
+        ShortcutScheme::Windows => mods.ctrl && mods.shift && !mods.alt,
         ShortcutScheme::Mac => mods.cmd && !mods.ctrl && !mods.alt && !mods.shift,
     }
 }
@@ -780,11 +781,19 @@ mod scheme_tests {
 
     #[test]
     fn clipboard_chords_follow_the_scheme() {
-        // Windows: Ctrl+Shift+C/V; Alt is not inspected (pre-mac.4 behavior).
+        // Windows: Ctrl+Shift+C/V; with Alt (AltGr) they are not chords (#11).
         assert!(is_copy_chord(VK_C, ctrl_shift(), ShortcutScheme::Windows));
         assert!(is_paste_chord(VK_V, ctrl_shift(), ShortcutScheme::Windows));
-        assert!(is_paste_chord(
+        assert!(!is_paste_chord(
             VK_V,
+            KeyMods {
+                alt: true,
+                ..ctrl_shift()
+            },
+            ShortcutScheme::Windows
+        ));
+        assert!(!is_copy_chord(
+            VK_C,
             KeyMods {
                 alt: true,
                 ..ctrl_shift()

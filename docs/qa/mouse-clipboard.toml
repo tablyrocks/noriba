@@ -449,3 +449,14 @@ kind = "auto"
 tests = [
   "noriba-gui[test:input_router]::a_left_press_on_a_structural_widget_sends_nothing_to_a_mouse_app",
 ]
+
+[[item]]
+id = "CLIP-039"
+title = "Windows shortcut scheme: Ctrl+Alt+Shift+C (AltGr+Shift+C) leaves the clipboard and the selection unchanged, and Ctrl+Alt+Shift+V (AltGr+Shift+V) sends no clipboard text to the shell while Ctrl+Shift+V still pastes"
+introduced = "v0.12.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:mouse_clipboard_router]::altgr_shift_c_does_not_copy_on_windows",
+  "noriba-gui[test:mouse_clipboard_router]::altgr_shift_v_does_not_paste_on_windows",
+]

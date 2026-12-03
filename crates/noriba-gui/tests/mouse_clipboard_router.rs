@@ -22,7 +22,7 @@ use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::modal::terminal_settings::SettingsTab;
 use noriba_gui::state::modal::{Modal, ModalForm};
 use noriba_gui::widget_id::WidgetId;
-use noriba_gui::window::{MB_LEFT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
+use noriba_gui::window::{MB_LEFT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 use noriba_pty::FakePty;
 
 const VK_TAB: u32 = 0x09;
@@ -35,6 +35,7 @@ const VK_NEXT: u32 = 0x22;
 const VK_LEFT: u32 = 0x25;
 const VK_RIGHT: u32 = 0x27;
 const VK_C: u32 = 0x43;
+const VK_V: u32 = 0x56;
 
 struct QuietHost;
 
@@ -204,6 +205,45 @@ fn copy_chord_still_copies_with_both_clipboard_toggles_off() {
     let (vk, mods) = copy_chord(ShortcutScheme::Windows);
     f.key(vk, mods);
     assert_eq!(f.clipboard().as_deref(), Some("alpha\nbeta"));
+}
+
+// ---- #11: AltGr+Shift+C / V are not the Windows clipboard chords ------
+
+#[test]
+fn altgr_shift_c_does_not_copy_on_windows() {
+    // AltGr reaches the window as Ctrl+Alt, so AltGr+Shift+C arrives as
+    // Ctrl+Alt+Shift+C: a character of the layout, not the copy chord.
+    let mut f = fixture();
+    let expected = f.select_two_rows();
+    f.set_clipboard("keep");
+    f.key(VK_C, MOD_CTRL | MOD_ALT | MOD_SHIFT);
+    assert_eq!(
+        f.clipboard().as_deref(),
+        Some("keep"),
+        "AltGr+Shift+C must not copy"
+    );
+    assert_eq!(f.selection().as_deref(), Some(expected.as_str()));
+}
+
+#[test]
+fn altgr_shift_v_does_not_paste_on_windows() {
+    // AltGr+Shift+V arrives as Ctrl+Alt+Shift+V: not the paste chord.
+    let mut f = fixture();
+    f.cell(0, 0);
+    f.set_clipboard("pasted");
+    f.key(VK_V, MOD_CTRL | MOD_ALT | MOD_SHIFT);
+    let sent = String::from_utf8_lossy(&f.outgoing()).into_owned();
+    assert!(
+        !sent.contains("pasted"),
+        "AltGr+Shift+V must not paste, sent {sent:?}"
+    );
+    // Control: the chord itself still pastes in the same fixture.
+    f.key(VK_V, MOD_CTRL | MOD_SHIFT);
+    let sent = String::from_utf8_lossy(&f.outgoing()).into_owned();
+    assert!(
+        sent.contains("pasted"),
+        "Ctrl+Shift+V pastes, sent {sent:?}"
+    );
 }
 
 #[test]
