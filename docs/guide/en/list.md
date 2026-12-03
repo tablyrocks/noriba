@@ -7,7 +7,7 @@ How to use the sidebar list (`noriba-cli list`): a list of files and links for o
 - Each terminal can hold **one list**. It is shown at the bottom of the sidebar panel while that terminal is selected.
 - You fill it by piping lines into `noriba-cli list set`. noriba only provides the container: what goes in is up to you (or your AI agent).
 - **Clicking a row** opens what it names in that terminal's viewer: a file in the file viewer, a web page in the in-app browser.
-- **The button at the right of a row** types the row's target at the terminal's prompt, without Enter. For an issue, that is its URL, ready to hand to an agent.
+- **The button at the right of a row** (except in a [display-only list](#33-display-only-lists---display-only)) types the row's target at the terminal's prompt, without Enter. For an issue, that is its URL, ready to hand to an agent.
 
 For example:
 
@@ -74,16 +74,16 @@ Limits to know:
 For a list that only shows something, such as the progress of a job, add `--display-only`:
 
 ```sh
-printf '%s
-' '✅ Task 1: protocol' '🔄 Task 2: CLI flag — src/args.rs' '⬜ Task 3: pane'   | noriba-cli list set --title "SDD progress" --display-only
+printf '%s\n' '✅ Task 1: protocol' '🔄 Task 2: CLI flag — src/args.rs' '⬜ Task 3: pane' \
+  | noriba-cli list set --title "SDD progress" --display-only
 ```
 
 What changes:
 
-- **No button** at the right of the rows, so nothing can be typed at the prompt by mistake. The label gets that width and wraps later.
+- A row written as `<label><TAB><target>` **still opens on click** (a file or a URL, for example a report), so a display-only list can hold links.
+- **No button** at the right of the rows, so nothing can be typed at the prompt by mistake. The label gets that width and wraps less often.
 - **No target search**: a line without a tab is plain text, so `src/args.rs` above does not turn into a clickable file.
 - **Normal text color** for every row, since none of them looks disabled.
-- A row written as `<label><TAB><target>` still opens on click (for example a report). Its target is not checked until you click.
 - **The scroll position is kept** when another display-only list replaces this one, so a long list that you update often does not jump back to the top. Replacing it with a normal list, or clearing it first, starts at the top again.
 
 ## 4. Using the pane
@@ -93,7 +93,7 @@ What changes:
 - **Click a row**: its target opens in this terminal's viewer.
   - A file opens in the file viewer, at its line when one was given. A missing file shows "File not found". A folder or a file of another kind asks before opening it outside noriba, as a clicked path in the terminal does.
   - A URL opens in the in-app browser. When the row's label is not the URL itself, noriba first shows where it goes and asks. Shift+click sends it the other way (to the OS browser when noriba is the default, and back).
-- **Click the button** at the right of a row: the row's target is typed at the prompt of this terminal, as written, without Enter. The keyboard goes to the terminal so you can keep typing. Whatever program is running in the terminal receives the text.
+- **Click the button** at the right of a row (a display-only list has none): the row's target is typed at the prompt of this terminal, as written, without Enter. The keyboard goes to the terminal so you can keep typing. Whatever program is running in the terminal receives the text.
 - **Click `×`** in the heading: the list is removed, like `noriba-cli list clear`.
 - The pane is hidden while the sidebar is collapsed and while another terminal is selected. The list stays and comes back with its terminal.
 
