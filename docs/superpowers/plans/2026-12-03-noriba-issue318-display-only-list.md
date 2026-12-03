@@ -263,4 +263,4 @@
 
 - [x] **Step 1:** `cargo fmt --all --check`, `cargo check-win`, `cargo check-mac`, `cargo test --workspace`, `cargo xtask qa lint`, `cargo xtask qa run --gates lint,build,test,link`.
 - [x] **Step 2:** Manual check on Windows (and ask the macOS peer for the same): (a) `printf '✅ Task 1\n🔄 Task 2 — src/app.rs\n' | noriba-cli list set --display-only --title SDD` → no insert button, `src/app.rs` not clickable, normal color; (b) a 30-row display-only list scrolled to the bottom keeps its place when replaced by another display-only list, and returns to the top when replaced by a normal list.
-- [ ] **Step 3:** Mark the PR Ready only through `noriba-doc-sync`; never merge.
+- [x] **Step 3:** Mark the PR Ready only through `noriba-doc-sync`; never merge.
