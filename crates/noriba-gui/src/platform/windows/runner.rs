@@ -131,8 +131,8 @@ impl WindowHandler for Runner {
         self.router
             .route_key(&mut self.app, &mut self.host, vk, mods, true, repeat);
     }
-    fn on_sys_char(&mut self, ch: u16) {
-        self.router.on_sys_char(&mut self.app, ch);
+    fn on_sys_char(&mut self, ch: u16, repeat: u16) {
+        self.router.on_sys_char(&mut self.app, ch, repeat);
     }
     fn on_key_up(&mut self, vk: u32) {
         self.router.on_key_up(&mut self.app, vk);

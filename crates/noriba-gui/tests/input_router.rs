@@ -229,13 +229,13 @@ fn alt_f4_and_letter_syskeys_send_nothing_from_the_keydown() {
 #[test]
 fn sys_char_reaches_pty_with_the_meta_prefix_and_drops_control_chars() {
     let mut f = fixture();
-    f.router.on_sys_char(&mut f.app, u16::from(b'b'));
-    f.router.on_sys_char(&mut f.app, u16::from(b'.'));
-    f.router.on_sys_char(&mut f.app, u16::from(b'B'));
+    f.router.on_sys_char(&mut f.app, u16::from(b'b'), 1);
+    f.router.on_sys_char(&mut f.app, u16::from(b'.'), 1);
+    f.router.on_sys_char(&mut f.app, u16::from(b'B'), 1);
     // Alt+Backspace / Alt+Enter also produce WM_SYSCHAR 0x08 / 0x0D; their
     // keydown already sent them.
-    f.router.on_sys_char(&mut f.app, 0x08);
-    f.router.on_sys_char(&mut f.app, 0x0d);
+    f.router.on_sys_char(&mut f.app, 0x08, 1);
+    f.router.on_sys_char(&mut f.app, 0x0d, 1);
     assert_eq!(f.outgoing(), b"\x1bb\x1b.\x1bB");
 }
 
@@ -244,7 +244,7 @@ fn modal_drops_alt_syskeys_and_sys_chars() {
     let mut f = fixture();
     f.app.push_modal(Modal::new_project());
     assert_eq!(f.syskey(VK_BACK, MOD_ALT), KeyRouted::Consumed);
-    f.router.on_sys_char(&mut f.app, u16::from(b'b'));
+    f.router.on_sys_char(&mut f.app, u16::from(b'b'), 1);
     assert!(f.outgoing().is_empty());
     let typed = f.app.modal_stack()[0]
         .text_field()
@@ -1004,8 +1004,8 @@ fn a_left_press_outside_the_terminal_sends_no_motion_over_a_mouse_app() {
     //
     // The brief pressed the structural `SidebarHeader` (gone since v0.5.16),
     // which had no `WidgetAction`, so a left press on it took the pre-existing
-    // structural-widget fallback (`handle_mouse_click`), which forwards
-    // the press to a mouse app and pins `Pty` — the app did see that
+    // structural-widget fallback (`handle_mouse_click`), which forwarded
+    // the press to a mouse app (fixed in #13) and pinned `Pty` — the app did see that
     // press, so its motion is legitimately reported. Press the active
     // terminal's preview card / sidebar row instead: its action
     // (`SelectTerminal` of the already-active terminal) changes nothing and
@@ -1031,6 +1031,35 @@ fn a_left_press_outside_the_terminal_sends_no_motion_over_a_mouse_app() {
     f.router
         .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, tx, ty);
     assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn a_left_press_on_a_structural_widget_sends_nothing_to_a_mouse_app() {
+    // #13: a widget with no `WidgetAction` of its own (the sidebar
+    // background, `ProjectHeader`, `PreviewCarousel`) is not a hit-test
+    // miss, so a left press on it must not take the pre-widget-tree
+    // fallback that forwards the press, its motion and its release to the
+    // active terminal's mouse app.
+    let mut f = fixture();
+    f.feed(b"\x1b[?1002h\x1b[?1006h");
+    let (tx, ty) = f.cell(3, 1);
+    let (sx, sy) = (0..600)
+        .step_by(2)
+        .flat_map(|y| (0..800).step_by(2).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            matches!(
+                f.app.hit_test_at(x as f32, y as f32),
+                Some(WidgetId::Sidebar | WidgetId::ProjectHeader | WidgetId::PreviewCarousel)
+            )
+        })
+        .expect("a structural widget");
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, sx, sy, 0);
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, tx, ty, MB_LEFT, 0);
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, tx, ty);
+    assert_eq!(String::from_utf8_lossy(&f.outgoing()), "");
 }
 
 fn paste_on(f: &mut Fixture) {

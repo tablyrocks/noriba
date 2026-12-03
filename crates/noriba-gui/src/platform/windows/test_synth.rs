@@ -457,7 +457,7 @@ pub enum RecordedOp {
         mods: u32,
         repeat: u16,
     },
-    SysChar(u16),
+    SysChar(u16, u16),
     KeyUp(u32),
     Activate(bool),
     Minimize,
@@ -591,8 +591,8 @@ impl WindowHandler for RecordingHandler {
     fn on_sys_key_down(&mut self, vk: u32, mods: u32, repeat: u16) {
         self.ops.push(RecordedOp::SysKeyDown { vk, mods, repeat });
     }
-    fn on_sys_char(&mut self, ch: u16) {
-        self.ops.push(RecordedOp::SysChar(ch));
+    fn on_sys_char(&mut self, ch: u16, repeat: u16) {
+        self.ops.push(RecordedOp::SysChar(ch, repeat));
     }
     fn on_key_up(&mut self, vk: u32) {
         self.ops.push(RecordedOp::KeyUp(vk));

@@ -97,7 +97,8 @@ unsafe fn set_ime_composition_pos(hwnd: HWND) {
     }
 }
 
-/// The repeat count of `WM_KEYDOWN` / `WM_SYSKEYDOWN` / `WM_CHAR` (lParam
+/// The repeat count of `WM_KEYDOWN` / `WM_SYSKEYDOWN` / `WM_CHAR` /
+/// `WM_SYSCHAR` (lParam
 /// bits 0-15): auto-repeats Windows coalesced while the queue was busy.
 fn repeat_count(lparam: LPARAM) -> u16 {
     (lparam.0 & 0xFFFF) as u16
@@ -640,7 +641,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
             WM_SYSCHAR => {
                 // The character of an Alt+key. Consumed so DefWindowProc
                 // does not turn it into a menu mnemonic (SC_KEYMENU).
-                call_handler(DispatchOp::SysChar(wparam.0 as u16));
+                call_handler(DispatchOp::SysChar(wparam.0 as u16, repeat_count(lparam)));
                 LRESULT(0)
             }
             WM_SYSKEYUP if is_ctrl_vk(wparam.0 as u32) => {

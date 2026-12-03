@@ -697,10 +697,14 @@ impl InputRouter {
                 }
                 return;
             }
+            // #13: a widget with no action of its own (the sidebar
+            // background, `ProjectHeader`, `PreviewCarousel`) is a hit, not
+            // a miss; its press does nothing and never reaches the PTY.
+            self.pressed_route[button_idx(button)] = None;
+            return;
         }
-        // Structural widget hit (no `WidgetAction` of its own, e.g. bare
-        // Sidebar background) or a hit-test miss (before the first frame
-        // has rendered) falls back to the pre-widget-tree click routing.
+        // A hit-test miss (before the first frame has rendered) falls back
+        // to the pre-widget-tree click routing.
         // v0.4.15 (spec §4.1): the pre-widget-tree fallback is left-only.
         // v0.4.19: and never runs under a modal, which owns every click
         // (a miss before the modal's first frame must not reach the
