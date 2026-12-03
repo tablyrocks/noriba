@@ -491,3 +491,13 @@ fn display_only_draws_unopenable_rows_in_on_surface() {
     let terminal_glyph = IconName::Terminal.codepoint().to_string();
     assert_eq!(colour_of(&terminal_glyph), None, "no insert button drawn");
 }
+
+#[test]
+fn display_only_wraps_a_label_between_the_two_cell_counts_on_one_line() {
+    let rect = Rect::new(0.0, 0.0, 300.0, 300.0);
+    let between = "w".repeat(SidebarListPane::cells_for_width(300.0) + 2);
+    let normal = placed_pane(rect, "L", vec![between.clone()]);
+    let display = display_only_pane(rect, vec![between]);
+    assert_eq!(normal.rows[0].lines.len(), 2);
+    assert_eq!(display.rows[0].lines.len(), 1);
+}
