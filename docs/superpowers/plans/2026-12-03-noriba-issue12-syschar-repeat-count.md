@@ -31,7 +31,7 @@
 
 ### Task 1: Reproduce and fix the dropped WM_SYSCHAR repeat count
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 In `crates/noriba-gui/tests/win_runner_e2e.rs`, add `WM_SYSCHAR` to the `windows::Win32::UI::WindowsAndMessaging` import list (between `WM_RBUTTONUP` and `WM_SYSCOMMAND`), and add this test right before the `// ---- KEY-xxx: Alt keys reach the shell` comment:
 
@@ -47,7 +47,7 @@ fn sys_char_repeat_count_sends_every_meta_char() {
 }
 ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `cargo test -p noriba-gui --test win_runner_e2e -- sys_char_repeat_count`
 
@@ -58,7 +58,7 @@ assertion `left == right` failed: one Meta char per repeat
  right: [27, 98, 27, 98, 27, 98]
 ```
 
-- [ ] **Step 3: Implement the fix**
+- [x] **Step 3: Implement the fix**
 
 1. `crates/noriba-gui/src/platform/windows/dispatcher.rs`: `SysChar(u16)` becomes `SysChar(u16, u16)` (UTF-16 unit, repeat count; update its doc comment if it has one), and the dispatch arm becomes `DispatchOp::SysChar(ch, repeat) => { h.on_sys_char(ch, repeat); None }`.
 2. `crates/noriba-gui/src/platform/windows/wnd_proc.rs`, `WM_SYSCHAR` arm: `call_handler(DispatchOp::SysChar(wparam.0 as u16, repeat_count(lparam)));`. Extend the doc comment of `repeat_count` to list `WM_SYSCHAR`.
@@ -99,11 +99,11 @@ assertion `left == right` failed: one Meta char per repeat
      }
      ```
 
-- [ ] **Step 4: Run the tests and both cross-target checks**
+- [x] **Step 4: Run the tests and both cross-target checks**
 
 Run: `cargo test -p noriba-gui --test win_runner_e2e`, `cargo test -p noriba-gui --test wnd_proc_translation`, `cargo test -p noriba-gui --test input_router`, `cargo test -p noriba-gui --lib` (it includes `key_frames::every_pty_key_path_waits_for_the_echo`, which pins the frame behaviour of `on_meta_scalar`, and `remote_input_panel`), then `cargo check-win` and `cargo check-mac`. All pass with zero warnings; `cargo fmt --all --check` is clean. The macOS tests are run by the controller's peer after the last task; do not claim that they pass.
 
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
 
 Commit with a single-line message such as `fix(input): send a WM_SYSCHAR as many times as its repeat count (#12)`, push `fix/12-syschar-repeat-count`, and run `gh pr create --draft --title "Windows: a held Alt+key sends every coalesced WM_SYSCHAR repeat" --body-file <file>`, the file starting with `Closes #12.`
 
