@@ -41,7 +41,7 @@ pub(crate) fn osc_text(bytes: &[u8]) -> Option<String> {
     Some(text[..end].to_string())
 }
 
-/// v0.11.1 (#38): appends an OSC 99 chunk to the text collected so far
+/// v0.12.0 (#38): appends an OSC 99 chunk to the text collected so far
 /// for its id, keeping the result within `MAX_TEXT_BYTES` on a char
 /// boundary (a chunk past the limit adds nothing).
 pub(crate) fn append_text(slot: &mut Option<String>, chunk: String) {
