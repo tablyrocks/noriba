@@ -116,9 +116,9 @@ Commit (`fix(input): AltGr+Shift+C / V are not the Windows clipboard chords (#11
 **Files:**
 - Modify: `docs/qa/mouse-clipboard.toml`
 
-- [ ] **Step 1:** Add a new `[[item]]` row after `CLIP-037` with the id `CLIP-039` (`CLIP-038` is taken by the open pull request #329), `introduced = "v0.12.1"` (provisional until the release picks the version), `os = ["windows", "macos"]`, `kind = "auto"`, and `tests = ["noriba-gui[test:mouse_clipboard_router]::altgr_shift_c_does_not_copy_on_windows", "noriba-gui[test:mouse_clipboard_router]::altgr_shift_v_does_not_paste_on_windows"]`. The title states only what the tests prove under the Rule of Proof (`.agents/rules/process.md`): on the Windows shortcut scheme, Ctrl+Alt+Shift+C (AltGr+Shift+C) leaves the clipboard and the selection unchanged, and Ctrl+Alt+Shift+V (AltGr+Shift+V) sends no clipboard text to the shell while Ctrl+Shift+V still pastes. Follow the fields and their order of the neighbouring rows.
-- [ ] **Step 2:** Run `cargo xtask qa lint`; it passes.
-- [ ] **Step 3:** Commit (`docs(qa): add the manifest row for AltGr+Shift+C / V (#11)`) and push.
+- [x] **Step 1:** Add a new `[[item]]` row after `CLIP-037` with the id `CLIP-039` (`CLIP-038` is taken by the open pull request #329), `introduced = "v0.12.1"` (provisional until the release picks the version), `os = ["windows", "macos"]`, `kind = "auto"`, and `tests = ["noriba-gui[test:mouse_clipboard_router]::altgr_shift_c_does_not_copy_on_windows", "noriba-gui[test:mouse_clipboard_router]::altgr_shift_v_does_not_paste_on_windows"]`. The title states only what the tests prove under the Rule of Proof (`.agents/rules/process.md`): on the Windows shortcut scheme, Ctrl+Alt+Shift+C (AltGr+Shift+C) leaves the clipboard and the selection unchanged, and Ctrl+Alt+Shift+V (AltGr+Shift+V) sends no clipboard text to the shell while Ctrl+Shift+V still pastes. Follow the fields and their order of the neighbouring rows.
+- [x] **Step 2:** Run `cargo xtask qa lint`; it passes.
+- [x] **Step 3:** Commit (`docs(qa): add the manifest row for AltGr+Shift+C / V (#11)`) and push.
 
 ### Task 3: Documents made stale by the fix
 
