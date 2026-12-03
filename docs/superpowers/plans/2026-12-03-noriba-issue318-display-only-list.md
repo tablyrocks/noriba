@@ -122,7 +122,7 @@
   pub(crate) fn parse_rows(text: &str, cwd: &Path, distro: Option<&str>, is_file: &dyn Fn(&Path) -> bool, display_only: bool) -> Result<Vec<ListRow>, String>
   ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `args/tests.rs`: extend `list_set_takes_a_title_and_an_optional_dash` literals with `display_only: false`; new `list_set_takes_display_only`: `["list","set","--display-only"]`, `["list","set","--title","SDD","--display-only","-"]` → `display_only: true` with the other fields as given.
   - `usage/tests.rs`: in `list_set_help_explains_the_row_format_and_the_stdin_wait` add needles `"--display-only"` and `"no insert button"`, and change the usage line needle to `noriba-cli list set [--title <TEXT>] [--display-only] [-]`.
   - `list_input.rs` tests: existing helpers pass `false`. New:
@@ -130,15 +130,15 @@
     - `display_only_keeps_a_tab_rows_target`: `"Task 1 ✅\treport.md\n"` → `open == Some(File { path: cwd().join("report.md"), line: None })`.
     - `display_only_still_checks_the_label_first`: a 201-character tab-less line → `Err` naming `line 1`.
   - `tests/noriba_cli_list.rs`: `display_only_sends_the_flag_and_plain_rows`: `run(&["list","set","--display-only"], "✅ Task 1\n🔄 Task 2 — README.md\n", ok("2"))` → `ListSet { display_only: true, rows }` with both `open == None` (do not depend on whether `README.md` exists in the test's cwd). Extend `piped_rows_become_one_list_set_request` to assert `!display_only`.
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
   `cargo test -p noriba-gui --bin noriba-cli list` and `cargo test -p noriba-gui --test noriba_cli_list`.
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
   - `args.rs`: `display_only: t.switch("--display-only")` (same as `--background` in `terminal open`); doc comment of `Cli::ListSet` mentions it.
   - `usage/list.rs`: synopsis `noriba-cli list set [--title <TEXT>] [--display-only] [-]`; `FlagSpec { name: "--display-only", aliases: &[], value: None, help: "show only: no insert button, no target found in a line\nwithout a tab, the scroll kept when replaced by another\ndisplay-only list (e.g. progress)" }`; one example `printf '✅ Task 1\n🔄 Task 2\n' | noriba-cli list set --display-only --title Progress`.
   - `parse_rows`: in the `(None, _)` arm, after the label check: `if display_only { (None, first.to_string()) } else { find_target(..) }` so the tuple stays `(open, insert)`; update the doc comment (`is_file` is asked only for a line without a tab of a normal list).
   - `main.rs`: pass `display_only` to `parse_rows` and into `IpcRequest::ListSet`.
-- [ ] **Step 4: Run tests and cross-target checks** (as Task 1 Step 4).
-- [ ] **Step 5: Commit, push, post review comment**
+- [x] **Step 4: Run tests and cross-target checks** (as Task 1 Step 4).
+- [x] **Step 5: Commit, push, post review comment**
   Commit: `feat(cli): add list set --display-only (#318)`; `git push`; `gh pr comment <PR> --body "<review verdict>"`.
 
 ---
