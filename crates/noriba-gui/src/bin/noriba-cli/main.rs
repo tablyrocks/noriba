@@ -288,7 +288,11 @@ fn main() -> ExitCode {
             target_id,
         },
         Cli::ListClear => IpcRequest::ListClear { terminal },
-        Cli::ListSet { title, to_eof } => {
+        Cli::ListSet {
+            title,
+            to_eof,
+            display_only,
+        } => {
             let raw = if to_eof {
                 // `-` asks for stdin however long it takes, a TTY included.
                 match read_all_strict(std::io::stdin(), None) {
@@ -324,14 +328,19 @@ fn main() -> ExitCode {
             };
             let cwd = std::env::current_dir().unwrap_or_default();
             let distro = std::env::var("WSL_DISTRO_NAME").ok();
-            let rows =
-                match list_input::parse_rows(&text, &cwd, distro.as_deref(), &|p| p.is_file()) {
-                    Ok(rows) => rows,
-                    Err(reason) => {
-                        err(&format!("noriba-cli list set: {reason}\n"));
-                        return ExitCode::from(2);
-                    }
-                };
+            let rows = match list_input::parse_rows(
+                &text,
+                &cwd,
+                distro.as_deref(),
+                &|p| p.is_file(),
+                display_only,
+            ) {
+                Ok(rows) => rows,
+                Err(reason) => {
+                    err(&format!("noriba-cli list set: {reason}\n"));
+                    return ExitCode::from(2);
+                }
+            };
             if let Err(e) = noriba_viewer::list::validate(title.as_deref(), &rows) {
                 err(&format!("noriba-cli list set: {e}\n"));
                 return ExitCode::from(2);
@@ -343,7 +352,7 @@ fn main() -> ExitCode {
                     terminal,
                     title,
                     rows,
-                    display_only: false,
+                    display_only,
                 }
             }
         }

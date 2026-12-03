@@ -721,24 +721,47 @@ fn list_set_takes_a_title_and_an_optional_dash() {
         ok(&["list", "set"]),
         Cli::ListSet {
             title: None,
-            to_eof: false
+            to_eof: false,
+            display_only: false
         }
     );
     assert_eq!(
         ok(&["list", "set", "--title", "Open issues"]),
         Cli::ListSet {
             title: Some("Open issues".into()),
-            to_eof: false
+            to_eof: false,
+            display_only: false
         }
     );
     assert_eq!(
         ok(&["list", "set", "--title=PRs", "-"]),
         Cli::ListSet {
             title: Some("PRs".into()),
-            to_eof: true
+            to_eof: true,
+            display_only: false
         }
     );
     assert_eq!(ok(&["list", "clear"]), Cli::ListClear);
+}
+
+#[test]
+fn list_set_takes_display_only() {
+    assert_eq!(
+        ok(&["list", "set", "--display-only"]),
+        Cli::ListSet {
+            title: None,
+            to_eof: false,
+            display_only: true
+        }
+    );
+    assert_eq!(
+        ok(&["list", "set", "--title", "SDD", "--display-only", "-"]),
+        Cli::ListSet {
+            title: Some("SDD".into()),
+            to_eof: true,
+            display_only: true
+        }
+    );
 }
 
 #[test]

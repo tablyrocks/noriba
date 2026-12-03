@@ -93,9 +93,11 @@ pub(crate) enum Cli {
         target_id: String,
     },
     /// #298: `list set`; `to_eof` when `-` asks for stdin with no bound.
+    /// #318: `display_only` for `--display-only` (a list that only shows).
     ListSet {
         title: Option<String>,
         to_eof: bool,
+        display_only: bool,
     },
     ListClear,
 }
@@ -534,6 +536,7 @@ fn parse_list(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
             Ok(Cli::ListSet {
                 title: t.value("--title").map(|s| s.trim().to_string()),
                 to_eof,
+                display_only: t.switch("--display-only"),
             })
         }
         "clear" => {

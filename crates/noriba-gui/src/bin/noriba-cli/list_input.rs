@@ -161,13 +161,16 @@ fn find_target(
 }
 
 /// Rows from the text piped to `list set`. `is_file` tells whether a path is
-/// an existing file; it is asked only for a line without a tab. `Err` is the
-/// stderr text without the `noriba-cli list set: ` prefix and the newline.
+/// an existing file; it is asked only for a line without a tab of a normal
+/// list (#318: a `display_only` list never looks for a target in such a line,
+/// it only keeps the target a tab gives). `Err` is the stderr text without the
+/// `noriba-cli list set: ` prefix and the newline.
 pub(crate) fn parse_rows(
     text: &str,
     cwd: &Path,
     distro: Option<&str>,
     is_file: &dyn Fn(&Path) -> bool,
+    display_only: bool,
 ) -> Result<Vec<ListRow>, String> {
     let mut rows = Vec::new();
     let mut lines = text.lines().enumerate();
@@ -190,7 +193,11 @@ pub(crate) fn parse_rows(
                 // number of existence checks per line are bounded.
                 check_text(first, MAX_LABEL_CHARS)
                     .map_err(|e| format!("line {n}: {}", RowError::Label(e)))?;
-                let (open, insert) = find_target(first, cwd, distro, is_file);
+                let (open, insert) = if display_only {
+                    (None, first.to_string())
+                } else {
+                    find_target(first, cwd, distro, is_file)
+                };
                 (first, insert, open)
             }
             (Some(target), None) => {
@@ -243,7 +250,7 @@ mod tests {
     }
 
     fn rows(text: &str) -> Vec<ListRow> {
-        parse_rows(text, cwd(), None, &|p| p.starts_with(cwd())).unwrap()
+        parse_rows(text, cwd(), None, &|p| p.starts_with(cwd()), false).unwrap()
     }
 
     /// Rows when exactly the files named (relative to `cwd`) exist, and every
@@ -251,10 +258,16 @@ mod tests {
     fn rows_with(text: &str, files: &[&str]) -> (Vec<ListRow>, Vec<PathBuf>) {
         let asked = RefCell::new(Vec::new());
         let existing: Vec<PathBuf> = files.iter().map(|f| cwd().join(f)).collect();
-        let got = parse_rows(text, cwd(), None, &|p| {
-            asked.borrow_mut().push(p.to_path_buf());
-            existing.iter().any(|e| e == p)
-        })
+        let got = parse_rows(
+            text,
+            cwd(),
+            None,
+            &|p| {
+                asked.borrow_mut().push(p.to_path_buf());
+                existing.iter().any(|e| e == p)
+            },
+            false,
+        )
         .unwrap();
         (got, asked.into_inner())
     }
@@ -327,7 +340,7 @@ mod tests {
     fn rows_past_the_cap_are_counted_not_built() {
         let count = |n: usize| {
             let text: String = (0..n).map(|i| format!("f{i}.md\n")).collect();
-            parse_rows(&text, cwd(), None, &none)
+            parse_rows(&text, cwd(), None, &none, false)
         };
         assert_eq!(count(MAX_ROWS).unwrap().len(), MAX_ROWS);
         assert_eq!(
@@ -338,7 +351,7 @@ mod tests {
         let mut text: String = (0..MAX_ROWS).map(|i| format!("f{i}.md\n")).collect();
         text.push_str("\n  \na\tb\tc\nlast.md\n");
         assert_eq!(
-            parse_rows(&text, cwd(), None, &none).unwrap_err(),
+            parse_rows(&text, cwd(), None, &none, false).unwrap_err(),
             "too many rows (202; 200 at most)"
         );
         let started = std::time::Instant::now();
@@ -351,7 +364,7 @@ mod tests {
 
     #[test]
     fn errors_name_the_input_line() {
-        let e = |text: &str| parse_rows(text, cwd(), None, &none).unwrap_err();
+        let e = |text: &str| parse_rows(text, cwd(), None, &none, false).unwrap_err();
         assert_eq!(
             e("a\tb\tc\n"),
             "line 1: more than one tab (expected <label><TAB><target>)"
@@ -370,7 +383,7 @@ mod tests {
 
     #[test]
     fn a_row_error_names_the_input_line_not_the_row_index() {
-        let e = |text: &str| parse_rows(text, cwd(), None, &none).unwrap_err();
+        let e = |text: &str| parse_rows(text, cwd(), None, &none, false).unwrap_err();
         assert_eq!(
             e("\n\nok\x1bx\n"),
             "line 3: the label has a hidden or control character"
@@ -496,10 +509,16 @@ mod tests {
             "look at //evil/share/a.md:3 please",
         ] {
             let asked = RefCell::new(Vec::new());
-            let got = parse_rows(text, cwd(), None, &|p| {
-                asked.borrow_mut().push(p.to_path_buf());
-                true
-            })
+            let got = parse_rows(
+                text,
+                cwd(),
+                None,
+                &|p| {
+                    asked.borrow_mut().push(p.to_path_buf());
+                    true
+                },
+                false,
+            )
             .unwrap();
             let asked = asked.into_inner();
             // Only a path under the cwd (a plain local name) may be asked
@@ -531,10 +550,16 @@ mod tests {
             "look at //evil/share/a.md:3 please",
         ] {
             let asked = RefCell::new(Vec::new());
-            let got = parse_rows(text, cwd(), None, &|p| {
-                asked.borrow_mut().push(p.to_path_buf());
-                !p.starts_with(cwd())
-            })
+            let got = parse_rows(
+                text,
+                cwd(),
+                None,
+                &|p| {
+                    asked.borrow_mut().push(p.to_path_buf());
+                    !p.starts_with(cwd())
+                },
+                false,
+            )
             .unwrap();
             let asked = asked.into_inner();
             assert_eq!(got[0].open, None, "{text:?}");
@@ -563,10 +588,16 @@ mod tests {
         ] {
             // Everything exists: only the new gate can keep the row closed.
             let asked = RefCell::new(Vec::new());
-            let _ = parse_rows(text, cwd(), None, &|p| {
-                asked.borrow_mut().push(p.to_path_buf());
-                true
-            })
+            let _ = parse_rows(
+                text,
+                cwd(),
+                None,
+                &|p| {
+                    asked.borrow_mut().push(p.to_path_buf());
+                    true
+                },
+                false,
+            )
             .unwrap();
             let asked = asked.into_inner();
             assert!(
@@ -575,10 +606,10 @@ mod tests {
             );
             // Only a path outside the cwd exists: the whole-line probe (a
             // local name) fails, so a WSL candidate would be the only hit.
-            let got = parse_rows(text, cwd(), None, &|p| !p.starts_with(cwd())).unwrap();
+            let got = parse_rows(text, cwd(), None, &|p| !p.starts_with(cwd()), false).unwrap();
             assert_eq!(got[0].open, None, "{text:?}");
         }
-        let got = parse_rows(r"\\wsl$\x\a.md", cwd(), None, &|_| true).unwrap();
+        let got = parse_rows(r"\\wsl$\x\a.md", cwd(), None, &|_| true, false).unwrap();
         assert_eq!(got[0].open, None);
     }
 
@@ -588,10 +619,10 @@ mod tests {
         // A WSL UNC cwd is an absolute path only on Windows; elsewhere it is a relative name.
         if cfg!(windows) {
             let wsl_cwd = Path::new(r"\\wsl.localhost\Ubuntu\home\u");
-            let got = parse_rows("a.md\n", wsl_cwd, None, &|_| true).unwrap();
+            let got = parse_rows("a.md\n", wsl_cwd, None, &|_| true, false).unwrap();
             assert!(matches!(got[0].open, Some(ListOpen::File { .. })));
         }
-        let got = parse_rows("a.md\n", cwd(), Some("Ubuntu"), &|_| true).unwrap();
+        let got = parse_rows("a.md\n", cwd(), Some("Ubuntu"), &|_| true, false).unwrap();
         assert!(matches!(got[0].open, Some(ListOpen::File { .. })));
     }
 
@@ -621,7 +652,7 @@ mod tests {
     fn a_url_the_gui_gate_refuses_is_an_error_on_a_line_with_a_tab() {
         assert!(WebUrl::parse("https://example.com/a|b").is_ok());
         let text = "x\thttps://example.com/a|b\n";
-        let e = parse_rows(text, cwd(), None, &none).unwrap_err();
+        let e = parse_rows(text, cwd(), None, &none, false).unwrap_err();
         assert_eq!(e, "line 1: the URL cannot be opened");
         let got = rows("x\thttps://example.com/ok\n");
         assert_eq!(
@@ -644,13 +675,13 @@ mod tests {
         let (got, _) = rows_with(&format!("see {url} a.md\n"), &["a.md"]);
         assert_eq!(file_of(&got[0]).0, cwd().join("a.md"));
         let text = format!("x\t{url}\n");
-        let e = parse_rows(&text, cwd(), None, &none).unwrap_err();
+        let e = parse_rows(&text, cwd(), None, &none, false).unwrap_err();
         assert_eq!(e, "line 1: the URL cannot be opened");
     }
 
     #[test]
     fn a_line_without_a_tab_is_still_refused_for_its_label() {
-        let e = |text: &str| parse_rows(text, cwd(), None, &|_| true).unwrap_err();
+        let e = |text: &str| parse_rows(text, cwd(), None, &|_| true, false).unwrap_err();
         assert_eq!(
             e("ok\nbad\x1bline\n"),
             "line 2: the label has a hidden or control character"
@@ -664,10 +695,16 @@ mod tests {
     #[test]
     fn a_line_with_a_tab_makes_no_existence_check() {
         let asked = RefCell::new(0);
-        let got = parse_rows("missing\tno/such.md\n", cwd(), None, &|_| {
-            *asked.borrow_mut() += 1;
-            false
-        })
+        let got = parse_rows(
+            "missing\tno/such.md\n",
+            cwd(),
+            None,
+            &|_| {
+                *asked.borrow_mut() += 1;
+                false
+            },
+            false,
+        )
         .unwrap();
         assert_eq!(file_of(&got[0]).0, cwd().join("no").join("such.md"));
         assert_eq!(asked.into_inner(), 0);
@@ -677,12 +714,62 @@ mod tests {
     fn a_too_long_line_is_refused_before_any_scan() {
         let asked = RefCell::new(0);
         let long = format!("{}\n", "a/b.md ".repeat(40));
-        let e = parse_rows(&long, cwd(), None, &|_| {
-            *asked.borrow_mut() += 1;
-            true
-        })
+        let e = parse_rows(
+            &long,
+            cwd(),
+            None,
+            &|_| {
+                *asked.borrow_mut() += 1;
+                true
+            },
+            false,
+        )
         .unwrap_err();
         assert_eq!(e, "line 1: the label is too long (200 characters at most)");
         assert_eq!(asked.into_inner(), 0);
+    }
+
+    // --- #318: a display-only list never looks for a target in a plain line.
+
+    #[test]
+    fn display_only_never_looks_for_a_target_in_a_line_without_a_tab() {
+        let asked = RefCell::new(Vec::new());
+        let got = parse_rows(
+            "Task 3: edit src/app.rs\nhttps://example.com/\n",
+            cwd(),
+            None,
+            &|p| {
+                asked.borrow_mut().push(p.to_path_buf());
+                true
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(got.len(), 2);
+        for row in &got {
+            assert_eq!(row.open, None);
+            assert_eq!(row.insert, row.label);
+        }
+        assert!(asked.into_inner().is_empty());
+    }
+
+    #[test]
+    fn display_only_keeps_a_tab_rows_target() {
+        let got = parse_rows("Task 1 \u{2705}\treport.md\n", cwd(), None, &none, true).unwrap();
+        assert_eq!(got[0].label, "Task 1 \u{2705}");
+        assert_eq!(
+            got[0].open,
+            Some(ListOpen::File {
+                path: cwd().join("report.md"),
+                line: None
+            })
+        );
+    }
+
+    #[test]
+    fn display_only_still_checks_the_label_first() {
+        let long = format!("{}\n", "x".repeat(201));
+        let e = parse_rows(&long, cwd(), None, &|_| true, true).unwrap_err();
+        assert_eq!(e, "line 1: the label is too long (200 characters at most)");
     }
 }
