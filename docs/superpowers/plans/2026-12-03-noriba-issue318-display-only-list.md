@@ -194,19 +194,19 @@
 - Consumes: `TerminalList.display_only` (Task 1), `SidebarListPane::with_display_only` (Task 3)
 - Produces: `SidebarListNode { .., display_only: bool }`
 
-- [ ] **Step 1: Write the failing tests** (`build_sidebar_list_tests.rs`)
+- [x] **Step 1: Write the failing tests** (`build_sidebar_list_tests.rs`)
   - `a_display_only_list_builds_a_display_only_node`: `state.lists.replace(active, None, vec![file_row("a.md"), plain_row("✅ Task 1")], true)` → node `display_only == true`, `openable == [true, false]`.
   - `a_display_only_list_has_no_insert_hits_and_no_hover_on_plain_rows`: build then draw the tree the way the existing hit tests in this file or `tests/sidebar_list_hits.rs` do; no `WidgetId::SidebarListInsert(..)` in the hit list; `SidebarListRow(rev, 1)` is a hit but not a hover row.
   - `build_and_draw_wrap_a_display_only_list_alike`: a long label in a display-only list; the line count in the node's pane (via `gallery_sidebar_from_node`) equals the one `build` placed (same check the existing wrapped-scroll test uses).
   - `a_normal_list_still_has_insert_hits`: guard for the old path.
-- [ ] **Step 2: Run to verify failure** `cargo test -p noriba-gui --lib build_sidebar_list`.
-- [ ] **Step 3: Implement**
+- [x] **Step 2: Run to verify failure** `cargo test -p noriba-gui --lib build_sidebar_list`.
+- [x] **Step 3: Implement**
   - `node.rs`: field with doc comment `/// #318: no insert button, every row in the normal color.`
   - `build.rs`: read `list.display_only`; `.with_display_only(list.display_only)` before `with_scroll_y`; carry it in `list_meta` and into `SidebarListNode`.
   - `draw/sidebar.rs`: `.with_display_only(l.display_only)` in `gallery_sidebar_from_node`; update the test literal.
   - `rg "SidebarListNode \{" crates` shows every literal updated.
-- [ ] **Step 4: Run tests and cross-target checks** (`cargo test -p noriba-gui`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`).
-- [ ] **Step 5: Commit, push, post review comment**
+- [x] **Step 4: Run tests and cross-target checks** (`cargo test -p noriba-gui`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`).
+- [x] **Step 5: Commit, push, post review comment**
   Commit: `feat(gui): show display-only sidebar lists without insert buttons (#318)`.
 
 ---
