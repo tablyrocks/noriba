@@ -430,18 +430,24 @@ Update the progress list ([references/progress-list.md](references/progress-list
    - If Task 1 was just completed and no PR exists yet, create the draft PR, following `pr_conventions` in the Project Profile for the title and body (the body links the plan's Issue, e.g. `Closes #<N>.`, when the plan names one):
      ```bash
      git push -u origin <branch>
-     gh pr create --draft --title "<title>" --body "<body>"
+     gh pr create --draft --title '<title>' --body-file - <<'EOF'
+<body>
+EOF
      ```
    - Push task commits to origin:
      ```bash
      git push origin <branch>
      ```
-   - Post task review verdict to PR comments:
+   - Post task review verdict to PR comments, and record the comment URL in the ledger in the same step (post once; the body goes in through a quoted heredoc, never in double quotes):
      ```bash
-     gh pr comment <PR_NUMBER> --body "### Task <N> Review Complete: <Title>
+     LEDGER=".superpowers/sdd/<plan-name>/progress.md"
+     URL=$(gh pr comment <PR_NUMBER> --body-file - <<'EOF'
+### Task <N> Review Complete: <Title>
 - **Spec Compliance**: PASS
 - **Code Quality**: PASS
-- Commits: \`<base7>..<head7>\`"
+- Commits: `<base7>..<head7>`
+EOF
+     ) && [ -n "$URL" ] && echo "Task <N>: review comment $URL" >> "$LEDGER"
      ```
 
 Update the progress list ([references/progress-list.md](references/progress-list.md)).

@@ -54,7 +54,7 @@ The Step 1.6 `gh pr comment` that posts the task's review verdict prints the URL
 
 ## Keeping the comment URL
 
-Shell variables do not survive between tool calls, so the ledger is the store. At Step 1.6 item 5, capture the URL that `gh pr comment` prints and append this exact line to `progress.md`, **only when a URL came back**:
+Shell variables do not survive between tool calls, so the ledger is the store. Step 1.6 item 5 already posts the review comment with this snippet, capturing the URL that `gh pr comment` prints and appending the line to `progress.md` **only when a URL came back**. Post the comment once, with this form; do not post a second one:
 
 ```bash
 LEDGER=".superpowers/sdd/<plan-name>/progress.md"
@@ -112,7 +112,7 @@ Build the rows with `printf` (bash) or an array of strings (PowerShell), never w
 ```bash
 PLAN_NAME='<plan-name>'
 LEDGER=".superpowers/sdd/$PLAN_NAME/progress.md"
-TITLE=$(printf '%s' "SDD $PLAN_NAME" | cut -c1-60)
+TITLE="SDD $PLAN_NAME"; TITLE=${TITLE:0:60}   # bash cuts by characters (cut -c counts bytes on some systems)
 
 # Done row: label, TAB, comment URL ($URL_1 is the Task 1 `review comment` line of the ledger)
 {
