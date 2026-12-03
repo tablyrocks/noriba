@@ -36,7 +36,7 @@
 - Modify: `crates/noriba-gui/tests/input_router.rs` (add one test right before `fn paste_on`)
 - Modify: `crates/noriba-gui/src/app/input/router.rs` (`InputRouter::on_mouse_down` only)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Add this test right before `fn paste_on(f: &mut Fixture)` in `crates/noriba-gui/tests/input_router.rs`:
 
@@ -71,7 +71,7 @@ fn a_left_press_on_a_structural_widget_sends_nothing_to_a_mouse_app() {
 }
 ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `cargo test -p noriba-gui --test input_router -- a_left_press_on_a_structural_widget`
 
@@ -83,7 +83,7 @@ assertion `left == right` failed
  right: ""
 ```
 
-- [ ] **Step 3: Implement the fix**
+- [x] **Step 3: Implement the fix**
 
 In `InputRouter::on_mouse_down`, the block `if let Some(widget) = app.hit_test_at(dip_x, dip_y) { ... if let Some(action) = ... { ...; return; } }` is followed by the fallback. Inside the `if let Some(widget)` block, after the `if let Some(action)` block, add:
 
@@ -97,11 +97,11 @@ In `InputRouter::on_mouse_down`, the block `if let Some(widget) = app.hit_test_a
 
 Then correct the comment above the fallback so it describes only the hit-test miss (before the first frame has rendered); keep the `v0.4.15` and `v0.4.19` sentences as they are. Update the sentence of `a_left_press_outside_the_terminal_sends_no_motion_over_a_mouse_app` named in Review Focus 3.
 
-- [ ] **Step 4: Run the test and both cross-target checks**
+- [x] **Step 4: Run the test and both cross-target checks**
 
 Run: `cargo test -p noriba-gui --test input_router` (all pass, the new test included), `cargo test -p noriba-gui --test dispatch_matrix` (Windows; all pass), `cargo check-win`, `cargo check-mac` (zero warnings).
 
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
 
 Commit (`fix(input): a left press on a structural widget sends nothing to a mouse app (#13)`), push `fix/13-structural-click-fallback`, and create the draft PR: `gh pr create --draft --title "Input: a left press on a structural widget sends nothing to a mouse app" --body-file <file>`, the file starting with `Closes #13.`
 
@@ -110,16 +110,16 @@ Commit (`fix(input): a left press on a structural widget sends nothing to a mous
 **Files:**
 - Modify: `docs/qa/mouse-clipboard.toml`
 
-- [ ] **Step 1:** Add a new `[[item]]` row after `CLIP-037` with the id `CLIP-038` (the next free id), `introduced = "v0.12.1"` (provisional until the release picks the version), `os = ["windows", "macos"]`, `kind = "auto"`, and `tests = ["noriba-gui[test:input_router]::a_left_press_on_a_structural_widget_sends_nothing_to_a_mouse_app"]`. The title states only what the test proves under the Rule of Proof (`.agents/rules/process.md`): with mouse tracking on, a left press on a widget with no action of its own (the first point the test finds whose hit is the sidebar background, `ProjectHeader` or `PreviewCarousel`; only that one widget is pressed), dragged onto the terminal and released there, sends no press, motion or release to the PTY. Do not claim all three widgets. Follow the fields and their order of the neighbouring rows.
-- [ ] **Step 2:** Run `cargo xtask qa lint`; it passes.
-- [ ] **Step 3:** Commit (`docs(qa): add the manifest row for a structural widget left press (#13)`) and push.
+- [x] **Step 1:** Add a new `[[item]]` row after `CLIP-037` with the id `CLIP-038` (the next free id), `introduced = "v0.12.1"` (provisional until the release picks the version), `os = ["windows", "macos"]`, `kind = "auto"`, and `tests = ["noriba-gui[test:input_router]::a_left_press_on_a_structural_widget_sends_nothing_to_a_mouse_app"]`. The title states only what the test proves under the Rule of Proof (`.agents/rules/process.md`): with mouse tracking on, a left press on a widget with no action of its own (the first point the test finds whose hit is the sidebar background, `ProjectHeader` or `PreviewCarousel`; only that one widget is pressed), dragged onto the terminal and released there, sends no press, motion or release to the PTY. Do not claim all three widgets. Follow the fields and their order of the neighbouring rows.
+- [x] **Step 2:** Run `cargo xtask qa lint`; it passes.
+- [x] **Step 3:** Commit (`docs(qa): add the manifest row for a structural widget left press (#13)`) and push.
 
 ### Task 3: Documents made stale by the fix
 
 **Files:**
 - Modify: `.agents/rules/invariants.md` (section 4, "Mouse Routing Rules")
 
-- [ ] **Step 1:** In the "Mouse Routing Rules" bullet, after the sentence about non-left buttons, add one sentence: a left press on a widget with no action of its own (structural hit) does nothing; only a hit-test miss before the first frame takes the pre-widget-tree `handle_mouse_click` fallback (#13). Change no other word of the bullet.
-- [ ] **Step 2:** Search `.agents/rules/` and `docs/guide/` for any other sentence that says a structural widget click reaches the terminal; when there is none, say so in the task report. Do not edit `docs/superpowers/specs/` (historical records).
-- [ ] **Step 3:** Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
-- [ ] **Step 4:** Commit (`docs(input): state that a structural widget left press does nothing (#13)`) and push.
+- [x] **Step 1:** In the "Mouse Routing Rules" bullet, after the sentence about non-left buttons, add one sentence: a left press on a widget with no action of its own (structural hit) does nothing; only a hit-test miss before the first frame takes the pre-widget-tree `handle_mouse_click` fallback (#13). Change no other word of the bullet.
+- [x] **Step 2:** Search `.agents/rules/` and `docs/guide/` for any other sentence that says a structural widget click reaches the terminal; when there is none, say so in the task report. Do not edit `docs/superpowers/specs/` (historical records).
+- [x] **Step 3:** Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
+- [x] **Step 4:** Commit (`docs(input): state that a structural widget left press does nothing (#13)`) and push.
