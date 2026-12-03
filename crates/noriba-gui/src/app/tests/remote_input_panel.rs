@@ -609,7 +609,7 @@ fn typed_characters_go_to_the_field_not_anywhere_else() {
     r.on_scalar(&mut app, 'c');
     // An Alt / Option character is text here: the field is not a shell.
     r.on_meta_scalar(&mut app, 'd');
-    r.on_sys_char(&mut app, u16::from(b'e'));
+    r.on_sys_char(&mut app, u16::from(b'e'), 1);
     assert_eq!(field(&app).text, "abcde");
 
     // The editing keys edit the field.

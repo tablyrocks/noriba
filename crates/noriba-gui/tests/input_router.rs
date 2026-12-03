@@ -229,13 +229,13 @@ fn alt_f4_and_letter_syskeys_send_nothing_from_the_keydown() {
 #[test]
 fn sys_char_reaches_pty_with_the_meta_prefix_and_drops_control_chars() {
     let mut f = fixture();
-    f.router.on_sys_char(&mut f.app, u16::from(b'b'));
-    f.router.on_sys_char(&mut f.app, u16::from(b'.'));
-    f.router.on_sys_char(&mut f.app, u16::from(b'B'));
+    f.router.on_sys_char(&mut f.app, u16::from(b'b'), 1);
+    f.router.on_sys_char(&mut f.app, u16::from(b'.'), 1);
+    f.router.on_sys_char(&mut f.app, u16::from(b'B'), 1);
     // Alt+Backspace / Alt+Enter also produce WM_SYSCHAR 0x08 / 0x0D; their
     // keydown already sent them.
-    f.router.on_sys_char(&mut f.app, 0x08);
-    f.router.on_sys_char(&mut f.app, 0x0d);
+    f.router.on_sys_char(&mut f.app, 0x08, 1);
+    f.router.on_sys_char(&mut f.app, 0x0d, 1);
     assert_eq!(f.outgoing(), b"\x1bb\x1b.\x1bB");
 }
 
@@ -244,7 +244,7 @@ fn modal_drops_alt_syskeys_and_sys_chars() {
     let mut f = fixture();
     f.app.push_modal(Modal::new_project());
     assert_eq!(f.syskey(VK_BACK, MOD_ALT), KeyRouted::Consumed);
-    f.router.on_sys_char(&mut f.app, u16::from(b'b'));
+    f.router.on_sys_char(&mut f.app, u16::from(b'b'), 1);
     assert!(f.outgoing().is_empty());
     let typed = f.app.modal_stack()[0]
         .text_field()

@@ -201,8 +201,9 @@ pub trait WindowHandler {
     fn on_sys_key_down(&mut self, _vk: u32, _mods: u32, _repeat: u16) {}
     /// v0.4.22: WM_SYSCHAR — the character of an Alt+key (one UTF-16 unit),
     /// which `TranslateMessage` derives from WM_SYSKEYDOWN. Runner sends it
-    /// to the shell with the Meta (ESC) prefix.
-    fn on_sys_char(&mut self, _ch: u16) {}
+    /// to the shell with the Meta (ESC) prefix. `repeat` is the lParam
+    /// repeat count.
+    fn on_sys_char(&mut self, _ch: u16, _repeat: u16) {}
     /// Task 14 (v0.3.6): WM_KEYUP — the Alt+Tab-style project cycle
     /// (Ctrl+Shift+←/→) uses this to commit the MRU reorder when Ctrl
     /// is released. Only VK_CONTROL / VK_LCONTROL / VK_RCONTROL matter
