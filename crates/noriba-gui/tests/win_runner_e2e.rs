@@ -23,7 +23,7 @@ use windows::Win32::UI::Input::Ime::GCS_RESULTSTR;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
     IsIconic, SC_CLOSE, WM_CLOSE, WM_IME_COMPOSITION, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND,
+    WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCHAR, WM_SYSCOMMAND,
 };
 
 const LBTN: u32 = MK_LBUTTON.0;
@@ -358,6 +358,38 @@ fn swallowed_control_char_with_repeat_is_dropped_whole() {
         e.outgoing().is_empty(),
         "no control character reaches the shell"
     );
+}
+
+#[test]
+fn sys_char_repeat_count_sends_every_meta_char() {
+    // #12: a held Alt+key whose auto-repeats Windows coalesced into one
+    // WM_SYSCHAR (repeat count in lParam bits 0-15, Alt in bit 29).
+    let mut e = e2e();
+    let _keys = KeyState::set(MOD_ALT);
+    e.h.send(WM_SYSCHAR, usize::from(b'b'), 3 | (1 << 29));
+    assert_eq!(e.outgoing(), b"\x1bb\x1bb\x1bb", "one Meta char per repeat");
+}
+
+#[test]
+fn sys_char_repeat_count_is_clamped_to_64() {
+    let mut e = e2e();
+    let _keys = KeyState::set(MOD_ALT);
+    e.h.send(WM_SYSCHAR, usize::from(b'b'), 1000 | (1 << 29));
+    assert_eq!(e.outgoing(), b"\x1bb".repeat(usize::from(MAX_KEY_REPEAT)));
+}
+
+#[test]
+fn a_repeated_sys_char_with_a_modal_open_is_dropped_whole() {
+    let mut e = e2e();
+    e.chord(MOD_CTRL | MOD_SHIFT, VK_N);
+    assert_eq!(e.top_modal_kind(), Some("NewProject"));
+    let _keys = KeyState::set(MOD_ALT);
+    e.h.send(WM_SYSCHAR, usize::from(b'b'), 3 | (1 << 29));
+    assert!(e.outgoing().is_empty());
+    let typed = e.app().modal_stack()[0]
+        .text_field()
+        .map(|tf| tf.text.clone());
+    assert_eq!(typed.as_deref(), Some(""), "the modal types nothing either");
 }
 
 // ---- KEY-xxx: Alt keys reach the shell -----------------------------------------

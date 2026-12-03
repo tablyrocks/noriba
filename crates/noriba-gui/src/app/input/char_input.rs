@@ -34,8 +34,9 @@ impl InputRouter {
     /// Alt+key, sent to the shell as `ESC` + the character (readline Meta).
     /// Control characters (Alt+Backspace / Enter / Tab / Escape) were
     /// already encoded from their `WM_SYSKEYDOWN`, and a modal never takes
-    /// Alt input, so both are dropped.
-    pub fn on_sys_char(&mut self, app: &mut App, ch: u16) {
+    /// Alt input, so both are dropped. `repeat` is the message's repeat
+    /// count, applied to the shell send only.
+    pub fn on_sys_char(&mut self, app: &mut App, ch: u16, repeat: u16) {
         if !app.modal_stack().is_empty() {
             return;
         }
@@ -43,7 +44,7 @@ impl InputRouter {
             return;
         };
         if char_to_key_event(scalar, 0).is_some() {
-            self.on_meta_scalar(app, scalar);
+            Self::send_meta_scalar(app, scalar, repeat);
         }
     }
 
@@ -75,6 +76,12 @@ impl InputRouter {
     /// §1-4): the PTY gets `ESC` + the scalar through the same encoder path
     /// as a Windows Alt+char. A modal still receives it as a character.
     pub fn on_meta_scalar(&mut self, app: &mut App, scalar: char) {
+        Self::send_meta_scalar(app, scalar, 1);
+    }
+
+    /// A Meta scalar typed `repeat` times: a modal or the remote reply
+    /// field takes it once, the shell gets every repeat (as `send_scalar`).
+    fn send_meta_scalar(app: &mut App, scalar: char, repeat: u16) {
         let alt = KeyMods {
             alt: true,
             ..KeyMods::default()
@@ -90,7 +97,6 @@ impl InputRouter {
             alt: true,
             ..Modifiers::default()
         });
-        let sent = app.handle_key(ev);
-        app.schedule_frame_after_key(sent);
+        app.send_key_repeated(ev, repeat);
     }
 }

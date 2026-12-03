@@ -136,7 +136,8 @@ pub(super) enum DispatchOp {
         mods: u32,
         repeat: u16,
     },
-    SysChar(u16),
+    /// A UTF-16 unit and the message's repeat count.
+    SysChar(u16, u16),
     KeyUp {
         vk: u32,
     },
@@ -325,8 +326,8 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_sys_key_down(vk, mods, repeat);
                 None
             }
-            DispatchOp::SysChar(ch) => {
-                h.on_sys_char(ch);
+            DispatchOp::SysChar(ch, repeat) => {
+                h.on_sys_char(ch, repeat);
                 None
             }
             DispatchOp::KeyUp { vk } => {

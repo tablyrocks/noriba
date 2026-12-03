@@ -8,7 +8,7 @@ use noriba_gui::window::test_synth::{
 };
 use noriba_gui::window::{MOD_ALT, MOD_CTRL, MOD_SHIFT, Window};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, IsWindow, SC_CLOSE, WM_CLOSE, WM_KEYDOWN, WM_SYSCOMMAND,
+    GetForegroundWindow, IsWindow, SC_CLOSE, WM_CLOSE, WM_KEYDOWN, WM_SYSCHAR, WM_SYSCOMMAND,
 };
 
 const VK_A: u32 = 0x41;
@@ -151,7 +151,18 @@ fn sys_char_is_forwarded_and_consumed() {
     // menu-mnemonic SC_KEYMENU (which would reach no handler op either).
     assert_eq!(
         h.handler_mut().take(),
-        vec![RecordedOp::SysChar(u16::from(b'b'))]
+        vec![RecordedOp::SysChar(u16::from(b'b'), 1)]
+    );
+}
+
+#[test]
+fn sys_char_carries_the_lparam_repeat_count() {
+    let mut h = harness();
+    h.send(WM_SYSCHAR, usize::from(b'b'), 5 | (1 << 29));
+    h.pump();
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::SysChar(u16::from(b'b'), 5)]
     );
 }
 
