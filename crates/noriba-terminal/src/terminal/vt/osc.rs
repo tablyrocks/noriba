@@ -96,6 +96,8 @@ impl Terminal {
     /// notification (`d` absent or `1`, not a `p=?` query), unless it has
     /// the same id as the last counted one. v0.5.2: `p=title` / `p=body`
     /// (or no `p`) chunks of one id are joined; `e=1` (base64) is dropped.
+    /// v0.11.1 (#38): each chunk is appended to the earlier ones, up to 4 KB
+    /// per text.
     fn handle_osc_99(&mut self, meta: &[u8], payload: &[u8]) {
         let meta = notify::parse_osc99_meta(meta);
         if meta.query {
@@ -104,12 +106,17 @@ impl Terminal {
         if self.osc99_pending.0 != meta.id || meta.id.is_none() {
             self.osc99_pending = (meta.id.clone(), None, None);
         }
-        if !meta.base64 {
-            let text = notify::osc_text(payload);
+        if !meta.base64
+            && let Some(text) = notify::osc_text(payload)
+        {
             match meta.payload_kind {
-                notify::Osc99Payload::Title if text.is_some() => self.osc99_pending.1 = text,
-                notify::Osc99Payload::Body if text.is_some() => self.osc99_pending.2 = text,
-                _ => {}
+                notify::Osc99Payload::Title => {
+                    notify::append_text(&mut self.osc99_pending.1, text);
+                }
+                notify::Osc99Payload::Body => {
+                    notify::append_text(&mut self.osc99_pending.2, text);
+                }
+                notify::Osc99Payload::Other => {}
             }
         }
         if !meta.done {

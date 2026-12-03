@@ -242,3 +242,14 @@ tests = [
   "noriba-gui[lib]::os_notify::planner::tests::a_new_command_start_removes_the_stale_completion",
   "noriba-gui[lib]::os_notify::planner::tests::a_completion_respects_hide_body_and_disabled",
 ]
+
+[[item]]
+id = "OSNOTIFY-015"
+title = "OSC 99 title / body chunks of one id are appended in order without a separator, and the joined body is capped at 4 KB on a char boundary"
+introduced = "v0.11.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::notify::osc_99_chunks_of_one_id_are_appended",
+  "noriba-terminal[lib]::terminal::tests::notify::osc_99_appended_chunks_are_capped_at_4_kb_on_a_char_boundary",
+]
