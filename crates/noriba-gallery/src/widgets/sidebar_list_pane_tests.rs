@@ -424,3 +424,70 @@ fn unplaced_with_scroll_y_defers_clamp_until_with_list() {
         .expect("neg pane");
     assert_eq!(neg_pane.scroll_y, 0.0);
 }
+
+#[test]
+fn cells_for_width_is_unchanged() {
+    assert_eq!(SidebarListPane::cells_for_width(300.0), 32);
+}
+
+fn display_only_pane(rect: Rect, labels: Vec<String>) -> SidebarListPane {
+    SidebarListPane::unplaced("PROGRESS · 2", labels)
+        .with_display_only(true)
+        .placed(rect)
+}
+
+#[test]
+fn display_only_has_no_insert_hit_and_a_zero_width_button() {
+    let p = display_only_pane(Rect::new(49.0, 300.0, 239.0, 300.0), labels(3));
+    assert!(p.display_only);
+    for (i, row, button) in p.row_rects() {
+        assert_eq!(button.width, 0.0, "row {i}");
+        let at = (row.right() - 4.0, row.y + row.height / 2.0);
+        assert_eq!(p.hit_test(at), Some(SidebarListHit::Row(i)), "row {i}");
+    }
+}
+
+#[test]
+fn display_only_wraps_wider() {
+    let long = "w".repeat(60);
+    let normal = placed_pane(Rect::new(0.0, 0.0, 300.0, 300.0), "L", vec![long.clone()]);
+    let display = display_only_pane(Rect::new(0.0, 0.0, 300.0, 300.0), vec![long]);
+    assert!(display.rows[0].lines.len() <= normal.rows[0].lines.len());
+    assert!(
+        SidebarListPane::cells_for_width_without_button(300.0)
+            > SidebarListPane::cells_for_width(300.0)
+    );
+}
+
+#[test]
+fn display_only_keeps_the_row_height_minimum() {
+    let normal = placed_pane(Rect::new(0.0, 0.0, 300.0, 300.0), "L", labels(1));
+    let display = display_only_pane(Rect::new(0.0, 0.0, 300.0, 300.0), labels(1));
+    let height = |p: &SidebarListPane| p.row_rects().next().unwrap().1.height;
+    assert_eq!(height(&display), height(&normal));
+    assert_eq!(height(&display), SidebarListPane::row_height(1));
+}
+
+#[test]
+fn display_only_draws_unopenable_rows_in_on_surface() {
+    use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+    use std::rc::Rc;
+    let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).unwrap();
+    let palette = Palette::cool_dark();
+    let p = SidebarListPane::unplaced("L", vec!["open me".into(), "plain".into()])
+        .with_openable(&[true, false])
+        .with_display_only(true)
+        .placed(Rect::new(0.0, 0.0, 288.0, 300.0));
+    let mut rec = RecordingCanvas::new(1.0);
+    p.draw(&mut rec, &fonts, &palette);
+    let colour_of = |label: &str| {
+        rec.cmds.iter().find_map(|c| match c {
+            DrawCmd::Text { text, color, .. } if text == label => Some(*color),
+            _ => None,
+        })
+    };
+    assert_eq!(colour_of("open me"), Some(palette.on_surface.into()));
+    assert_eq!(colour_of("plain"), Some(palette.on_surface.into()));
+    let terminal_glyph = IconName::Terminal.codepoint().to_string();
+    assert_eq!(colour_of(&terminal_glyph), None, "no insert button drawn");
+}

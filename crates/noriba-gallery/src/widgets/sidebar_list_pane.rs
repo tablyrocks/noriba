@@ -118,7 +118,8 @@ pub struct ListPaneRow {
     pub label: String,
     pub lines: Vec<String>,
     /// `false` for a row that opens nothing (plain text): its label is drawn
-    /// in the dimmer token. Geometry never depends on it.
+    /// in the dimmer token, except in a display-only pane (#318), where every
+    /// row is drawn in the normal token. Geometry never depends on it.
     pub openable: bool,
 }
 
@@ -139,7 +140,11 @@ pub struct SidebarListPane {
     pub rows: Vec<ListPaneRow>,
     pub scroll_y: f32,
     /// `false` draws the insert buttons disabled (the terminal has exited).
+    /// Meaningless in a display-only pane, which has no insert buttons.
     pub insert_enabled: bool,
+    /// #318: no insert button, labels wrapped over the full row width and
+    /// every row drawn in the normal token.
+    pub display_only: bool,
 }
 
 impl SidebarListPane {
@@ -177,12 +182,17 @@ impl SidebarListPane {
             rows,
             scroll_y: 0.0,
             insert_enabled: true,
+            display_only: false,
         }
     }
 
     /// Re-wraps rows for `width` without changing `rect` or `scroll_y`.
     pub(crate) fn rewrap_for_width(&mut self, width: f32) {
-        let cells = Self::cells_for_width(width);
+        let cells = if self.display_only {
+            Self::cells_for_width_without_button(width)
+        } else {
+            Self::cells_for_width(width)
+        };
         for row in &mut self.rows {
             row.lines = wrap_label(&row.label, cells);
         }
@@ -227,13 +237,30 @@ impl SidebarListPane {
         self
     }
 
+    /// Makes the pane display-only (#318). Call it before
+    /// `Sidebar::with_list` / `placed()`, because labels are wrapped there.
+    pub fn with_display_only(mut self, on: bool) -> Self {
+        self.display_only = on;
+        self
+    }
+
     pub fn row_height(lines: usize) -> f32 {
         let n = lines.clamp(1, MAX_LABEL_LINES) as f32;
         Self::BUTTON_PX.max(2.0 * Self::ROW_PAD_Y + n * Self::LABEL_STYLE.line_height_px())
     }
 
     pub fn cells_for_width(pane_width: f32) -> usize {
-        let area = (pane_width - 2.0 * Self::PAD_PX - Self::LABEL_PAD_X - Self::BUTTON_PX).max(0.0);
+        Self::cells_in(pane_width - 2.0 * Self::PAD_PX - Self::LABEL_PAD_X - Self::BUTTON_PX)
+    }
+
+    /// The cells a display-only row's label gets: `cells_for_width` without
+    /// the insert button's width (#318).
+    pub fn cells_for_width_without_button(pane_width: f32) -> usize {
+        Self::cells_in(pane_width - 2.0 * Self::PAD_PX - Self::LABEL_PAD_X)
+    }
+
+    fn cells_in(area: f32) -> usize {
+        let area = area.max(0.0);
         let cell =
             Self::LABEL_STYLE.size_px() * (MONO_CELL_EM + Self::LABEL_STYLE.letter_spacing_em());
         let fit = (area / cell).floor() as usize;
@@ -307,13 +334,24 @@ impl SidebarListPane {
     }
 
     /// Yields `(index, row_rect, insert_rect)` in a single O(N) pass with a running `y` cursor.
+    /// A display-only pane has no insert button: its `insert_rect` is zero-width at the row's
+    /// right edge, so it never hits (#318).
     /// The scroll is applied; rows outside `rows_view` are still listed and are clipped by `draw`.
     pub fn row_rects(&self) -> impl Iterator<Item = (usize, Rect, Rect)> + '_ {
         let x = self.rect.x + Self::PAD_PX;
         let inner_w = self.inner_width();
         let mut y = self.rows_view().y - self.scroll_y;
+        let display_only = self.display_only;
         self.rows.iter().enumerate().map(move |(i, row)| {
-            let (row_r, insert_r) = row_and_insert_rect(x, y, inner_w, row.lines.len());
+            let (row_r, insert_r) = if display_only {
+                let row_r = Rect::new(x, y, inner_w, Self::row_height(row.lines.len()));
+                (
+                    row_r,
+                    Rect::new(row_r.right(), row_r.y, 0.0, Self::BUTTON_PX),
+                )
+            } else {
+                row_and_insert_rect(x, y, inner_w, row.lines.len())
+            };
             y = row_r.bottom() + Self::ROW_GAP_PX;
             (i, row_r, insert_r)
         })
@@ -417,7 +455,11 @@ impl SidebarListPane {
                     continue;
                 }
                 let row = &self.rows[i];
-                let label_width = (rect.width - Self::LABEL_PAD_X - Self::BUTTON_PX).max(0.0);
+                let label_width = if self.display_only {
+                    (rect.width - Self::LABEL_PAD_X).max(0.0)
+                } else {
+                    (rect.width - Self::LABEL_PAD_X - Self::BUTTON_PX).max(0.0)
+                };
                 let text_h = row.lines.len() as f32 * lh;
                 let base_y = if rect.height > text_h + 2.0 * Self::ROW_PAD_Y {
                     rect.y + (rect.height - text_h) / 2.0
@@ -434,7 +476,7 @@ impl SidebarListPane {
                         ),
                         line.clone(),
                         Self::LABEL_STYLE,
-                        if row.openable {
+                        if row.openable || self.display_only {
                             palette.on_surface
                         } else {
                             palette.on_surface_variant
@@ -443,6 +485,7 @@ impl SidebarListPane {
                     .with_truncate(TruncateMode::None)
                     .draw(canvas, fonts);
                 }
+                // A display-only pane's button is zero-width, so this guard also skips it.
                 if button.width > 0.0 {
                     IconButton::new(button, IconName::Terminal)
                         .with_size(IconButtonSize::Sm)

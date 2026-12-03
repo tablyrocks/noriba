@@ -358,5 +358,35 @@ pub(super) fn draw_sidebar_v0516_section(
     )
     .draw(canvas, fonts, palette, level1);
 
+    // Display-only list (#318): no insert buttons, every row in the normal color.
+    let progress_rows: Vec<String> = vec![
+        "✅ Task 1: protocol flag".into(),
+        "✅ Task 2: CLI flag".into(),
+        "🔄 Task 3: pane — Stage 1 review, round 2".into(),
+        "⬜ Task 4: GUI wiring".into(),
+        "⬜ Final whole-branch review".into(),
+    ];
+    Sidebar::new(
+        Rect::new(
+            CANVAS_PAD_X + 2.0 * (Sidebar::DEFAULT_WIDTH_PX + 40.0),
+            list_y,
+            Sidebar::DEFAULT_WIDTH_PX,
+            V0516_CARD_H,
+        ),
+        false,
+    )
+    .with_rail(ProjectRail::new(Rect::default()).with_tiles(tiles()))
+    .with_panel(
+        SidebarPanel::new(Rect::default())
+            .with_current(current.clone())
+            .with_elsewhere(elsewhere.clone()),
+    )
+    .with_list(
+        SidebarListPane::unplaced("PROGRESS · 5", progress_rows)
+            .with_openable(&[true, true, false, false, false])
+            .with_display_only(true),
+    )
+    .draw(canvas, fonts, palette, level1);
+
     CAPTION_HEIGHT + V0516_NOTE_H + V0516_CARD_H + rows_h + V0516_LIST_ROW_H + SECTION_GAP
 }
