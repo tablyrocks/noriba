@@ -160,23 +160,23 @@
   pub fn cells_for_width_without_button(pane_width: f32) -> usize
   ```
 
-- [ ] **Step 1: Move the tests (no behaviour change)** and run `cargo test -p noriba-gallery sidebar_list_pane` → same count passing. Commit separately: `refactor(gallery): move sidebar list pane tests to their own file (#318)`.
-- [ ] **Step 2: Write the failing tests** (in the new tests file)
+- [x] **Step 1: Move the tests (no behaviour change)** and run `cargo test -p noriba-gallery sidebar_list_pane` → same count passing. Commit separately: `refactor(gallery): move sidebar list pane tests to their own file (#318)`.
+- [x] **Step 2: Write the failing tests** (in the new tests file)
   - `display_only_has_no_insert_hit_and_a_zero_width_button`: a placed pane with `with_display_only(true)`; for every `(_, row, button)` of `row_rects()`, `button.width == 0.0`; `hit_test` at the point where the button would be (row right edge − 4 px, row centre) returns `Some(Row(i))`.
   - `display_only_wraps_wider`: the same long label wraps to fewer or equal lines and `cells_for_width_without_button(w) > cells_for_width(w)` for `w = 300.0`.
   - `display_only_keeps_the_row_height_minimum`: a one-line row's height equals the normal pane's.
   - `display_only_draws_unopenable_rows_in_on_surface`: with a recording canvas (use the one the existing draw tests use), a row with `openable == false` is drawn with `palette.on_surface`, and no `IconName::Terminal` button is drawn.
   - `cells_for_width_is_unchanged`: today's value for `w = 300.0` (copy it from the current implementation before editing).
-- [ ] **Step 3: Run to verify failure** `cargo test -p noriba-gallery sidebar_list_pane`.
-- [ ] **Step 4: Implement**
+- [x] **Step 3: Run to verify failure** `cargo test -p noriba-gallery sidebar_list_pane`.
+- [x] **Step 4: Implement**
   - Field defaults to `false` in `unplaced`; `with_display_only` sets it.
   - `cells_for_width_without_button` = the same formula without `- Self::BUTTON_PX`; `rewrap_for_width` picks it when `self.display_only`.
   - `row_rects()`: when `self.display_only`, return `Rect::new(row_r.right(), row_r.y, 0.0, Self::BUTTON_PX)` as the button (keep `row_and_insert_rect` for the normal case).
   - `draw`: `label_width` does not subtract `BUTTON_PX` when `display_only`; text color `if row.openable || self.display_only { on_surface } else { on_surface_variant }`; the button is skipped by the existing `button.width > 0.0` guard (assert it in a comment, do not add a second branch).
   - Doc comments on `openable` and `insert_enabled` mention display-only where they would otherwise be untrue.
   - Showcase: add a display-only example under the existing `FILES · 4` card (title `PROGRESS · 5`, rows `✅ Task 1: protocol flag`, `✅ Task 2: CLI flag`, `🔄 Task 3: pane — Stage 1 review, round 2`, `⬜ Task 4: GUI wiring`, `⬜ Final whole-branch review`, openable `[true, true, false, false, false]`). Run `cargo run -p noriba-gallery` once and look at it.
-- [ ] **Step 5: Run tests and cross-target checks** (`cargo test -p noriba-gallery`, `cargo test -p noriba-gui --test sidebar_list_pane_fit`, `cargo test -p noriba-gui --test pixel_snapshots`, `cargo check-win`, `cargo check-mac`).
-- [ ] **Step 6: Commit, push, post review comment**
+- [x] **Step 5: Run tests and cross-target checks** (`cargo test -p noriba-gallery`, `cargo test -p noriba-gui --test sidebar_list_pane_fit`, `cargo test -p noriba-gui --test pixel_snapshots`, `cargo check-win`, `cargo check-mac`).
+- [x] **Step 6: Commit, push, post review comment**
   Commit: `feat(gallery): draw a display-only sidebar list pane (#318)`.
 
 ---
