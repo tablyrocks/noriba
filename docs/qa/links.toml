@@ -343,7 +343,7 @@ tests = [
 [[item]]
 id = "LINK-017"
 title = "Clicking a URL again while its dismissed open-externally confirmation is still fading opens a new confirmation on top"
-introduced = "v0.11.1"
+introduced = "v0.12.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
