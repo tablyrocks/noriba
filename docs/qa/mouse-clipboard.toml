@@ -439,3 +439,13 @@ tests = [
   "noriba-gui[lib]::app::tests::wheel_noop::wheel_at_live_going_down_is_a_noop",
   "noriba-gui[lib]::app::tests::wheel_noop::wheel_at_the_top_of_history_is_a_noop",
 ]
+
+[[item]]
+id = "CLIP-038"
+title = "With mouse tracking on, a left press on a widget with no action of its own (the first point found whose hit is the sidebar background, ProjectHeader or PreviewCarousel; only that one widget is pressed), dragged onto the terminal and released there, sends no press, motion or release to the PTY"
+introduced = "v0.12.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::a_left_press_on_a_structural_widget_sends_nothing_to_a_mouse_app",
+]
