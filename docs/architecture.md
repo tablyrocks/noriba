@@ -81,9 +81,12 @@ noriba-cli view … / msg … / terminal … / list …
                      set:   rows built by the CLI (bin/noriba-cli/list_input.rs) are checked again
                             (noriba_viewer::list::validate + validate_link_web), then replace
                             AppState.lists[tid] (ListHub, runtime only); the pane is drawn by
-                            SidebarListPane in the lower part of the sidebar panel
+                            SidebarListPane in the lower part of the sidebar panel;
+                            --display-only (#318) lists have no insert button or target search
+                            and keep their scroll across display-only replacements
                      click: open_list_row → queue_link_probe / route_web_link;
-                            insert_list_row → paste_into (no Enter) (app/list_ops.rs)
+                            insert_list_row → paste_into (no Enter) (app/list_ops.rs;
+                            a no-op for a display-only list)
 ```
 
 `terminal open` / `close` exist only on this local endpoint: no messaging or mirror frame can

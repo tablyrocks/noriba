@@ -14,6 +14,8 @@ use noriba_gallery::widgets::{BOUNCE_PERIOD, MotionPhase, RailMotion, RowMotion,
 /// is shown — each visible row (`SidebarListRow`) and insert button
 /// (`SidebarListInsert`) clipped to the pane's rows view plus the close button
 /// (`SidebarListClose`), with buttons pushed after rows so they win on overlap.
+/// A display-only list (#318) registers no insert hit: its button rectangle is
+/// zero-width, so the `intersect` drops it.
 /// A tile or row scrolled fully out of view gets no target. Hovers use the
 /// same shapes and stay inside the same clips, so they never leave the card (#17).
 #[allow(clippy::too_many_arguments)]

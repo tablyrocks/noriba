@@ -62,12 +62,29 @@ grep -rn "TODO" src | noriba-cli list set --title TODO      # each row opens at 
 git diff --name-only main | noriba-cli list set --title Changed
 ```
 
-A row without a target (a table header, a folder, a line of plain text) is shown **dimmer**. Clicking it does nothing; its button types the whole line.
+A row without a target (a table header, a folder, a line of plain text) is shown **dimmer**. Clicking it does nothing; its button types the whole line. A [display-only list](#33-display-only-lists---display-only) does not look for a target at all.
 
 Limits to know:
 
 - In a table row, a file name that contains a space is not found. Pipe bare names instead (PowerShell: `(ls -File).Name | noriba-cli list set`).
 - A file must exist when the list is set to be found this way. With a tab, the target is taken as written and checked when you click.
+
+### 3.3 Display-only lists (`--display-only`)
+
+For a list that only shows something, such as the progress of a job, add `--display-only`:
+
+```sh
+printf '%s
+' '✅ Task 1: protocol' '🔄 Task 2: CLI flag — src/args.rs' '⬜ Task 3: pane'   | noriba-cli list set --title "SDD progress" --display-only
+```
+
+What changes:
+
+- **No button** at the right of the rows, so nothing can be typed at the prompt by mistake. The label gets that width and wraps later.
+- **No target search**: a line without a tab is plain text, so `src/args.rs` above does not turn into a clickable file.
+- **Normal text color** for every row, since none of them looks disabled.
+- A row written as `<label><TAB><target>` still opens on click (for example a report). Its target is not checked until you click.
+- **The scroll position is kept** when another display-only list replaces this one, so a long list that you update often does not jump back to the top. Replacing it with a normal list, or clearing it first, starts at the top again.
 
 ## 4. Using the pane
 
@@ -98,5 +115,6 @@ With the `noriba-list` skill installed (see [`skills/README.md`](../../../skills
 | `noriba-cli list set: too many rows (N; 200 at most)` | Send fewer rows. |
 | `list set: row N: ...` | noriba itself refused row N. The previous list is kept. |
 | `run this inside a noriba terminal ...` | The command was run outside noriba. |
+| An insert button still shows after `--display-only` | The running noriba is older than `noriba-cli`: it ignores the flag and shows a normal list. Update noriba. |
 
 Exit codes are those of the other `noriba-cli` commands: `0` success, `1` refused or no answer from noriba, `2` a usage or input error.
