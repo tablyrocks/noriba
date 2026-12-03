@@ -57,6 +57,7 @@ fn set_list(app: &mut App, rows: Vec<ListRow>) -> u64 {
         terminal: tid.to_string(),
         title: None,
         rows,
+        display_only: false,
     });
     assert!(resp.ok, "unexpected: {resp:?}");
     app.state().lists.get(tid).expect("stored list").rev

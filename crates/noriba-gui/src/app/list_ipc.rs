@@ -15,6 +15,7 @@ impl App {
                 terminal,
                 title,
                 rows,
+                display_only,
             } => {
                 let Some(tid) = tid_of(&terminal, &self.state) else {
                     return IpcResponse::err("unknown terminal");
@@ -36,7 +37,7 @@ impl App {
                 if rows.is_empty() {
                     self.state.lists.clear(tid);
                 } else {
-                    self.state.lists.set(tid, title, rows);
+                    self.state.lists.replace(tid, title, rows, display_only);
                 }
                 self.list_changed();
                 IpcResponse::ok_with_data(count.to_string())

@@ -312,6 +312,8 @@ fn list_set_help_explains_the_row_format_and_the_stdin_wait() {
     for needle in [
         "<label><TAB><target>",
         "--title <TEXT>",
+        "--display-only",
+        "no insert button",
         "within 5 s",
         "200 rows",
         "its own label",
@@ -323,7 +325,7 @@ fn list_set_help_explains_the_row_format_and_the_stdin_wait() {
     let usage = render_usage();
     assert!(usage.contains("  Sidebar list:\n"), "{usage}");
     assert!(
-        usage.contains("noriba-cli list set [--title <TEXT>] [-]"),
+        usage.contains("noriba-cli list set [--title <TEXT>] [--display-only] [-]"),
         "{usage}"
     );
 }

@@ -153,6 +153,11 @@ pub enum IpcRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         rows: Vec<crate::list::ListRow>,
+        /// #318: a list that only shows: no insert button, every row in the
+        /// normal color, its scroll kept when another display-only list
+        /// replaces it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        display_only: bool,
     },
     /// #298: remove the calling terminal's sidebar list.
     ListClear {

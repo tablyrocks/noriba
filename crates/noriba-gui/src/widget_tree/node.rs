@@ -244,6 +244,8 @@ pub struct SidebarListNode {
     /// Clamped against this frame's pane.
     pub scroll_y: f32,
     pub insert_enabled: bool,
+    /// #318: no insert button, every row in the normal color.
+    pub display_only: bool,
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`

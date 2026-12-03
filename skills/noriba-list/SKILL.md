@@ -1,7 +1,7 @@
 ---
 name: noriba-list
-description: Put a clickable list in the lower part of the noriba sidebar for the current terminal (`noriba-cli list set`, rows piped on stdin) or remove it (`noriba-cli list clear`). Each row opens a file or a web page in the terminal's viewer when clicked, and has a button that types the row's text at the prompt. Use it only inside a noriba terminal, when the user asks to show, pin or list things in the sidebar or "in the list" - e.g. "サイドバーに一覧を出して", "Issue の一覧をサイドバーに", "PR をリストに出して", "変更したファイルをリストにして", "検索結果をサイドバーに並べて", "リストを消して", "put the open issues in the sidebar", "list the changed files in the sidebar", "pin these results", "clear the list". Also use it when you want to hand the user a short set of files or links they will open one by one (review targets, failing tests, search hits). Do not use it to open one file or page (that is noriba-viewer) or to print a list in the chat.
-argument-hint: "[set [--title <TEXT>] [-] | clear]"
+description: Put a clickable list in the lower part of the noriba sidebar for the current terminal (`noriba-cli list set`, rows piped on stdin) or remove it (`noriba-cli list clear`). Each row opens a file or a web page in the terminal's viewer when clicked, and has a button that types the row's text at the prompt (none with `--display-only`). Use it only inside a noriba terminal, when the user asks to show, pin or list things in the sidebar or "in the list" - e.g. "サイドバーに一覧を出して", "Issue の一覧をサイドバーに", "変更したファイルをリストにして", "検索結果をサイドバーに並べて", "リストを消して", "put the open issues in the sidebar", "pin these results", "clear the list". Also use it when you want to hand the user a short set of files or links they will open one by one (review targets, failing tests, search hits). Do not use it to open one file or page (that is noriba-viewer) or to print a list in the chat.
+argument-hint: "[set [--title <TEXT>] [--display-only] [-] | clear]"
 allowed-tools: Bash(noriba-cli list set *), Bash(noriba-cli list clear), Bash(noriba-cli list --help), Bash(noriba-cli list -h), Bash(noriba-cli list set --help), Bash(noriba-cli list clear --help)
 ---
 
@@ -16,6 +16,7 @@ fills it from stdin. It is a console command already on `PATH` inside noriba
 |---|---|
 | Set (replace) this terminal's list | `<rows> \| noriba-cli list set [--title <TEXT>]` |
 | The same, when the producer may take more than 5 s to start writing | `<rows> \| noriba-cli list set [--title <TEXT>] -` |
+| A list that only shows (progress): no insert buttons, no target search | `<rows> \| noriba-cli list set [--title <TEXT>] --display-only` |
 | Remove this terminal's list | `noriba-cli list clear` |
 | Flags and examples | `noriba-cli list set --help` (`noriba-cli list --help` lists the commands) |
 
@@ -64,6 +65,9 @@ The whole line is the label, and noriba-cli looks for the target inside it:
 3. else the row has no target: it is shown dimmer, a click does nothing, and
    its button still types the line.
 
+With `--display-only` (see "Lists that only show") this search is skipped: a
+line without a tab is always plain text.
+
 ```bash
 git diff --name-only main | noriba-cli list set --title Changed
 grep -rn "TODO" src | noriba-cli list set --title TODO
@@ -72,6 +76,34 @@ grep -rn "TODO" src | noriba-cli list set --title TODO
 Such a line is never refused for its target, only for its label (too long, or a
 control character). Known limit: in a table row, a file name with a space is
 not found; pipe bare names instead.
+
+### Lists that only show (progress)
+
+Add `--display-only` when the list is a status board the user watches, not a set
+of things to open or type: the progress of a plan, a checklist, a run's steps.
+You will usually replace it many times while the work goes on.
+
+```bash
+printf '%s\n' '✅ Task 1: protocol' '🔄 Task 2: CLI flag' '⬜ Task 3: pane' \
+  | noriba-cli list set --title "SDD progress" --display-only
+```
+
+- A row written as `<label><TAB><target>` still opens on click (a file or a URL,
+  for example a report), so a display-only list can hold links.
+- Mark the state with the label's first character: `✅` done, `🔄` working, `⬜` not
+  started (`⛔` stopped). noriba draws no status mark of its own.
+- No row has an insert button, so the row's text can never reach the prompt, and
+  every row is drawn in the normal text color.
+- A line without a tab is plain text: a path inside it (`src/args.rs`) does not
+  become clickable.
+- The scroll position is kept when a display-only list replaces a display-only
+  list, so a long board does not jump to the top at every update. Replacing it
+  with a normal list, or clearing it first, starts at the top.
+- A noriba older than `noriba-cli` ignores the flag and shows a normal list
+  (insert buttons included). Tell the user to update noriba if they see buttons.
+- Replace the whole list at every change; it is the same command with the
+  current rows. Leave the last state on screen when you finish: the user closes
+  the pane with `×`.
 
 ### Recipes
 
@@ -104,8 +136,9 @@ Use `-` with a producer that goes to the network (`gh`, `curl`): without it,
   viewer (at its line), a URL in the in-app browser. A URL row whose label is
   not the URL itself asks before navigating. A missing file shows "File not
   found".
-- The button at the right of a row types the row's target (for a row without a
-  target, the line) at the terminal's prompt, without Enter.
+- The button at the right of a row (none in a display-only list) types the
+  row's target (for a row without a target, the line) at the terminal's
+  prompt, without Enter.
 - The `×` in the heading removes the list, like `list clear`.
 - The pane is hidden while the sidebar is collapsed or another terminal is
   selected; the list itself stays.

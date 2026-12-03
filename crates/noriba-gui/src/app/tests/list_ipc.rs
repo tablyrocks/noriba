@@ -23,7 +23,22 @@ fn set(
         terminal,
         title: Some("Issues".into()),
         rows,
+        display_only: false,
     })
+}
+
+#[test]
+fn a_display_only_set_is_stored_with_its_flag() {
+    let mut app = App::new_test_app().unwrap();
+    let t = app.test_seed_active_terminal();
+    let resp = app.handle_ipc_request(IpcRequest::ListSet {
+        terminal: t.into_uuid().to_string(),
+        title: None,
+        rows: vec![url_row("#1")],
+        display_only: true,
+    });
+    assert!(resp.ok, "{resp:?}");
+    assert!(app.state().lists.get(t).unwrap().display_only);
 }
 
 #[test]

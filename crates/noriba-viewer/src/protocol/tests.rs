@@ -719,6 +719,7 @@ fn list_requests_round_trip_and_an_absent_title_is_not_written() {
                 url: "https://example.com/".into(),
             }),
         }],
+        display_only: false,
     };
     let line = encode_request(&set).unwrap();
     assert!(line.contains(r#""op":"listset""#), "{line}");
@@ -731,4 +732,38 @@ fn list_requests_round_trip_and_an_absent_title_is_not_written() {
         decode_request(encode_request(&clear).unwrap().trim_end()).unwrap(),
         clear
     );
+}
+
+#[test]
+fn a_display_only_list_set_round_trips_and_false_is_not_written() {
+    use crate::list::ListRow;
+    let row = || ListRow {
+        label: "a".into(),
+        insert: "a".into(),
+        open: None,
+    };
+    let on = IpcRequest::ListSet {
+        terminal: "t".into(),
+        title: None,
+        rows: vec![row()],
+        display_only: true,
+    };
+    let line = encode_request(&on).unwrap();
+    assert!(line.contains(r#""display_only":true"#), "{line}");
+    assert_eq!(decode_request(line.trim_end()).unwrap(), on);
+
+    let off = IpcRequest::ListSet {
+        terminal: "t".into(),
+        title: None,
+        rows: vec![row()],
+        display_only: false,
+    };
+    let line = encode_request(&off).unwrap();
+    assert!(!line.contains("display_only"), "{line}");
+    // The line an older client writes has no key and means `false`.
+    assert_eq!(decode_request(line.trim_end()).unwrap(), off);
+    match decode_request(line.trim_end()).unwrap() {
+        IpcRequest::ListSet { display_only, .. } => assert!(!display_only),
+        other => panic!("{other:?}"),
+    }
 }

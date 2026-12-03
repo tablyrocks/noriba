@@ -16,6 +16,9 @@ pub struct TerminalList {
     pub scroll_y: f32,
     /// Changes with every `set`: a click names the list it was aimed at.
     pub rev: u64,
+    /// #318: the list only shows (no insert, scroll kept across display-only
+    /// replacements).
+    pub display_only: bool,
 }
 
 #[derive(Debug, Default)]
@@ -26,17 +29,39 @@ pub struct ListHub {
 }
 
 impl ListHub {
-    /// Replace `tid`'s list as a whole; the scroll starts at the top.
+    /// Replace `tid`'s list as a whole; the scroll starts at the top. A
+    /// normal list: `replace(.., false)`, kept so the existing callers do
+    /// not change.
     pub fn set(&mut self, tid: TerminalId, title: Option<String>, rows: Vec<ListRow>) -> u64 {
+        self.replace(tid, title, rows, false)
+    }
+
+    /// Replace `tid`'s list as a whole. The scroll starts at the top,
+    /// except when both the list shown and the new one are display-only:
+    /// then it is kept (the build clamps it to the new height).
+    pub fn replace(
+        &mut self,
+        tid: TerminalId,
+        title: Option<String>,
+        rows: Vec<ListRow>,
+        display_only: bool,
+    ) -> u64 {
         self.last_rev += 1;
         let rev = self.last_rev;
+        let keep = display_only && self.per_terminal.get(&tid).is_some_and(|l| l.display_only);
+        let scroll_y = if keep {
+            self.per_terminal[&tid].scroll_y
+        } else {
+            0.0
+        };
         self.per_terminal.insert(
             tid,
             TerminalList {
                 title,
                 rows,
-                scroll_y: 0.0,
+                scroll_y,
                 rev,
+                display_only,
             },
         );
         rev
@@ -91,6 +116,45 @@ mod tests {
         assert_eq!(list.title, None);
         assert_eq!(list.scroll_y, 0.0);
         assert_eq!(list.rev, second);
+        assert!(!list.display_only);
+    }
+
+    #[test]
+    fn display_only_to_display_only_keeps_the_scroll() {
+        let mut hub = ListHub::default();
+        let t = TerminalId::new();
+        let first = hub.replace(t, None, vec![row("a"), row("b")], true);
+        hub.set_scroll_y(t, 40.0);
+        let second = hub.replace(t, None, vec![row("c")], true);
+        let list = hub.get(t).unwrap();
+        assert_eq!(list.scroll_y, 40.0);
+        assert!(list.display_only);
+        assert!(second > first);
+        assert_eq!(list.rev, second);
+    }
+
+    #[test]
+    fn any_other_replacement_resets_the_scroll() {
+        let t = TerminalId::new();
+        // normal -> display-only
+        let mut hub = ListHub::default();
+        hub.replace(t, None, vec![row("a")], false);
+        hub.set_scroll_y(t, 40.0);
+        hub.replace(t, None, vec![row("a")], true);
+        assert_eq!(hub.get(t).unwrap().scroll_y, 0.0);
+        // display-only -> normal
+        let mut hub = ListHub::default();
+        hub.replace(t, None, vec![row("a")], true);
+        hub.set_scroll_y(t, 40.0);
+        hub.replace(t, None, vec![row("a")], false);
+        assert_eq!(hub.get(t).unwrap().scroll_y, 0.0);
+        // display-only, clear, display-only
+        let mut hub = ListHub::default();
+        hub.replace(t, None, vec![row("a")], true);
+        hub.set_scroll_y(t, 40.0);
+        assert!(hub.clear(t));
+        hub.replace(t, None, vec![row("a")], true);
+        assert_eq!(hub.get(t).unwrap().scroll_y, 0.0);
     }
 
     #[test]

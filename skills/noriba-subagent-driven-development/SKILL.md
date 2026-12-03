@@ -266,6 +266,8 @@ Create the storage directory `.superpowers/sdd/<plan-name>/` and make sure Git i
   Task <N>: Ruling: <decision> — <reason> — <cost if wrong>
   ```
 
+Update the progress list ([references/progress-list.md](references/progress-list.md)).
+
 #### Step 0.4: Register Controller
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Bus messages".
 - Check registration status: `noriba-cli msg status`.
@@ -330,6 +332,8 @@ Determine whether the task is executed locally or delegated remotely:
      noriba-cli msg send --role "<remote-worker-role>" "Start Task <id>: brief at .superpowers/sdd/<plan-name>/task-<id>-brief.md on branch <branch>. Pull before starting."
      ```
 
+Update the progress list ([references/progress-list.md](references/progress-list.md)).
+
 #### Step 1.3: Await Worker Completion
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Blocked".
 Wait for the worker's status message (`Status: READY_FOR_REVIEW - <id>`) or detect it via the **Active Watchdog Loop**:
@@ -374,6 +378,8 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
      4. Await worker completion and re-dispatch Spec Compliance Review (capturing a fresh `$REVIEWER_TID`).
      5. If round $R > 3$, pause and adjudicate whether the issue is a plan defect or escalate to the human partner.
 
+Update the progress list ([references/progress-list.md](references/progress-list.md)).
+
 #### Step 1.5: Stage 2 Review - Code Quality
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Fix loop".
 1. Spawn a fresh, isolated tab for the Code Quality Reviewer using `<REVIEWER_LAUNCH>`, the `reviewer_launch` line recorded in `environment.md`, capturing its terminal ID, followed by prompt delivery over messaging:
@@ -407,6 +413,8 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
         ```
      3. Await worker completion and repeat review verification (capturing a fresh `$REVIEWER_TID`).
 
+Update the progress list ([references/progress-list.md](references/progress-list.md)).
+
 #### Step 1.6: Task Completion, PR Commenting & Tab Teardown
 1. Close the worker tab cleanly:
    ```bash
@@ -422,19 +430,27 @@ If the worker sends `Status: BLOCKED - <reason>`, investigate the blocker, resol
    - If Task 1 was just completed and no PR exists yet, create the draft PR, following `pr_conventions` in the Project Profile for the title and body (the body links the plan's Issue, e.g. `Closes #<N>.`, when the plan names one):
      ```bash
      git push -u origin <branch>
-     gh pr create --draft --title "<title>" --body "<body>"
+     gh pr create --draft --title '<title>' --body-file - <<'EOF'
+<body>
+EOF
      ```
    - Push task commits to origin:
      ```bash
      git push origin <branch>
      ```
-   - Post task review verdict to PR comments:
+   - Post task review verdict to PR comments, and record the comment URL in the ledger in the same step (post once; the body goes in through a quoted heredoc, never in double quotes):
      ```bash
-     gh pr comment <PR_NUMBER> --body "### Task <N> Review Complete: <Title>
+     LEDGER=".superpowers/sdd/<plan-name>/progress.md"
+     URL=$(gh pr comment <PR_NUMBER> --body-file - <<'EOF'
+### Task <N> Review Complete: <Title>
 - **Spec Compliance**: PASS
 - **Code Quality**: PASS
-- Commits: \`<base7>..<head7>\`"
+- Commits: `<base7>..<head7>`
+EOF
+     ) && [ -n "$URL" ] && echo "Task <N>: review comment $URL" >> "$LEDGER"
      ```
+
+Update the progress list ([references/progress-list.md](references/progress-list.md)).
 
 ---
 
@@ -454,6 +470,8 @@ After all tasks in the plan have been marked complete in `progress.md`:
    - Changed files and diff statistics (`git diff --stat $MERGE_BASE..HEAD`).
    - Links to the plan, design spec, the Project Profile, and the `qa_artifacts` it lists.
    - Summary of any parked items or rulings recorded in `progress.md`.
+
+Update the progress list ([references/progress-list.md](references/progress-list.md)).
 
 #### Step 2.2: Conditional Security Review
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Security findings".
@@ -480,6 +498,8 @@ Branch diff audited against the threats declared in the design spec and the proj
      ```
 - **If Not Required**: Skip to Step 2.3.
 
+Update the progress list ([references/progress-list.md](references/progress-list.md)).
+
 #### Step 2.3: Dispatch Whole-Branch Reviewer
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Stall".
 Spawn an isolated reviewer tab using `<REVIEWER_LAUNCH>`, the `reviewer_launch` line recorded in `environment.md`, capturing its terminal ID:
@@ -494,6 +514,8 @@ FINAL_REVIEWER_TID=$(noriba-cli terminal open --background --role "reviewer-fina
 noriba-cli msg send "$FINAL_REVIEWER_TID" "<whole-branch-reviewer-bootstrap>"
 ```
 The bootstrap prompt directs the reviewer to execute the [Whole-Branch Reviewer Prompt Contract](prompts/whole-branch-reviewer-prompt.md).
+
+Update the progress list ([references/progress-list.md](references/progress-list.md)).
 
 #### Step 2.4: Adjudicate Findings & Final Clean Gate
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Whole-branch residue".
@@ -519,6 +541,8 @@ Branch diff $MERGE_BASE..HEAD satisfies architectural cohesion, the project's ru
      3. Dispatch at most ONE consolidated fix wave to an implementer tab.
      4. Verify fixes with a scoped re-review tab.
      5. Adjudicate any residual non-load-bearing findings by recording rulings in `progress.md`.
+
+Update the progress list ([references/progress-list.md](references/progress-list.md)).
 
 ---
 
@@ -552,6 +576,9 @@ Collect all lines containing `Ruling:` from `.superpowers/sdd/<plan-name>/progre
 
 #### Step 3.3: Adaptive Completion Gate
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Finish".
+
+Update the progress list ([references/progress-list.md](references/progress-list.md)).
+
 Check whether the `superpowers:finishing-a-development-branch` skill is registered in the agent's available skills catalog:
 
 - **Case A: Superpowers Available**:
@@ -559,6 +586,7 @@ Check whether the `superpowers:finishing-a-development-branch` skill is register
   ```text
   Use superpowers:finishing-a-development-branch.
   ```
+  Update the progress list ([references/progress-list.md](references/progress-list.md)).
 
 - **Case B: Superpowers Absent (Native Finish Protocol)**:
   Execute the native completion protocol directly:
@@ -579,6 +607,7 @@ Check whether the `superpowers:finishing-a-development-branch` skill is register
      - **If Option 2 (Pull Request)**: Push topic branch (`git push origin <branch>`), create PR via `gh pr create`, output the PR link, and **STOP IMMEDIATELY**.
      - **If Option 3 (Keep Branch)**: Retain branch and report.
   4. **Clean Workspace Scratch**:
+     Update the progress list ([references/progress-list.md](references/progress-list.md)).
      Remove `.superpowers/sdd/<plan-name>/`.
 
 > [!CAUTION]
@@ -598,6 +627,8 @@ The controller agent executes implementation tasks continuously without interrup
    - Pushing commits directly to protected branches (`main`, `master`, `release/*`) without a pull request.
    - Publishing releases, crates, or packages.
 4. **Unresolvable Plan Defects**: When requirements in the implementation plan fundamentally contradict the codebase and every possible forward path is pure guesswork.
+
+Update the progress list ([references/progress-list.md](references/progress-list.md)).
 
 Whenever one of these four conditions is reached, STOP immediately and ask the human partner for explicit guidance.
 
@@ -654,6 +685,7 @@ For large, multi-area initiatives, the Root Controller can delegate entire sub-p
 - [Model Catalog Reference](references/model-catalog.md)
 - [Messaging Protocol Specification](references/messaging-protocol.md)
 - [Unattended Mode](references/unattended-mode.md)
+- [Progress List](references/progress-list.md)
 - [Implementer Prompt Contract](prompts/implementer-prompt.md)
 - [Spec Reviewer Prompt Contract](prompts/spec-reviewer-prompt.md)
 - [Quality Reviewer Prompt Contract](prompts/quality-reviewer-prompt.md)

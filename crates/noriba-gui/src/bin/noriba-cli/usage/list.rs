@@ -7,17 +7,25 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         group: Group::List,
         name: "set",
         summary: "set this terminal's sidebar list from stdin",
-        synopsis: &["noriba-cli list set [--title <TEXT>] [-]"],
+        synopsis: &["noriba-cli list set [--title <TEXT>] [--display-only] [-]"],
         args: &[ArgSpec {
             name: "-",
             help: "wait for stdin to end, however long it takes\n(without it: give up when nothing arrives within 5 s)",
         }],
-        flags: &[FlagSpec {
-            name: "--title",
-            aliases: &[],
-            value: Some("<TEXT>"),
-            help: "the heading of the list (default: LIST)",
-        }],
+        flags: &[
+            FlagSpec {
+                name: "--title",
+                aliases: &[],
+                value: Some("<TEXT>"),
+                help: "the heading of the list (default: LIST)",
+            },
+            FlagSpec {
+                name: "--display-only",
+                aliases: &[],
+                value: None,
+                help: "show only: no insert button, no target found in a line\nwithout a tab, the scroll kept when replaced by another\ndisplay-only list (e.g. progress)",
+            },
+        ],
         notes: &[
             "One row per line on stdin: <label><TAB><target>. A line without",
             "a tab is its own label; its target is the whole line when that is",
@@ -34,6 +42,8 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             "gh issue list --json number,title,url --jq \\",
             "  '.[] | \"#\\(.number) \\(.title)\\t\\(.url)\"' \\",
             "  | noriba-cli list set --title Issues -",
+            "printf '✅ Task 1\\n🔄 Task 2\\n' \\",
+            "  | noriba-cli list set --display-only --title Progress",
         ],
         exit: EXIT,
     },

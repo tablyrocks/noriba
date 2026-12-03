@@ -51,7 +51,7 @@ tests = [
 
 [[item]]
 id = "SLIST-004"
-title = "list set rows without a tab find their target inside the line: the whole line when it is a URL or an existing file (a name with no extension included), else the first URL or existing file the terminal link rule finds (a PowerShell listing row finds its file and skips the date, a grep row keeps its line number, a URL inside prose is found), else no target (a header, a dashes line, a directory, a missing name); such a line is refused only for its label, and a too-long line is refused before any scan"
+title = "list set rows without a tab (except a display-only list, SLIST-018..) find their target inside the line: the whole line when it is a URL or an existing file (a name with no extension included), else the first URL or existing file the terminal link rule finds (a PowerShell listing row finds its file and skips the date, a grep row keeps its line number, a URL inside prose is found), else no target (a header, a dashes line, a directory, a missing name); such a line is refused only for its label, and a too-long line is refused before any scan"
 introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -118,7 +118,7 @@ tests = [
 
 [[item]]
 id = "SLIST-008"
-title = "noriba keeps one list per terminal: a set replaces the whole list, resets its scroll and takes a revision number that is never reused; the list belongs to the calling terminal only; a refused list (bad row, hidden character in a file path, a URL that cannot be opened) leaves the previous one untouched; a clear, an empty set and closing the terminal drop it; an unknown terminal is refused; a row without a target is accepted"
+title = "noriba keeps one list per terminal: a set replaces the whole list, resets its scroll (except when a display-only list replaces a display-only list, SLIST-018) and takes a revision number that is never reused; the list belongs to the calling terminal only; a refused list (bad row, hidden character in a file path, a URL that cannot be opened) leaves the previous one untouched; a clear, an empty set and closing the terminal drop it; an unknown terminal is refused; a row without a target is accepted"
 introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -137,7 +137,7 @@ tests = [
 
 [[item]]
 id = "SLIST-009"
-title = "The list pane geometry: the pane takes the lower part of the panel slot with a height that follows its rows up to half the panel; labels wrap to at most three lines by cells (wide characters count two) and a longer label keeps its head and tail around one ellipsis; the cell count fits the label area in the real font; rows of different heights stack without overlap; a capped pane scrolls and clamps; the hit test tells the insert button from the row and misses what is scrolled out; nothing is drawn for a zero size and drawing is clipped to the pane; a collapsed card or a list without rows gets no pane"
+title = "The list pane geometry: the pane takes the lower part of the panel slot with a height that follows its rows up to half the panel; labels wrap to at most three lines by cells (wide characters count two) and a longer label keeps its head and tail around one ellipsis; the cell count fits the label area in the real font; rows of different heights stack without overlap; a capped pane scrolls and clamps; the hit test tells the insert button from the row (a display-only list has no insert button, SLIST-020) and misses what is scrolled out; nothing is drawn for a zero size and drawing is clipped to the pane; a collapsed card or a list without rows gets no pane"
 introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -181,7 +181,7 @@ tests_windows = [
 
 [[item]]
 id = "SLIST-010"
-title = "The pane in the window: the active terminal's list becomes the pane (default heading LIST), no list / no active terminal / a collapsed sidebar builds none, the panel rows are placed in the shrunk panel and its scroll is clamped against it, the list scroll is clamped (by the wrapped row heights) and written back, a long label makes the pane taller, an exited terminal disables the insert buttons; the hit map holds a row target, a button target and the close target, none for a row scrolled out or a collapsed sidebar, and terminal rows still hit; the close button's hit area is clipped to a short pane"
+title = "The pane in the window: the active terminal's list becomes the pane (default heading LIST), no list / no active terminal / a collapsed sidebar builds none, the panel rows are placed in the shrunk panel and its scroll is clamped against it, the list scroll is clamped (by the wrapped row heights) and written back, a long label makes the pane taller, an exited terminal disables the insert buttons; the hit map holds a row target, a button target (none for a display-only list, SLIST-021) and the close target, none for a row scrolled out or a collapsed sidebar, and terminal rows still hit; the close button's hit area is clipped to a short pane"
 introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -264,7 +264,7 @@ tests_windows = [
 
 [[item]]
 id = "SLIST-012"
-title = "The row's button types the row's inserted text into its terminal as written and never sends Enter (wrapped when bracketed paste is on), sanitizes a row that slipped past the checks, does nothing for an exited terminal, and takes the keyboard back from the viewer and from the browser; the close button removes the list and a stale revision does not"
+title = "The row's button (a display-only list has none and inserts nothing, SLIST-022) types the row's inserted text into its terminal as written and never sends Enter (wrapped when bracketed paste is on), sanitizes a row that slipped past the checks, does nothing for an exited terminal, and takes the keyboard back from the viewer and from the browser; the close button removes the list and a stale revision does not"
 introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -295,7 +295,7 @@ tests_windows = [
 
 [[item]]
 id = "SLIST-013"
-title = "A row without a target is plain text: clicking its body opens nothing, its button types its text, it is marked not openable, its label is drawn in the dimmer token, its body draws no hover while it keeps its hit target, its geometry is the same as an openable row's, and its tooltip still shows the full label"
+title = "A row without a target is plain text: clicking its body opens nothing, its button types its text, it is marked not openable, its label is drawn in the dimmer token (except in a display-only list, SLIST-020), its body draws no hover while it keeps its hit target, its geometry is the same as an openable row's, and its tooltip still shows the full label"
 introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -312,7 +312,7 @@ tests = [
 
 [[item]]
 id = "SLIST-014"
-title = "Wheel and tooltips: a wheel over the list pane scrolls the list and not the panel, over the panel above it still scrolls the panel, a wheel up at the top is a no-op, the next frame clamps a list scrolled past its end, and repeated wheel down on long three-line labels reaches the placed maximum; a row's tooltip is its full label, the buttons name what they do, and a stale row id has no tooltip"
+title = "Wheel and tooltips: a wheel over the list pane scrolls the list and not the panel, over the panel above it still scrolls the panel, a wheel up at the top is a no-op, the next frame clamps a list scrolled past its end, and repeated wheel down on long three-line labels reaches the placed maximum; a row's tooltip is its full label, the buttons name what they do (a display-only list has no insert button), and a stale row id has no tooltip"
 introduced = "v0.11.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -369,3 +369,70 @@ introduced = "v0.11.0"
 os = ["macos"]
 kind = "auto"
 tests = ["noriba-viewer[lib]::list::tests::a_path_that_is_not_unicode_is_refused"]
+
+[[item]]
+id = "SLIST-018"
+title = "A list set can be display-only (#318): the ListSet request carries `display_only`, written only when true and read as false when absent; noriba stores the flag with the list; a display-only list keeps its scroll only when it replaces a display-only list (a normal list, a clear in between, or a switch either way resets it) and every replacement takes a new revision"
+introduced = "v0.12.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::protocol::tests::a_display_only_list_set_round_trips_and_false_is_not_written",
+  "noriba-gui[lib]::state::list::tests::display_only_to_display_only_keeps_the_scroll",
+  "noriba-gui[lib]::state::list::tests::any_other_replacement_resets_the_scroll",
+  "noriba-gui[lib]::app::tests::list_ipc::a_display_only_set_is_stored_with_its_flag",
+]
+
+[[item]]
+id = "SLIST-019"
+title = "noriba-cli list set --display-only (#318): the flag is accepted, shown in `list set --help`, and sent in the request; for a display-only list a line without a tab is plain text (no target search, the existence check is never called) while its label length is still checked first, and a line with a tab keeps its target"
+introduced = "v0.12.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::args::tests::list_set_takes_display_only",
+  "noriba-gui[bin:noriba-cli]::usage::tests::list_set_help_explains_the_row_format_and_the_stdin_wait",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::display_only_never_looks_for_a_target_in_a_line_without_a_tab",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::display_only_keeps_a_tab_rows_target",
+  "noriba-gui[bin:noriba-cli]::list_input::tests::display_only_still_checks_the_label_first",
+  "noriba-gui[test:noriba_cli_list]::display_only_sends_the_flag_and_plain_rows",
+]
+
+[[item]]
+id = "SLIST-020"
+title = "A display-only list pane (#318): no insert hit and a zero-width button rectangle, the label area is wider by the button so a label wraps by more cells (the static cell count is unchanged), the row height minimum is the same, and every row is drawn in on_surface even without a target"
+introduced = "v0.12.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::display_only_has_no_insert_hit_and_a_zero_width_button",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::display_only_wraps_wider",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::display_only_wraps_a_label_between_the_two_cell_counts_on_one_line",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::display_only_keeps_the_row_height_minimum",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::display_only_draws_unopenable_rows_in_on_surface",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::cells_for_width_is_unchanged",
+]
+
+[[item]]
+id = "SLIST-021"
+title = "A display-only list in the window (#318): the build gives the node the flag, a row stays openable only with a target, the hit map has no insert button hit, a row without a target draws no hover, build and draw wrap the list alike, and a normal list still has its insert hits"
+introduced = "v0.12.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_display_only_list_builds_a_display_only_node",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_display_only_list_has_no_insert_hits_and_no_hover_on_plain_rows",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::build_and_draw_wrap_a_display_only_list_alike",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_normal_list_still_has_insert_hits",
+]
+
+[[item]]
+id = "SLIST-022"
+title = "A display-only list inserts nothing (#318): insert_list_row writes nothing to the terminal even when it is called with a row, while a row with a tab target still opens on click"
+introduced = "v0.12.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::list_ops::a_display_only_list_inserts_nothing",
+  "noriba-gui[lib]::app::tests::list_ops::a_display_only_tab_row_still_opens",
+]

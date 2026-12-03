@@ -120,16 +120,67 @@ fn piped_rows_become_one_list_set_request() {
         terminal,
         title,
         rows,
+        display_only,
     }) = req
     else {
         panic!("{req:?}")
     };
+    assert!(!display_only);
     assert_eq!(terminal, "tid-1");
     assert_eq!(title.as_deref(), Some("Issues"));
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].label, "#1 First");
     assert!(
         matches!(&rows[1].open, Some(noriba_viewer::list::ListOpen::File { path, .. }) if path.is_absolute())
+    );
+}
+
+#[test]
+fn display_only_sends_the_flag_and_plain_rows() {
+    // README.md really exists in the CLI's cwd, so only the flag reaching
+    // `parse_rows` can keep the second row from finding it.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("README.md"), "# r\n").unwrap();
+    let input = "\u{2705} Task 1\n\u{1F504} Task 2 \u{2014} README.md\n";
+
+    let (code, stderr, req) = run_bytes_in(
+        Some(dir.path()),
+        &["list", "set", "--display-only"],
+        input.as_bytes(),
+        IpcResponse::ok_with_data("2"),
+    );
+    assert_eq!(code, 0, "{stderr}");
+    let Some(IpcRequest::ListSet {
+        rows, display_only, ..
+    }) = req
+    else {
+        panic!("{req:?}")
+    };
+    assert!(display_only);
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.open.is_none()), "{rows:?}");
+    assert_eq!(rows[0].insert, rows[0].label);
+
+    // Control: without the flag the same input finds README.md.
+    let (code, stderr, req) = run_bytes_in(
+        Some(dir.path()),
+        &["list", "set"],
+        input.as_bytes(),
+        IpcResponse::ok_with_data("2"),
+    );
+    assert_eq!(code, 0, "{stderr}");
+    let Some(IpcRequest::ListSet {
+        rows, display_only, ..
+    }) = req
+    else {
+        panic!("{req:?}")
+    };
+    assert!(!display_only);
+    assert!(
+        matches!(&rows[1].open, Some(noriba_viewer::list::ListOpen::File { path, .. })
+            if path.ends_with("README.md")),
+        "{:?}",
+        rows[1].open
     );
 }
 
