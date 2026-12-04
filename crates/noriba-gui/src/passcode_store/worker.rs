@@ -7,6 +7,8 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use noriba_pty::WakeFn;
@@ -104,6 +106,8 @@ pub struct StoreWorker {
     out_tx: Sender<StoreOutcome>,
     rx: Receiver<StoreOutcome>,
     wake: WakeFn,
+    /// Jobs sent whose last outcome has not been sent yet.
+    pending: Arc<AtomicUsize>,
 }
 
 impl StoreWorker {
@@ -111,11 +115,13 @@ impl StoreWorker {
     pub fn spawn(store: Box<dyn PasscodeStore>, wake: WakeFn) -> Self {
         let (job_tx, job_rx) = channel::<StoreJob>();
         let (out_tx, rx) = channel::<StoreOutcome>();
+        let pending = Arc::new(AtomicUsize::new(0));
         let spawned = std::thread::Builder::new()
             .name("noriba-passcode-store".into())
             .spawn({
                 let out_tx = out_tx.clone();
                 let wake = wake.clone();
+                let pending = pending.clone();
                 move || {
                     let mut store = store;
                     while let Ok(job) = job_rx.recv() {
@@ -123,6 +129,7 @@ impl StoreWorker {
                             let _ = out_tx.send(o);
                             wake();
                         });
+                        pending.fetch_sub(1, Ordering::SeqCst);
                     }
                 }
             });
@@ -138,6 +145,7 @@ impl StoreWorker {
             out_tx,
             rx,
             wake,
+            pending,
         }
     }
 
@@ -151,9 +159,17 @@ impl StoreWorker {
             }
             return;
         };
+        self.pending.fetch_add(1, Ordering::SeqCst);
         if let Err(e) = jobs.send(job) {
+            self.pending.fetch_sub(1, Ordering::SeqCst);
             tracing::warn!("the passcode store thread is gone, dropped {:?}", e.0);
         }
+    }
+
+    /// True when every job that was sent has finished (all its outcomes
+    /// sent). Always true for a worker without a thread.
+    pub fn is_idle(&self) -> bool {
+        self.pending.load(Ordering::SeqCst) == 0
     }
 
     /// One finished outcome, if any (non-blocking).
@@ -426,6 +442,23 @@ mod tests {
     }
 
     #[test]
+    fn is_idle_is_true_only_when_every_sent_job_has_finished() {
+        let store = FakeStore::new();
+        let (wake, _) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(store), wake);
+        assert!(w.is_idle(), "nothing sent yet");
+        w.send(StoreJob::Remove { id: id(1), seq: 1 });
+        w.send(StoreJob::Remove { id: id(2), seq: 2 });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !w.is_idle() {
+            assert!(Instant::now() < deadline, "worker never went idle");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(matches!(recv(&w), StoreOutcome::Removed { seq: 1, .. }));
+        assert!(matches!(recv(&w), StoreOutcome::Removed { seq: 2, .. }));
+    }
+
+    #[test]
     fn dropping_the_worker_does_not_block() {
         let (wake, _) = counting_wake();
         let w = StoreWorker::spawn(Box::new(FakeStore::new()), wake);
@@ -442,7 +475,9 @@ mod tests {
             out_tx,
             rx,
             wake,
+            pending: Arc::new(AtomicUsize::new(0)),
         };
+        assert!(w.is_idle());
         w.send(StoreJob::Set {
             id: id(1),
             seq: 3,
@@ -457,5 +492,6 @@ mod tests {
             })
         );
         assert_eq!(wakes.load(Ordering::SeqCst), 1);
+        assert!(w.is_idle(), "no thread: always idle");
     }
 }

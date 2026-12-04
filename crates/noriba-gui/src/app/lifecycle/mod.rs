@@ -113,6 +113,9 @@ pub(crate) struct AppParts {
     /// branch uses `webview_data_dir` instead). `false` for tests that do
     /// not ask for it.
     pub viewer_webview: bool,
+    /// #332: the OS credential store the passcodes live in (a `FakeStore`
+    /// in tests).
+    pub passcode_store: Box<dyn crate::passcode_store::PasscodeStore>,
 }
 
 impl App {
@@ -140,6 +143,7 @@ impl App {
             viewer_ipc,
             webview_data_dir,
             viewer_webview,
+            passcode_store,
         } = parts;
 
         let cols = config.grid.cols.max(1);
@@ -260,6 +264,14 @@ impl App {
             Persistence::Disabled => (None, None),
         };
 
+        // #332: every credential store call runs on this thread.
+        let passcode_worker = crate::passcode_store::StoreWorker::spawn(
+            passcode_store,
+            wake_fn
+                .clone()
+                .unwrap_or_else(|| std::sync::Arc::new(|| {})),
+        );
+
         let mut app = Self {
             sessions,
             state,
@@ -275,6 +287,7 @@ impl App {
             messaging: std::collections::HashMap::new(),
             messaging_mdns: true,
             messaging_test_failure: None,
+            passcode_store: passcode_worker,
             messaging_starting: std::collections::HashMap::new(),
             messaging_failed: std::collections::HashMap::new(),
             messaging_sync_start: false,
@@ -421,6 +434,9 @@ impl App {
         #[cfg(not(target_os = "windows"))]
         let _ = webview_data_dir;
 
+        // #332: read, migrate and clean up the stored passcodes (async).
+        app.start_passcode_store();
+
         Ok(app)
     }
 
@@ -524,6 +540,7 @@ impl App {
             viewer_ipc,
             webview_data_dir: crate::viewer::webview_data_dir(),
             viewer_webview: false,
+            passcode_store: Box::new(crate::passcode_store::WindowsCredentialStore),
         })?;
 
         // v0.4.7: baseline power probe + initial blink park decision.
@@ -585,6 +602,7 @@ impl App {
             viewer_ipc,
             webview_data_dir: None,
             viewer_webview: true,
+            passcode_store: Box::new(crate::passcode_store::MacKeychainStore::default()),
         })?;
         app.set_power_source(crate::platform::macos::os_state::power_source());
         app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());

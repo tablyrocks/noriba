@@ -5,7 +5,9 @@
 pub mod planner;
 pub mod text;
 
-pub use planner::{BROWSER_DATA_TID, CRASH_REPORT_TID, FrameInput, OsNotifyPlanner};
+pub use planner::{
+    BROWSER_DATA_TID, CRASH_REPORT_TID, FrameInput, OsNotifyPlanner, PASSCODE_STORE_TID,
+};
 
 use crate::state::ids::TerminalId;
 

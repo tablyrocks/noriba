@@ -98,6 +98,7 @@ impl App {
             viewer_ipc: None,
             webview_data_dir: None,
             viewer_webview: boot.viewer_webview,
+            passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
         })?;
         app.messaging_mdns = false;
         app.messaging_sync_start = true;
@@ -233,6 +234,7 @@ impl App {
             viewer_ipc: None,
             webview_data_dir: None,
             viewer_webview: false,
+            passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
         })
         .map(Self::test_without_mdns)
     }
@@ -272,6 +274,7 @@ impl App {
             viewer_ipc: None,
             webview_data_dir: None,
             viewer_webview: false,
+            passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
         })
         .map(Self::test_without_mdns)
     }
@@ -303,6 +306,7 @@ impl App {
             viewer_ipc: None,
             webview_data_dir: None,
             viewer_webview: false,
+            passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
         })
         .map(Self::test_without_mdns)
     }

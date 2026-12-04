@@ -122,6 +122,8 @@ pub struct App {
     /// with this reason, as a daemon or listener that cannot start would.
     /// Inert unless a test sets it.
     messaging_test_failure: Option<String>,
+    /// #332: the thread that runs every OS credential store call.
+    passcode_store: crate::passcode_store::StoreWorker,
     /// #74: hosts being built off the UI thread, taken in Phase A.
     messaging_starting:
         std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::HostBuilder>,
@@ -423,6 +425,7 @@ mod links;
 mod list_ipc;
 mod list_ops;
 mod messaging;
+mod passcodes;
 mod terminal_ipc;
 mod terminal_ops;
 mod viewer;
