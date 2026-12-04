@@ -3,7 +3,8 @@
 //! `PasscodeStore` is the seam between the app and an OS credential store
 //! (Windows Credential Manager, macOS keychain). This module holds the pure
 //! parts that compile on every OS: the trait, `StoreError`, the macOS table
-//! codec (`table`) and `FakeStore` (`fake`).
+//! codec (`table`), the macOS single-item state (`mac_table_state`) and
+//! `FakeStore` (`fake`).
 //!
 //! `fake::FakeStore` is deliberately `pub` and not behind `#[cfg(test)]`:
 //! `App::new_test_app` and integration tests in this crate build on it, and
@@ -16,11 +17,16 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 pub mod fake;
+pub mod mac_table_state;
+#[cfg(target_os = "macos")]
+mod macos;
 pub mod table;
 #[cfg(windows)]
 mod windows;
 
 pub use fake::{FakeCall, FakeStore};
+#[cfg(target_os = "macos")]
+pub use macos::MacKeychainStore;
 #[cfg(windows)]
 pub use windows::WindowsCredentialStore;
 
