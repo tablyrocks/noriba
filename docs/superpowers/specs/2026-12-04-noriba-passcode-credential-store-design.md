@@ -37,7 +37,7 @@
 
 | | **案 1: OS の API を直接呼ぶ (採用)** | 案 2: `keyring` クレート | 案 3: 金庫には鍵だけ、パスコードは暗号化ファイル |
 |---|---|---|---|
-| 中身 | Windows: `windows` =0.62.2 の `CredWriteW` / `CredReadW` / `CredDeleteW` / `CredEnumerateW`。macOS: `objc2-security` 0.3.2 の `SecItemAdd` / `SecItemCopyMatching` / `SecItemUpdate` / `SecItemDelete` | 両 OS を 1 つの API で扱う | 金庫には 32 バイトの鍵 1 つ。パスコードの表はその鍵で暗号化してファイルに置く |
+| 中身 | Windows: `windows` =0.62.2 の `CredWriteW` / `CredReadW` / `CredDeleteW`。macOS: `objc2-security` 0.3.2 の `SecItemAdd` / `SecItemCopyMatching` / `SecItemUpdate` / `SecItemDelete` | 両 OS を 1 つの API で扱う | 金庫には 32 バイトの鍵 1 つ。パスコードの表はその鍵で暗号化してファイルに置く |
 | macOS のダイアログ | 全プロジェクトを 1 項目にまとめ、起動 1 回につき 1 回 | 1 エントリ = 1 項目なので、まとめるなら自前の工夫が要る | 1 回 |
 | 依存 | 増えない (`objc2-security` は Cargo.lock に既にある) | 増える。`windows` / `security-framework` の版がずれる心配 | 増えない |
 | エラーの区別 | -128 (拒否) / -25300 (未登録) などを自分で区別できる | クレートのエラー型に丸められる | 案 1 と同じ |
@@ -184,7 +184,7 @@ pub enum StoreError {
 4. 移行対象があれば `Migrate { entries }` を送ります (§5.7)。
    - macOS で `Loading` もあるときは、`Load` が成功してから送ります。表を覚えていないと書けないからです (§5.4)。
    - `Load` が拒否されたら、移行は今回は見送ります。toml の平文はそのまま残り、次の起動でやり直します。
-5. Windows では起動時に `CredEnumerateW("noriba/passcode/*")` を呼び、どのプロジェクトの UUID でもないエントリ (プロジェクトの削除時に消せなかったもの) を消します。macOS では表を書くときに、存在しない UUID を取り除きます。
+5. 起動時に金庫の中を片付けること (どのプロジェクトのものでもないエントリを消すこと) は**しません** (2026-12-05 決定)。`workspace.toml` が読めずに真っさらな状態で起動したときや、古いバックアップを戻したときに、ほかのプロジェクトのパスコードを全部消してしまうからです。金庫から消すのは、パスコードを空にしたときとプロジェクトを削除したとき (§5.8) だけです。そこで消せなかったエントリは、金庫に残ります (害はなく、資格情報マネージャーやキーチェーンアクセスから手で消せます)。
 
 ### 5.7 移行 (toml の平文 → 金庫)
 
