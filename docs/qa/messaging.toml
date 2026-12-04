@@ -1292,3 +1292,260 @@ kind = "auto"
 tests = [
   "noriba-gui[test:messaging_host]::a_role_send_passes_a_stale_peer_and_reaches_a_live_one_found_later",
 ]
+
+[[item]]
+id = "MSG-073"
+title = "A project's passcode_in_store marker round-trips through workspace.toml without writing any passcode text, and a workspace without the marker reads it as false and does not write the key (#332)"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-config[lib]::workspace::tests::passcode_in_store_marker_round_trips_without_plain_text",
+  "noriba-config[lib]::workspace::tests::missing_passcode_in_store_defaults_to_false_and_is_not_written",
+]
+
+[[item]]
+id = "MSG-074"
+title = "A project's passcode is written to workspace.toml as plain text only when its home is the file, as the passcode_in_store marker alone when it is stored, pending, session-only, loading or unreadable, and not at all when there is none; on load plain text wins over the marker, a bare marker restores as loading, an empty text counts as absent, and a project in the store saves no passcode text (#332)"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::persist_passcode::tests::set_in_file_persists_plain_text",
+  "noriba-gui[lib]::state::persist_passcode::tests::set_in_store_persists_the_marker_only",
+  "noriba-gui[lib]::state::persist_passcode::tests::pending_and_session_only_never_persist_plain_text",
+  "noriba-gui[lib]::state::persist_passcode::tests::loading_persists_the_marker_only",
+  "noriba-gui[lib]::state::persist_passcode::tests::unreadable_persists_the_marker_only",
+  "noriba-gui[lib]::state::persist_passcode::tests::none_persists_nothing",
+  "noriba-gui[lib]::state::persist_passcode::tests::plain_text_restores_as_set_in_file",
+  "noriba-gui[lib]::state::persist_passcode::tests::plain_text_wins_over_the_marker",
+  "noriba-gui[lib]::state::persist_passcode::tests::a_bare_marker_restores_as_loading",
+  "noriba-gui[lib]::state::persist_passcode::tests::nothing_restores_as_none",
+  "noriba-gui[lib]::state::persist_passcode::tests::empty_plain_text_is_absent",
+  "noriba-gui[lib]::state::persist_passcode::tests::a_project_in_the_store_saves_no_passcode_text",
+]
+
+[[item]]
+id = "MSG-075"
+title = "ProjectPasscode never prints its value in Debug output, and only a set, non-blank passcode reads as a usable one (#332)"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::project::tests::debug_does_not_print_the_value",
+  "noriba-gui[lib]::state::project::tests::as_set_is_none_for_every_state_but_set",
+  "noriba-gui[lib]::state::project::tests::as_set_ignores_a_blank_value",
+]
+
+[[item]]
+id = "MSG-076"
+title = "The credential table codec (a version 1 JSON map of project UUID to passcode) round-trips a table, an empty table and a non-ASCII passcode, writes version 1, and reads an unknown version, text that is not JSON and every malformed version 1 shape as UnknownFormat instead of an empty table (#332)"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::passcode_store::table::tests::encode_then_decode_round_trips",
+  "noriba-gui[lib]::passcode_store::table::tests::decode_rejects_unknown_version",
+  "noriba-gui[lib]::passcode_store::table::tests::decode_rejects_garbage",
+  "noriba-gui[lib]::passcode_store::table::tests::decode_rejects_version_1_with_a_bad_shape",
+  "noriba-gui[lib]::passcode_store::table::tests::encoded_table_has_version_1",
+  "noriba-gui[lib]::passcode_store::table::tests::empty_table_round_trips",
+]
+
+[[item]]
+id = "MSG-077"
+title = "The macOS keychain single-item rule as pure state: a table that was never read or whose last read failed refuses every set and remove, a set adds or replaces one id, a remove drops only that id, a load returns only the requested ids, and OSStatus -128 maps to Denied and any other status to the OS code (#332)"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::passcode_store::mac_table_state::tests::status_minus_128_is_denied",
+  "noriba-gui[lib]::passcode_store::mac_table_state::tests::status_other_is_os",
+  "noriba-gui[lib]::passcode_store::mac_table_state::tests::unknown_table_refuses_writes",
+  "noriba-gui[lib]::passcode_store::mac_table_state::tests::after_forget_writes_are_refused_again",
+  "noriba-gui[lib]::passcode_store::mac_table_state::tests::with_set_adds_and_replaces",
+  "noriba-gui[lib]::passcode_store::mac_table_state::tests::with_removed_drops_only_that_id",
+  "noriba-gui[lib]::passcode_store::mac_table_state::tests::filtered_returns_requested_ids_only",
+]
+
+[[item]]
+id = "MSG-078"
+title = "FakeStore, the test double of the credential store, loads only the requested ids, removing a missing id succeeds, a failed write changes nothing and is reported once, the single-item mode reloads before writing after a failed load and writes nothing when the reload fails, and its Debug output prints no passcode; StoreError names each error in its code text (#332)"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::passcode_store::fake::tests::fake_set_then_load",
+  "noriba-gui[lib]::passcode_store::fake::tests::load_returns_only_requested_ids",
+  "noriba-gui[lib]::passcode_store::fake::tests::fake_remove_missing_is_ok",
+  "noriba-gui[lib]::passcode_store::fake::tests::failed_write_changes_nothing",
+  "noriba-gui[lib]::passcode_store::fake::tests::single_item_mode_reloads_before_writing_after_a_failed_load",
+  "noriba-gui[lib]::passcode_store::fake::tests::single_item_mode_does_not_write_when_the_reload_fails",
+  "noriba-gui[lib]::passcode_store::fake::tests::debug_never_prints_passcodes",
+  "noriba-gui[lib]::passcode_store::tests::code_text_names_each_error",
+]
+
+[[item]]
+id = "MSG-079"
+title = "The credential store worker runs its jobs on its own thread in send order and wakes the app for each outcome: Boot loads and then migrates in order, a failed load skips the migration, a Boot never deletes an entry, a Boot with nothing to load or migrate makes no such call or outcome, a failed set reports its error, a worker without a thread answers with failures, it is idle only when every sent job has finished, dropping it does not block, and no job or outcome prints a passcode in Debug (#332)"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::passcode_store::worker::tests::boot_loads_then_migrates_in_order",
+  "noriba-gui[lib]::passcode_store::worker::tests::boot_with_failed_load_skips_migration",
+  "noriba-gui[lib]::passcode_store::worker::tests::boot_never_deletes_anything",
+  "noriba-gui[lib]::passcode_store::worker::tests::boot_without_load_ids_does_not_call_load",
+  "noriba-gui[lib]::passcode_store::worker::tests::boot_with_nothing_to_migrate_sends_no_migrated",
+  "noriba-gui[lib]::passcode_store::worker::tests::jobs_run_in_send_order",
+  "noriba-gui[lib]::passcode_store::worker::tests::failed_set_reports_the_error",
+  "noriba-gui[lib]::passcode_store::worker::tests::debug_never_prints_passcodes",
+  "noriba-gui[lib]::passcode_store::worker::tests::is_idle_is_true_only_when_every_sent_job_has_finished",
+  "noriba-gui[lib]::passcode_store::worker::tests::dropping_the_worker_does_not_block",
+  "noriba-gui[lib]::passcode_store::worker::tests::a_worker_without_a_thread_answers_with_failures",
+]
+
+[[item]]
+id = "MSG-080"
+title = "Boot with the credential store (fake store): a plain-text passcode is moved to the store and workspace.toml keeps only the marker, a failed move keeps the plain text and messaging, a project changed during the move is left alone, a marker loads the passcode and then the messaging host starts, a missing entry or a denied load marks the project unreadable and writes no plain text and no store entry, no marker means no load call, and a workspace with no passcode never touches the store (#332)"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::passcode_store::plain_text_passcode_is_migrated_and_leaves_the_toml",
+  "noriba-gui[lib]::app::tests::passcode_store::failed_migration_keeps_plain_text_and_messaging",
+  "noriba-gui[lib]::app::tests::passcode_store::marker_loads_then_messaging_starts",
+  "noriba-gui[lib]::app::tests::passcode_store::missing_entry_is_unreadable_missing",
+  "noriba-gui[lib]::app::tests::passcode_store::denied_load_marks_unreadable_and_never_writes_plain_text",
+  "noriba-gui[lib]::app::tests::passcode_store::no_marker_means_no_load_call",
+  "noriba-gui[lib]::app::tests::passcode_store::fresh_workspace_never_touches_the_store",
+  "noriba-gui[lib]::app::tests::passcode_store::a_project_changed_during_migration_is_left_alone",
+]
+
+[[item]]
+id = "MSG-081"
+title = "msg status, msg join and terminal open --role answer a passcode still being read from the OS store with the loading text and a denied or failed read with the unreadable text, while a project with no passcode still says no passcode configured for this project and starts no host for the first two; noriba-cli exits non-zero on either store text without sending the request again (#332)"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::messaging_hosts::a_loading_passcode_is_reported_as_waiting_for_the_store",
+  "noriba-gui[lib]::app::tests::messaging_hosts::an_unreadable_passcode_is_reported_as_such_not_as_missing",
+  "noriba-gui[lib]::app::tests::messaging_hosts::a_missing_passcode_still_says_no_passcode",
+  "noriba-gui[lib]::app::tests::messaging_hosts::terminal_open_with_a_role_reports_the_store_state",
+  "noriba-gui[test:noriba_cli]::a_passcode_loading_or_unreadable_is_not_retried",
+]
+
+[[item]]
+id = "MSG-082"
+title = "The project dialog and the credential store (fake store): setting a passcode writes the store and saves only the marker, a failed save keeps the passcode for the session and never writes plain text, clearing the field or deleting the project removes the entry only when a passcode existed, renaming alone sends no store job, an empty field keeps an unreadable passcode, a stale or gone-project save answer is ignored, and the rename dialog shows the loading, unreadable and optional placeholders (#332)"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::passcode_dialog::setting_a_passcode_writes_the_store_and_marks_it_in_store",
+  "noriba-gui[lib]::app::tests::passcode_dialog::a_failed_save_is_session_only_and_never_plain_text",
+  "noriba-gui[lib]::app::tests::passcode_dialog::clearing_a_passcode_removes_the_entry",
+  "noriba-gui[lib]::app::tests::passcode_dialog::clearing_or_deleting_a_project_without_a_passcode_sends_nothing",
+  "noriba-gui[lib]::app::tests::passcode_dialog::deleting_a_project_removes_its_entry",
+  "noriba-gui[lib]::app::tests::passcode_dialog::renaming_only_sends_no_store_job",
+  "noriba-gui[lib]::app::tests::passcode_dialog::empty_field_keeps_an_unreadable_passcode",
+  "noriba-gui[lib]::app::tests::passcode_dialog::a_stale_save_outcome_is_ignored",
+  "noriba-gui[lib]::app::tests::passcode_dialog::an_outcome_for_a_gone_project_is_ignored",
+  "noriba-gui[lib]::app::tests::passcode_dialog::unreadable_dialog_shows_the_placeholder",
+  "noriba-gui[lib]::app::tests::passcode_dialog::loading_dialog_shows_the_placeholder",
+]
+
+[[item]]
+id = "MSG-083"
+title = "The Windows Credential Manager target name of a project passcode is noriba/passcode/ plus the lowercase project UUID, and a passcode over 2,560 bytes is refused before any Credential Manager call (#332)"
+introduced = "v0.13.0"
+os = ["windows"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[lib]::passcode_store::windows::tests::target_name_is_prefix_plus_lowercase_uuid",
+  "noriba-gui[lib]::passcode_store::windows::tests::oversized_passcode_is_refused_before_the_api",
+]
+
+[[item]]
+id = "MSG-084"
+title = "Windows Credential Manager (#332): a saved project passcode is a generic Windows Credential named noriba/passcode/<project UUID>, workspace.toml holds only passcode_in_store = true, and clearing the passcode or deleting the project removes the entry"
+introduced = "v0.13.0"
+os = ["windows"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/passcode_store/**",
+  "crates/noriba-gui/src/app/passcodes.rs",
+  "crates/noriba-gui/src/state/persist_passcode.rs",
+]
+steps = """
+1. Use a throwaway test workspace (never your real projects) and a dummy passcode such as 'dummy-332'.
+2. Create a project 'QaPass' with that passcode. Open Credential Manager > Windows Credentials and find the generic entry noriba/passcode/<project UUID> (the UUID is the project id in workspace.toml).
+3. Open the test workspace.toml: the project has passcode_in_store = true and no passcode text.
+4. Open the rename dialog, clear the passcode field and confirm. The Credential Manager entry is gone and workspace.toml has no passcode_in_store key for the project.
+5. Set the passcode again, then delete the project. The entry is gone.
+"""
+expect = "The entry exists with the exact name while a passcode is set; workspace.toml never holds the passcode text; the entry disappears when the passcode is cleared and when the project is deleted."
+
+[[item]]
+id = "MSG-085"
+title = "macOS ad-hoc build (#332): a stored passcode asks the keychain once at start, Allow brings messaging up, Deny leaves the passcode unreadable (noriba-cli msg status says so, the rename dialog shows the placeholder) and typing the passcode again restores messaging"
+introduced = "v0.13.0"
+os = ["macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/passcode_store/**",
+  "crates/noriba-gui/src/app/passcodes.rs",
+]
+steps = """
+1. Use a throwaway test workspace and a dummy passcode such as 'dummy-332'. Start with cargo run, set the passcode on a project 'QaPass', then quit.
+2. Start again with cargo run: one keychain dialog appears. Choose Allow. In a terminal of that project run noriba-cli msg join --role qa, then noriba-cli msg status: messaging works.
+3. Quit and start again. At the keychain dialog choose Deny. Run noriba-cli msg status in that project: it says the passcode could not be read from the OS credential store.
+4. Open the rename dialog of the project: the passcode field shows the unreadable placeholder. Type the dummy passcode again and confirm.
+5. Run noriba-cli msg join --role qa again: messaging works.
+"""
+expect = "Exactly one keychain dialog per start; Allow gives working messaging; Deny gives the unreadable status text and placeholder with no plain text written to workspace.toml; typing the passcode again restores messaging."
+
+[[item]]
+id = "MSG-086"
+title = "macOS Apple Development signed bundle (#332): after Always Allow once, a rebuilt and re-signed bundle starts without a keychain dialog"
+introduced = "v0.13.0"
+os = ["macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/passcode_store/**",
+  "xtask/**",
+]
+steps = """
+1. Use a throwaway test workspace with a project 'QaPass' and a dummy passcode, saved by a build of the same signing identity.
+2. Build the bundle: cargo xtask bundle --sign "Apple Development: <your identity>" and launch it. At the keychain dialog choose Always Allow.
+3. Quit, rebuild and re-sign the bundle with the same command, and launch it again.
+"""
+expect = "The second launch shows no keychain dialog and messaging works for the project."
+
+[[item]]
+id = "MSG-087"
+title = "Migration of a plain-text passcode (#332): a workspace.toml written by an older noriba moves its passcode into the OS store at start, the file then holds only the marker, messaging keeps working, and on macOS the file is rewritten only after the keychain dialog is answered"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/passcode_store/**",
+  "crates/noriba-gui/src/app/passcodes.rs",
+  "crates/noriba-gui/src/state/persist_passcode.rs",
+]
+steps = """
+1. Use a throwaway test workspace.toml (never your real one). Give one project a plain-text line passcode = "dummy-332" and no passcode_in_store key, as an older noriba wrote it.
+2. Start noriba with that workspace. On macOS, check the file still holds the plain text while the keychain dialog is open, then answer Allow.
+3. Open the workspace.toml again: the project has passcode_in_store = true and no passcode line. Windows: the entry noriba/passcode/<project UUID> exists in Credential Manager.
+4. In a terminal of the project run noriba-cli msg join --role qa and noriba-cli msg status.
+"""
+expect = "The passcode text leaves the file and is in the OS store; messaging works without typing the passcode again; on macOS the file changes only after the dialog is answered."
