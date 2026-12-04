@@ -3,6 +3,8 @@
 use uuid::Uuid;
 
 use crate::app::App;
+use crate::app::passcodes::MIGRATION_FAILED_BODY;
+use crate::os_notify::OsNotifyCommand;
 use crate::passcode_store::{FakeCall, FakeStore, StoreError};
 use crate::state::ids::ProjectId;
 use crate::state::project::{PasscodeHome, ProjectPasscode};
@@ -181,4 +183,50 @@ fn a_project_changed_during_migration_is_left_alone() {
     set(&mut app, pid, changed.clone());
     app.test_drain_passcode_store();
     assert_eq!(passcode_of(&app, pid), changed);
+}
+
+#[test]
+fn a_failed_migration_notifies_once_without_a_passcode_or_id() {
+    let (mut app, pid, id) = app_with_project(plain(SECRET));
+    app.window().test_os_notify_commands();
+    let fake = FakeStore::new();
+    fake.fail_next_write(StoreError::Os(5));
+    app.test_use_passcode_store(fake);
+    app.test_drain_passcode_store();
+    let cmds = app.window().test_os_notify_commands();
+    let posts: Vec<_> = cmds
+        .iter()
+        .filter(|c| matches!(c, OsNotifyCommand::Post { .. }))
+        .collect();
+    assert_eq!(posts.len(), 1, "{cmds:?}");
+    assert!(matches!(
+        posts[0],
+        OsNotifyCommand::Post { body, .. } if body == MIGRATION_FAILED_BODY
+    ));
+    let dump = format!("{cmds:?}");
+    assert!(!dump.contains(SECRET), "{dump}");
+    assert!(!dump.contains(&id.to_string()), "{dump}");
+    assert_eq!(passcode_of(&app, pid), plain(SECRET));
+    assert!(saved_text(&app).contains(&format!("passcode = \"{SECRET}\"")));
+}
+
+#[test]
+fn a_loaded_passcode_starts_the_host_in_the_same_pass() {
+    let (mut app, pid, id) = app_with_project(ProjectPasscode::Loading);
+    app.test_use_passcode_store(FakeStore::new().with_entry(id, "pw"));
+    // Let the worker answer, but apply nothing yet: the one render below must
+    // apply the answer (`sync_passcode_store`) before it reconciles the hosts
+    // (`sync_messaging_hosts`).
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !app.passcode_store.is_idle() {
+        assert!(std::time::Instant::now() < deadline, "worker never idle");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(!app.messaging_hosts().contains_key(&pid));
+    app.render().expect("render");
+    assert_eq!(passcode_of(&app, pid), ProjectPasscode::set_in_store("pw"));
+    assert!(
+        app.messaging_starting.contains_key(&pid) || app.messaging_hosts().contains_key(&pid),
+        "the host did not start in the pass that applied the passcode"
+    );
 }

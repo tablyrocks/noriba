@@ -17,13 +17,14 @@ use crate::state::ids::ProjectId;
 use crate::state::project::{PasscodeHome, ProjectPasscode};
 
 /// The notification text when the plain-text passcodes could not be moved.
-const MIGRATION_FAILED_BODY: &str = "Couldn't move project passcodes to the OS credential store. They stay in workspace.toml; noriba tries again at the next start.";
+pub(super) const MIGRATION_FAILED_BODY: &str = "Couldn't move project passcodes to the OS credential store. They stay in workspace.toml; noriba tries again at the next start.";
 
 /// The notification text when a typed passcode could not be written.
-const SAVE_FAILED_BODY: &str = "Couldn't save the passcode of a project to the OS credential store; it is used until noriba quits. Enter it again in the project settings.";
+pub(super) const SAVE_FAILED_BODY: &str = "Couldn't save the passcode of a project to the OS credential store; it is used until noriba quits. Enter it again in the project settings.";
 
 /// The notification text when a store entry could not be removed.
-const REMOVE_FAILED_BODY: &str = "Couldn't remove a project passcode from the OS credential store.";
+pub(super) const REMOVE_FAILED_BODY: &str =
+    "Couldn't remove a project passcode from the OS credential store.";
 
 impl App {
     /// Send the one boot job: read the passcodes of projects that only have

@@ -4,6 +4,8 @@
 use uuid::Uuid;
 
 use crate::app::App;
+use crate::app::passcodes::{REMOVE_FAILED_BODY, SAVE_FAILED_BODY};
+use crate::os_notify::OsNotifyCommand;
 use crate::passcode_store::{FakeCall, FakeStore, StoreError, StoreOutcome};
 use crate::state::ids::ProjectId;
 use crate::state::modal::{Modal, ModalForm};
@@ -158,6 +160,67 @@ fn clearing_a_passcode_removes_the_entry() {
     assert_eq!(passcode_of(&app, pid), ProjectPasscode::None);
 }
 
+/// Every notification the fake window recorded since the last call, as the
+/// `Post` bodies only.
+fn posted_bodies(app: &App) -> Vec<String> {
+    app.window()
+        .test_os_notify_commands()
+        .into_iter()
+        .filter_map(|c| match c {
+            OsNotifyCommand::Post { body, .. } => Some(body),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn clearing_with_a_failed_remove_keeps_none_and_notifies() {
+    let (mut app, fake) = app_with_fake();
+    let pid = create(&mut app, "Lan", SECRET);
+    app.test_drain_passcode_store();
+    assert!(fake.entries().contains_key(&pid.into_uuid()));
+    posted_bodies(&app);
+    fake.fail_next_write(StoreError::Os(5));
+    rename(&mut app, pid, "Lan", Some(""));
+    app.test_drain_passcode_store();
+    assert_eq!(passcode_of(&app, pid), ProjectPasscode::None);
+    let text = saved_text(&app);
+    assert!(!text.contains(SECRET), "{text}");
+    assert!(!text.contains("passcode_in_store"), "{text}");
+    assert!(!text.contains("passcode ="), "{text}");
+    let bodies = posted_bodies(&app);
+    assert_eq!(bodies, vec![REMOVE_FAILED_BODY.to_string()], "{bodies:?}");
+    assert_eq!(
+        REMOVE_FAILED_BODY,
+        "Couldn't remove a project passcode from the OS credential store."
+    );
+    for b in &bodies {
+        assert!(!b.contains(SECRET) && !b.contains(&pid.into_uuid().to_string()));
+    }
+}
+
+#[test]
+fn a_failed_save_notification_carries_no_passcode_or_id() {
+    let (mut app, fake) = app_with_fake();
+    posted_bodies(&app);
+    fake.fail_next_write(StoreError::Os(5));
+    let pid = create(&mut app, "Lan", SECRET);
+    app.test_drain_passcode_store();
+    let cmds = app.window().test_os_notify_commands();
+    let posts: Vec<_> = cmds
+        .iter()
+        .filter(|c| matches!(c, OsNotifyCommand::Post { .. }))
+        .collect();
+    assert_eq!(posts.len(), 1, "{cmds:?}");
+    assert!(matches!(
+        posts[0],
+        OsNotifyCommand::Post { body, .. } if body == SAVE_FAILED_BODY
+    ));
+    let dump = format!("{cmds:?}");
+    assert!(!dump.contains(SECRET), "{dump}");
+    assert!(!dump.contains(&pid.into_uuid().to_string()), "{dump}");
+}
+
 #[test]
 fn clearing_or_deleting_a_project_without_a_passcode_sends_nothing() {
     let (mut app, fake) = app_with_fake();
@@ -261,11 +324,19 @@ fn a_stale_save_outcome_is_ignored() {
 #[test]
 fn an_outcome_for_a_gone_project_is_ignored() {
     let (mut app, _fake) = app_with_fake();
+    let pid = create(&mut app, "Lan", SECRET);
+    app.test_drain_passcode_store();
+    let before = passcode_of(&app, pid);
+    let projects = app.state().projects.len();
+    posted_bodies(&app);
     app.test_apply_store_outcome(StoreOutcome::Saved {
         id: Uuid::from_u128(9),
         seq: 1,
         result: Err(StoreError::Os(5)),
     });
+    assert_eq!(app.state().projects.len(), projects, "no project appears");
+    assert_eq!(passcode_of(&app, pid), before, "no other project changes");
+    assert!(posted_bodies(&app).is_empty(), "nothing is said");
 }
 
 fn placeholder_of(modal: &Modal) -> String {

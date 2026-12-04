@@ -340,7 +340,10 @@ Viewers: {}",
     /// passcode, a fresh one after a rename or passcode change (carrying every
     /// join over to it). `Err` says why no host is usable right now, in the
     /// words `noriba-cli` shows: a missing passcode is the user's to fix in
-    /// the project modal, a daemon / listener that cannot start is not, and
+    /// the project modal (`NO_PASSCODE`; a loading or unreadable passcode of the
+    /// OS credential store answers `MSG_PASSCODE_LOADING` /
+    /// `MSG_PASSCODE_UNREADABLE` instead, see `no_host_reason_of`), a daemon /
+    /// listener that cannot start is not, and
     /// `STARTING` means the host is being built off the UI thread (#74) so the
     /// caller should retry. Phase A calls this for every project with a
     /// passcode, so hosts exist from boot; a replaced host stays in service

@@ -1387,7 +1387,7 @@ tests = [
 
 [[item]]
 id = "MSG-079"
-title = "The credential store worker runs its jobs on its own thread in send order and wakes the app for each outcome: Boot loads and then migrates in order, a failed load skips the migration, a Boot never deletes an entry, a Boot with nothing to load or migrate makes no such call or outcome, a failed set reports its error, a worker without a thread answers with failures, it is idle only when every sent job has finished, dropping it does not block, and no job or outcome prints a passcode in Debug (#332)"
+title = "The credential store worker runs its jobs on its own thread in send order and wakes the app for each outcome: Boot loads and then migrates in order, a failed load skips the migration, a Boot never deletes an entry, a Boot with nothing to load or migrate makes no such call or outcome, a failed set reports its error, a worker without a thread, or whose thread has ended, answers with failures, a store call that panics fails that job and every later one while the worker goes idle, it is idle only when every sent job has finished, dropping it does not block, and no job or outcome prints a passcode in Debug (#332)"
 introduced = "v0.13.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1403,6 +1403,8 @@ tests = [
   "noriba-gui[lib]::passcode_store::worker::tests::is_idle_is_true_only_when_every_sent_job_has_finished",
   "noriba-gui[lib]::passcode_store::worker::tests::dropping_the_worker_does_not_block",
   "noriba-gui[lib]::passcode_store::worker::tests::a_worker_without_a_thread_answers_with_failures",
+  "noriba-gui[lib]::passcode_store::worker::tests::a_worker_whose_thread_has_ended_answers_with_failures",
+  "noriba-gui[lib]::passcode_store::worker::tests::a_store_that_panics_fails_that_job_and_the_worker_goes_idle",
 ]
 
 [[item]]
@@ -1573,4 +1575,26 @@ steps = """
 3. Start noriba and watch the OS notifications.
 4. Open the workspace.toml again, and in a terminal of that project run noriba-cli msg join --role qa and noriba-cli msg status.
 """
-expect = "Exactly one OS notification, titled noriba, with the body: Couldn't move project passcodes to the OS credential store. They stay in workspace.toml; noriba tries again at the next start. It contains no project UUID and no passcode. The long plain-text passcode is still in workspace.toml, no noriba/passcode/ entry was created, and messaging works."
+expect = "Exactly one OS notification, titled noriba, with the body: Couldn't move project passcodes to the OS credential store. They stay in workspace.toml; noriba tries again at the next start. It contains no project UUID and no passcode (the body and that it carries neither are also proven automatically by MSG-089). The long plain-text passcode is still in workspace.toml, no noriba/passcode/ entry was created, and messaging works."
+
+[[item]]
+id = "MSG-089"
+title = "Store notifications (failed migration, failed save, failed remove) are posted once with fixed bodies that carry no passcode and no project UUID, and a failed remove still leaves the project with no passcode and no marker (#332)"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::passcode_store::a_failed_migration_notifies_once_without_a_passcode_or_id",
+  "noriba-gui[lib]::app::tests::passcode_dialog::a_failed_save_notification_carries_no_passcode_or_id",
+  "noriba-gui[lib]::app::tests::passcode_dialog::clearing_with_a_failed_remove_keeps_none_and_notifies",
+]
+
+[[item]]
+id = "MSG-090"
+title = "A passcode loaded from the credential store is applied before the messaging hosts are reconciled, so the project's host starts in the same frame (#332)"
+introduced = "v0.13.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::passcode_store::a_loaded_passcode_starts_the_host_in_the_same_pass",
+]

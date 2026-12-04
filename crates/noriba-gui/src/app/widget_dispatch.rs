@@ -49,9 +49,9 @@ impl App {
                 if project.is_default {
                     return None;
                 }
-                let name = project.name.clone();
-                let passcode = project.passcode.clone();
-                self.push_modal(Modal::rename_project(pid, &name, &passcode));
+                // Built from borrows; the borrow ends before `push_modal`.
+                let modal = Modal::rename_project(pid, &project.name, &project.passcode);
+                self.push_modal(modal);
                 None
             }
             WidgetAction::DeleteProject(pid) => {
