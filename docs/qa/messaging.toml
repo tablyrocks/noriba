@@ -1481,9 +1481,9 @@ paths = [
   "crates/noriba-gui/src/state/persist_passcode.rs",
 ]
 steps = """
-1. Use a throwaway test workspace (never your real projects) and a dummy passcode such as 'dummy-332'.
-2. Create a project 'QaPass' with that passcode. Open Credential Manager > Windows Credentials and find the generic entry noriba/passcode/<project UUID> (the UUID is the project id in workspace.toml).
-3. Open the test workspace.toml: the project has passcode_in_store = true and no passcode text.
+1. Precondition (this check changes the workspace and the credential store): run it under a separate Windows test account, which has its own workspace.toml and Credential Manager. If you must use your own account, quit every noriba first (including the one you work in), back up the workspace.toml in %APPDATA%/noriba, and restore it when done (quit the test noriba before restoring); your real noriba/passcode/ entries stay in Credential Manager next to the test ones.
+2. In that workspace use a dummy passcode such as 'dummy-332'. Create a project 'QaPass' with that passcode. Open Credential Manager > Windows Credentials and find the generic entry noriba/passcode/<project UUID> (the UUID is the project id in workspace.toml).
+3. Open the workspace.toml: the project has passcode_in_store = true and no passcode text.
 4. Open the rename dialog, clear the passcode field and confirm. The Credential Manager entry is gone and workspace.toml has no passcode_in_store key for the project. (Set the passcode again for step 5.)
 5. Set the passcode again, then change it to 'dummy-332b' in the rename dialog. There is still one entry with that name and its Modified time changes. Optionally open the entry and check Persistence is Local computer.
 6. Delete the project. The entry is gone.
@@ -1503,11 +1503,12 @@ paths = [
   "crates/noriba-gui/src/app/passcodes.rs",
 ]
 steps = """
-1. Use a throwaway test workspace and a dummy passcode such as 'dummy-332'. Start with cargo run, set the passcode on a project 'QaPass', then quit.
-2. Start again with cargo run: one keychain dialog appears. Choose Allow. In a terminal of that project run noriba-cli msg join --role qa, then noriba-cli msg status: messaging works.
-3. Quit and start again. At the keychain dialog choose Deny. Run noriba-cli msg status in that project: it says the passcode could not be read from the OS credential store. Open the test workspace.toml: the project has passcode_in_store = true and no passcode text.
-4. Open the rename dialog of the project: the passcode field shows the unreadable placeholder. Type the dummy passcode again and confirm.
-5. Run noriba-cli msg join --role qa again: messaging works.
+1. Precondition (this check changes the workspace and the keychain): run it under a separate macOS user, which has its own workspace.toml and login keychain. If you must use your own account, quit every noriba first (including the one you work in), back up the workspace.toml in ~/Library/Application Support/noriba, and restore it when done (quit the test noriba before restoring); this still uses your real 'noriba' keychain item, which holds your real projects' passcodes, so prefer the separate user.
+2. Use a dummy passcode such as 'dummy-332'. Start with cargo run, set the passcode on a project 'QaPass', then quit.
+3. Start again with cargo run: a keychain dialog appears (macOS may show it once or twice); choose Allow each time. In a terminal of that project run noriba-cli msg join --role qa, then noriba-cli msg status: messaging works.
+4. Quit and start again. At the keychain dialog choose Deny. Run noriba-cli msg status in that project: it says the passcode could not be read from the OS credential store. Open the workspace.toml: the project has passcode_in_store = true and no passcode text.
+5. Open the rename dialog of the project: the passcode field shows the unreadable placeholder. Type the dummy passcode again and confirm.
+6. Run noriba-cli msg join --role qa again: messaging works.
 """
 expect = "One keychain request per start (macOS may show the prompt once or twice); Allow gives working messaging; Deny gives the unreadable status text and placeholder with no plain text written to workspace.toml; typing the passcode again restores messaging."
 
@@ -1521,12 +1522,13 @@ reason = "other"
 recheck = "when-touched"
 paths = [
   "crates/noriba-gui/src/passcode_store/**",
-  "xtask/**",
+  "xtask/src/bundle/**",
 ]
 steps = """
-1. Use a throwaway test workspace with a project 'QaPass' and a dummy passcode, saved by a build of the same signing identity.
-2. Build the bundle: cargo xtask bundle --sign "Apple Development: <your identity>" and launch it. At the keychain dialog choose Always Allow.
-3. Quit, rebuild and re-sign the bundle with the same command, and launch it again.
+1. Precondition (this check changes the workspace and the keychain): run it under a separate macOS user, which has its own workspace.toml and login keychain. If you must use your own account, quit every noriba first (including the one you work in), back up the workspace.toml in ~/Library/Application Support/noriba, and restore it when done (quit the test noriba before restoring); this still uses your real 'noriba' keychain item, which holds your real projects' passcodes, so prefer the separate user.
+2. In that workspace have a project 'QaPass' with a dummy passcode, saved by a build of the same signing identity.
+3. Build the bundle: cargo xtask bundle --sign "Apple Development: <your identity>" and launch it. At the keychain dialog choose Always Allow.
+4. Quit, rebuild and re-sign the bundle with the same command, and launch it again.
 """
 expect = "The second launch shows no keychain dialog and messaging works for the project."
 
@@ -1544,10 +1546,11 @@ paths = [
   "crates/noriba-gui/src/state/persist_passcode.rs",
 ]
 steps = """
-1. Use a throwaway test workspace.toml (never your real one). Give one project a plain-text line passcode = "dummy-332" and no passcode_in_store key, as an older noriba wrote it.
-2. Start noriba with that workspace. On macOS the noriba keychain item must already exist (for example right after MSG-085, with a different ad-hoc build); then a keychain dialog appears: check the file still holds the plain text while it is open, then answer Allow. If no dialog appears, the item did not exist yet and the migration needed none.
-3. Open the workspace.toml again: the project has passcode_in_store = true and no passcode line. Windows: the entry noriba/passcode/<project UUID> exists in Credential Manager.
-4. In a terminal of the project run noriba-cli msg join --role qa and noriba-cli msg status.
+1. Precondition (this check changes the workspace and the credential store): run it under a separate OS test account (a local Windows account or a separate macOS user), which has its own workspace.toml, Credential Manager and login keychain. If you must use your own account, quit every noriba first (including the one you work in), back up the workspace.toml (Windows: %APPDATA%/noriba, macOS: ~/Library/Application Support/noriba), and restore it when done (quit the test noriba before restoring); on macOS this still uses your real 'noriba' keychain item, which holds your real projects' passcodes.
+2. In that workspace.toml give one project a plain-text line passcode = "dummy-332" and no passcode_in_store key, as an older noriba wrote it.
+3. Start noriba with that workspace. On macOS the noriba keychain item must already exist (for example right after MSG-085, with a different ad-hoc build); then a keychain dialog appears: check the file still holds the plain text while it is open, then answer Allow. If no dialog appears, the item did not exist yet and the migration needed none.
+4. Open the workspace.toml again: the project has passcode_in_store = true and no passcode line. Windows: the entry noriba/passcode/<project UUID> exists in Credential Manager.
+5. In a terminal of the project run noriba-cli msg join --role qa and noriba-cli msg status.
 """
 expect = "The passcode text leaves the file and is in the OS store; messaging works without typing the passcode again; on macOS, when a dialog appears, the file changes only after it is answered."
 
@@ -1565,8 +1568,8 @@ paths = [
   "crates/noriba-gui/src/os_notify/**",
 ]
 steps = """
-1. Never use your real workspace. Either run noriba under a separate Windows test account, or back up the noriba workspace.toml under %APPDATA% first and restore it when done.
-2. In that throwaway workspace.toml give one project a plain-text line passcode = "<2,561 or more characters>" (for example 2,600 letters 'a') and no passcode_in_store key. The Windows backend refuses a passcode over 2,560 bytes before it calls Credential Manager.
+1. Precondition (this check changes the workspace and the credential store): run it under a separate Windows test account, which has its own workspace.toml and Credential Manager. If you must use your own account, quit every noriba first (including the one you work in), back up the workspace.toml in %APPDATA%/noriba, and restore it when done (quit the test noriba before restoring); your real noriba/passcode/ entries stay in Credential Manager next to the test ones.
+2. In that workspace.toml give one project a plain-text line passcode = "<2,561 or more characters>" (for example 2,600 letters 'a') and no passcode_in_store key. The Windows backend refuses a passcode over 2,560 bytes before it calls Credential Manager.
 3. Start noriba and watch the OS notifications.
 4. Open the workspace.toml again, and in a terminal of that project run noriba-cli msg join --role qa and noriba-cli msg status.
 """
