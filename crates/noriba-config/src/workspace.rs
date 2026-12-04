@@ -37,6 +37,9 @@ pub struct PersistedProject {
     /// v0.5.4: optional passcode for cross-machine terminal messaging isolation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passcode: Option<String>,
+    /// #332: the passcode is kept in the OS credential store, not in this file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub passcode_in_store: bool,
     /// #139: the user hid this project's preview carousel. Missing in older files (= shown); keep it before the `terminals` table.
     #[serde(default)]
     pub previews_hidden: bool,
@@ -181,6 +184,7 @@ mod tests {
                 name: "General".into(),
                 is_default: true,
                 passcode: None,
+                passcode_in_store: false,
                 previews_hidden: false,
                 terminals: vec![PersistedTerminalSpec {
                     id: uuid::uuid!("01937a1b-3fe2-7001-8000-000000000001"),
@@ -410,6 +414,30 @@ is_default = true
 "#;
         let ws: WorkspaceState = toml::from_str(old).unwrap();
         assert_eq!(ws.projects[0].passcode, None);
+        assert!(!ws.projects[0].passcode_in_store);
+    }
+
+    #[test]
+    fn passcode_in_store_marker_round_trips_without_plain_text() {
+        let mut ws = sample();
+        ws.projects[0].passcode = None;
+        ws.projects[0].passcode_in_store = true;
+        let text = toml::to_string_pretty(&ws).unwrap();
+        assert!(text.contains("passcode_in_store = true"), "{text}");
+        assert!(!text.contains("passcode ="), "{text}");
+        let parsed: WorkspaceState = toml::from_str(&text).unwrap();
+        assert!(parsed.projects[0].passcode_in_store);
+        assert_eq!(parsed.projects[0].passcode, None);
+        assert_eq!(parsed, ws);
+    }
+
+    #[test]
+    fn missing_passcode_in_store_defaults_to_false_and_is_not_written() {
+        let ws = sample();
+        let text = toml::to_string_pretty(&ws).unwrap();
+        assert!(!text.contains("passcode_in_store"), "{text}");
+        let parsed: WorkspaceState = toml::from_str(&text).unwrap();
+        assert!(!parsed.projects[0].passcode_in_store);
     }
 
     #[test]

@@ -55,6 +55,7 @@ fn persisted_project(p: &Project, state: &AppState) -> PersistedProject {
         name: p.name.clone(),
         is_default: p.is_default,
         passcode: p.passcode.clone(),
+        passcode_in_store: false,
         previews_hidden: p.previews_hidden.is_some(),
         terminals: p
             .terminals
