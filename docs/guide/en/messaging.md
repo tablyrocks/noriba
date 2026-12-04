@@ -35,6 +35,8 @@ Messaging works only in a project that has a passcode.
 
 The encryption key is derived from the passcode and the project name, so machines whose name or passcode differ neither find nor connect to each other. A random passcode of 8 characters or more is recommended (see "9. Security").
 
+noriba keeps the passcode in the OS credential store (Windows Credential Manager, macOS login keychain), not in `workspace.toml`. A passcode saved in `workspace.toml` by an older noriba is moved there at the next start.
+
 In a project without a passcode, `msg join`, `msg status`, `msg list` and `msg send` all fail with `no passcode configured for this project`.
 
 ## 3. Try it in five minutes
@@ -321,7 +323,12 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 
 - **Some information is visible to anyone on the LAN.** The mDNS announcement that lets peers find each other carries, in plain text, the role, the machine name, the terminal ID, the description (`--desc`) and a hash derived from the project. Do not put secrets in roles or descriptions.
 - **Use a passcode that is hard to guess.** Someone who records that hash and a connection handshake on the LAN could try to guess the passcode by brute force, offline and at leisure. A random string of 8 characters or more is recommended (the dialog does not enforce a length today).
-- **The passcode is stored in plain text.** It is written to noriba's `workspace.toml`; do not share that file with others.
+- **Where the passcode is kept.** In the OS credential store: the Credential Manager entry `noriba/passcode/<project UUID>` on Windows, or the login keychain item `noriba` / `project-passcodes` on macOS. `workspace.toml` holds only `passcode_in_store = true`.
+- **What that protects.** Copying or sharing `workspace.toml` no longer leaks the passcode.
+- **What it does not protect.** Other programs running as the same user can read the Windows entry, and on macOS any app the user allowed can read the keychain item.
+- **The macOS keychain dialog.** At start, noriba reads the keychain once when some project has a stored passcode, and macOS may ask you to allow it. For a build signed with an Apple-issued certificate (Apple Development; Developer ID is expected to work the same, not measured), "Always Allow" lasts across updates. An ad-hoc or self-signed build asks again after every rebuild. "Deny" keeps messaging off for those projects until the next start or until the passcode is entered again.
+- **Moving back to an older noriba.** It does not see stored passcodes. Messaging stays off there until the passcode is entered again.
+- **If moving a passcode out of `workspace.toml` fails,** it stays there, an OS notification says so, and noriba tries again at the next start.
 - **The sender in the header is self-declared.** A message is known to come from someone who knows the passcode, but the role, host and ID in its header are not verified.
 - **`--auto-enter` amounts to running whatever arrives.** Anyone who knows the passcode can type into whatever runs in that terminal (a shell or an agent). Use it only on the terminals that need it.
 - **Since v0.5.17, text and keys can be typed into a joined terminal.** Another machine's noriba of the same project (same passcode) can type text plus Enter, arrows, Esc, Tab and Ctrl+C (the `⌨ Type` button in the header) into any joined terminal that shares its screen, whatever `--auto-enter` is set to. It can do this only from that noriba's GUI, never from `noriba-cli`. Join with `--no-screen` to prevent it.
@@ -334,6 +341,8 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 |---|---|
 | `run this inside a noriba terminal (...)` | You ran it outside noriba. Run it in a noriba terminal |
 | `no passcode configured for this project` | The project has no passcode. Set one as described in "2. Before you start" |
+| `waiting for the passcode from the OS credential store (answer the keychain dialog), retry` | noriba is still reading the passcode. Answer the keychain dialog, then retry |
+| `the passcode could not be read from the OS credential store; enter it again in the project settings` | The read was denied or failed. Open the project settings (Rename Project) and enter the passcode again. The passcode field shows a hint as its placeholder |
 | `failed to send message: no matching destination terminals found` | No destination was found: the other side has not joined, the role or ID is wrong, or the ID prefix matches more than one terminal. Check with `msg list`. If the terminal is listed but the message does not arrive, send again with `--wait 3` |
 | `failed to send message: failed to deliver message to target terminals` | A destination was found but did not accept the message: a different passcode, the other noriba quit, or a firewall in the way |
 | `msg send: specify a target <ID>, --role <ROLE> or --all` | No destination was given |
