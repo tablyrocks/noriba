@@ -199,13 +199,14 @@ pub enum StoreError {
 
 | 操作 | メモリ | 金庫 | toml |
 |---|---|---|---|
-| パスコードを入れた / 変えた | すぐ `Set(new)` (メッセージングはすぐ新しい値で動く) | `Set { id, new }` | 成功したら `passcode_in_store = true` |
+| パスコードを入れた / 変えた | すぐ `Set(new)` (メッセージングはすぐ新しい値で動く) | `Set { id, new }` | 送った時点から `passcode_in_store = true` (結果を待たない。失敗しても消さない。下の注を参照) |
 | パスコードを空にした | すぐ `None` | `Remove { id }` | 印を消す (成功・失敗にかかわらず) |
 | プロジェクトを削除した | プロジェクトごと消える | `Remove { id }` | プロジェクトごと消える |
 | 変更なし (名前だけ変えた) | そのまま | 何もしない (金庫のキーは UUID なので名前の変更に影響されない) | そのまま |
 
-- 書き込みが失敗したら、その回のパスコードはメモリ上でだけ有効です (この起動の間はメッセージングが動きます)。toml には書きません。OS の通知で、`Couldn't save the passcode of a project to the OS credential store; it is used until noriba quits. Enter it again in the project settings.` と知らせます。
-- 次の起動では、そのプロジェクトは「印あり・値なし」(`Unreadable`) か、前の値のままになります。
+- 書き込みが失敗したら、その回のパスコードはメモリ上でだけ有効です (この起動の間はメッセージングが動きます)。toml に平文は書きません。印 (`passcode_in_store = true`) は残します。OS の通知で、`Couldn't save the passcode of a project to the OS credential store; it is used until noriba quits. Enter it again in the project settings.` と知らせます。
+- 次の起動では、そのプロジェクトは「印あり・値なし」(`Unreadable`) になり、黙って `None` に戻ることはありません。
+- (計画 D1 に合わせて改めた: 書き込みが済むまで `Pending`、失敗したら `SessionOnly` とし、どちらも印を保存します。)
 - `Unreadable` のプロジェクトのダイアログでは、パスコード欄の下に `The passcode could not be read from the OS credential store. Enter it again to replace it.` と出します。
   - そこへ入れ直すのが、読み直しの手段を兼ねます。
   - macOS ではこのとき §5.4 の再 `load` が走り、ダイアログがもう一度出ます。
@@ -262,7 +263,7 @@ pub enum StoreError {
   - 印あり → `Loading` → `Set`、メッセージングのホストが `Set` のあとに作られること。
   - 拒否 → `Unreadable`: ホストが作られず、`noriba-cli` に新しい文言が返り、toml に平文が戻らないこと。
   - 印のあるプロジェクトがないときは、`Load` を送らないこと。
-  - 編集 / 空にする / 削除で、`Set` / `Remove` が正しく送られること。書き込み失敗のときはメモリ上だけ有効で、toml に印が付かないこと。
+  - 編集 / 空にする / 削除で、`Set` / `Remove` が正しく送られること。書き込み失敗のときはメモリ上だけ有効で、toml に平文は無く印は残り (再起動で `Unreadable`)、同じ文字を入れ直して確定すると保存をやり直すこと (計画 D1)。
   - macOS の挙動の模型: 読めていない表への `set` は、まず `load` をもう一度呼び、だめなら書かないこと (`FakeStore` に「1 項目モード」を持たせて検査します)。
   - 保存の内容に、パスコードの文字列が含まれないこと (toml 全体を検索する)。
 - 既存のメッセージングのテスト (`app/tests/messaging_hosts.rs` など) は、`p.passcode = Some(..)` を `ProjectPasscode::Set(..)` に置き換えて、そのまま通すこと。
