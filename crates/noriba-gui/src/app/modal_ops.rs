@@ -18,7 +18,7 @@ use crate::state::modal::terminal_settings::BottomLeftPanel;
 use crate::state::modal::{
     Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key_with,
 };
-use crate::state::project::ProjectPasscode;
+use crate::state::project::{PasscodeHome, ProjectPasscode};
 use crate::state::shell_choice::{
     NewTerminalPlan, PickerShellEntry, available_picker_shells, new_terminal_plan,
 };
@@ -634,6 +634,9 @@ impl App {
                     .then(|| passcode_field.text.trim().to_string());
                 // #332 D2: an empty field over a passcode that was never read
                 // keeps it; anything else is a change when the text differs.
+                // A non-empty field over a session-only passcode (its save
+                // failed) is a change even with the same text, so confirming
+                // it retries the save.
                 let changed_passcode = self
                     .state
                     .projects
@@ -645,6 +648,10 @@ impl App {
                         {
                             false
                         }
+                        ProjectPasscode::Set {
+                            home: PasscodeHome::SessionOnly,
+                            ..
+                        } if passcode.is_some() => true,
                         _ => p.passcode.as_set() != passcode.as_deref(),
                     });
                 let name_unchanged = self

@@ -149,6 +149,33 @@ fn a_failed_save_is_session_only_and_never_plain_text() {
 }
 
 #[test]
+fn re_entering_a_session_only_passcode_retries_the_save() {
+    let (mut app, fake) = app_with_fake();
+    fake.fail_next_write(StoreError::Os(5));
+    let pid = create(&mut app, "Lan", SECRET);
+    app.test_drain_passcode_store();
+    assert!(matches!(
+        passcode_of(&app, pid),
+        ProjectPasscode::Set {
+            home: PasscodeHome::SessionOnly,
+            ..
+        }
+    ));
+    assert!(fake.entries().is_empty());
+    // Confirm the prefilled, unchanged text: the save is tried again.
+    rename(&mut app, pid, "Lan", Some(SECRET));
+    app.test_drain_passcode_store();
+    assert_eq!(
+        fake.entries().get(&pid.into_uuid()).map(String::as_str),
+        Some(SECRET)
+    );
+    assert_eq!(
+        passcode_of(&app, pid),
+        ProjectPasscode::set_in_store(SECRET)
+    );
+}
+
+#[test]
 fn clearing_a_passcode_removes_the_entry() {
     let (mut app, fake) = app_with_fake();
     let pid = create(&mut app, "Lan", SECRET);

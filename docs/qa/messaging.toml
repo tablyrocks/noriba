@@ -1387,7 +1387,7 @@ tests = [
 
 [[item]]
 id = "MSG-079"
-title = "The credential store worker runs its jobs on its own thread in send order and wakes the app for each outcome: Boot loads and then migrates in order, a failed load skips the migration, a Boot never deletes an entry, a Boot with nothing to load or migrate makes no such call or outcome, a failed set reports its error, a worker without a thread, or whose thread has ended, answers with failures, a store call that panics fails that job and every later one while the worker goes idle (a Boot that panics in its migration still answers Migrated with every id failed), it is idle only when every sent job has finished, dropping it does not block, and no job or outcome prints a passcode in Debug (#332)"
+title = "The credential store worker runs its jobs on its own thread in send order and wakes the app for each outcome: Boot loads and then migrates in order, a failed load skips the migration, a Boot never deletes an entry, a Boot with nothing to load or migrate makes no such call or outcome, a failed set reports its error, one Deny during the migration stops the Boot and fails every remaining id without another store call while another error keeps the per-id behaviour, a worker without a thread, or whose thread has ended, answers with failures, a store call that panics fails that job and every later one while the worker goes idle (a Boot that panics in its migration still answers Migrated with every id failed), it is idle only when every sent job has finished, dropping it does not block, and no job or outcome prints a passcode in Debug (#332)"
 introduced = "v0.13.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1399,6 +1399,8 @@ tests = [
   "noriba-gui[lib]::passcode_store::worker::tests::boot_with_nothing_to_migrate_sends_no_migrated",
   "noriba-gui[lib]::passcode_store::worker::tests::jobs_run_in_send_order",
   "noriba-gui[lib]::passcode_store::worker::tests::failed_set_reports_the_error",
+  "noriba-gui[lib]::passcode_store::worker::tests::a_denied_migration_write_stops_the_boot_and_fails_every_remaining_id",
+  "noriba-gui[lib]::passcode_store::worker::tests::a_non_denied_migration_error_keeps_the_per_id_behaviour",
   "noriba-gui[lib]::passcode_store::worker::tests::debug_never_prints_passcodes",
   "noriba-gui[lib]::passcode_store::worker::tests::is_idle_is_true_only_when_every_sent_job_has_finished",
   "noriba-gui[lib]::passcode_store::worker::tests::dropping_the_worker_does_not_block",
@@ -1441,13 +1443,14 @@ tests = [
 
 [[item]]
 id = "MSG-082"
-title = "The project dialog and the credential store (fake store): setting a passcode writes the store and saves only the marker, a failed save keeps the passcode for the session and never writes plain text, clearing the field or deleting the project removes the entry only when a passcode existed, renaming alone sends no store job, an empty field keeps an unreadable passcode, a stale or gone-project save answer is ignored, and the rename dialog shows the loading, unreadable and optional placeholders (#332)"
+title = "The project dialog and the credential store (fake store): setting a passcode writes the store and saves only the marker, a failed save keeps the passcode for the session and never writes plain text and confirming the same text again retries it, clearing the field or deleting the project removes the entry only when a passcode existed, renaming alone sends no store job, an empty field keeps an unreadable passcode, a stale or gone-project save answer is ignored, and the rename dialog shows the loading, unreadable and optional placeholders (#332)"
 introduced = "v0.13.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::app::tests::passcode_dialog::setting_a_passcode_writes_the_store_and_marks_it_in_store",
   "noriba-gui[lib]::app::tests::passcode_dialog::a_failed_save_is_session_only_and_never_plain_text",
+  "noriba-gui[lib]::app::tests::passcode_dialog::re_entering_a_session_only_passcode_retries_the_save",
   "noriba-gui[lib]::app::tests::passcode_dialog::clearing_a_passcode_removes_the_entry",
   "noriba-gui[lib]::app::tests::passcode_dialog::clearing_or_deleting_a_project_without_a_passcode_sends_nothing",
   "noriba-gui[lib]::app::tests::passcode_dialog::deleting_a_project_removes_its_entry",

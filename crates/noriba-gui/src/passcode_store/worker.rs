@@ -236,9 +236,19 @@ fn run_job(store: &mut dyn PasscodeStore, job: StoreJob, emit: &mut dyn FnMut(St
                 }
             }
             if !migrate.is_empty() {
+                // One Deny ends the migration: asking again for each project
+                // would show the user one keychain dialog per project.
+                let mut denied = false;
                 let results = migrate
                     .into_iter()
-                    .map(|(id, pass)| (id, store.set(id, &pass)))
+                    .map(|(id, pass)| {
+                        if denied {
+                            return (id, Err(StoreError::Denied));
+                        }
+                        let result = store.set(id, &pass);
+                        denied = result == Err(StoreError::Denied);
+                        (id, result)
+                    })
                     .collect();
                 emit(StoreOutcome::Migrated(results));
             }
@@ -417,6 +427,51 @@ mod tests {
             store.calls(),
             vec![FakeCall::Load(1), FakeCall::Remove(id(9))]
         );
+    }
+
+    #[test]
+    fn a_denied_migration_write_stops_the_boot_and_fails_every_remaining_id() {
+        let store = FakeStore::new();
+        // The fake records only writes that went through, so the first write
+        // being refused leaves no call; a second attempt would show as a Set.
+        store.fail_next_write(StoreError::Denied);
+        let (wake, _) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(store.clone()), wake);
+        w.send(StoreJob::Boot {
+            load_ids: vec![],
+            migrate: vec![
+                (id(1), "a".into()),
+                (id(2), "b".into()),
+                (id(3), "c".into()),
+            ],
+        });
+        assert_eq!(
+            recv(&w),
+            StoreOutcome::Migrated(vec![
+                (id(1), Err(StoreError::Denied)),
+                (id(2), Err(StoreError::Denied)),
+                (id(3), Err(StoreError::Denied)),
+            ])
+        );
+        assert!(store.calls().is_empty(), "{:?}", store.calls());
+        assert!(store.entries().is_empty());
+    }
+
+    #[test]
+    fn a_non_denied_migration_error_keeps_the_per_id_behaviour() {
+        let store = FakeStore::new();
+        store.fail_next_write(StoreError::Os(5));
+        let (wake, _) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(store.clone()), wake);
+        w.send(StoreJob::Boot {
+            load_ids: vec![],
+            migrate: vec![(id(1), "a".into()), (id(2), "b".into())],
+        });
+        assert_eq!(
+            recv(&w),
+            StoreOutcome::Migrated(vec![(id(1), Err(StoreError::Os(5))), (id(2), Ok(()))])
+        );
+        assert_eq!(store.calls(), vec![FakeCall::Set(id(2))]);
     }
 
     #[test]

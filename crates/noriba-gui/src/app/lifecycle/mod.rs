@@ -435,7 +435,7 @@ impl App {
         #[cfg(not(target_os = "windows"))]
         let _ = webview_data_dir;
 
-        // #332: read, migrate and clean up the stored passcodes (async).
+        // #332: load the marked projects' passcodes and migrate plain text ones (async; never deletes).
         app.start_passcode_store();
 
         Ok(app)
@@ -568,6 +568,10 @@ impl App {
     /// (v0.5.0-mac.6); tests pass `None` or a fixed value. Like `App::new`, samples the power state once
     /// (v0.5.0-mac.5a spec §2-1 / §2-2): the IOKit and NSProcessInfo
     /// observers only report transitions.
+    ///
+    /// #332: this wires the real `MacKeychainStore`. A test must not give
+    /// the app a passcode (or a marker) before swapping in a fake with
+    /// `test_use_passcode_store`, or it would reach the user's keychain.
     #[cfg(target_os = "macos")]
     #[allow(clippy::too_many_arguments)]
     pub fn new_macos(
