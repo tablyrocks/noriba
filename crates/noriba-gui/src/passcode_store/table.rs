@@ -68,6 +68,27 @@ mod tests {
     }
 
     #[test]
+    fn decode_rejects_version_1_with_a_bad_shape() {
+        // A malformed table must never read as empty, or the next write would
+        // overwrite every other project's passcode.
+        let cases: [&[u8]; 5] = [
+            br#"{"version":1}"#,
+            br#"{"version":1,"passcodes":[]}"#,
+            br#"{"version":1,"passcodes":{"not-a-uuid":"x"}}"#,
+            br#"{"passcodes":{}}"#,
+            br#"{"version":"1","passcodes":{}}"#,
+        ];
+        for case in cases {
+            assert_eq!(
+                decode_table(case),
+                Err(StoreError::UnknownFormat),
+                "{}",
+                String::from_utf8_lossy(case)
+            );
+        }
+    }
+
+    #[test]
     fn encoded_table_has_version_1() {
         let s = String::from_utf8(encode_table(&HashMap::new())).unwrap();
         assert!(s.contains(r#""version":1"#));

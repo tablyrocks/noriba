@@ -9,12 +9,18 @@ use uuid::Uuid;
 
 use super::{PasscodeStore, StoreError};
 
-/// One call the store received, in order.
+/// One call the store handled, in order. Only writes that went through are
+/// recorded (a failed `set` / `remove` / `retain` leaves no entry); a
+/// single-item reload before a write is recorded as `Load(0)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FakeCall {
+    /// A `load`, with the number of ids requested.
     Load(usize),
+    /// A `set` that stored this id.
     Set(Uuid),
+    /// A `remove` of this id.
     Remove(Uuid),
+    /// A `retain`, with the size of `keep`.
     Retain(usize),
 }
 
@@ -37,6 +43,7 @@ pub struct FakeStore {
 }
 
 impl FakeStore {
+    /// An empty store in the default (per-entry) mode.
     pub fn new() -> Self {
         Self::default()
     }
@@ -49,6 +56,7 @@ impl FakeStore {
         self
     }
 
+    /// Seed one entry without recording a call.
     pub fn with_entry(self, id: Uuid, passcode: &str) -> Self {
         self.lock().entries.insert(id, passcode.to_string());
         self
@@ -64,10 +72,12 @@ impl FakeStore {
         self.lock().write_failure = Some(e);
     }
 
+    /// A copy of every entry currently held.
     pub fn entries(&self) -> HashMap<Uuid, String> {
         self.lock().entries.clone()
     }
 
+    /// The calls handled so far; see `FakeCall` for what is recorded.
     pub fn calls(&self) -> Vec<FakeCall> {
         self.lock().calls.clone()
     }
@@ -187,8 +197,13 @@ mod tests {
         let mut s = FakeStore::new().with_entry(id(1), "a");
         s.fail_next_write(StoreError::Os(5));
         assert_eq!(s.set(id(2), "b"), Err(StoreError::Os(5)));
+        let after_failure = s.entries();
+        assert_eq!(after_failure.len(), 1);
+        assert_eq!(after_failure[&id(1)], "a");
+        assert_eq!(s.calls(), vec![], "a failed write is not recorded");
         assert_eq!(s.remove(id(1)), Ok(()), "the failure is returned once");
         assert!(s.entries().is_empty());
+
         let mut s2 = FakeStore::new().with_entry(id(1), "a");
         s2.fail_next_write(StoreError::Os(6));
         assert_eq!(s2.retain(&[]), Err(StoreError::Os(6)));
