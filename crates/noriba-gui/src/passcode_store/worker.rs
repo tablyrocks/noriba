@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -119,11 +120,31 @@ impl StoreWorker {
                 let pending = pending.clone();
                 move || {
                     let mut store = store;
+                    // Set once a store call panicked: the store is not used
+                    // again, but every later job is still answered (with a
+                    // failure), so no project stays pending forever.
+                    let mut broken = false;
                     while let Ok(job) = job_rx.recv() {
-                        run_job(store.as_mut(), job, &mut |o| {
+                        let fallback = failed_outcomes(&job);
+                        let sent = std::cell::Cell::new(0usize);
+                        let mut emit = |o: StoreOutcome| {
+                            sent.set(sent.get() + 1);
                             let _ = out_tx.send(o);
                             wake();
-                        });
+                        };
+                        if broken {
+                            fallback.into_iter().for_each(&mut emit);
+                        } else if std::panic::catch_unwind(AssertUnwindSafe(|| {
+                            run_job(store.as_mut(), job, &mut emit);
+                        }))
+                        .is_err()
+                        {
+                            // Never the payload: it could carry a value.
+                            tracing::warn!("the passcode store panicked; its jobs now fail");
+                            broken = true;
+                            // Outcomes already sent stay; answer the rest.
+                            fallback.into_iter().skip(sent.get()).for_each(&mut emit);
+                        }
                         pending.fetch_sub(1, Ordering::SeqCst);
                     }
                 }
@@ -148,7 +169,7 @@ impl StoreWorker {
     pub fn send(&self, job: StoreJob) {
         let Some(jobs) = &self.jobs else {
             // No thread: answer every job with a failure so callers still settle.
-            for outcome in failed_outcomes(job) {
+            for outcome in failed_outcomes(&job) {
                 let _ = self.out_tx.send(outcome);
                 (self.wake)();
             }
@@ -157,7 +178,12 @@ impl StoreWorker {
         self.pending.fetch_add(1, Ordering::SeqCst);
         if let Err(e) = jobs.send(job) {
             self.pending.fetch_sub(1, Ordering::SeqCst);
-            tracing::warn!("the passcode store thread is gone, dropped {:?}", e.0);
+            tracing::warn!("the passcode store thread is gone, failed {:?}", e.0);
+            // Answer like the no-thread path so the caller still settles.
+            for outcome in failed_outcomes(&e.0) {
+                let _ = self.out_tx.send(outcome);
+                (self.wake)();
+            }
         }
     }
 
@@ -205,31 +231,30 @@ fn run_job(store: &mut dyn PasscodeStore, job: StoreJob, emit: &mut dyn FnMut(St
     }
 }
 
-/// The synchronous answer of a worker that has no thread.
-fn failed_outcomes(job: StoreJob) -> Vec<StoreOutcome> {
+/// The failure answer for `job`, used when no store call can run (no thread,
+/// a dead thread, or a store that panicked). Holds no passcode.
+fn failed_outcomes(job: &StoreJob) -> Vec<StoreOutcome> {
     let err = StoreError::Os(-1);
     match job {
-        StoreJob::Boot {
-            load_ids, migrate, ..
-        } => {
+        StoreJob::Boot { load_ids, migrate } => {
             let mut out = Vec::new();
             if !load_ids.is_empty() {
                 out.push(StoreOutcome::Loaded(Err(err)));
             } else if !migrate.is_empty() {
                 out.push(StoreOutcome::Migrated(
-                    migrate.into_iter().map(|(id, _)| (id, Err(err))).collect(),
+                    migrate.iter().map(|(id, _)| (*id, Err(err))).collect(),
                 ));
             }
             out
         }
         StoreJob::Set { id, seq, .. } => vec![StoreOutcome::Saved {
-            id,
-            seq,
+            id: *id,
+            seq: *seq,
             result: Err(err),
         }],
         StoreJob::Remove { id, seq } => vec![StoreOutcome::Removed {
-            id,
-            seq,
+            id: *id,
+            seq: *seq,
             result: Err(err),
         }],
     }
@@ -499,5 +524,90 @@ mod tests {
         );
         assert_eq!(wakes.load(Ordering::SeqCst), 1);
         assert!(w.is_idle(), "no thread: always idle");
+    }
+
+    #[test]
+    fn a_worker_whose_thread_has_ended_answers_with_failures() {
+        let (wake, wakes) = counting_wake();
+        let (out_tx, rx) = channel();
+        let (job_tx, job_rx) = channel::<StoreJob>();
+        drop(job_rx);
+        let w = StoreWorker {
+            jobs: Some(job_tx),
+            out_tx,
+            rx,
+            wake,
+            pending: Arc::new(AtomicUsize::new(0)),
+        };
+        w.send(StoreJob::Set {
+            id: id(1),
+            seq: 4,
+            passcode: "pw".into(),
+        });
+        assert_eq!(
+            w.try_recv(),
+            Some(StoreOutcome::Saved {
+                id: id(1),
+                seq: 4,
+                result: Err(StoreError::Os(-1))
+            })
+        );
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+        assert!(w.is_idle(), "a dead thread leaves nothing pending");
+    }
+
+    /// A store whose `set` panics, to prove the worker survives it.
+    struct PanickingStore;
+
+    impl PasscodeStore for PanickingStore {
+        fn load(&mut self, _: &[Uuid]) -> Result<HashMap<Uuid, String>, StoreError> {
+            Ok(HashMap::new())
+        }
+        fn set(&mut self, _: Uuid, _: &str) -> Result<(), StoreError> {
+            panic!("store panic (test)");
+        }
+        fn remove(&mut self, _: Uuid) -> Result<(), StoreError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_store_that_panics_fails_that_job_and_the_worker_goes_idle() {
+        let (wake, wakes) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(PanickingStore), wake);
+        w.send(StoreJob::Set {
+            id: id(1),
+            seq: 5,
+            passcode: "pw".into(),
+        });
+        assert_eq!(
+            recv(&w),
+            StoreOutcome::Saved {
+                id: id(1),
+                seq: 5,
+                result: Err(StoreError::Os(-1))
+            }
+        );
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !w.is_idle() {
+            assert!(Instant::now() < deadline, "worker never went idle");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(wakes.load(Ordering::SeqCst) >= 1);
+        // A later job still settles, with a failure, and never runs the store.
+        w.send(StoreJob::Remove { id: id(2), seq: 6 });
+        assert_eq!(
+            recv(&w),
+            StoreOutcome::Removed {
+                id: id(2),
+                seq: 6,
+                result: Err(StoreError::Os(-1))
+            }
+        );
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !w.is_idle() {
+            assert!(Instant::now() < deadline, "worker never went idle");
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 }

@@ -84,9 +84,12 @@ impl MacKeychainStore {
         let (return_data, limit_key, limit_one) =
             unsafe { (kSecReturnData, kSecMatchLimit, kSecMatchLimitOne) };
         // SAFETY: an immutable CoreFoundation static, set before any Rust code runs.
-        let yes: &CFType = unsafe { kCFBooleanTrue }
-            .expect("kCFBooleanTrue is always set")
-            .as_ref();
+        let Some(yes) = (unsafe { kCFBooleanTrue }).map(AsRef::<CFType>::as_ref) else {
+            // Never a panic here: it would end the store worker. No read
+            // happened, so the table stays unknown.
+            self.state.forget();
+            return Err(StoreError::Os(-1));
+        };
         let q = query(&[(return_data, yes), (limit_key, limit_one.as_ref())]);
         let mut result: *const CFType = ptr::null();
         // SAFETY: `q` is a valid query dictionary and `result` a valid out
@@ -98,9 +101,15 @@ impl MacKeychainStore {
                     self.state.forget();
                     return Err(StoreError::UnknownFormat);
                 };
-                // SAFETY: with kSecReturnData the call returns a +1 retained
-                // CFData, released exactly once when `data` drops.
-                let data: CFRetained<CFData> = unsafe { CFRetained::from_raw(raw.cast()) };
+                // SAFETY: the call returns a +1 retained CFType, released
+                // exactly once when `item` drops.
+                let item: CFRetained<CFType> = unsafe { CFRetained::from_raw(raw) };
+                // With kSecReturnData this is a CFData; anything else is not a
+                // table we can read, never assumed to be one.
+                let Ok(data) = item.downcast::<CFData>() else {
+                    self.state.forget();
+                    return Err(StoreError::UnknownFormat);
+                };
                 match decode_table(&data.to_vec()) {
                     Ok(t) => {
                         self.state.loaded(t);
