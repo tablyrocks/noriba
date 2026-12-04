@@ -1387,7 +1387,7 @@ tests = [
 
 [[item]]
 id = "MSG-079"
-title = "The credential store worker runs its jobs on its own thread in send order and wakes the app for each outcome: Boot loads and then migrates in order, a failed load skips the migration, a Boot never deletes an entry, a Boot with nothing to load or migrate makes no such call or outcome, a failed set reports its error, a worker without a thread, or whose thread has ended, answers with failures, a store call that panics fails that job and every later one while the worker goes idle, it is idle only when every sent job has finished, dropping it does not block, and no job or outcome prints a passcode in Debug (#332)"
+title = "The credential store worker runs its jobs on its own thread in send order and wakes the app for each outcome: Boot loads and then migrates in order, a failed load skips the migration, a Boot never deletes an entry, a Boot with nothing to load or migrate makes no such call or outcome, a failed set reports its error, a worker without a thread, or whose thread has ended, answers with failures, a store call that panics fails that job and every later one while the worker goes idle (a Boot that panics in its migration still answers Migrated with every id failed), it is idle only when every sent job has finished, dropping it does not block, and no job or outcome prints a passcode in Debug (#332)"
 introduced = "v0.13.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1405,6 +1405,7 @@ tests = [
   "noriba-gui[lib]::passcode_store::worker::tests::a_worker_without_a_thread_answers_with_failures",
   "noriba-gui[lib]::passcode_store::worker::tests::a_worker_whose_thread_has_ended_answers_with_failures",
   "noriba-gui[lib]::passcode_store::worker::tests::a_store_that_panics_fails_that_job_and_the_worker_goes_idle",
+  "noriba-gui[lib]::passcode_store::worker::tests::a_boot_that_panics_in_the_migration_still_answers_migrated_with_failures",
 ]
 
 [[item]]

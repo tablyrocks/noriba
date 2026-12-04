@@ -5,6 +5,7 @@
 //! `StoreOutcome`. Jobs run one at a time in send order. The worker wakes the
 //! UI after each outcome. No passcode is ever logged or printed.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt;
 use std::panic::AssertUnwindSafe;
@@ -123,27 +124,49 @@ impl StoreWorker {
                     // Set once a store call panicked: the store is not used
                     // again, but every later job is still answered (with a
                     // failure), so no project stays pending forever.
+                    //
+                    // Where this applies: in the shipped app the crash panic
+                    // hook (crash/panic_hook.rs) runs first, logs the payload,
+                    // writes the crash report and ends the process, so a store
+                    // panic never reaches this catch. It matters only for a
+                    // hook-less run (tests) or a future hook that lets the
+                    // thread unwind: defence in depth, not the app's behaviour.
                     let mut broken = false;
                     while let Ok(job) = job_rx.recv() {
-                        let fallback = failed_outcomes(&job);
-                        let sent = std::cell::Cell::new(0usize);
+                        let shape = redacted(&job);
+                        // What this job already answered, by kind.
+                        let loaded: Cell<Option<bool>> = Cell::new(None);
+                        let migrated = Cell::new(false);
+                        let answered = Cell::new(false);
                         let mut emit = |o: StoreOutcome| {
-                            sent.set(sent.get() + 1);
+                            answered.set(true);
+                            match &o {
+                                StoreOutcome::Loaded(r) => loaded.set(Some(r.is_ok())),
+                                StoreOutcome::Migrated(_) => migrated.set(true),
+                                _ => {}
+                            }
                             let _ = out_tx.send(o);
                             wake();
                         };
                         if broken {
-                            fallback.into_iter().for_each(&mut emit);
+                            failed_outcomes(&shape).into_iter().for_each(&mut emit);
                         } else if std::panic::catch_unwind(AssertUnwindSafe(|| {
                             run_job(store.as_mut(), job, &mut emit);
                         }))
                         .is_err()
                         {
-                            // Never the payload: it could carry a value.
+                            // Do not log the payload at this site (it could
+                            // carry a value); see above for the hook.
                             tracing::warn!("the passcode store panicked; its jobs now fail");
                             broken = true;
-                            // Outcomes already sent stay; answer the rest.
-                            fallback.into_iter().skip(sent.get()).for_each(&mut emit);
+                            unanswered_after_panic(
+                                &shape,
+                                loaded.get(),
+                                migrated.get(),
+                                answered.get(),
+                            )
+                            .into_iter()
+                            .for_each(&mut emit);
                         }
                         pending.fetch_sub(1, Ordering::SeqCst);
                     }
@@ -228,6 +251,50 @@ fn run_job(store: &mut dyn PasscodeStore, job: StoreJob, emit: &mut dyn FnMut(St
             let result = store.remove(id);
             emit(StoreOutcome::Removed { id, seq, result });
         }
+    }
+}
+
+/// `job` without its passcodes, kept to answer it after a store panic.
+fn redacted(job: &StoreJob) -> StoreJob {
+    match job {
+        StoreJob::Boot { load_ids, migrate } => StoreJob::Boot {
+            load_ids: load_ids.clone(),
+            migrate: migrate.iter().map(|(id, _)| (*id, String::new())).collect(),
+        },
+        StoreJob::Set { id, seq, .. } => StoreJob::Set {
+            id: *id,
+            seq: *seq,
+            passcode: String::new(),
+        },
+        StoreJob::Remove { id, seq } => StoreJob::Remove { id: *id, seq: *seq },
+    }
+}
+
+/// What a job that panicked half way still owes its caller, by kind: a Boot
+/// whose load never answered owes a failed `Loaded` (no migration follows a
+/// failed load); one whose load succeeded owes a `Migrated` with every id
+/// failed; one that already answered everything owes nothing. A `Set` /
+/// `Remove` answers once, at the end, so it owes its failure.
+fn unanswered_after_panic(
+    shape: &StoreJob,
+    loaded: Option<bool>,
+    migrated: bool,
+    answered: bool,
+) -> Vec<StoreOutcome> {
+    match shape {
+        StoreJob::Boot { load_ids, migrate } => match loaded {
+            None if !load_ids.is_empty() => vec![StoreOutcome::Loaded(Err(StoreError::Os(-1)))],
+            Some(false) => Vec::new(),
+            _ if !migrate.is_empty() && !migrated => vec![StoreOutcome::Migrated(
+                migrate
+                    .iter()
+                    .map(|(id, _)| (*id, Err(StoreError::Os(-1))))
+                    .collect(),
+            )],
+            _ => Vec::new(),
+        },
+        _ if answered => Vec::new(),
+        _ => failed_outcomes(shape),
     }
 }
 
@@ -609,5 +676,29 @@ mod tests {
             assert!(Instant::now() < deadline, "worker never went idle");
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    #[test]
+    fn a_boot_that_panics_in_the_migration_still_answers_migrated_with_failures() {
+        let (wake, _) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(PanickingStore), wake);
+        w.send(StoreJob::Boot {
+            load_ids: vec![id(1)],
+            migrate: vec![(id(2), "a".into()), (id(3), "b".into())],
+        });
+        assert!(matches!(recv(&w), StoreOutcome::Loaded(Ok(_))));
+        assert_eq!(
+            recv(&w),
+            StoreOutcome::Migrated(vec![
+                (id(2), Err(StoreError::Os(-1))),
+                (id(3), Err(StoreError::Os(-1)))
+            ])
+        );
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !w.is_idle() {
+            assert!(Instant::now() < deadline, "worker never went idle");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(w.try_recv().is_none(), "nothing else is answered");
     }
 }

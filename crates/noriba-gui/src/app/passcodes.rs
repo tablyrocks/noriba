@@ -288,9 +288,9 @@ impl App {
     }
 
     /// Test helper: wait (at most 2 s) for the worker to finish every job,
-    /// then apply its outcomes.
+    /// without applying its outcomes.
     #[doc(hidden)]
-    pub fn test_drain_passcode_store(&mut self) {
+    pub fn test_wait_passcode_store_idle(&self) {
         let deadline = Instant::now() + Duration::from_secs(2);
         while !self.passcode_store.is_idle() {
             assert!(
@@ -299,6 +299,13 @@ impl App {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// Test helper: wait (at most 2 s) for the worker to finish every job,
+    /// then apply its outcomes.
+    #[doc(hidden)]
+    pub fn test_drain_passcode_store(&mut self) {
+        self.test_wait_passcode_store_idle();
         self.sync_passcode_store();
     }
 

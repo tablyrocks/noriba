@@ -179,6 +179,7 @@ fn clearing_with_a_failed_remove_keeps_none_and_notifies() {
     let pid = create(&mut app, "Lan", SECRET);
     app.test_drain_passcode_store();
     assert!(fake.entries().contains_key(&pid.into_uuid()));
+    // Drop the notifications so far.
     posted_bodies(&app);
     fake.fail_next_write(StoreError::Os(5));
     rename(&mut app, pid, "Lan", Some(""));
@@ -188,20 +189,28 @@ fn clearing_with_a_failed_remove_keeps_none_and_notifies() {
     assert!(!text.contains(SECRET), "{text}");
     assert!(!text.contains("passcode_in_store"), "{text}");
     assert!(!text.contains("passcode ="), "{text}");
-    let bodies = posted_bodies(&app);
-    assert_eq!(bodies, vec![REMOVE_FAILED_BODY.to_string()], "{bodies:?}");
+    let cmds = app.window().test_os_notify_commands();
+    let bodies: Vec<_> = cmds
+        .iter()
+        .filter_map(|c| match c {
+            OsNotifyCommand::Post { body, .. } => Some(body.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bodies, vec![REMOVE_FAILED_BODY.to_string()], "{cmds:?}");
     assert_eq!(
         REMOVE_FAILED_BODY,
         "Couldn't remove a project passcode from the OS credential store."
     );
-    for b in &bodies {
-        assert!(!b.contains(SECRET) && !b.contains(&pid.into_uuid().to_string()));
-    }
+    let dump = format!("{cmds:?}");
+    assert!(!dump.contains(SECRET), "{dump}");
+    assert!(!dump.contains(&pid.into_uuid().to_string()), "{dump}");
 }
 
 #[test]
 fn a_failed_save_notification_carries_no_passcode_or_id() {
     let (mut app, fake) = app_with_fake();
+    // Drop the notifications so far.
     posted_bodies(&app);
     fake.fail_next_write(StoreError::Os(5));
     let pid = create(&mut app, "Lan", SECRET);
@@ -328,6 +337,7 @@ fn an_outcome_for_a_gone_project_is_ignored() {
     app.test_drain_passcode_store();
     let before = passcode_of(&app, pid);
     let projects = app.state().projects.len();
+    // Drop the notifications so far.
     posted_bodies(&app);
     app.test_apply_store_outcome(StoreOutcome::Saved {
         id: Uuid::from_u128(9),

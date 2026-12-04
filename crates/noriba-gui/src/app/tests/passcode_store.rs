@@ -188,6 +188,7 @@ fn a_project_changed_during_migration_is_left_alone() {
 #[test]
 fn a_failed_migration_notifies_once_without_a_passcode_or_id() {
     let (mut app, pid, id) = app_with_project(plain(SECRET));
+    // Drop the notifications so far.
     app.window().test_os_notify_commands();
     let fake = FakeStore::new();
     fake.fail_next_write(StoreError::Os(5));
@@ -217,11 +218,7 @@ fn a_loaded_passcode_starts_the_host_in_the_same_pass() {
     // Let the worker answer, but apply nothing yet: the one render below must
     // apply the answer (`sync_passcode_store`) before it reconciles the hosts
     // (`sync_messaging_hosts`).
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while !app.passcode_store.is_idle() {
-        assert!(std::time::Instant::now() < deadline, "worker never idle");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    app.test_wait_passcode_store_idle();
     assert!(!app.messaging_hosts().contains_key(&pid));
     app.render().expect("render");
     assert_eq!(passcode_of(&app, pid), ProjectPasscode::set_in_store("pw"));
