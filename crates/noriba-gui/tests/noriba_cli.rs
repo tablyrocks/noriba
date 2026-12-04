@@ -491,6 +491,34 @@ fn a_starting_host_is_retried_until_it_answers() {
     assert_eq!(out.status.code(), Some(0), "{out:?}");
 }
 
+/// #332: only "messaging is starting" is retried; a passcode that is loading
+/// or unreadable is answered once and shown (the user has a dialog to answer
+/// or a setting to fix, so resending would only hide it for 5 s).
+#[test]
+fn a_passcode_loading_or_unreadable_is_not_retried() {
+    for text in [
+        noriba_viewer::protocol::MSG_PASSCODE_LOADING,
+        noriba_viewer::protocol::MSG_PASSCODE_UNREADABLE,
+    ] {
+        let server = unique_server();
+        let child = cli()
+            .env("NORIBA_TERMINAL_ID", "t")
+            .env("NORIBA_IPC", server.endpoint())
+            .args(["msg", "status"])
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        answer(&server, IpcResponse::err(text));
+        let out = child.wait_with_output().unwrap();
+        assert_ne!(out.status.code(), Some(0), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(text),
+            "{out:?}"
+        );
+        assert!(server.try_recv().is_none(), "{text:?} must not be resent");
+    }
+}
+
 /// Spec D5: an agent must never be able to send a reply to another machine's
 /// terminal, so `noriba-cli` has no verb for remote input. Every spelling
 /// is a usage error (exit 2) that reaches no IPC endpoint.

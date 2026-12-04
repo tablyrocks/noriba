@@ -17,6 +17,14 @@ pub const PAGE_REPLY_SECS: u64 = 30;
 /// What a `msg` request is answered while its project's messaging host is
 /// still starting; `noriba-cli` resends on exactly this error.
 pub const MSG_STARTING: &str = "messaging is starting, retry";
+/// What a `msg` request is answered while its project's passcode is still
+/// being read from the OS credential store (#332). `noriba-cli` does not
+/// retry on it: the user may have a keychain dialog to answer.
+pub const MSG_PASSCODE_LOADING: &str =
+    "waiting for the passcode from the OS credential store (answer the keychain dialog), retry";
+/// What a `msg` request is answered when the OS credential store could not
+/// give the passcode back (#332). `noriba-cli` does not retry on it.
+pub const MSG_PASSCODE_UNREADABLE: &str = "the passcode could not be read from the OS credential store; enter it again in the project settings";
 
 /// #169: which of a terminal's two viewer slots a request targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

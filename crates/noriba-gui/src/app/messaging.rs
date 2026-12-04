@@ -8,7 +8,11 @@
 use std::time::Instant;
 
 use noriba_messaging::discovery::validate_role;
-use noriba_viewer::protocol::{IpcRequest, IpcResponse};
+use noriba_viewer::protocol::{
+    IpcRequest, IpcResponse, MSG_PASSCODE_LOADING, MSG_PASSCODE_UNREADABLE,
+};
+
+use crate::state::project::ProjectPasscode;
 
 use super::App;
 use super::deliveries::Enqueued;
@@ -22,6 +26,25 @@ use crate::state::ids::{ProjectId, TerminalId};
 /// The reply when the terminal's project has no passcode (the user sets one
 /// in the project modal).
 pub(crate) const NO_PASSCODE: &str = "no passcode configured for this project";
+
+/// Why project `pid` has no messaging host for want of a usable passcode: the
+/// store is still being read, the store could not give it back, or there is
+/// none (also a blank one, or an unknown project). #332
+pub(crate) fn no_host_reason_of(
+    state: &crate::state::app_state::AppState,
+    pid: ProjectId,
+) -> &'static str {
+    match state
+        .projects
+        .iter()
+        .find(|p| p.id == pid)
+        .map(|p| &p.passcode)
+    {
+        Some(ProjectPasscode::Loading) => MSG_PASSCODE_LOADING,
+        Some(ProjectPasscode::Unreadable(_)) => MSG_PASSCODE_UNREADABLE,
+        _ => NO_PASSCODE,
+    }
+}
 
 /// What `App::dispatch_ipc_request` makes of one `noriba-cli` request.
 pub(crate) enum IpcStep {
@@ -81,7 +104,7 @@ impl App {
             }
             IpcStep::Network(pid, job) => {
                 let Some(host) = self.messaging.get(&pid) else {
-                    return IpcResponse::err(NO_PASSCODE);
+                    return IpcResponse::err(self.no_host_reason(pid));
                 };
                 let (tx, rx) = std::sync::mpsc::channel();
                 host.submit(
@@ -175,7 +198,10 @@ impl App {
                 // The worker answers the CLI from its own thread; the UI
                 // thread never waits on discovery or a TCP connect.
                 Some(host) => host.submit(job, Box::new(move |resp| p.reply(resp))),
-                None => p.reply(IpcResponse::err(NO_PASSCODE)),
+                None => {
+                    let reason = self.no_host_reason(pid);
+                    p.reply(IpcResponse::err(reason))
+                }
             },
             IpcStep::Parked(ticket) => self.viewer_page_requests.push((ticket, p)),
         }
@@ -202,7 +228,7 @@ impl App {
                     return IpcResponse::err(reason);
                 }
                 let Some(messaging) = self.messaging.get_mut(&pid) else {
-                    return IpcResponse::err(NO_PASSCODE);
+                    return IpcResponse::err(no_host_reason_of(&self.state, pid));
                 };
                 match messaging.join(tid, &role, desc.as_deref(), auto_enter, raw, share_screen) {
                     Ok(()) => {
@@ -251,7 +277,7 @@ impl App {
                     return IpcResponse::err(reason);
                 }
                 let Some(messaging) = self.messaging.get(&pid) else {
-                    return IpcResponse::err(NO_PASSCODE);
+                    return IpcResponse::err(self.no_host_reason(pid));
                 };
                 if let Some(info) = messaging.get_info(tid) {
                     let mut data = format!(
@@ -300,6 +326,11 @@ Viewers: {}",
         }
     }
 
+    /// The reply for a project that has no host because of its passcode.
+    pub(crate) fn no_host_reason(&self, pid: ProjectId) -> &'static str {
+        no_host_reason_of(&self.state, pid)
+    }
+
     /// v0.5.4: every project host, keyed by project.
     pub fn messaging_hosts(&self) -> &std::collections::HashMap<ProjectId, MessagingHost> {
         &self.messaging
@@ -329,7 +360,7 @@ Viewers: {}",
             self.drop_messaging_host(pid);
             self.messaging_starting.remove(&pid);
             self.messaging_failed.remove(&pid);
-            return Err(NO_PASSCODE.into());
+            return Err(self.no_host_reason(pid).into());
         };
         if self
             .messaging

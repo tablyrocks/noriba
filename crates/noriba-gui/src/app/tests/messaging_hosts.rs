@@ -573,3 +573,101 @@ fn a_restored_workspace_rejoins_terminals_when_messaging_host_installs() {
     assert!(st.ok);
     assert!(st.data.as_deref().unwrap().contains("Joined: true"));
 }
+
+fn status_error(app: &mut App, tid: TerminalId) -> Option<String> {
+    app.handle_ipc_request(IpcRequest::MsgStatus {
+        terminal: tid.into_uuid().to_string(),
+    })
+    .error
+}
+
+/// #332: a passcode still being read from the OS store is "wait", not
+/// "missing"; `noriba-cli` does not retry on it.
+#[test]
+fn a_loading_passcode_is_reported_as_waiting_for_the_store() {
+    let mut f = fixture();
+    f.app
+        .state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == f.beta)
+        .unwrap()
+        .passcode = ProjectPasscode::Loading;
+    assert_eq!(
+        status_error(&mut f.app, f.beta_term).as_deref(),
+        Some(noriba_viewer::protocol::MSG_PASSCODE_LOADING)
+    );
+    let joined = join(&mut f.app, f.beta_term);
+    assert_eq!(
+        joined.error.as_deref(),
+        Some(noriba_viewer::protocol::MSG_PASSCODE_LOADING)
+    );
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+}
+
+/// #332: a denied / failed store read is not a missing passcode either.
+#[test]
+fn an_unreadable_passcode_is_reported_as_such_not_as_missing() {
+    use crate::passcode_store::StoreError;
+    let mut f = fixture();
+    f.app
+        .state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == f.beta)
+        .unwrap()
+        .passcode = ProjectPasscode::Unreadable(StoreError::Denied);
+    let joined = join(&mut f.app, f.beta_term);
+    assert_eq!(
+        joined.error.as_deref(),
+        Some(noriba_viewer::protocol::MSG_PASSCODE_UNREADABLE)
+    );
+    assert_eq!(
+        status_error(&mut f.app, f.beta_term).as_deref(),
+        Some(noriba_viewer::protocol::MSG_PASSCODE_UNREADABLE)
+    );
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+}
+
+/// #332: guards the old text for a project with no passcode at all.
+#[test]
+fn a_missing_passcode_still_says_no_passcode() {
+    let mut f = fixture();
+    set_passcode(&mut f.app, f.beta, None);
+    assert_eq!(
+        status_error(&mut f.app, f.beta_term).as_deref(),
+        Some("no passcode configured for this project")
+    );
+}
+
+/// #332: `terminal open --role` names the store state too.
+#[test]
+fn terminal_open_with_a_role_reports_the_store_state() {
+    let mut f = fixture();
+    f.app
+        .state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == f.alpha)
+        .unwrap()
+        .passcode = ProjectPasscode::Loading;
+    let count = f.project().terminals.len();
+    let resp = f.app.handle_ipc_request(IpcRequest::TerminalOpen {
+        terminal: f.alpha_term.into_uuid().to_string(),
+        shell: None,
+        cwd: None,
+        command: vec![],
+        close_on_exit: false,
+        role: Some("dev".into()),
+        desc: None,
+        auto_enter: false,
+        raw: false,
+        share_screen: true,
+        background: false,
+    });
+    assert_eq!(
+        resp.error.as_deref(),
+        Some(noriba_viewer::protocol::MSG_PASSCODE_LOADING)
+    );
+    assert_eq!(f.project().terminals.len(), count);
+}

@@ -7,7 +7,7 @@ use noriba_pty::PtySpec;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse};
 
 use super::App;
-use super::messaging::{NO_PASSCODE, tid_and_project_of};
+use super::messaging::tid_and_project_of;
 use super::terminal_ops::TerminalActivation;
 use crate::state::ids::TerminalId;
 use crate::state::project::Project;
@@ -168,7 +168,7 @@ impl App {
                     });
                 }
             } else {
-                return IpcResponse::err(NO_PASSCODE);
+                return IpcResponse::err(self.no_host_reason(pid));
             }
         }
 
