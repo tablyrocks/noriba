@@ -26,15 +26,22 @@ impl Modal {
     pub fn rename_project(
         pid: ProjectId,
         current_name: &str,
-        current_passcode: Option<&str>,
+        current_passcode: &ProjectPasscode,
     ) -> Self {
         let mut text_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), current_name);
         text_field.selection = Some(0..current_name.len());
         let mut passcode_field = TextField::new(
             Rect::new(0.0, 0.0, 360.0, 32.0),
-            current_passcode.unwrap_or(""),
+            current_passcode.as_set().unwrap_or(""),
         );
-        passcode_field.placeholder = "Passcode (optional)".to_string();
+        passcode_field.placeholder = match current_passcode {
+            ProjectPasscode::Loading => "Reading from the OS credential store…",
+            ProjectPasscode::Unreadable(_) => {
+                "Couldn't read from the OS credential store. Type it again"
+            }
+            _ => "Passcode (optional)",
+        }
+        .to_string();
         passcode_field.masked = true;
         Self {
             form: ModalForm::RenameProject {

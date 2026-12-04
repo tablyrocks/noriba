@@ -378,13 +378,21 @@ fn creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode
         .id;
 
     // Rename keeps a passcode it was opened with ...
-    app.push_modal(Modal::rename_project(pid, "Lan", Some("s3cret")));
+    app.push_modal(Modal::rename_project(
+        pid,
+        "Lan",
+        &ProjectPasscode::set_in_store("s3cret"),
+    ));
     type_into_focused(&mut app, "Lan2");
     confirm_and_settle(&mut app);
     assert_eq!(passcode_of(&app, "Lan2").as_deref(), Some("s3cret"));
 
     // ... and clearing the field removes it (whitespace counts as empty).
-    app.push_modal(Modal::rename_project(pid, "Lan2", Some("s3cret")));
+    app.push_modal(Modal::rename_project(
+        pid,
+        "Lan2",
+        &ProjectPasscode::set_in_store("s3cret"),
+    ));
     app.state_mut().modal_stack.last_mut().unwrap().focus_next();
     type_into_focused(&mut app, "   ");
     confirm_and_settle(&mut app);

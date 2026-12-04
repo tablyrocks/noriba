@@ -27,6 +27,7 @@ mod messaging_inject;
 mod mirror_publish;
 mod mouse_route;
 mod open_external;
+mod passcode_dialog;
 mod passcode_store;
 mod pixel_to_cell;
 mod preview_refresh;

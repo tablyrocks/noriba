@@ -124,6 +124,9 @@ pub struct App {
     messaging_test_failure: Option<String>,
     /// #332: the thread that runs every OS credential store call.
     passcode_store: crate::passcode_store::StoreWorker,
+    /// #332 D4: the newest store job number per project; an outcome with an
+    /// older number is ignored.
+    passcode_seq: std::collections::HashMap<crate::state::ids::ProjectId, u64>,
     /// #74: hosts being built off the UI thread, taken in Phase A.
     messaging_starting:
         std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::HostBuilder>,

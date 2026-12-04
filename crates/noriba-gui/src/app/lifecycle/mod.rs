@@ -288,6 +288,7 @@ impl App {
             messaging_mdns: true,
             messaging_test_failure: None,
             passcode_store: passcode_worker,
+            passcode_seq: std::collections::HashMap::new(),
             messaging_starting: std::collections::HashMap::new(),
             messaging_failed: std::collections::HashMap::new(),
             messaging_sync_start: false,

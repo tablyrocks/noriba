@@ -170,7 +170,11 @@ fn scrim_close_ok_false_for_exit_app() {
 
 #[test]
 fn build_form_view_masks_the_passcode_field_only_and_refuses_to_copy_it() {
-    let mut m = Modal::rename_project(ProjectId::new(), "proj", Some("s3cret"));
+    let mut m = Modal::rename_project(
+        ProjectId::new(),
+        "proj",
+        &noriba_gui::state::project::ProjectPasscode::set_in_store("s3cret"),
+    );
     let view = m.build_form_view(&[], VIEWPORT);
     let ModalFormView::NameEntry {
         text_field_view,
