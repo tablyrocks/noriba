@@ -1,5 +1,6 @@
 //! #87 Task 10: what Phase A publishes to a mirror subscriber.
 
+use crate::state::project::ProjectPasscode;
 use std::time::{Duration, Instant};
 
 use noriba_gallery::widgets::WaitKind;
@@ -26,7 +27,7 @@ pub(super) fn fixture() -> (
         .iter_mut()
         .find(|p| p.id == pid)
         .unwrap()
-        .passcode = Some(PASS.into());
+        .passcode = ProjectPasscode::set_in_store(PASS);
     let (tid, fake) = app.test_seed_fake_session();
     let resp = app.handle_ipc_request(IpcRequest::MsgJoin {
         terminal: tid.into_uuid().to_string(),

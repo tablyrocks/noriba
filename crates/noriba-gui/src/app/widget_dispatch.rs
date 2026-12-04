@@ -50,7 +50,7 @@ impl App {
                     return None;
                 }
                 let name = project.name.clone();
-                let passcode = project.passcode.as_deref();
+                let passcode = project.passcode.as_set();
                 self.push_modal(Modal::rename_project(pid, &name, passcode));
                 None
             }

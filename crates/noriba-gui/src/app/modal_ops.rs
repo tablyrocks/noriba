@@ -18,12 +18,22 @@ use crate::state::modal::terminal_settings::BottomLeftPanel;
 use crate::state::modal::{
     Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key_with,
 };
+use crate::state::project::{PasscodeHome, ProjectPasscode};
 use crate::state::shell_choice::{
     NewTerminalPlan, PickerShellEntry, available_picker_shells, new_terminal_plan,
 };
 use crate::widget_id::{NewTerminalShell, WidgetId};
 
 use super::App;
+
+/// The state of a passcode typed in the project modal: still plain text in
+/// the file until the store is wired in (#332).
+fn passcode_state(passcode: Option<String>) -> ProjectPasscode {
+    passcode.map_or(ProjectPasscode::None, |value| ProjectPasscode::Set {
+        value,
+        home: PasscodeHome::File,
+    })
+}
 
 /// Bridges the wnd_proc-facing `CompositionState` (IMM32 wchar/attr
 /// layout, `noriba-gui`-local) into the widget-facing `CompositionSnapshot`
@@ -609,7 +619,7 @@ impl App {
                 self.close_top_modal_confirm_with(move |app| {
                     let pid = app.state.add_project(name);
                     if let Some(p) = app.state.projects.iter_mut().find(|p| p.id == pid) {
-                        p.passcode = passcode;
+                        p.passcode = passcode_state(passcode);
                     }
                     app.state.set_active_project(pid);
                     app.action_history.push(ActionKind::ProjectSwitch {
@@ -636,7 +646,7 @@ impl App {
                     .projects
                     .iter()
                     .find(|p| p.id == pid)
-                    .is_some_and(|p| p.name == name && p.passcode == passcode);
+                    .is_some_and(|p| p.name == name && p.passcode.as_set() == passcode.as_deref());
                 if unchanged {
                     self.close_top_modal_cancel();
                     return;
@@ -644,7 +654,7 @@ impl App {
                 self.close_top_modal_confirm_with(move |app| {
                     let _ = app.state.rename_project(pid, name);
                     if let Some(p) = app.state.projects.iter_mut().find(|p| p.id == pid) {
-                        p.passcode = passcode;
+                        p.passcode = passcode_state(passcode);
                     }
                     app.mark_dirty();
                     app.invalidate();

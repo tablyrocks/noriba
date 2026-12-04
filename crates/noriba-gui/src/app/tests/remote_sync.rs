@@ -1,6 +1,7 @@
 //! #87 Task 11: Phase A turns the mirror inbox into `RemoteHub` rows,
 //! attention entries and `Wants` (spec §2.4).
 
+use crate::state::project::ProjectPasscode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -25,7 +26,7 @@ fn set_passcode(app: &mut App, pid: ProjectId, pass: Option<&str>) {
         .iter_mut()
         .find(|p| p.id == pid)
         .unwrap()
-        .passcode = pass.map(Into::into);
+        .passcode = pass.map_or(ProjectPasscode::None, ProjectPasscode::set_in_store);
 }
 
 /// A test app whose active project has a messaging host, and that host's inbox.

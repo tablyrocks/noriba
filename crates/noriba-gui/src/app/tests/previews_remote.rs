@@ -1,5 +1,6 @@
 //! #139: remote rows count for the carousel's hide like local ones.
 
+use crate::state::project::ProjectPasscode;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -18,7 +19,7 @@ fn fixture() -> (App, ProjectId, Arc<Mutex<RemoteInbox>>) {
         .iter_mut()
         .find(|p| p.id == pid)
         .unwrap()
-        .passcode = Some("pw".into());
+        .passcode = ProjectPasscode::set_in_store("pw");
     app.sync_messaging_hosts();
     let inbox = app.test_remote_inbox(pid);
     app.test_seed_active_terminal();

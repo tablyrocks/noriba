@@ -2,6 +2,7 @@
 //! `AppState::attention`, the taskbar / Dock request and the bell badge
 //! rules (spec §2.5 / §2.6). Runs on both OSes (`App::new_test_app`).
 
+use noriba_gui::state::project::ProjectPasscode;
 use std::sync::{Arc, Mutex};
 
 use noriba_config::BellStyle;
@@ -560,7 +561,7 @@ fn join_active(f: &mut Fx, auto_enter: bool) {
         .iter_mut()
         .find(|p| p.id == pid)
         .expect("project");
-    project.passcode = Some("hunter2".into());
+    project.passcode = ProjectPasscode::set_in_store("hunter2");
     let resp = f.app.handle_ipc_request(IpcRequest::MsgJoin {
         terminal: f.active.0.into_uuid().to_string(),
         role: "dev".into(),

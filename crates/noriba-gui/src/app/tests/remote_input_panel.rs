@@ -2,6 +2,7 @@
 //! opens and closes, how sends are tracked by seq and how results, drops and
 //! the 5 s timeout land in `last_result`.
 
+use crate::state::project::ProjectPasscode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -38,7 +39,7 @@ fn setup() -> (App, TerminalId, Arc<Mutex<RemoteInbox>>) {
         .iter_mut()
         .find(|p| p.id == pid)
         .unwrap()
-        .passcode = Some("pw".into());
+        .passcode = ProjectPasscode::set_in_store("pw");
     app.sync_messaging_hosts();
     let rid = app.test_seed_remote_terminal(pid, 80, 24, b"$ ");
     let inbox = app.test_remote_inbox(pid);

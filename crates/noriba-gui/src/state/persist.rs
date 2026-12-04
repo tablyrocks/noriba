@@ -22,6 +22,7 @@ use crate::browser::pane::PaneFront;
 use crate::cwd_sync::is_pathlike_title;
 use crate::state::app_state::AppState;
 use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::persist_passcode::{passcode_from_persisted, passcode_to_persisted};
 use crate::state::project::{HiddenRows, Project, TerminalSpec, TerminalStatus};
 use crate::state::shell_choice::ShellChoice;
 use crate::state::window_state::WindowState;
@@ -50,12 +51,13 @@ pub fn snapshot(state: &AppState) -> WorkspaceState {
 }
 
 fn persisted_project(p: &Project, state: &AppState) -> PersistedProject {
+    let (passcode, passcode_in_store) = passcode_to_persisted(&p.passcode);
     PersistedProject {
         id: p.id.into_uuid(),
         name: p.name.clone(),
         is_default: p.is_default,
-        passcode: p.passcode.clone(),
-        passcode_in_store: false,
+        passcode,
+        passcode_in_store,
         previews_hidden: p.previews_hidden.is_some(),
         terminals: p
             .terminals
@@ -190,7 +192,7 @@ fn project_from_persisted(p: &PersistedProject) -> Project {
         id: ProjectId::from_uuid(p.id),
         name: p.name.clone(),
         is_default: p.is_default,
-        passcode: p.passcode.clone(),
+        passcode: passcode_from_persisted(p.passcode.as_deref(), p.passcode_in_store),
         previews_hidden,
         terminals,
     }

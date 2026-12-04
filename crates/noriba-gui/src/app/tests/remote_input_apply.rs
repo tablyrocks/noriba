@@ -1,6 +1,7 @@
 //! v0.5.17 Task 5: what the publisher does with a reply typed on a viewing
 //! machine (check, inject, acknowledge the wait, answer).
 
+use crate::state::project::ProjectPasscode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -50,7 +51,7 @@ fn fx_with(auto_enter: bool, share_screen: bool) -> Fx {
         .iter_mut()
         .find(|p| p.id == pid)
         .unwrap()
-        .passcode = Some(PASS.into());
+        .passcode = ProjectPasscode::set_in_store(PASS);
     let (tid, fake) = app.test_seed_fake_session();
     join(&mut app, tid, auto_enter, share_screen);
     Fx {
@@ -178,7 +179,7 @@ fn inputs_for_terminals_that_may_not_take_them_are_refused() {
         .iter_mut()
         .find(|p| p.id == other_pid)
         .unwrap()
-        .passcode = Some("other-pass".into());
+        .passcode = ProjectPasscode::set_in_store("other-pass");
     join(&mut f.app, other_tid, true, true);
     // A joined terminal whose shell has exited.
     let (dead, dead_fake) = f.app.test_seed_fake_session_inactive();

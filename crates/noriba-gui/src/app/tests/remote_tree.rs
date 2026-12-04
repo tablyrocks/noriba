@@ -1,6 +1,7 @@
 //! #87 Task 13: remote terminals show in the sidebar and the carousel with
 //! their OS icon, a stale badge and no close button (spec §2.4).
 
+use crate::state::project::ProjectPasscode;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -25,7 +26,7 @@ fn fixture() -> (App, ProjectId, Arc<Mutex<RemoteInbox>>) {
         .iter_mut()
         .find(|p| p.id == pid)
         .unwrap()
-        .passcode = Some("pw".into());
+        .passcode = ProjectPasscode::set_in_store("pw");
     app.sync_messaging_hosts();
     let inbox = app.test_remote_inbox(pid);
     (app, pid, inbox)

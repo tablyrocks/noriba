@@ -34,7 +34,7 @@ fn find_project_of_returns_the_owner() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
-        passcode: None,
+        passcode: noriba_gui::state::project::ProjectPasscode::None,
         previews_hidden: None,
         terminals: vec![],
     };
@@ -106,7 +106,7 @@ fn set_active_terminal_updates_both_ids_and_mrus_the_owner_project() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
-        passcode: None,
+        passcode: noriba_gui::state::project::ProjectPasscode::None,
         previews_hidden: None,
         terminals: vec![],
     };
@@ -152,7 +152,7 @@ fn set_active_project_leaves_terminal_active_if_still_owned() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
-        passcode: None,
+        passcode: noriba_gui::state::project::ProjectPasscode::None,
         previews_hidden: None,
         terminals: vec![],
     };
@@ -175,7 +175,7 @@ fn set_active_project_activates_first_terminal_of_new_project() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
-        passcode: None,
+        passcode: noriba_gui::state::project::ProjectPasscode::None,
         previews_hidden: None,
         terminals: vec![],
     };
@@ -205,7 +205,7 @@ fn set_active_project_clears_terminal_if_new_project_has_no_terminals() {
         id: noriba_gui::state::ids::ProjectId::new(),
         name: "Second".into(),
         is_default: false,
-        passcode: None,
+        passcode: noriba_gui::state::project::ProjectPasscode::None,
         previews_hidden: None,
         terminals: vec![],
     };

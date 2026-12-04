@@ -2,6 +2,7 @@
 //! local rules (`acknowledge_wait`), only for the current epoch of a wanted,
 //! joined, sharing terminal.
 
+use crate::state::project::ProjectPasscode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -27,7 +28,7 @@ fn fixture() -> (App, TerminalId, Arc<Mutex<FakePty>>) {
         .iter_mut()
         .find(|p| p.id == pid)
         .unwrap()
-        .passcode = Some(PASS.into());
+        .passcode = ProjectPasscode::set_in_store(PASS);
     let (tid, fake) = app.test_seed_fake_session();
     let resp = app.handle_ipc_request(IpcRequest::MsgJoin {
         terminal: tid.into_uuid().to_string(),

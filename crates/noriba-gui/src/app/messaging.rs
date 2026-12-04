@@ -320,7 +320,7 @@ Viewers: {}",
             .projects
             .iter()
             .find(|p| p.id == pid)
-            .map(|p| (p.name.clone(), p.passcode.clone()));
+            .map(|p| (p.name.clone(), p.passcode.as_set().map(str::to_string)));
         let passcode = project
             .as_ref()
             .and_then(|(_, p)| p.clone())

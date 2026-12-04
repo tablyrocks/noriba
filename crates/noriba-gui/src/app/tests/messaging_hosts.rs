@@ -3,6 +3,7 @@
 //! not the active one, and Phase A keeps the hosts in step with the project
 //! list. Test apps never register on mDNS.
 
+use crate::state::project::ProjectPasscode;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse};
 
 use crate::app::App;
@@ -58,7 +59,7 @@ fn set_passcode(app: &mut App, pid: ProjectId, passcode: Option<&str>) {
         .iter_mut()
         .find(|p| p.id == pid)
         .expect("project");
-    p.passcode = passcode.map(str::to_string);
+    p.passcode = passcode.map_or(ProjectPasscode::None, ProjectPasscode::set_in_store);
 }
 
 fn join(app: &mut App, tid: TerminalId) -> IpcResponse {
@@ -354,7 +355,8 @@ fn passcode_of(app: &App, name: &str) -> Option<String> {
         .find(|p| p.name == name)
         .unwrap_or_else(|| panic!("project {name}"))
         .passcode
-        .clone()
+        .as_set()
+        .map(str::to_string)
 }
 
 #[test]
@@ -548,6 +550,13 @@ fn a_restored_workspace_rejoins_terminals_when_messaging_host_installs() {
     let ws = crate::state::persist::snapshot(f.app.state());
     let mut restored_app = App::new_test_app().unwrap();
     *restored_app.state_mut() = crate::state::app_state::AppState::from_workspace(&ws);
+    // The saved file holds only the store marker (`Loading` after restore);
+    // stand in for the boot load that fills the passcode back in (#332).
+    for p in &mut restored_app.state_mut().projects {
+        if p.id == f.alpha && p.passcode == ProjectPasscode::Loading {
+            p.passcode = ProjectPasscode::set_in_store("alpha-pass");
+        }
+    }
 
     assert!(restored_app.messaging_hosts().is_empty());
     restored_app.sync_messaging_hosts();

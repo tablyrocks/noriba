@@ -4,6 +4,7 @@
 //! that drive the real render / paste pump (they sleep 5 ms and read the
 //! clock).
 
+use crate::state::project::ProjectPasscode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -37,7 +38,7 @@ impl G {
             .iter_mut()
             .find(|p| p.id == pid)
             .unwrap()
-            .passcode = Some(PASSCODE.into());
+            .passcode = ProjectPasscode::set_in_store(PASSCODE);
         let shell = available_picker_shells()[0].shell;
         let caller = app.spawn_terminal(shell).expect("caller");
         Self { app, caller }
@@ -378,7 +379,7 @@ fn drop_host(g: &mut G) {
         .iter_mut()
         .find(|p| p.id == pid)
         .unwrap()
-        .passcode = None;
+        .passcode = ProjectPasscode::None;
     g.app.sync_messaging_hosts();
     assert!(!g.app.messaging.contains_key(&pid), "host dropped");
 }
