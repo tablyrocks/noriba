@@ -40,8 +40,6 @@ pub trait PasscodeStore: Send + 'static {
     fn set(&mut self, id: Uuid, passcode: &str) -> Result<(), StoreError>;
     /// Remove one passcode; a missing entry is not an error.
     fn remove(&mut self, id: Uuid) -> Result<(), StoreError>;
-    /// Drop every entry whose id is not in `keep` (orphans of deleted projects).
-    fn retain(&mut self, keep: &[Uuid]) -> Result<(), StoreError>;
 }
 
 /// Why a store call failed. Never holds a passcode.

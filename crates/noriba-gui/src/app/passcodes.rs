@@ -20,33 +20,29 @@ const MIGRATION_FAILED_BODY: &str = "Couldn't move project passcodes to the OS c
 
 impl App {
     /// Send the one boot job: read the passcodes of projects that only have
-    /// the marker, move the plain-text ones into the store, then drop store
-    /// entries no project owns. Called once at the end of `from_parts`.
+    /// the marker and move the plain-text ones into the store. It never
+    /// deletes a store entry: a workspace that failed to load starts from
+    /// defaults, and the entries must survive that. Called once at the end
+    /// of `from_parts`.
     pub(super) fn start_passcode_store(&mut self) {
         let mut load_ids = Vec::new();
         let mut migrate = Vec::new();
-        let mut keep = Vec::new();
         for p in &self.state.projects {
             let id = p.id.into_uuid();
             match &p.passcode {
                 ProjectPasscode::Loading => {
                     load_ids.push(id);
-                    keep.push(id);
                 }
                 ProjectPasscode::Set { value, home } => {
                     if *home == PasscodeHome::File {
                         migrate.push((id, value.clone()));
                     }
-                    keep.push(id);
                 }
                 ProjectPasscode::None | ProjectPasscode::Unreadable(_) => {}
             }
         }
-        self.passcode_store.send(StoreJob::Boot {
-            load_ids,
-            migrate,
-            keep,
-        });
+        self.passcode_store
+            .send(StoreJob::Boot { load_ids, migrate });
     }
 
     /// Apply every outcome the store worker has finished (non-blocking).

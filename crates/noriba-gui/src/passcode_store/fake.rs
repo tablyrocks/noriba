@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::{PasscodeStore, StoreError};
 
 /// One call the store handled, in order. Only writes that went through are
-/// recorded (a failed `set` / `remove` / `retain` leaves no entry); a
+/// recorded (a failed `set` / `remove` leaves no entry); a
 /// single-item reload before a write is recorded as `Load(0)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FakeCall {
@@ -20,8 +20,6 @@ pub enum FakeCall {
     Set(Uuid),
     /// A `remove` of this id.
     Remove(Uuid),
-    /// A `retain`, with the size of `keep`.
-    Retain(usize),
 }
 
 #[derive(Default)]
@@ -48,7 +46,7 @@ impl FakeStore {
         Self::default()
     }
 
-    /// Model the macOS single item (spec §5.4): `set` / `remove` / `retain`
+    /// Model the macOS single item (spec §5.4): `set` / `remove`
     /// re-run `load` first when the last `load` failed (or none ran yet), and
     /// fail without writing if that reload fails.
     pub fn single_item(self) -> Self {
@@ -67,7 +65,7 @@ impl FakeStore {
         self.lock().load_failures.push_back(e);
     }
 
-    /// Fail the next `set` / `remove` / `retain` once.
+    /// Fail the next `set` / `remove` once.
     pub fn fail_next_write(&self, e: StoreError) {
         self.lock().write_failure = Some(e);
     }
@@ -133,14 +131,6 @@ impl PasscodeStore for FakeStore {
         g.entries.remove(&id);
         Ok(())
     }
-
-    fn retain(&mut self, keep: &[Uuid]) -> Result<(), StoreError> {
-        self.prepare_write()?;
-        let mut g = self.lock();
-        g.calls.push(FakeCall::Retain(keep.len()));
-        g.entries.retain(|id, _| keep.contains(id));
-        Ok(())
-    }
 }
 
 impl std::fmt::Debug for FakeStore {
@@ -182,17 +172,6 @@ mod tests {
     }
 
     #[test]
-    fn retain_drops_unknown_ids() {
-        let mut s = FakeStore::new()
-            .with_entry(id(1), "a")
-            .with_entry(id(2), "b");
-        s.retain(&[id(1)]).unwrap();
-        let e = s.entries();
-        assert_eq!(e.len(), 1);
-        assert!(e.contains_key(&id(1)));
-    }
-
-    #[test]
     fn failed_write_changes_nothing() {
         let mut s = FakeStore::new().with_entry(id(1), "a");
         s.fail_next_write(StoreError::Os(5));
@@ -203,11 +182,6 @@ mod tests {
         assert_eq!(s.calls(), vec![], "a failed write is not recorded");
         assert_eq!(s.remove(id(1)), Ok(()), "the failure is returned once");
         assert!(s.entries().is_empty());
-
-        let mut s2 = FakeStore::new().with_entry(id(1), "a");
-        s2.fail_next_write(StoreError::Os(6));
-        assert_eq!(s2.retain(&[]), Err(StoreError::Os(6)));
-        assert_eq!(s2.entries().len(), 1);
     }
 
     #[test]

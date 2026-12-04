@@ -160,13 +160,14 @@ fn no_marker_means_no_load_call() {
 }
 
 #[test]
-fn retain_removes_orphans_at_boot() {
+fn fresh_workspace_never_touches_the_store() {
     let (mut app, _, _) = app_with_project(ProjectPasscode::None);
-    let orphan = Uuid::from_u128(0xdead);
-    let fake = FakeStore::new().with_entry(orphan, "gone");
+    let other = Uuid::from_u128(0xdead);
+    let fake = FakeStore::new().with_entry(other, "kept");
     app.test_use_passcode_store(fake.clone());
     app.test_drain_passcode_store();
-    assert!(!fake.entries().contains_key(&orphan));
+    assert_eq!(fake.entries().get(&other).map(String::as_str), Some("kept"));
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
 }
 
 #[test]

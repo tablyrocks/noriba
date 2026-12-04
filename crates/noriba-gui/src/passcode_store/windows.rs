@@ -13,9 +13,9 @@ use std::collections::HashMap;
 use ::windows::Win32::Foundation::ERROR_NOT_FOUND;
 use ::windows::Win32::Security::Credentials::{
     CRED_MAX_CREDENTIAL_BLOB_SIZE, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW,
-    CredDeleteW, CredEnumerateW, CredFree, CredReadW, CredWriteW,
+    CredDeleteW, CredFree, CredReadW, CredWriteW,
 };
-use ::windows::core::{HRESULT, PCWSTR, PWSTR, w};
+use ::windows::core::{HRESULT, PCWSTR, PWSTR};
 use uuid::Uuid;
 
 use super::{PasscodeStore, StoreError};
@@ -30,18 +30,6 @@ pub struct WindowsCredentialStore;
 /// The credential target name for a project id.
 pub(crate) fn target_name(id: Uuid) -> String {
     format!("{TARGET_PREFIX}{}", id.hyphenated())
-}
-
-/// The project id a target name was made from; `None` for any name this store
-/// did not write (exact, case-sensitive prefix and a bare UUID after it).
-pub(crate) fn id_from_target(name: &str) -> Option<Uuid> {
-    let rest = name.strip_prefix(TARGET_PREFIX)?;
-    // `Uuid::parse_str` also accepts braced / simple / urn forms; only the
-    // hyphenated form is ours.
-    if rest.len() != 36 {
-        return None;
-    }
-    Uuid::parse_str(rest).ok()
 }
 
 /// A passcode must fit one credential blob.
@@ -136,42 +124,6 @@ impl PasscodeStore for WindowsCredentialStore {
             Err(e) => Err(os_error(&e)),
         }
     }
-
-    fn retain(&mut self, keep: &[Uuid]) -> Result<(), StoreError> {
-        let mut count: u32 = 0;
-        let mut list: *mut *mut CREDENTIALW = std::ptr::null_mut();
-        // SAFETY: the filter is a static NUL-terminated wide string; `count` and
-        // `list` are valid out-pointers the API fills on success.
-        match unsafe { CredEnumerateW(w!("noriba/passcode/*"), None, &mut count, &mut list) } {
-            Ok(()) => {}
-            Err(e) if is_not_found(&e) => return Ok(()),
-            Err(e) => return Err(os_error(&e)),
-        }
-        let mut orphans = Vec::new();
-        // SAFETY: on success `list` points to `count` valid CREDENTIALW pointers
-        // owned by the API. Target names are copied into owned Strings, then the
-        // whole list is freed with `CredFree` exactly once; nothing borrowed from
-        // it is used afterwards.
-        unsafe {
-            for i in 0..count as usize {
-                let c = &**list.add(i);
-                if c.TargetName.is_null() {
-                    continue;
-                }
-                let name = c.TargetName.to_string().unwrap_or_default();
-                if let Some(id) = id_from_target(&name)
-                    && !keep.contains(&id)
-                {
-                    orphans.push(id);
-                }
-            }
-            CredFree(list as *const _);
-        }
-        for id in orphans {
-            self.remove(id)?;
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -184,25 +136,6 @@ mod tests {
     fn target_name_is_prefix_plus_lowercase_uuid() {
         let id = Uuid::parse_str(&ID.to_uppercase()).unwrap();
         assert_eq!(target_name(id), format!("noriba/passcode/{ID}"));
-    }
-
-    #[test]
-    fn id_from_target_round_trips_target_name() {
-        let id = Uuid::parse_str(ID).unwrap();
-        assert_eq!(id_from_target(&target_name(id)), Some(id));
-    }
-
-    #[test]
-    fn id_from_target_rejects_foreign_names() {
-        for name in [
-            "noriba/passcode/x".to_string(),
-            format!("other/{ID}"),
-            format!("NORIBA/passcode/{ID}"),
-            format!("noriba/passcode/{ID}/extra"),
-            String::new(),
-        ] {
-            assert_eq!(id_from_target(&name), None, "{name}");
-        }
     }
 
     #[test]

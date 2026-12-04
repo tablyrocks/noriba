@@ -60,13 +60,6 @@ impl MacTableState {
         Some(t)
     }
 
-    /// A copy holding only the ids in `keep`; `None` when the table is not known.
-    pub fn with_retained(&self, keep: &[Uuid]) -> Option<HashMap<Uuid, String>> {
-        let mut t = self.table.clone()?;
-        t.retain(|id, _| keep.contains(id));
-        Some(t)
-    }
-
     /// The known table restricted to `ids` (empty when the table is unknown).
     pub fn filtered(&self, ids: &[Uuid]) -> HashMap<Uuid, String> {
         match &self.table {
@@ -120,7 +113,6 @@ mod tests {
         assert!(!s.is_known());
         assert!(s.with_set(id(1), "a").is_none());
         assert!(s.with_removed(id(1)).is_none());
-        assert!(s.with_retained(&[id(1)]).is_none());
     }
 
     #[test]
@@ -131,7 +123,6 @@ mod tests {
         assert!(!s.is_known());
         assert!(s.with_set(id(2), "b").is_none());
         assert!(s.with_removed(id(1)).is_none());
-        assert!(s.with_retained(&[]).is_none());
     }
 
     #[test]
@@ -154,14 +145,6 @@ mod tests {
         assert_eq!(t[&id(2)], "b");
         // A missing id changes nothing.
         assert!(s.same_as(&s.with_removed(id(9)).unwrap()));
-    }
-
-    #[test]
-    fn with_retained_keeps_only_keep() {
-        let s = known(&[(1, "a"), (2, "b"), (3, "c")]);
-        let t = s.with_retained(&[id(1), id(3), id(9)]).unwrap();
-        assert_eq!(t.len(), 2);
-        assert!(t.contains_key(&id(1)) && t.contains_key(&id(3)));
     }
 
     #[test]

@@ -191,12 +191,4 @@ impl PasscodeStore for MacKeychainStore {
             None => Err(StoreError::UnknownFormat),
         }
     }
-
-    fn retain(&mut self, keep: &[Uuid]) -> Result<(), StoreError> {
-        self.ensure_known()?;
-        match self.state.with_retained(keep) {
-            Some(new) => self.write_table(new),
-            None => Err(StoreError::UnknownFormat),
-        }
-    }
 }

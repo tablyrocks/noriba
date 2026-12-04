@@ -18,11 +18,11 @@ use super::{PasscodeStore, StoreError};
 
 /// One unit of work for the store thread.
 pub enum StoreJob {
-    /// Boot: load `load_ids` (skipped when empty), then migrate, then retain.
+    /// Boot: load `load_ids` (skipped when empty), then migrate. Nothing is ever deleted at boot (a store entry
+    /// with no project stays until its project is deleted through `Remove`).
     Boot {
         load_ids: Vec<Uuid>,
         migrate: Vec<(Uuid, String)>,
-        keep: Vec<Uuid>,
     },
     Set {
         id: Uuid,
@@ -39,16 +39,11 @@ pub enum StoreJob {
 impl fmt::Debug for StoreJob {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StoreJob::Boot {
-                load_ids,
-                migrate,
-                keep,
-            } => write!(
+            StoreJob::Boot { load_ids, migrate } => write!(
                 f,
-                "Boot {{ load_ids: {}, migrate: {}, keep: {} }}",
+                "Boot {{ load_ids: {}, migrate: {} }}",
                 load_ids.len(),
-                migrate.len(),
-                keep.len()
+                migrate.len()
             ),
             StoreJob::Set { id, seq, .. } => {
                 write!(f, "Set {{ id: {id}, seq: {seq}, passcode: <redacted> }}")
@@ -181,11 +176,7 @@ impl StoreWorker {
 /// Run one job against the store, handing each outcome to `emit`.
 fn run_job(store: &mut dyn PasscodeStore, job: StoreJob, emit: &mut dyn FnMut(StoreOutcome)) {
     match job {
-        StoreJob::Boot {
-            load_ids,
-            migrate,
-            keep,
-        } => {
+        StoreJob::Boot { load_ids, migrate } => {
             if !load_ids.is_empty() {
                 let loaded = store.load(&load_ids);
                 let failed = loaded.is_err();
@@ -201,9 +192,6 @@ fn run_job(store: &mut dyn PasscodeStore, job: StoreJob, emit: &mut dyn FnMut(St
                     .map(|(id, pass)| (id, store.set(id, &pass)))
                     .collect();
                 emit(StoreOutcome::Migrated(results));
-            }
-            if let Err(e) = store.retain(&keep) {
-                tracing::warn!("passcode store cleanup failed: {}", e.code_text());
             }
         }
         StoreJob::Set { id, seq, passcode } => {
@@ -290,14 +278,13 @@ mod tests {
     }
 
     #[test]
-    fn boot_loads_then_migrates_then_retains_in_order() {
+    fn boot_loads_then_migrates_in_order() {
         let store = FakeStore::new().with_entry(id(1), "old");
         let (wake, wakes) = counting_wake();
         let w = StoreWorker::spawn(Box::new(store.clone()), wake);
         w.send(StoreJob::Boot {
             load_ids: vec![id(1)],
             migrate: vec![(id(2), "a".into()), (id(3), "b".into())],
-            keep: vec![id(1), id(2), id(3)],
         });
         let first = recv(&w);
         assert!(matches!(first, StoreOutcome::Loaded(Ok(ref m)) if m.len() == 1));
@@ -308,21 +295,20 @@ mod tests {
             }
             other => panic!("expected Migrated, got {other:?}"),
         }
-        wait_calls(&store, 4);
+        wait_calls(&store, 3);
         assert_eq!(
             store.calls(),
             vec![
                 FakeCall::Load(1),
                 FakeCall::Set(id(2)),
-                FakeCall::Set(id(3)),
-                FakeCall::Retain(3)
+                FakeCall::Set(id(3))
             ]
         );
         assert!(wakes.load(Ordering::SeqCst) >= 2);
     }
 
     #[test]
-    fn boot_with_failed_load_skips_migration_and_retain() {
+    fn boot_with_failed_load_skips_migration() {
         let store = FakeStore::new();
         store.fail_next_load(StoreError::Denied);
         let (wake, _) = counting_wake();
@@ -330,7 +316,6 @@ mod tests {
         w.send(StoreJob::Boot {
             load_ids: vec![id(1)],
             migrate: vec![(id(2), "a".into())],
-            keep: vec![id(1)],
         });
         assert_eq!(recv(&w), StoreOutcome::Loaded(Err(StoreError::Denied)));
         // A later job proves the Boot is finished before we read the calls.
@@ -343,6 +328,26 @@ mod tests {
     }
 
     #[test]
+    fn boot_never_deletes_anything() {
+        let store = FakeStore::new().with_entry(id(7), "orphan");
+        let (wake, _) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(store.clone()), wake);
+        w.send(StoreJob::Boot {
+            load_ids: vec![],
+            migrate: vec![],
+        });
+        // A later job proves the Boot is finished before we read the calls.
+        w.send(StoreJob::Set {
+            id: id(1),
+            seq: 1,
+            passcode: "pw".into(),
+        });
+        assert!(matches!(recv(&w), StoreOutcome::Saved { .. }));
+        assert_eq!(store.calls(), vec![FakeCall::Set(id(1))]);
+        assert!(store.entries().contains_key(&id(7)));
+    }
+
+    #[test]
     fn boot_without_load_ids_does_not_call_load() {
         let store = FakeStore::new();
         let (wake, _) = counting_wake();
@@ -350,10 +355,9 @@ mod tests {
         w.send(StoreJob::Boot {
             load_ids: vec![],
             migrate: vec![(id(2), "a".into())],
-            keep: vec![id(2)],
         });
         assert!(matches!(recv(&w), StoreOutcome::Migrated(_)));
-        wait_calls(&store, 2);
+        wait_calls(&store, 1);
         let calls = store.calls();
         assert!(!calls.iter().any(|c| matches!(c, FakeCall::Load(_))));
         assert!(w.try_recv().is_none(), "no Loaded outcome");
@@ -367,12 +371,15 @@ mod tests {
         w.send(StoreJob::Boot {
             load_ids: vec![id(1)],
             migrate: vec![],
-            keep: vec![id(1)],
         });
         assert!(matches!(recv(&w), StoreOutcome::Loaded(Ok(_))));
-        wait_calls(&store, 2);
-        assert_eq!(store.calls(), vec![FakeCall::Load(1), FakeCall::Retain(1)]);
-        assert!(w.try_recv().is_none(), "no Migrated outcome");
+        // A later job proves the Boot is finished before we read the calls.
+        w.send(StoreJob::Remove { id: id(9), seq: 1 });
+        assert!(matches!(recv(&w), StoreOutcome::Removed { .. }));
+        assert_eq!(
+            store.calls(),
+            vec![FakeCall::Load(1), FakeCall::Remove(id(9))]
+        );
     }
 
     #[test]
@@ -419,7 +426,6 @@ mod tests {
             StoreJob::Boot {
                 load_ids: vec![id(1)],
                 migrate: vec![(id(2), secret.into())],
-                keep: vec![id(1)],
             },
             StoreJob::Set {
                 id: id(1),
