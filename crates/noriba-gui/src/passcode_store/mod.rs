@@ -23,12 +23,14 @@ mod macos;
 pub mod table;
 #[cfg(windows)]
 mod windows;
+pub mod worker;
 
 pub use fake::{FakeCall, FakeStore};
 #[cfg(target_os = "macos")]
 pub use macos::MacKeychainStore;
 #[cfg(windows)]
 pub use windows::WindowsCredentialStore;
+pub use worker::{StoreJob, StoreOutcome, StoreWorker};
 
 /// An OS credential store holding one passcode per project id.
 pub trait PasscodeStore: Send + 'static {

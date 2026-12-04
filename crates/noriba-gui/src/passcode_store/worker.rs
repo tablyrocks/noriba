@@ -1,0 +1,461 @@
+//! #332: runs every `PasscodeStore` call on one background thread.
+//!
+//! A credential store call can block (the macOS keychain shows a dialog), so
+//! the UI thread only queues a `StoreJob` and later polls `try_recv` for the
+//! `StoreOutcome`. Jobs run one at a time in send order. The worker wakes the
+//! UI after each outcome. No passcode is ever logged or printed.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use noriba_pty::WakeFn;
+use uuid::Uuid;
+
+use super::{PasscodeStore, StoreError};
+
+/// One unit of work for the store thread.
+pub enum StoreJob {
+    /// Boot: load `load_ids` (skipped when empty), then migrate, then retain.
+    Boot {
+        load_ids: Vec<Uuid>,
+        migrate: Vec<(Uuid, String)>,
+        keep: Vec<Uuid>,
+    },
+    Set {
+        id: Uuid,
+        seq: u64,
+        passcode: String,
+    },
+    Remove {
+        id: Uuid,
+        seq: u64,
+    },
+}
+
+// Written by hand: a derived `Debug` would print passcodes.
+impl fmt::Debug for StoreJob {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StoreJob::Boot {
+                load_ids,
+                migrate,
+                keep,
+            } => write!(
+                f,
+                "Boot {{ load_ids: {}, migrate: {}, keep: {} }}",
+                load_ids.len(),
+                migrate.len(),
+                keep.len()
+            ),
+            StoreJob::Set { id, seq, .. } => {
+                write!(f, "Set {{ id: {id}, seq: {seq}, passcode: <redacted> }}")
+            }
+            StoreJob::Remove { id, seq } => write!(f, "Remove {{ id: {id}, seq: {seq} }}"),
+        }
+    }
+}
+
+/// What a finished job reports back to the UI thread.
+#[derive(Clone, PartialEq, Eq)]
+pub enum StoreOutcome {
+    Loaded(Result<HashMap<Uuid, String>, StoreError>),
+    Migrated(Vec<(Uuid, Result<(), StoreError>)>),
+    Saved {
+        id: Uuid,
+        seq: u64,
+        result: Result<(), StoreError>,
+    },
+    Removed {
+        id: Uuid,
+        seq: u64,
+        result: Result<(), StoreError>,
+    },
+}
+
+// Written by hand: `Loaded(Ok(..))` holds passcodes.
+impl fmt::Debug for StoreOutcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StoreOutcome::Loaded(Ok(map)) => write!(f, "Loaded(Ok({} entries))", map.len()),
+            StoreOutcome::Loaded(Err(e)) => write!(f, "Loaded(Err({e:?}))"),
+            StoreOutcome::Migrated(results) => {
+                write!(f, "Migrated(")?;
+                f.debug_list()
+                    .entries(results.iter().map(|(id, r)| (id, r)))
+                    .finish()?;
+                write!(f, ")")
+            }
+            StoreOutcome::Saved { id, seq, result } => {
+                write!(f, "Saved {{ id: {id}, seq: {seq}, result: {result:?} }}")
+            }
+            StoreOutcome::Removed { id, seq, result } => {
+                write!(f, "Removed {{ id: {id}, seq: {seq}, result: {result:?} }}")
+            }
+        }
+    }
+}
+
+/// Handle to the store thread. Dropping it never joins: the UI thread must
+/// never wait on a keychain dialog; the thread ends once its queue closes.
+pub struct StoreWorker {
+    /// `None` when the thread could not be spawned.
+    jobs: Option<Sender<StoreJob>>,
+    out_tx: Sender<StoreOutcome>,
+    rx: Receiver<StoreOutcome>,
+    wake: WakeFn,
+}
+
+impl StoreWorker {
+    /// Spawn thread "noriba-passcode-store"; call `wake` after every outcome is sent.
+    pub fn spawn(store: Box<dyn PasscodeStore>, wake: WakeFn) -> Self {
+        let (job_tx, job_rx) = channel::<StoreJob>();
+        let (out_tx, rx) = channel::<StoreOutcome>();
+        let spawned = std::thread::Builder::new()
+            .name("noriba-passcode-store".into())
+            .spawn({
+                let out_tx = out_tx.clone();
+                let wake = wake.clone();
+                move || {
+                    let mut store = store;
+                    while let Ok(job) = job_rx.recv() {
+                        run_job(store.as_mut(), job, &mut |o| {
+                            let _ = out_tx.send(o);
+                            wake();
+                        });
+                    }
+                }
+            });
+        let jobs = match spawned {
+            Ok(_) => Some(job_tx),
+            Err(e) => {
+                tracing::warn!("cannot start the passcode store thread: {e}");
+                None
+            }
+        };
+        Self {
+            jobs,
+            out_tx,
+            rx,
+            wake,
+        }
+    }
+
+    /// Queue a job; a dead worker is logged (no values) and never panics.
+    pub fn send(&self, job: StoreJob) {
+        let Some(jobs) = &self.jobs else {
+            // No thread: answer every job with a failure so callers still settle.
+            for outcome in failed_outcomes(job) {
+                let _ = self.out_tx.send(outcome);
+                (self.wake)();
+            }
+            return;
+        };
+        if let Err(e) = jobs.send(job) {
+            tracing::warn!("the passcode store thread is gone, dropped {:?}", e.0);
+        }
+    }
+
+    /// One finished outcome, if any (non-blocking).
+    pub fn try_recv(&self) -> Option<StoreOutcome> {
+        self.rx.try_recv().ok()
+    }
+}
+
+/// Run one job against the store, handing each outcome to `emit`.
+fn run_job(store: &mut dyn PasscodeStore, job: StoreJob, emit: &mut dyn FnMut(StoreOutcome)) {
+    match job {
+        StoreJob::Boot {
+            load_ids,
+            migrate,
+            keep,
+        } => {
+            if !load_ids.is_empty() {
+                let loaded = store.load(&load_ids);
+                let failed = loaded.is_err();
+                emit(StoreOutcome::Loaded(loaded));
+                if failed {
+                    // A failed or denied load means no write this start.
+                    return;
+                }
+            }
+            if !migrate.is_empty() {
+                let results = migrate
+                    .into_iter()
+                    .map(|(id, pass)| (id, store.set(id, &pass)))
+                    .collect();
+                emit(StoreOutcome::Migrated(results));
+            }
+            if let Err(e) = store.retain(&keep) {
+                tracing::warn!("passcode store cleanup failed: {}", e.code_text());
+            }
+        }
+        StoreJob::Set { id, seq, passcode } => {
+            let result = store.set(id, &passcode);
+            emit(StoreOutcome::Saved { id, seq, result });
+        }
+        StoreJob::Remove { id, seq } => {
+            let result = store.remove(id);
+            emit(StoreOutcome::Removed { id, seq, result });
+        }
+    }
+}
+
+/// The synchronous answer of a worker that has no thread.
+fn failed_outcomes(job: StoreJob) -> Vec<StoreOutcome> {
+    let err = StoreError::Os(-1);
+    match job {
+        StoreJob::Boot {
+            load_ids, migrate, ..
+        } => {
+            let mut out = Vec::new();
+            if !load_ids.is_empty() {
+                out.push(StoreOutcome::Loaded(Err(err)));
+            } else if !migrate.is_empty() {
+                out.push(StoreOutcome::Migrated(
+                    migrate.into_iter().map(|(id, _)| (id, Err(err))).collect(),
+                ));
+            }
+            out
+        }
+        StoreJob::Set { id, seq, .. } => vec![StoreOutcome::Saved {
+            id,
+            seq,
+            result: Err(err),
+        }],
+        StoreJob::Remove { id, seq } => vec![StoreOutcome::Removed {
+            id,
+            seq,
+            result: Err(err),
+        }],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::passcode_store::{FakeCall, FakeStore};
+
+    fn id(n: u128) -> Uuid {
+        Uuid::from_u128(n)
+    }
+
+    fn counting_wake() -> (WakeFn, Arc<AtomicUsize>) {
+        let n = Arc::new(AtomicUsize::new(0));
+        let n2 = n.clone();
+        let wake: WakeFn = Arc::new(move || {
+            n2.fetch_add(1, Ordering::SeqCst);
+        });
+        (wake, n)
+    }
+
+    fn recv(w: &StoreWorker) -> StoreOutcome {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Some(o) = w.try_recv() {
+                return o;
+            }
+            assert!(Instant::now() < deadline, "no outcome within 2 s");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Wait until the store has seen `n` calls (for jobs that send no outcome).
+    fn wait_calls(store: &FakeStore, n: usize) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while store.calls().len() < n {
+            assert!(Instant::now() < deadline, "store calls did not arrive");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn boot_loads_then_migrates_then_retains_in_order() {
+        let store = FakeStore::new().with_entry(id(1), "old");
+        let (wake, wakes) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(store.clone()), wake);
+        w.send(StoreJob::Boot {
+            load_ids: vec![id(1)],
+            migrate: vec![(id(2), "a".into()), (id(3), "b".into())],
+            keep: vec![id(1), id(2), id(3)],
+        });
+        let first = recv(&w);
+        assert!(matches!(first, StoreOutcome::Loaded(Ok(ref m)) if m.len() == 1));
+        let second = recv(&w);
+        match second {
+            StoreOutcome::Migrated(r) => {
+                assert_eq!(r, vec![(id(2), Ok(())), (id(3), Ok(()))]);
+            }
+            other => panic!("expected Migrated, got {other:?}"),
+        }
+        wait_calls(&store, 4);
+        assert_eq!(
+            store.calls(),
+            vec![
+                FakeCall::Load(1),
+                FakeCall::Set(id(2)),
+                FakeCall::Set(id(3)),
+                FakeCall::Retain(3)
+            ]
+        );
+        assert!(wakes.load(Ordering::SeqCst) >= 2);
+    }
+
+    #[test]
+    fn boot_with_failed_load_skips_migration_and_retain() {
+        let store = FakeStore::new();
+        store.fail_next_load(StoreError::Denied);
+        let (wake, _) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(store.clone()), wake);
+        w.send(StoreJob::Boot {
+            load_ids: vec![id(1)],
+            migrate: vec![(id(2), "a".into())],
+            keep: vec![id(1)],
+        });
+        assert_eq!(recv(&w), StoreOutcome::Loaded(Err(StoreError::Denied)));
+        // A later job proves the Boot is finished before we read the calls.
+        w.send(StoreJob::Remove { id: id(9), seq: 1 });
+        assert!(matches!(recv(&w), StoreOutcome::Removed { .. }));
+        assert_eq!(
+            store.calls(),
+            vec![FakeCall::Load(1), FakeCall::Remove(id(9))]
+        );
+    }
+
+    #[test]
+    fn boot_without_load_ids_does_not_call_load() {
+        let store = FakeStore::new();
+        let (wake, _) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(store.clone()), wake);
+        w.send(StoreJob::Boot {
+            load_ids: vec![],
+            migrate: vec![(id(2), "a".into())],
+            keep: vec![id(2)],
+        });
+        assert!(matches!(recv(&w), StoreOutcome::Migrated(_)));
+        wait_calls(&store, 2);
+        let calls = store.calls();
+        assert!(!calls.iter().any(|c| matches!(c, FakeCall::Load(_))));
+        assert!(w.try_recv().is_none(), "no Loaded outcome");
+    }
+
+    #[test]
+    fn boot_with_nothing_to_migrate_sends_no_migrated() {
+        let store = FakeStore::new().with_entry(id(1), "a");
+        let (wake, _) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(store.clone()), wake);
+        w.send(StoreJob::Boot {
+            load_ids: vec![id(1)],
+            migrate: vec![],
+            keep: vec![id(1)],
+        });
+        assert!(matches!(recv(&w), StoreOutcome::Loaded(Ok(_))));
+        wait_calls(&store, 2);
+        assert_eq!(store.calls(), vec![FakeCall::Load(1), FakeCall::Retain(1)]);
+        assert!(w.try_recv().is_none(), "no Migrated outcome");
+    }
+
+    #[test]
+    fn jobs_run_in_send_order() {
+        let store = FakeStore::new();
+        let (wake, _) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(store.clone()), wake);
+        w.send(StoreJob::Set {
+            id: id(1),
+            seq: 1,
+            passcode: "pw".into(),
+        });
+        w.send(StoreJob::Remove { id: id(1), seq: 2 });
+        assert!(matches!(recv(&w), StoreOutcome::Saved { seq: 1, .. }));
+        assert!(matches!(recv(&w), StoreOutcome::Removed { seq: 2, .. }));
+        assert!(store.entries().is_empty());
+    }
+
+    #[test]
+    fn failed_set_reports_the_error() {
+        let store = FakeStore::new();
+        store.fail_next_write(StoreError::Os(5));
+        let (wake, _) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(store), wake);
+        w.send(StoreJob::Set {
+            id: id(1),
+            seq: 7,
+            passcode: "pw".into(),
+        });
+        assert_eq!(
+            recv(&w),
+            StoreOutcome::Saved {
+                id: id(1),
+                seq: 7,
+                result: Err(StoreError::Os(5))
+            }
+        );
+    }
+
+    #[test]
+    fn debug_never_prints_passcodes() {
+        let secret = "hunter2-secret";
+        let jobs = [
+            StoreJob::Boot {
+                load_ids: vec![id(1)],
+                migrate: vec![(id(2), secret.into())],
+                keep: vec![id(1)],
+            },
+            StoreJob::Set {
+                id: id(1),
+                seq: 1,
+                passcode: secret.into(),
+            },
+            StoreJob::Remove { id: id(1), seq: 2 },
+        ];
+        for job in &jobs {
+            assert!(!format!("{job:?}").contains(secret));
+            assert!(!format!("{job:#?}").contains(secret));
+        }
+        let mut map = HashMap::new();
+        map.insert(id(1), secret.to_string());
+        let loaded = StoreOutcome::Loaded(Ok(map));
+        assert!(!format!("{loaded:?}").contains(secret));
+        assert_eq!(format!("{loaded:?}"), "Loaded(Ok(1 entries))");
+        let migrated = StoreOutcome::Migrated(vec![(id(2), Ok(()))]);
+        assert!(!format!("{migrated:?}").contains(secret));
+    }
+
+    #[test]
+    fn dropping_the_worker_does_not_block() {
+        let (wake, _) = counting_wake();
+        let w = StoreWorker::spawn(Box::new(FakeStore::new()), wake);
+        w.send(StoreJob::Remove { id: id(1), seq: 1 });
+        drop(w);
+    }
+
+    #[test]
+    fn a_worker_without_a_thread_answers_with_failures() {
+        let (wake, wakes) = counting_wake();
+        let (out_tx, rx) = channel();
+        let w = StoreWorker {
+            jobs: None,
+            out_tx,
+            rx,
+            wake,
+        };
+        w.send(StoreJob::Set {
+            id: id(1),
+            seq: 3,
+            passcode: "pw".into(),
+        });
+        assert_eq!(
+            w.try_recv(),
+            Some(StoreOutcome::Saved {
+                id: id(1),
+                seq: 3,
+                result: Err(StoreError::Os(-1))
+            })
+        );
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    }
+}
