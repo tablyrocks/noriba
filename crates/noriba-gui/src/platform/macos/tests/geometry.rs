@@ -61,7 +61,9 @@ fn mac_host_geometry_change_persists_settings_to_the_configured_path() {
         active_terminal: None,
         projects: Vec::new(),
     };
-    // #332: `App::new_macos` wires the real keychain store. This workspace have no passcode, so no keychain call is made; a test that adds a passcode must first swap in a fake with `test_use_passcode_store`.
+    // #332: `App::new_macos` wires the real keychain store. This workspace has
+    // no passcode, so no keychain call is made; a test that adds a passcode
+    // must first swap in a fake with `test_use_passcode_store`.
     let app = App::new_macos(
         backend,
         Window::headless(),

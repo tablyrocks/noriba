@@ -1443,7 +1443,7 @@ tests = [
 
 [[item]]
 id = "MSG-082"
-title = "The project dialog and the credential store (fake store): setting a passcode writes the store and saves only the marker, a failed save keeps the passcode for the session and never writes plain text and confirming the same text again retries it, clearing the field or deleting the project removes the entry only when a passcode existed, renaming alone sends no store job, an empty field keeps an unreadable passcode, a stale or gone-project save answer is ignored, and the rename dialog shows the loading, unreadable and optional placeholders (#332)"
+title = "The project dialog and the credential store (fake store): setting a passcode writes the store and saves only the marker, a failed save keeps the passcode for the session and never writes plain text and confirming the same text again retries it, clearing the field or deleting the project removes the entry only when a passcode existed, renaming alone sends no store job (except over a session-only passcode, where confirming retries the save), an empty field keeps an unreadable passcode, a stale or gone-project save answer is ignored, and the rename dialog shows the loading, unreadable and optional placeholders (#332)"
 introduced = "v0.13.0"
 os = ["windows", "macos"]
 kind = "auto"

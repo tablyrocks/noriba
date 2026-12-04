@@ -163,7 +163,7 @@ fn re_entering_a_session_only_passcode_retries_the_save() {
     ));
     assert!(fake.entries().is_empty());
     // Confirm the prefilled, unchanged text: the save is tried again.
-    rename(&mut app, pid, "Lan", Some(SECRET));
+    rename(&mut app, pid, "Lan", None);
     app.test_drain_passcode_store();
     assert_eq!(
         fake.entries().get(&pid.into_uuid()).map(String::as_str),
