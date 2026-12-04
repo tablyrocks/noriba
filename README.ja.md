@@ -127,9 +127,11 @@ cargo xtask bundle --install   # ...and replace /Applications/noriba.app
 - 署名: 既定はアドホック署名です。macOS はアドホック署名のアプリをハッシュで識別するので、ビルドし直すたびに許可したプライバシーの権限 (デスクトップ / 書類フォルダーへのアクセス、フルディスクアクセス) が失われます。保存したプロジェクトのパスコード (#332) のキーチェーンへのアクセスも、署名によって決まります。どちらも保つには、**Apple Development** 証明書 (Apple ID があれば無料) で署名してください。
   1. Xcode ▸ Settings ▸ Accounts ▸ Apple ID を追加 ▸ Manage Certificates ▸ + ▸ Apple Development。
   2. `export NORIBA_CODESIGN_IDENTITY="Apple Development: <名前> (<ID>)"` (または `--sign <name>` を渡します)。
+
   macOS は、キーチェーンの項目の「常に許可」を、Apple が発行した証明書のチーム ID に結び付けます。そのため、ビルドし直しても続きます。自己署名やアドホック署名にはチーム ID が無いので、ビルドし直すたびにキーチェーンがまた許可を求めます。
+
   - 証明書を作った直後に `security find-identity -v -p codesigning` が有効な ID を 0 件と表示するときは、中間証明書 "Apple Worldwide Developer Relations Certification Authority G3" (`AppleWWDRCAG3.cer`、apple.com/certificateauthority にあります) をログインキーチェーンに入れてください。
-  - `cargo run` / `cargo build` で作ったバイナリはアドホック署名なので、ビルドし直したあとの起動のたびにキーチェーンが許可を求めます。避けるには署名し直します: `codesign -s "Apple Development: …" -f target/debug/noriba`。
+  - `cargo run` / `cargo build` で作ったバイナリはアドホック署名なので、ビルドし直すたびにキーチェーンが改めて許可を求めます。避けるには署名し直します: `codesign -s "Apple Development: …" -f target/debug/noriba`。
   - 自己署名の証明書で保てるのはプライバシーの権限だけです (キーチェーンの許可は保てません):
     1. キーチェーンアクセス ▸ 証明書アシスタント ▸ 証明書を作成…
     2. 名前を付け (例: `noriba Local Signing`)、固有名の種類を「自己署名ルート」、証明書のタイプを「コード署名」にします。
