@@ -1339,7 +1339,7 @@ tests = [
 
 [[item]]
 id = "MSG-076"
-title = "The credential table codec (a version 1 JSON map of project UUID to passcode) round-trips a table, an empty table and a non-ASCII passcode, writes version 1, and reads an unknown version, text that is not JSON and every malformed version 1 shape as UnknownFormat instead of an empty table (#332)"
+title = "The credential table codec (a version 1 JSON map of project UUID to passcode) round-trips a table, an empty table and a non-ASCII passcode, writes version 1, and reads an unknown version, text that is not JSON and the malformed shapes tested (version 1 with no passcodes, a list or a non-UUID key, a missing version, a string version) as UnknownFormat instead of an empty table (#332)"
 introduced = "v0.13.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1407,7 +1407,7 @@ tests = [
 
 [[item]]
 id = "MSG-080"
-title = "Boot with the credential store (fake store): a plain-text passcode is moved to the store and workspace.toml keeps only the marker, a failed move keeps the plain text and messaging, a project changed during the move is left alone, a marker loads the passcode and then the messaging host starts, a missing entry or a denied load marks the project unreadable and writes no plain text and no store entry, no marker means no load call, and a workspace with no passcode never touches the store (#332)"
+title = "Boot with the credential store (fake store): a plain-text passcode is moved to the store and workspace.toml keeps only the marker, a failed move keeps the plain text in workspace.toml and the passcode usable, a project changed during the move is left alone, a marker loads the passcode and then the messaging host starts, a missing entry marks the project unreadable (missing), a denied load marks it unreadable and writes no plain text and no store entry, no marker means no load call, and a workspace with no passcode never touches the store (#332)"
 introduced = "v0.13.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1424,7 +1424,7 @@ tests = [
 
 [[item]]
 id = "MSG-081"
-title = "msg status, msg join and terminal open --role answer a passcode still being read from the OS store with the loading text and a denied or failed read with the unreadable text, while a project with no passcode still says no passcode configured for this project and starts no host for the first two; noriba-cli exits non-zero on either store text without sending the request again (#332)"
+title = "msg status and msg join answer a loading passcode with the loading text and a denied read with the unreadable text and start no host, terminal open --role answers a loading passcode with the loading text and opens no terminal, msg status still says no passcode configured for this project for a project without one, and noriba-cli msg status exits non-zero on either store text without sending the request again (#332)"
 introduced = "v0.13.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1484,10 +1484,11 @@ steps = """
 1. Use a throwaway test workspace (never your real projects) and a dummy passcode such as 'dummy-332'.
 2. Create a project 'QaPass' with that passcode. Open Credential Manager > Windows Credentials and find the generic entry noriba/passcode/<project UUID> (the UUID is the project id in workspace.toml).
 3. Open the test workspace.toml: the project has passcode_in_store = true and no passcode text.
-4. Open the rename dialog, clear the passcode field and confirm. The Credential Manager entry is gone and workspace.toml has no passcode_in_store key for the project.
-5. Set the passcode again, then delete the project. The entry is gone.
+4. Open the rename dialog, clear the passcode field and confirm. The Credential Manager entry is gone and workspace.toml has no passcode_in_store key for the project. (Set the passcode again for step 5.)
+5. Set the passcode again, then change it to 'dummy-332b' in the rename dialog. There is still one entry with that name and its Modified time changes. Optionally open the entry and check Persistence is Local computer.
+6. Delete the project. The entry is gone.
 """
-expect = "The entry exists with the exact name while a passcode is set; workspace.toml never holds the passcode text; the entry disappears when the passcode is cleared and when the project is deleted."
+expect = "The entry exists with the exact name while a passcode is set, is updated when the passcode changes (still one entry), and disappears when the passcode is cleared and when the project is deleted; workspace.toml never holds the passcode text."
 
 [[item]]
 id = "MSG-085"
@@ -1504,11 +1505,11 @@ paths = [
 steps = """
 1. Use a throwaway test workspace and a dummy passcode such as 'dummy-332'. Start with cargo run, set the passcode on a project 'QaPass', then quit.
 2. Start again with cargo run: one keychain dialog appears. Choose Allow. In a terminal of that project run noriba-cli msg join --role qa, then noriba-cli msg status: messaging works.
-3. Quit and start again. At the keychain dialog choose Deny. Run noriba-cli msg status in that project: it says the passcode could not be read from the OS credential store.
+3. Quit and start again. At the keychain dialog choose Deny. Run noriba-cli msg status in that project: it says the passcode could not be read from the OS credential store. Open the test workspace.toml: the project has passcode_in_store = true and no passcode text.
 4. Open the rename dialog of the project: the passcode field shows the unreadable placeholder. Type the dummy passcode again and confirm.
 5. Run noriba-cli msg join --role qa again: messaging works.
 """
-expect = "Exactly one keychain dialog per start; Allow gives working messaging; Deny gives the unreadable status text and placeholder with no plain text written to workspace.toml; typing the passcode again restores messaging."
+expect = "One keychain request per start (macOS may show the prompt once or twice); Allow gives working messaging; Deny gives the unreadable status text and placeholder with no plain text written to workspace.toml; typing the passcode again restores messaging."
 
 [[item]]
 id = "MSG-086"
@@ -1544,8 +1545,29 @@ paths = [
 ]
 steps = """
 1. Use a throwaway test workspace.toml (never your real one). Give one project a plain-text line passcode = "dummy-332" and no passcode_in_store key, as an older noriba wrote it.
-2. Start noriba with that workspace. On macOS, check the file still holds the plain text while the keychain dialog is open, then answer Allow.
+2. Start noriba with that workspace. On macOS the noriba keychain item must already exist (for example right after MSG-085, with a different ad-hoc build); then a keychain dialog appears: check the file still holds the plain text while it is open, then answer Allow. If no dialog appears, the item did not exist yet and the migration needed none.
 3. Open the workspace.toml again: the project has passcode_in_store = true and no passcode line. Windows: the entry noriba/passcode/<project UUID> exists in Credential Manager.
 4. In a terminal of the project run noriba-cli msg join --role qa and noriba-cli msg status.
 """
-expect = "The passcode text leaves the file and is in the OS store; messaging works without typing the passcode again; on macOS the file changes only after the dialog is answered."
+expect = "The passcode text leaves the file and is in the OS store; messaging works without typing the passcode again; on macOS, when a dialog appears, the file changes only after it is answered."
+
+[[item]]
+id = "MSG-088"
+title = "Failed migration (#332): when a plain-text passcode cannot be moved to the OS store, noriba posts exactly one OS notification without a project id or passcode, the plain text stays in workspace.toml, and messaging works"
+introduced = "v0.13.0"
+os = ["windows"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/passcodes.rs",
+  "crates/noriba-gui/src/passcode_store/**",
+  "crates/noriba-gui/src/os_notify/**",
+]
+steps = """
+1. Never use your real workspace. Either run noriba under a separate Windows test account, or back up the noriba workspace.toml under %APPDATA% first and restore it when done.
+2. In that throwaway workspace.toml give one project a plain-text line passcode = "<2,561 or more characters>" (for example 2,600 letters 'a') and no passcode_in_store key. The Windows backend refuses a passcode over 2,560 bytes before it calls Credential Manager.
+3. Start noriba and watch the OS notifications.
+4. Open the workspace.toml again, and in a terminal of that project run noriba-cli msg join --role qa and noriba-cli msg status.
+"""
+expect = "Exactly one OS notification, titled noriba, with the body: Couldn't move project passcodes to the OS credential store. They stay in workspace.toml; noriba tries again at the next start. It contains no project UUID and no passcode. The long plain-text passcode is still in workspace.toml, no noriba/passcode/ entry was created, and messaging works."
