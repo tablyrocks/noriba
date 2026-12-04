@@ -17,8 +17,12 @@ use uuid::Uuid;
 
 pub mod fake;
 pub mod table;
+#[cfg(windows)]
+mod windows;
 
 pub use fake::{FakeCall, FakeStore};
+#[cfg(windows)]
+pub use windows::WindowsCredentialStore;
 
 /// An OS credential store holding one passcode per project id.
 pub trait PasscodeStore: Send + 'static {
