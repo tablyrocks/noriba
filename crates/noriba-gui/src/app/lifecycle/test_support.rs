@@ -1,6 +1,7 @@
 //! Headless test constructors and `test_*` helpers for `App`, split out of
 //! `lifecycle.rs` in v0.5.0-mac.5b.
 
+use crate::state::project::ProjectPasscode;
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
@@ -97,6 +98,7 @@ impl App {
             viewer_ipc: None,
             webview_data_dir: None,
             viewer_webview: boot.viewer_webview,
+            passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
         })?;
         app.messaging_mdns = false;
         app.messaging_sync_start = true;
@@ -181,7 +183,7 @@ impl App {
         app.enable_fake_spawn_for_test();
         let pid = app.state.active_project.expect("active project");
         if let Some(p) = app.state.projects.iter_mut().find(|p| p.id == pid) {
-            p.passcode = Some("test-passcode".to_string());
+            p.passcode = ProjectPasscode::set_in_store("test-passcode");
         }
         app.test_seed_active_terminal();
         app
@@ -232,6 +234,7 @@ impl App {
             viewer_ipc: None,
             webview_data_dir: None,
             viewer_webview: false,
+            passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
         })
         .map(Self::test_without_mdns)
     }
@@ -271,6 +274,7 @@ impl App {
             viewer_ipc: None,
             webview_data_dir: None,
             viewer_webview: false,
+            passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
         })
         .map(Self::test_without_mdns)
     }
@@ -302,6 +306,7 @@ impl App {
             viewer_ipc: None,
             webview_data_dir: None,
             viewer_webview: false,
+            passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
         })
         .map(Self::test_without_mdns)
     }

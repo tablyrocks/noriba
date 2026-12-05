@@ -18,6 +18,8 @@ use noriba_gallery::widgets::WaitKind;
 pub const CRASH_REPORT_TID: TerminalId = TerminalId::from_uuid(uuid::Uuid::nil());
 /// The notification slot of "Couldn't clear browser data" (no terminal).
 pub const BROWSER_DATA_TID: TerminalId = TerminalId::from_uuid(uuid::Uuid::from_u128(1));
+/// #332: the notification slot of "Couldn't move project passcodes" (no terminal).
+pub const PASSCODE_STORE_TID: TerminalId = TerminalId::from_uuid(uuid::Uuid::from_u128(2));
 
 /// One frame's view of the world (spec §2.1).
 pub struct FrameInput<'a> {

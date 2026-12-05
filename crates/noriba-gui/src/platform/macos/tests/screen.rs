@@ -47,6 +47,9 @@ fn persisting_host(
         active_terminal: None,
         projects: Vec::new(),
     };
+    // #332: `App::new_macos` wires the real keychain store. This workspace has
+    // no passcode, so no keychain call is made; a test that adds a passcode
+    // must first swap in a fake with `test_use_passcode_store`.
     let app = App::new_macos(
         backend,
         Window::headless(),

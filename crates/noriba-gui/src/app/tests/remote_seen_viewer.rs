@@ -3,6 +3,7 @@
 //! Error, and gets the ring back when the same wait turns into a kind that
 //! looking does not clear.
 
+use crate::state::project::ProjectPasscode;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -29,7 +30,7 @@ fn setup(version: &str) -> (App, TerminalId, TerminalId, Arc<Mutex<RemoteInbox>>
         .iter_mut()
         .find(|p| p.id == pid)
         .unwrap()
-        .passcode = Some("pw".into());
+        .passcode = ProjectPasscode::set_in_store("pw");
     app.sync_messaging_hosts();
     let (local, _fake) = app.test_seed_fake_session();
     let rid = app.test_seed_remote_terminal(pid, 80, 24, b"$ ");

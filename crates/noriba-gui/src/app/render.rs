@@ -407,6 +407,7 @@ impl App {
         // switches it - click, cycle, notification, restore - ends in a frame.
         self.refresh_blink_tick_awake();
         self.run_notification_syncs();
+        self.sync_passcode_store();
         self.sync_messaging_hosts();
         self.sync_viewer_requests();
         self.sync_messaging_incoming();

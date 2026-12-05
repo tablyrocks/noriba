@@ -417,6 +417,7 @@ mod tests {
                 name: "General".into(),
                 is_default: true,
                 passcode: None,
+                passcode_in_store: false,
                 previews_hidden: false,
                 terminals: vec![PersistedTerminalSpec {
                     id: terminal_id,

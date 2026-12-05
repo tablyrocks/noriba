@@ -1,5 +1,9 @@
 #![cfg(target_os = "macos")]
 
+// #332: `App::new_macos` wires the real keychain store. These workspaces have
+// no passcode, so no keychain call is made; a test that adds a passcode must
+// first swap in a fake with `test_use_passcode_store`.
+
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -204,7 +208,7 @@ fn reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env() {
         id: ProjectId::new(),
         name: "p".into(),
         is_default: true,
-        passcode: None,
+        passcode: noriba_gui::state::project::ProjectPasscode::None,
         previews_hidden: None,
         terminals: vec![TerminalSpec {
             home: None,

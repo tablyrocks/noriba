@@ -133,6 +133,17 @@ Joins survive a restart (v0.5.35, #65): a join is mirrored on `TerminalSpec.mess
 terminal when the project's host is built at boot / restore (or carries the old host's joins over
 when a rename or passcode change rebuilds it).
 
+Passcode store (#332): a project's passcode lives in the OS credential store, not in `workspace.toml`
+(`crates/noriba-gui/src/passcode_store/`; the `App` side is `app/passcodes.rs`). Every store call runs on
+the `noriba-passcode-store` thread, so a keychain dialog blocks only that thread, never the UI thread.
+
+```
+UI thread ─→ StoreJob ─→ noriba-passcode-store thread ─→ PasscodeStore (Credential Manager / login keychain)
+                                                            └─ StoreOutcome + WakeFn
+                                                                  └─ Phase A sync_passcode_store
+                                                                        → sync_messaging_hosts
+```
+
 ## Remote terminal view (v0.5.15, input v0.5.17, wait kinds v0.5.25, Seen v0.5.31, scrollback v0.5.35)
 
 Mirror connections share the messaging port but are their own connection kind

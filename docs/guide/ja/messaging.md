@@ -35,6 +35,8 @@ noriba のターミナルの同士で、LAN 越しに文字列を送り合う機
 
 パスコードとプロジェクト名から暗号の鍵が作られるので、どちらかが違うマシン同士は見つけ合えず、つながりもしません。パスコードは 8 文字以上のランダムな文字列にすることをおすすめします (理由は「9. セキュリティについて」)。
 
+パスコードは `workspace.toml` ではなく、OS の資格情報ストア (Windows は資格情報マネージャー、macOS はログインキーチェーン) に保存されます。古い noriba が `workspace.toml` に保存したパスコードは、次の起動時にストアへ移されます。
+
 パスコードが無いプロジェクトでは、`msg join` / `msg status` / `msg list` / `msg send` はどれも `no passcode configured for this project` で失敗します。
 
 ## 3. 5 分で試す
@@ -321,7 +323,13 @@ noriba-cli msg join --role runner --raw --auto-enter
 
 - **LAN 上の誰にでも見える情報があります。** 相手を見つけるための mDNS の広告に、ロール、マシン名、ターミナルの ID、説明 (`--desc`)、プロジェクトから作ったハッシュが平文で載ります。秘密の情報をロールや説明に入れないでください。
 - **パスコードは推測されにくいものにします。** 広告に載るハッシュと、つなぐときのやりとりを LAN 上で記録されると、時間をかけてパスコードを総当たりで推測される可能性があります。8 文字以上のランダムな文字列をおすすめします (いまの画面では長さを強制していません)。
-- **パスコードは平文で保存されます。** noriba の `workspace.toml` に書かれるので、このファイルを他の人と共有しないでください。
+- **パスコードの保存先。** OS の資格情報ストアです。Windows では資格情報マネージャーの `noriba/passcode/<プロジェクトの UUID>`、macOS ではログインキーチェーンの項目 `noriba` / `project-passcodes` です。`workspace.toml` に書かれるのは `passcode_in_store = true` だけです。
+- **これで守られるもの。** `workspace.toml` をコピーしたり共有したりしても、パスコードは漏れません。
+- **守られないもの。** 同じユーザーで動く他のプログラムは Windows の項目を読めます。macOS では、ユーザーが許可したアプリならキーチェーンの項目を読めます。
+- **macOS のキーチェーンのダイアログ。** 起動時に、保存済みのパスコードを持つプロジェクトがあれば、noriba はキーチェーンを 1 回読み、macOS が許可を求めることがあります。Apple が発行した証明書 (Apple Development。Developer ID も同じ動きの見込みですが、測っていません) で署名したビルドなら、「常に許可」はアップデートをまたいで続きます。アドホック署名や自己署名のビルドは、ビルドし直すたびにまた聞かれます。「拒否」すると、そのプロジェクトのメッセージングは、次の起動かパスコードの入力し直しまで止まったままです。
+- **古い noriba に戻したとき。** 古い noriba はストアのパスコードを読めません。パスコードを入力し直すまで、そちらではメッセージングが止まります。`workspace.toml` を保存する古い noriba は目印を消してしまうので、この noriba に戻ると、パスコードを入力し直すまでそのプロジェクトにはパスコードが無い状態になり、ストアの古い項目は残ります (害はありません。資格情報マネージャー / キーチェーンアクセスで手動で消せます)。
+- **古い `workspace.toml` のコピーにはパスコードが残っていることがあります。** パスコードを移して消すのは、今の `workspace.toml` だけです。それ以前に作られたコピー (バックアップ、隔離された `workspace.toml.broken.<時刻>`、クラッシュで残った `workspace.toml.tmp.<pid>`) には平文のまま入っている場合があるので、そうしたコピーを共有したことがあるなら、パスコードを変えてください。
+- **パスコードを `workspace.toml` から移せなかった、または見送られたとき。** パスコードは `workspace.toml` に残り、noriba は次の起動でもう一度試します。移せなかったときは OS の通知でもお知らせします。
 - **ヘッダの送信者名は自己申告です。** パスコードを知っている相手からのメッセージであることは確かですが、ヘッダのロール・ホスト・ID が本当かどうかは検証されません。
 - **`--auto-enter` は、届いたテキストを実行するのと同じです。** パスコードを知る人は誰でも、そのターミナルで動いているもの (シェルやエージェント) に入力できます。必要なターミナルだけに付けてください。
 - **v0.5.17 から、参加中のターミナルに文字やキーを打ち込めます。** 同じプロジェクト (同じパスコード) の別のマシンの noriba は、画面を共有している参加中のターミナルならどれにでも、`--auto-enter` の設定にかかわらず、文と Enter、矢印キー、Esc、Tab、Ctrl+C を打ち込めます (ヘッダの `⌨ Type` ボタン)。できるのはその noriba の GUI からだけで、`noriba-cli` からはできません。防ぎたいときは `--no-screen` を付けて参加してください。
@@ -334,6 +342,8 @@ noriba-cli msg join --role runner --raw --auto-enter
 |---|---|
 | `run this inside a noriba terminal (...)` | noriba の外で実行しています。noriba のターミナルの中で実行してください |
 | `no passcode configured for this project` | プロジェクトにパスコードがありません。「2. はじめる前に」の手順で設定してください |
+| `waiting for the passcode from the OS credential store (answer the keychain dialog), retry` | noriba がまだパスコードを読んでいる途中です。キーチェーンのダイアログに答えてから、もう一度実行してください |
+| `the passcode could not be read from the OS credential store; enter it again in the project settings` | 読み出しが拒否されたか、失敗しました。プロジェクトの設定 (Rename Project) を開いて、パスコードを入力し直してください。パスコード欄にはヒントが表示されます |
 | `failed to send message: no matching destination terminals found` | 宛先が見つかりません。相手が参加していない、ロールや ID が違う、ID の先頭部分が複数に当てはまる、のどれかです。`msg list` で確かめてください。一覧に出ているのに届かないときは `--wait 3` で送り直してください |
 | `failed to send message: failed to deliver message to target terminals` | 相手は見つかったが、受け取ってもらえませんでした。パスコードが違う、相手の noriba が終了した、ファイアウォールで遮られている、などが考えられます |
 | `msg send: specify a target <ID>, --role <ROLE> or --all` | 宛先が指定されていません |

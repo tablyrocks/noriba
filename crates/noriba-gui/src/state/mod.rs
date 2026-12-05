@@ -12,6 +12,7 @@ mod notice;
 #[cfg(test)]
 mod pane_tests;
 pub mod persist;
+mod persist_passcode;
 pub mod project;
 pub mod remote;
 pub mod remote_input;

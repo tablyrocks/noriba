@@ -18,6 +18,7 @@ use crate::state::modal::terminal_settings::BottomLeftPanel;
 use crate::state::modal::{
     Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key_with,
 };
+use crate::state::project::{PasscodeHome, ProjectPasscode};
 use crate::state::shell_choice::{
     NewTerminalPlan, PickerShellEntry, available_picker_shells, new_terminal_plan,
 };
@@ -608,8 +609,8 @@ impl App {
                     .then(|| passcode_field.text.trim().to_string());
                 self.close_top_modal_confirm_with(move |app| {
                     let pid = app.state.add_project(name);
-                    if let Some(p) = app.state.projects.iter_mut().find(|p| p.id == pid) {
-                        p.passcode = passcode;
+                    if passcode.is_some() {
+                        app.save_passcode(pid, passcode);
                     }
                     app.state.set_active_project(pid);
                     app.action_history.push(ActionKind::ProjectSwitch {
@@ -631,20 +632,42 @@ impl App {
                 }
                 let passcode = (!passcode_field.text.trim().is_empty())
                     .then(|| passcode_field.text.trim().to_string());
-                let unchanged = self
+                // #332 D2: an empty field over a passcode that was never read
+                // keeps it; anything else is a change when the text differs.
+                // A non-empty field over a session-only passcode (its save
+                // failed) is a change even with the same text, so confirming
+                // it retries the save.
+                let changed_passcode = self
                     .state
                     .projects
                     .iter()
                     .find(|p| p.id == pid)
-                    .is_some_and(|p| p.name == name && p.passcode == passcode);
-                if unchanged {
+                    .is_some_and(|p| match p.passcode {
+                        ProjectPasscode::Loading | ProjectPasscode::Unreadable(_)
+                            if passcode.is_none() =>
+                        {
+                            false
+                        }
+                        ProjectPasscode::Set {
+                            home: PasscodeHome::SessionOnly,
+                            ..
+                        } if passcode.is_some() => true,
+                        _ => p.passcode.as_set() != passcode.as_deref(),
+                    });
+                let name_unchanged = self
+                    .state
+                    .projects
+                    .iter()
+                    .find(|p| p.id == pid)
+                    .is_some_and(|p| p.name == name);
+                if name_unchanged && !changed_passcode {
                     self.close_top_modal_cancel();
                     return;
                 }
                 self.close_top_modal_confirm_with(move |app| {
                     let _ = app.state.rename_project(pid, name);
-                    if let Some(p) = app.state.projects.iter_mut().find(|p| p.id == pid) {
-                        p.passcode = passcode;
+                    if changed_passcode {
+                        app.save_passcode(pid, passcode);
                     }
                     app.mark_dirty();
                     app.invalidate();
@@ -690,6 +713,7 @@ impl App {
                     for tid in doomed {
                         app.release_browser(tid);
                     }
+                    app.forget_passcode(pid);
                     let terminal_ids = app.state.delete_project_cascade(pid);
                     app.viewer_unwatch_gone(&watched);
                     for tid in terminal_ids {

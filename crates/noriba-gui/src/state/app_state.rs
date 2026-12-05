@@ -384,7 +384,7 @@ impl AppState {
             id: pid,
             name,
             is_default: false,
-            passcode: None,
+            passcode: crate::state::project::ProjectPasscode::None,
             previews_hidden: None,
             terminals: Vec::new(),
         };

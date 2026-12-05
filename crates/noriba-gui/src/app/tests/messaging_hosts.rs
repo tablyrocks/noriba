@@ -3,6 +3,7 @@
 //! not the active one, and Phase A keeps the hosts in step with the project
 //! list. Test apps never register on mDNS.
 
+use crate::state::project::ProjectPasscode;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse};
 
 use crate::app::App;
@@ -58,7 +59,7 @@ fn set_passcode(app: &mut App, pid: ProjectId, passcode: Option<&str>) {
         .iter_mut()
         .find(|p| p.id == pid)
         .expect("project");
-    p.passcode = passcode.map(str::to_string);
+    p.passcode = passcode.map_or(ProjectPasscode::None, ProjectPasscode::set_in_store);
 }
 
 fn join(app: &mut App, tid: TerminalId) -> IpcResponse {
@@ -354,7 +355,8 @@ fn passcode_of(app: &App, name: &str) -> Option<String> {
         .find(|p| p.name == name)
         .unwrap_or_else(|| panic!("project {name}"))
         .passcode
-        .clone()
+        .as_set()
+        .map(str::to_string)
 }
 
 #[test]
@@ -376,13 +378,21 @@ fn creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode
         .id;
 
     // Rename keeps a passcode it was opened with ...
-    app.push_modal(Modal::rename_project(pid, "Lan", Some("s3cret")));
+    app.push_modal(Modal::rename_project(
+        pid,
+        "Lan",
+        &ProjectPasscode::set_in_store("s3cret"),
+    ));
     type_into_focused(&mut app, "Lan2");
     confirm_and_settle(&mut app);
     assert_eq!(passcode_of(&app, "Lan2").as_deref(), Some("s3cret"));
 
     // ... and clearing the field removes it (whitespace counts as empty).
-    app.push_modal(Modal::rename_project(pid, "Lan2", Some("s3cret")));
+    app.push_modal(Modal::rename_project(
+        pid,
+        "Lan2",
+        &ProjectPasscode::set_in_store("s3cret"),
+    ));
     app.state_mut().modal_stack.last_mut().unwrap().focus_next();
     type_into_focused(&mut app, "   ");
     confirm_and_settle(&mut app);
@@ -548,6 +558,13 @@ fn a_restored_workspace_rejoins_terminals_when_messaging_host_installs() {
     let ws = crate::state::persist::snapshot(f.app.state());
     let mut restored_app = App::new_test_app().unwrap();
     *restored_app.state_mut() = crate::state::app_state::AppState::from_workspace(&ws);
+    // The saved file holds only the store marker (`Loading` after restore);
+    // stand in for the boot load that fills the passcode back in (#332).
+    for p in &mut restored_app.state_mut().projects {
+        if p.id == f.alpha && p.passcode == ProjectPasscode::Loading {
+            p.passcode = ProjectPasscode::set_in_store("alpha-pass");
+        }
+    }
 
     assert!(restored_app.messaging_hosts().is_empty());
     restored_app.sync_messaging_hosts();
@@ -563,4 +580,102 @@ fn a_restored_workspace_rejoins_terminals_when_messaging_host_installs() {
     let st = status(&mut restored_app, f.alpha_term);
     assert!(st.ok);
     assert!(st.data.as_deref().unwrap().contains("Joined: true"));
+}
+
+fn status_error(app: &mut App, tid: TerminalId) -> Option<String> {
+    app.handle_ipc_request(IpcRequest::MsgStatus {
+        terminal: tid.into_uuid().to_string(),
+    })
+    .error
+}
+
+/// #332: a passcode still being read from the OS store is "wait", not
+/// "missing"; `noriba-cli` does not retry on it.
+#[test]
+fn a_loading_passcode_is_reported_as_waiting_for_the_store() {
+    let mut f = fixture();
+    f.app
+        .state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == f.beta)
+        .unwrap()
+        .passcode = ProjectPasscode::Loading;
+    assert_eq!(
+        status_error(&mut f.app, f.beta_term).as_deref(),
+        Some(noriba_viewer::protocol::MSG_PASSCODE_LOADING)
+    );
+    let joined = join(&mut f.app, f.beta_term);
+    assert_eq!(
+        joined.error.as_deref(),
+        Some(noriba_viewer::protocol::MSG_PASSCODE_LOADING)
+    );
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+}
+
+/// #332: a denied / failed store read is not a missing passcode either.
+#[test]
+fn an_unreadable_passcode_is_reported_as_such_not_as_missing() {
+    use crate::passcode_store::StoreError;
+    let mut f = fixture();
+    f.app
+        .state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == f.beta)
+        .unwrap()
+        .passcode = ProjectPasscode::Unreadable(StoreError::Denied);
+    let joined = join(&mut f.app, f.beta_term);
+    assert_eq!(
+        joined.error.as_deref(),
+        Some(noriba_viewer::protocol::MSG_PASSCODE_UNREADABLE)
+    );
+    assert_eq!(
+        status_error(&mut f.app, f.beta_term).as_deref(),
+        Some(noriba_viewer::protocol::MSG_PASSCODE_UNREADABLE)
+    );
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+}
+
+/// #332: guards the old text for a project with no passcode at all.
+#[test]
+fn a_missing_passcode_still_says_no_passcode() {
+    let mut f = fixture();
+    set_passcode(&mut f.app, f.beta, None);
+    assert_eq!(
+        status_error(&mut f.app, f.beta_term).as_deref(),
+        Some("no passcode configured for this project")
+    );
+}
+
+/// #332: `terminal open --role` names the store state too.
+#[test]
+fn terminal_open_with_a_role_reports_the_store_state() {
+    let mut f = fixture();
+    f.app
+        .state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == f.alpha)
+        .unwrap()
+        .passcode = ProjectPasscode::Loading;
+    let count = f.project().terminals.len();
+    let resp = f.app.handle_ipc_request(IpcRequest::TerminalOpen {
+        terminal: f.alpha_term.into_uuid().to_string(),
+        shell: None,
+        cwd: None,
+        command: vec![],
+        close_on_exit: false,
+        role: Some("dev".into()),
+        desc: None,
+        auto_enter: false,
+        raw: false,
+        share_screen: true,
+        background: false,
+    });
+    assert_eq!(
+        resp.error.as_deref(),
+        Some(noriba_viewer::protocol::MSG_PASSCODE_LOADING)
+    );
+    assert_eq!(f.project().terminals.len(), count);
 }

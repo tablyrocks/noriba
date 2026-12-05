@@ -11,7 +11,7 @@ use noriba_gallery::widgets::ModalFrame;
 use crate::app::App;
 use crate::shortcut::ShortcutScheme;
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::state::project::Project;
+use crate::state::project::{Project, ProjectPasscode};
 use crate::widget_id::{NewTerminalShell, WidgetId};
 use crate::widget_tree::node::{ButtonView, ModalFormView, TextFieldView};
 

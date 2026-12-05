@@ -7,6 +7,7 @@
 //! tests join with --raw so the bytes stay the bare text, and the header tests
 //! at the end cover the default.
 
+use crate::state::project::ProjectPasscode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -46,7 +47,7 @@ impl Fixture {
             .iter_mut()
             .find(|p| p.id == pid)
             .unwrap()
-            .passcode = Some(PASSCODE.into());
+            .passcode = ProjectPasscode::set_in_store(PASSCODE);
         let shell = available_picker_shells()[0].shell;
         let t1 = app.spawn_terminal(shell).expect("t1");
         let t2 = app.spawn_terminal(shell).expect("t2");

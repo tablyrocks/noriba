@@ -5,6 +5,7 @@
 //! passes through `render`, so the watcher, `sync_remote_terminals`, the
 //! notification planner and the widget tree are the production ones.
 
+use noriba_gui::state::project::ProjectPasscode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -148,7 +149,7 @@ fn viewer(a: &Publisher) -> (App, ProjectId) {
         .iter_mut()
         .find(|p| p.id == pid)
         .expect("project");
-    project.passcode = Some(PASSCODE.into());
+    project.passcode = ProjectPasscode::set_in_store(PASSCODE);
     let name = project.name.clone();
     assert_eq!(name, a.host.project_name(), "A and B share the project");
     frame(&mut app);

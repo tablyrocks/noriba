@@ -34,6 +34,7 @@ pub mod locale; // v0.5.0-mac.6
 pub mod messaging; // v0.5.4
 pub mod modal_surface;
 pub mod os_notify; // v0.5.2
+pub mod passcode_store; // #332
 pub mod platform;
 pub mod session;
 pub mod shadows;

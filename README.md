@@ -239,11 +239,26 @@ cargo xtask bundle --install   # ...and replace /Applications/noriba.app
 
 - Signing: ad-hoc by default. macOS identifies an ad-hoc signed app by its hash, so every
   rebuild loses the privacy permissions you granted (Desktop / Documents access, Full Disk
-  Access). To keep them, sign with a self-signed certificate:
-  1. Keychain Access ▸ Certificate Assistant ▸ Create a Certificate…
-  2. Name it (e.g. `noriba Local Signing`), Identity Type "Self Signed Root",
-     Certificate Type "Code Signing".
-  3. `export NORIBA_CODESIGN_IDENTITY="noriba Local Signing"` (or pass `--sign <name>`).
+  Access). Keychain access for the stored project passcodes (#332) depends on the signature
+  too. To keep both, sign with an **Apple Development** certificate (free with an Apple ID):
+  1. Xcode ▸ Settings ▸ Accounts ▸ add your Apple ID ▸ Manage Certificates ▸ + ▸ Apple Development.
+  2. `export NORIBA_CODESIGN_IDENTITY="Apple Development: <name> (<id>)"` (or pass `--sign <name>`).
+
+  macOS ties "Always Allow" for a keychain item to the team ID of an Apple-issued certificate,
+  so it survives rebuilds. A self-signed or ad-hoc signature has no team ID, so the keychain
+  asks again after every rebuild.
+
+  - If `security find-identity -v -p codesigning` shows 0 valid identities right after you
+    created the certificate, install the intermediate "Apple Worldwide Developer Relations
+    Certification Authority G3" (`AppleWWDRCAG3.cer`, from apple.com/certificateauthority)
+    into the login keychain.
+  - Binaries from `cargo run` / `cargo build` are ad-hoc signed, so the keychain asks again
+    after every rebuild. To avoid that, re-sign: `codesign -s "Apple Development: …" -f target/debug/noriba`.
+  - A self-signed certificate keeps the privacy permissions only (not the keychain answer):
+    1. Keychain Access ▸ Certificate Assistant ▸ Create a Certificate…
+    2. Name it (e.g. `noriba Local Signing`), Identity Type "Self Signed Root",
+       Certificate Type "Code Signing".
+    3. `export NORIBA_CODESIGN_IDENTITY="noriba Local Signing"` (or pass `--sign <name>`).
 - `--install` refuses to replace a running `/Applications/noriba.app` or an app with a
   different or unreadable bundle id. Quit noriba first.
 - The app is not notarized. A copy moved to another Mac is blocked by Gatekeeper; allow it in
