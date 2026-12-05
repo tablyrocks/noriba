@@ -89,6 +89,8 @@ prints nothing on success (exit 0). Otherwise:
 | 1 | `noriba-cli: unknown shell: <value>` | Use one of `pwsh`, `powershell`, `wsl`, `wsl:<distro>`, `login`. |
 | 1 | `noriba-cli: terminal limit reached (maximum 32 terminals per project)` | Close a terminal first (ask the user which). |
 | 1 | `noriba-cli: no passcode configured for this project` (with `--role`) | The project has no passcode, so the terminal cannot join. Ask the user to set one, or open it without `--role`. |
+| 1 | `noriba-cli: waiting for the passcode from the OS credential store (answer the keychain dialog), retry` (with `--role`) | noriba is still reading the passcode; on macOS a keychain dialog may be waiting. Ask the user to answer it, then retry once. |
+| 1 | `noriba-cli: the passcode could not be read from the OS credential store; enter it again in the project settings` (with `--role`) | The stored passcode could not be read. Ask the user to enter it again in the project settings, or open the terminal without `--role`. |
 | 1 | `noriba-cli: failed to spawn terminal: ...` | The shell could not be started; quote the error. (A shell that starts and then fails, such as a missing WSL distro, shows its error in the new tab instead.) |
 | 1 | `noriba-cli: failed to join messaging: ...` | The terminal opened but did not join; it is open without a role. |
 | 1 | `noriba-cli: terminal not found: <id>` | No terminal of this project has that ID / prefix (a prefix needs at least 8 characters). |

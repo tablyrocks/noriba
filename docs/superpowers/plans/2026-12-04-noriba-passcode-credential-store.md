@@ -53,7 +53,7 @@
 **Interfaces:**
 - Produces: `PersistedProject.passcode_in_store: bool` (`#[serde(default, skip_serializing_if = "std::ops::Not::not")]`), placed right after `passcode`.
 
-- [ ] **Step 1: Write failing tests** in the existing `tests` module:
+- [x] **Step 1: Write failing tests** in the existing `tests` module:
 ```rust
 #[test]
 fn passcode_in_store_marker_round_trips_without_plain_text() {
@@ -79,10 +79,10 @@ fn missing_passcode_in_store_defaults_to_false_and_is_not_written() {
 }
 ```
   (Use whatever helper `passcode_round_trips_through_toml` uses. Read lines 380-415 first.)
-- [ ] **Step 2: Run** `cargo test -p noriba-config passcode` and confirm that it fails to compile (no field).
-- [ ] **Step 3: Implement** the field with the doc comment `/// #332: the passcode is kept in the OS credential store, not in this file.`, and add `passcode_in_store: false` to every struct literal (`grep -rn "PersistedProject {" crates`).
-- [ ] **Step 4: Verify** with `cargo test -p noriba-config`, `cargo check-win` and `cargo check-mac`.
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 2: Run** `cargo test -p noriba-config passcode` and confirm that it fails to compile (no field).
+- [x] **Step 3: Implement** the field with the doc comment `/// #332: the passcode is kept in the OS credential store, not in this file.`, and add `passcode_in_store: false` to every struct literal (`grep -rn "PersistedProject {" crates`).
+- [x] **Step 4: Verify** with `cargo test -p noriba-config`, `cargo check-win` and `cargo check-mac`.
+- [x] **Step 5: Commit, push and create the draft PR**
   - Commit: `feat(config): add passcode_in_store marker to persisted projects (#332)`
   - Push: `git push -u origin feature/issue-332-passcode-credential-store`
   - Create the PR:
@@ -146,7 +146,7 @@ impl FakeStore {
 ```
 `StoreError` never holds a passcode. `Debug` on `FakeStore` must not print the values.
 
-- [ ] **Step 1: Write failing tests**:
+- [x] **Step 1: Write failing tests**:
   - `table.rs`:
     - `encode_then_decode_round_trips`.
     - `decode_rejects_unknown_version` (`{"version":2,"passcodes":{}}` → `UnknownFormat`).
@@ -158,12 +158,12 @@ impl FakeStore {
     - `retain_drops_unknown_ids`.
     - `single_item_mode_reloads_before_writing_after_a_failed_load`: `fail_next_load(Denied)`, `load` gives `Err(Denied)`, then `set` gives `Ok` and `calls()` shows `[Load, Load, Set]`.
     - `single_item_mode_does_not_write_when_the_reload_fails`: fail two loads, `set` gives `Err(Denied)`, and `entries()` is unchanged.
-- [ ] **Step 2: Run** `cargo test -p noriba-gui passcode_store` and confirm the failures.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run** `cargo test -p noriba-gui passcode_store` and confirm the failures.
+- [x] **Step 3: Implement.**
   - Table JSON shape: `{"version":1,"passcodes":{"<uuid>":"<passcode>"}}`.
   - Use `#[derive(Serialize, Deserialize)] struct Table { version: u32, passcodes: BTreeMap<Uuid, String> }`. Decode via `serde_json::Value` first, so an unknown version is detected before shape errors.
-- [ ] **Step 4: Verify** with `cargo test -p noriba-gui passcode_store`, `cargo check-win` and `cargo check-mac`.
-- [ ] **Step 5: Commit, push and post a review comment.**
+- [x] **Step 4: Verify** with `cargo test -p noriba-gui passcode_store`, `cargo check-win` and `cargo check-mac`.
+- [x] **Step 5: Commit, push and post a review comment.**
   - Commit: `feat(gui): add PasscodeStore trait, table codec and FakeStore (#332)`
   - Push.
   - `gh pr comment <PR> --body "<review verdict>"`
@@ -181,11 +181,11 @@ impl FakeStore {
   - `pub(crate) fn target_name(id: Uuid) -> String` (`"noriba/passcode/<uuid hyphenated lowercase>"`).
   - `pub(crate) fn id_from_target(name: &str) -> Option<Uuid>`.
 
-- [ ] **Step 1: Write failing unit tests**, pure, with no OS calls:
+- [x] **Step 1: Write failing unit tests**, pure, with no OS calls:
   - `target_name_is_prefix_plus_uuid`.
   - `id_from_target_parses_own_names_only`: rejects `"noriba/passcode/x"`, `"other/<uuid>"` and an upper-case prefix.
-- [ ] **Step 2: Run** `cargo test -p noriba-gui passcode_store::windows` and confirm it fails.
-- [ ] **Step 3: Implement** with the calls the spike measured (spike doc §2; the throwaway probe was not committed):
+- [x] **Step 2: Run** `cargo test -p noriba-gui passcode_store::windows` and confirm it fails.
+- [x] **Step 3: Implement** with the calls the spike measured (spike doc §2; the throwaway probe was not committed):
   - `set`: `CredWriteW` with `CRED_TYPE_GENERIC`, `CRED_PERSIST_LOCAL_MACHINE`, the blob being the UTF-8 bytes, and null `UserName` / `Comment`.
   - `load`: one `CredReadW` per id. On success copy the blob, then `CredFree`. `ERROR_NOT_FOUND` (HRESULT `0x80070490`) means absent. Any other error is `Os(code)`, and the whole load fails.
   - `remove`: `CredDeleteW`, with `ERROR_NOT_FOUND` treated as `Ok`.
@@ -193,8 +193,8 @@ impl FakeStore {
   - Check the exact 0.62.2 signatures in `~/.cargo/registry/src/*/windows-0.62.2/src/Windows/Win32/Security/Credentials/mod.rs`.
   - A blob that is not UTF-8 is `Os(-1)` (log the UUID only).
   - Every `unsafe` block gets a `// SAFETY:` comment.
-- [ ] **Step 4: Verify** with `cargo test -p noriba-gui passcode_store`, `cargo check-win` and `cargo check-mac`. No test calls the real store.
-- [ ] **Step 5: Commit, push and post a review comment.**
+- [x] **Step 4: Verify** with `cargo test -p noriba-gui passcode_store`, `cargo check-win` and `cargo check-mac`. No test calls the real store.
+- [x] **Step 5: Commit, push and post a review comment.**
   - Commit: `feat(gui): store passcodes in the Windows Credential Manager (#332)`
 
 ### Task 4: `MacKeychainStore`
@@ -211,12 +211,12 @@ impl FakeStore {
   - `pub(crate) fn status_to_error(status: i32) -> StoreError` (`-128` → `Denied`, others → `Os(status)`).
 - Consumes: `table::{encode_table, decode_table}` (Task 2).
 
-- [ ] **Step 1: Write failing unit tests** in `mod.rs`, compiled on every OS. Move `status_to_error` and a pure `MacTableState` helper there:
+- [x] **Step 1: Write failing unit tests** in `mod.rs`, compiled on every OS. Move `status_to_error` and a pure `MacTableState` helper there:
   - `status_minus_128_is_denied`.
   - `status_other_is_os`.
   - `writes_require_a_known_table`: `MacTableState::new()` refuses `apply_set` until `loaded(..)` is called. This is the pure part of the single-item rule.
-- [ ] **Step 2: Run** and confirm the failures.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run** and confirm the failures.
+- [x] **Step 3: Implement.**
   - The base query dictionary has `kSecClass = kSecClassGenericPassword`, `kSecAttrService`, `kSecAttrAccount`.
   - `load` (ids are ignored; the table holds every project):
     - `SecItemCopyMatching` with `kSecReturnData = true` and `kSecMatchLimit = kSecMatchLimitOne`.
@@ -232,8 +232,8 @@ impl FakeStore {
     - Commit the copy to `self.table` only after the OS call succeeds.
   - Do not set `kSecUseDataProtectionKeychain` (spike M5).
   - Every `unsafe` block gets a `// SAFETY:` comment. Release CF objects through the objc2 `CFRetained` types.
-- [ ] **Step 4: Verify** with `cargo check-mac`, `cargo check-win` and `cargo test -p noriba-gui passcode_store`. A real-keychain run is only manual QA (Task 11).
-- [ ] **Step 5: Commit, push and post a review comment.**
+- [x] **Step 4: Verify** with `cargo check-mac`, `cargo check-win` and `cargo test -p noriba-gui passcode_store`. A real-keychain run is only manual QA (Task 11).
+- [x] **Step 5: Commit, push and post a review comment.**
   - Commit: `feat(gui): store passcodes in one macOS keychain item (#332)`
 
 ### Task 5: Store worker thread
@@ -270,16 +270,16 @@ impl StoreWorker {
   3. Otherwise `set` each migrate entry, then send `Migrated` (only when `migrate` is non-empty).
   4. Then `retain(keep)`; its error is only logged.
 
-- [ ] **Step 1: Write failing tests** with `FakeStore` and a counting `WakeFn`:
+- [x] **Step 1: Write failing tests** with `FakeStore` and a counting `WakeFn`:
   - `boot_loads_then_migrates_then_retains_in_order` (check `calls()` order and that the wake count ≥ outcomes).
   - `boot_with_failed_load_skips_migration_and_retain`.
   - `boot_without_load_ids_does_not_call_load`.
   - `jobs_run_in_send_order` (`Set` id A seq 1, then `Remove` A seq 2, so the entry ends up absent).
   - `outcomes_never_contain_the_passcode` (format `Debug` of every outcome and check that the passcode string is absent; derive `Debug` by hand for `StoreJob` to redact).
-- [ ] **Step 2: Run** and confirm the failures.
-- [ ] **Step 3: Implement** with `std::sync::mpsc` and `std::thread::Builder::new().name("noriba-passcode-store")`, as `messaging/startup.rs:33` does. A spawn failure keeps the `Sender` and answers each later job with `Os(-1)` outcomes, synchronously, through the same channel.
-- [ ] **Step 4: Verify** with tests and both checks.
-- [ ] **Step 5: Commit, push and post a review comment.**
+- [x] **Step 2: Run** and confirm the failures.
+- [x] **Step 3: Implement** with `std::sync::mpsc` and `std::thread::Builder::new().name("noriba-passcode-store")`, as `messaging/startup.rs:33` does. A spawn failure keeps the `Sender` and answers each later job with `Os(-1)` outcomes, synchronously, through the same channel.
+- [x] **Step 4: Verify** with tests and both checks.
+- [x] **Step 5: Commit, push and post a review comment.**
   - Commit: `feat(gui): run passcode store calls on a worker thread (#332)`
 
 ---
@@ -322,18 +322,18 @@ pub(super) fn passcode_from_persisted(passcode: Option<&str>, in_store: bool) ->
   - Persisting: `Set{File}` gives `(Some(v), false)`. Every other `Set`, `Loading` and `Unreadable` gives `(None, true)`. `None` gives `(None, false)`.
   - Restoring: a plain-text passcode wins and gives `Set{File}`, whatever the marker says. Otherwise the marker gives `Loading`, and no marker gives `None`.
 
-- [ ] **Step 1: Write failing tests** in `persist_passcode.rs`:
+- [x] **Step 1: Write failing tests** in `persist_passcode.rs`:
   - The conversion table above, both ways.
   - `pending_and_session_only_never_persist_plain_text`.
   - `debug_does_not_print_the_value`.
   - A snapshot test in `persist.rs`'s tests: a project with `Set{Store}` saves a toml (via the existing snapshot → `toml::to_string` path) that contains no passcode text and contains `passcode_in_store = true`.
-- [ ] **Step 2: Run** and confirm the failures.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run** and confirm the failures.
+- [x] **Step 3: Implement.**
   - Replace the field type.
   - Update every use. Messaging reads `as_set()`, so `app/messaging.rs:323` becomes `p.passcode.as_set().map(str::to_string)`.
   - Tests that set `Some("x")` use `ProjectPasscode::set_in_store("x")`; tests that set `None` use `ProjectPasscode::None`.
-- [ ] **Step 4: Verify** with `cargo test -p noriba-gui` (the whole crate: messaging tests must stay green), `cargo check-win` and `cargo check-mac`.
-- [ ] **Step 5: Commit, push and post a review comment.**
+- [x] **Step 4: Verify** with `cargo test -p noriba-gui` (the whole crate: messaging tests must stay green), `cargo check-win` and `cargo check-mac`.
+- [x] **Step 5: Commit, push and post a review comment.**
   - Commit: `refactor(gui): track where a project's passcode lives (#332)`
 
 ### Task 7: Wire the worker into `App`: boot, migration, Phase A, notifications
@@ -362,17 +362,17 @@ pub(super) fn passcode_from_persisted(passcode: Option<&str>, in_store: bool) ->
     - `Saved` / `Removed`: see Task 9 (implement the match arms there, with a `todo!()`-free stub now: log only).
   - Notification text: title `noriba`; body `Couldn't move project passcodes to the OS credential store. They stay in workspace.toml; noriba tries again at the next start.`
 
-- [ ] **Step 1: Write failing tests** (`app/tests/passcode_store.rs`, `FakeStore` only):
+- [x] **Step 1: Write failing tests** (`app/tests/passcode_store.rs`, `FakeStore` only):
   - `plain_text_passcode_is_migrated_and_leaves_the_toml`: seed a project `Set{File}`, start, drain. The fake has the entry, the project is `Set{Store}`, the snapshot toml has no passcode text and has the marker.
   - `failed_migration_keeps_plain_text_and_messaging`: `fail_next_write(Os(5))`. The project stays `Set{File}`, the snapshot still has `passcode = "..."`, and `ensure_messaging_host` does not return `NO_PASSCODE`.
   - `marker_loads_then_messaging_starts`: a `Loading` project whose fake has the entry becomes `Set{Store}`, and `sync_messaging_hosts` builds the host only after the drain (check `messaging_hosts()` before and after).
   - `denied_load_marks_unreadable_and_never_writes_plain_text`: `fail_next_load(Denied)` gives `Unreadable(Denied)`, the snapshot has the marker and no passcode, and no `Set` call is made.
   - `no_marker_means_no_load_call`: the fake's `calls()` has no `Load`.
   - `retain_removes_orphans_at_boot`: the fake holds an unknown UUID, which is gone after the drain.
-- [ ] **Step 2: Run** and confirm the failures.
-- [ ] **Step 3: Implement.** Keep `passcodes.rs` under ~400 lines. Notifications follow `notify_clear_failed` (`app/browser/mod.rs:201`): `tracing::warn!` with UUIDs and `code_text()` only, then post when available.
-- [ ] **Step 4: Verify** with `cargo test -p noriba-gui`, `cargo check-win` and `cargo check-mac`.
-- [ ] **Step 5: Commit, push and post a review comment.**
+- [x] **Step 2: Run** and confirm the failures.
+- [x] **Step 3: Implement.** Keep `passcodes.rs` under ~400 lines. Notifications follow `notify_clear_failed` (`app/browser/mod.rs:201`): `tracing::warn!` with UUIDs and `code_text()` only, then post when available.
+- [x] **Step 4: Verify** with `cargo test -p noriba-gui`, `cargo check-win` and `cargo check-mac`.
+- [x] **Step 5: Commit, push and post a review comment.**
   - Commit: `feat(gui): load and migrate project passcodes through the store at startup (#332)`
 
 ### Task 8: `noriba-cli msg` replies for Loading / Unreadable
@@ -392,13 +392,13 @@ pub const MSG_PASSCODE_UNREADABLE: &str =
 ```
 - `ensure_messaging_host` returns `NO_PASSCODE` for `None`, `MSG_PASSCODE_LOADING` for `Loading` and `MSG_PASSCODE_UNREADABLE` for `Unreadable`, and drops the host in all three cases, as today. The CLI does **not** retry on these (`STARTING_RETRY_BUDGET` stays tied to `MSG_STARTING` only).
 
-- [ ] **Step 1: Write failing tests** in `messaging_hosts.rs`:
+- [x] **Step 1: Write failing tests** in `messaging_hosts.rs`:
   - `a_loading_passcode_is_reported_as_waiting_for_the_store`.
   - `an_unreadable_passcode_is_reported_as_such_not_as_missing` (mirrors `a_host_that_cannot_start_is_reported_as_such_not_as_a_missing_passcode`, line 182).
-- [ ] **Step 2: Run** and confirm the failures.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Verify** with `cargo test -p noriba-gui messaging`, `cargo test -p noriba-viewer` and both checks.
-- [ ] **Step 5: Commit, push and post a review comment.**
+- [x] **Step 2: Run** and confirm the failures.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Verify** with `cargo test -p noriba-gui messaging`, `cargo test -p noriba-viewer` and both checks.
+- [x] **Step 5: Commit, push and post a review comment.**
   - Commit: `feat(gui): tell noriba-cli when a passcode is loading or unreadable (#332)`
 
 ### Task 9: Project dialog: save, clear, delete through the store
@@ -427,7 +427,7 @@ pub const MSG_PASSCODE_UNREADABLE: &str =
   - For `Loading` / `Unreadable`, an empty field is "unchanged" (D2).
   - A rename alone never sends a job (the key is the UUID).
 
-- [ ] **Step 1: Write failing tests**:
+- [x] **Step 1: Write failing tests**:
   - `setting_a_passcode_writes_the_store_and_marks_it_in_store`.
   - `a_failed_save_is_session_only_and_never_plain_text` (snapshot: marker, no text).
   - `clearing_a_passcode_removes_the_entry`.
@@ -437,10 +437,10 @@ pub const MSG_PASSCODE_UNREADABLE: &str =
   - `a_stale_save_outcome_is_ignored`: two saves; the first answer arrives after the second was sent. Use `FakeStore` delay is not needed: call `sync_passcode_store` with hand-made outcomes through a `#[cfg(test)]` injector `test_push_store_outcome`.
   - `unreadable_dialog_shows_the_placeholder` (`Modal::rename_project` with `Unreadable` gives a placeholder containing `Couldn't read`).
   - Update `creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode` to assert through `as_set()`.
-- [ ] **Step 2: Run** and confirm the failures.
-- [ ] **Step 3: Implement.** Keep `modal_ops.rs` (812 lines) growth small: the commit closures call `app.save_passcode(pid, passcode)` instead of assigning the field.
-- [ ] **Step 4: Verify** with `cargo test -p noriba-gui`, `cargo check-win` and `cargo check-mac`.
-- [ ] **Step 5: Commit, push and post a review comment.**
+- [x] **Step 2: Run** and confirm the failures.
+- [x] **Step 3: Implement.** Keep `modal_ops.rs` (812 lines) growth small: the commit closures call `app.save_passcode(pid, passcode)` instead of assigning the field.
+- [x] **Step 4: Verify** with `cargo test -p noriba-gui`, `cargo check-win` and `cargo check-mac`.
+- [x] **Step 5: Commit, push and post a review comment.**
   - Commit: `feat(gui): save and remove project passcodes through the store (#332)`
 
 ---
@@ -467,7 +467,7 @@ pub const MSG_PASSCODE_UNREADABLE: &str =
   - Logs carry UUIDs and codes only.
   - Tests use `FakeStore`.
 - Modify: `docs/architecture.md`: the worker thread in the threads list.
-- [ ] Steps:
+- [x] Steps:
   1. Write the docs.
   2. Check that `cargo xtask qa lint` still passes (docs links).
   3. Commit `docs: describe the passcode credential store (#332)`, push, and post a review comment.
@@ -477,20 +477,20 @@ pub const MSG_PASSCODE_UNREADABLE: &str =
 **Files:**
 - Modify or create: `docs/qa/messaging.toml` (check how the existing messaging claims are laid out; create `docs/qa/passcode-store.toml` only if the manifest layout prefers one file per feature).
 
-- [ ] **Step 1:** Register the automated claims and point each at its test (Tasks 1, 2, 5, 6, 7, 8 and 9).
-- [ ] **Step 2:** Register the manual claims (spec §6):
+- [x] **Step 1:** Register the automated claims and point each at its test (Tasks 1, 2, 5, 6, 7, 8 and 9).
+- [x] **Step 2:** Register the manual claims (spec §6):
   - Windows Credential Manager entries.
   - macOS ad-hoc dialog with Allow / Deny.
   - Apple Development signed rebuild with no dialog.
   - Migration from a plain-text toml.
-- [ ] **Step 3:** Run `cargo xtask qa lint`.
-- [ ] **Step 4:** Commit `test(qa): register passcode store claims (#332)`, push, and post a review comment.
+- [x] **Step 3:** Run `cargo xtask qa lint`.
+- [x] **Step 4:** Commit `test(qa): register passcode store claims (#332)`, push, and post a review comment.
 
 ### Task 12: Whole-branch verification
 
-- [ ] `cargo fmt --all --check`
-- [ ] `cargo check-win` and `cargo check-mac`
-- [ ] `cargo test --workspace` (aggregate with the awk one-liner from memory and compare against the main baseline)
-- [ ] `grep -rn "passcode" crates/noriba-gui/src | grep -i "tracing::\|log::\|println"`: no value is logged
-- [ ] Ask role `mac` to run `cargo test --workspace` and `cargo check-mac` on the branch, then report.
-- [ ] Post the summary to the PR, then hand over to `noriba-qa-manifest` / `noriba-doc-sync` / Gate 2 with the Security Review criteria from the header.
+- [x] `cargo fmt --all --check`
+- [x] `cargo check-win` and `cargo check-mac`
+- [x] `cargo test --workspace` (aggregate with the awk one-liner from memory and compare against the main baseline)
+- [x] `grep -rn "passcode" crates/noriba-gui/src | grep -i "tracing::\|log::\|println"`: no value is logged
+- [x] Ask role `mac` to run `cargo test --workspace` and `cargo check-mac` on the branch, then report.
+- [x] Post the summary to the PR, then hand over to `noriba-qa-manifest` / `noriba-doc-sync` / Gate 2 with the Security Review criteria from the header.

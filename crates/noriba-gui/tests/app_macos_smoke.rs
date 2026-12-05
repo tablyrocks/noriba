@@ -1,6 +1,8 @@
 #![cfg(target_os = "macos")]
 
-// #332: `App::new_macos` wires the real keychain store. These workspaces have no passcode, so no keychain call is made; a test that adds a passcode must first swap in a fake with `test_use_passcode_store`.
+// #332: `App::new_macos` wires the real keychain store. These workspaces have
+// no passcode, so no keychain call is made; a test that adds a passcode must
+// first swap in a fake with `test_use_passcode_store`.
 
 use std::path::Path;
 use std::sync::Arc;

@@ -1,7 +1,7 @@
 # 設計仕様書: プロジェクトのパスコードを OS の金庫に保存する
 
 - **Issue**: #332: Messaging: keep project passcodes in the OS credential store instead of workspace.toml
-- **ステータス**: ドラフト（レビュー中）
+- **ステータス**: 承認済み (2026-12-04)
 - **日付**: 2026-12-04
 - **作成者**: Claude & Yoichiro
 - **対象エリア**: area:messaging, security, os:windows, os:macos
@@ -263,7 +263,7 @@ pub enum StoreError {
   - 印あり → `Loading` → `Set`、メッセージングのホストが `Set` のあとに作られること。
   - 拒否 → `Unreadable`: ホストが作られず、`noriba-cli` に新しい文言が返り、toml に平文が戻らないこと。
   - 印のあるプロジェクトがないときは、`Load` を送らないこと。
-  - 編集 / 空にする / 削除で、`Set` / `Remove` が正しく送られること。書き込み失敗のときはメモリ上だけ有効で、toml に平文は無く印は残り (再起動で `Unreadable`)、同じ文字を入れ直して確定すると保存をやり直すこと (計画 D1)。
+  - 編集 / 空にする / 削除で、`Set` / `Remove` が正しく送られること。書き込み失敗のときはメモリ上だけ有効で、toml に平文は無く印は残り (再起動では、ストアに前の値があればその値、無ければ `Unreadable`)、同じ文字を入れ直して確定すると保存をやり直すこと (計画 D1)。
   - macOS の挙動の模型: 読めていない表への `set` は、まず `load` をもう一度呼び、だめなら書かないこと (`FakeStore` に「1 項目モード」を持たせて検査します)。
   - 保存の内容に、パスコードの文字列が含まれないこと (toml 全体を検索する)。
 - 既存のメッセージングのテスト (`app/tests/messaging_hosts.rs` など) は、`p.passcode = Some(..)` を `ProjectPasscode::Set(..)` に置き換えて、そのまま通すこと。
