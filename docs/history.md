@@ -3709,4 +3709,29 @@ Specs and plans: the `2026-12-01` and `2026-12-02` files under `docs/superpowers
   - The 8 items that still said `introduced = "v0.11.1"` and two OSC 99 doc comments now say `v0.12.0`.
 
 
+## v0.13.0 passcode credential store (issue #332) and input fixes (issues #11, #12, #13) (2026-12-05)
+
+Specs and plans: the `2026-12-03` (#11, #12, #13) and `2026-12-04` (#332) files under `docs/superpowers/specs/` and `docs/superpowers/plans/`, and the spike `docs/superpowers/spikes/2026-12-04-keychain-prompt-spike.md`. Range: `777a104f..` the release merge (release branch `chore/release-v0.13.0`; the PRs #329, #330, #331 and #336 were merged to `main` before it).
+
+- Versioning: a B bump (the passcode store changes where a project passcode lives and adds two `noriba-cli` replies; the rest are fixes).
+- Passcode credential store (#332):
+  - A project passcode lives in the OS credential store through `PasscodeStore`: on Windows one Credential Manager entry per project, `noriba/passcode/<uuid>`, `CRED_PERSIST_LOCAL_MACHINE`; on macOS one login-keychain item (`noriba` / `project-passcodes`) holding a versioned JSON table, never the data protection keychain. `workspace.toml` keeps only `passcode_in_store = true`; plain text stays only for a project whose migration has not succeeded yet.
+  - Store calls run on the `noriba-passcode-store` worker thread; outcomes come back through `WakeFn` and are applied in Phase A by `sync_passcode_store` before `sync_messaging_hosts`, a `Saved` / `Removed` only when its seq is the project's latest. A project is `Loading` until its passcode arrives and `Unreadable` when the read failed or was denied.
+  - At boot noriba loads the marked projects and moves plain-text passcodes into the store. No boot cleanup (a decision of this release): the store loses an entry only on a clear or a project delete. One Deny during a macOS boot migration stops it with no further store call. A failed save keeps the passcode for the session and shows an OS notification; entering the same text again retries it.
+  - `noriba-cli msg` and `terminal open --role` answer `waiting for the passcode from the OS credential store (answer the keychain dialog), retry` and `the passcode could not be read from the OS credential store; enter it again in the project settings`; noriba-cli does not retry on either. The `noriba-messaging` / `noriba-terminal` skills list them.
+  - macOS keychain prompts (spike): an ad-hoc or self-signed build asks after every rebuild; an Apple Development signed build keeps "Always Allow" across rebuilds (team ID). The README recommends an Apple Development certificate.
+  - Reviews in the SDD run: per-task spec and quality reviews, a security review (spec §4 criteria 1-7, PASS) and two whole-branch reviews. QA: MSG-073..MSG-090 (MSG-084..MSG-088 manual).
+- Input fixes:
+  - #11: on the Windows shortcut scheme AltGr+Shift+C / V (Ctrl+Alt+Shift+C / V) are no longer the copy / paste chords; the AltGr character arrives through `WM_CHAR`. QA: CLIP-039.
+  - #12: a `WM_SYSCHAR` is sent as many times as its lParam repeat count, at most 64; a modal or the remote reply field still takes it once. QA: WEV-023.
+  - #13: with mouse tracking on, a press on a widget with no action of its own (the sidebar background, `ProjectHeader`, `PreviewCarousel`) sends nothing to the PTY instead of falling back to the terminal. QA: CLIP-038.
+- Gate 2: `docs/superpowers/reviews/2026-12-05-v0.13.0-review.md`, PASS. Two independent read-only reviews, one per area. No Blocking or Important finding.
+  - Fixed in `05b465fe`: a stale comment in `dispatch.rs`, the guide line on clearing an unreadable passcode, the #332 spec's hint text. The release documents were updated with these notes.
+  - Follow-ups: #340 (one unreadable Windows entry fails the whole boot load), #341 (split `platform/windows/mod.rs`); from #332: #337 (panic payloads in crash reports), #338 (Developer ID and notarization), #339 (macOS test constructors with a fake store).
+- Gate 1: Windows and macOS (through msg), both at `ffa41f2e`; `05b465fe` after it changes one code comment and docs only, so it was not re-recorded.
+  - Windows: gates 11/11; items 482 pass / 0 fail / 0 broken / 0 skipped; tests 5049 passed / 0 failed / 10 ignored.
+  - macOS: gates 11/11; items 548 pass / 0 fail / 0 broken / 0 skipped; tests 4921 passed / 0 failed / 5 ignored.
+  - Recorded as `docs/qa/results/v0.13.0-{windows,macos}.json`. `qa merge` / `qa status v0.13.0`: 0 automated problems. No pixel baseline changed.
+  - The 3 items that still said `introduced = "v0.12.1"` now say `v0.13.0`.
+
 ## Unreleased / Next Release

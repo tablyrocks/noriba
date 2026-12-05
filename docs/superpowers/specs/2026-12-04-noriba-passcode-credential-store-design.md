@@ -207,7 +207,7 @@ pub enum StoreError {
 - 書き込みが失敗したら、その回のパスコードはメモリ上でだけ有効です (この起動の間はメッセージングが動きます)。toml に平文は書きません。印 (`passcode_in_store = true`) は残します。OS の通知で、`Couldn't save the passcode of a project to the OS credential store; it is used until noriba quits. Enter it again in the project settings.` と知らせます。
 - 次の起動では、金庫に前の値が残っていればその値に、無ければ「印あり・値なし」(`Unreadable`) になり、黙って `None` に戻ることはありません。
 - (計画 D1 に合わせて改めた: 書き込みが済むまで `Pending`、失敗したら `SessionOnly` とし、どちらも印を保存します。)
-- `Unreadable` のプロジェクトのダイアログでは、パスコード欄の下に `The passcode could not be read from the OS credential store. Enter it again to replace it.` と出します。
+- `Unreadable` のプロジェクトのダイアログでは、パスコード欄のプレースホルダーに `Couldn't read from the OS credential store. Type it again` と出します (計画 D2。読み込み中は `Reading from the OS credential store…`)。
   - そこへ入れ直すのが、読み直しの手段を兼ねます。
   - macOS ではこのとき §5.4 の再 `load` が走り、ダイアログがもう一度出ます。
 - パスコード欄には、今までどおりマスクした値を表示します。`Set` のときは値を、`Loading` / `Unreadable` のときは空を出します。空のまま確定しても、`Loading` / `Unreadable` のパスコードは消しません。消すのは、ユーザーが欄を空にする操作をしたときだけです。この区別の具体的な方法は計画で決めます。

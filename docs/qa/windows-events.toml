@@ -314,7 +314,7 @@ tests = [
 [[item]]
 id = "WEV-023"
 title = "WM_SYSCHAR carries the lParam repeat count; a held Alt+character is sent to the PTY as ESC + the character that many times (at most 64), while a modal open drops it whole"
-introduced = "v0.12.1"
+introduced = "v0.13.0"
 os = ["windows"]
 kind = "auto"
 tests = [
