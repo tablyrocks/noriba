@@ -343,7 +343,7 @@ noriba-cli msg join --role runner --raw --auto-enter
 | `run this inside a noriba terminal (...)` | noriba の外で実行しています。noriba のターミナルの中で実行してください |
 | `no passcode configured for this project` | プロジェクトにパスコードがありません。「2. はじめる前に」の手順で設定してください |
 | `waiting for the passcode from the OS credential store (answer the keychain dialog), retry` | noriba がまだパスコードを読んでいる途中です。キーチェーンのダイアログに答えてから、もう一度実行してください |
-| `the passcode could not be read from the OS credential store; enter it again in the project settings` | 読み出しが拒否されたか、失敗しました。プロジェクトの設定 (Rename Project) を開いて、パスコードを入力し直してください。パスコード欄にはヒントが表示されます |
+| `the passcode could not be read from the OS credential store; enter it again in the project settings` | 読み出しが拒否されたか、失敗しました。プロジェクトの設定 (Rename Project) を開いて、パスコードを入力し直してください。パスコード欄にはヒントが表示されます。欄を空のまま確定しても読めないパスコードはそのまま残ります。メッセージングをやめたいときは、何かパスコードを入れて確定してから、空にしてください |
 | `failed to send message: no matching destination terminals found` | 宛先が見つかりません。相手が参加していない、ロールや ID が違う、ID の先頭部分が複数に当てはまる、のどれかです。`msg list` で確かめてください。一覧に出ているのに届かないときは `--wait 3` で送り直してください |
 | `failed to send message: failed to deliver message to target terminals` | 相手は見つかったが、受け取ってもらえませんでした。パスコードが違う、相手の noriba が終了した、ファイアウォールで遮られている、などが考えられます |
 | `msg send: specify a target <ID>, --role <ROLE> or --all` | 宛先が指定されていません |

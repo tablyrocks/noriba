@@ -343,7 +343,7 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 | `run this inside a noriba terminal (...)` | You ran it outside noriba. Run it in a noriba terminal |
 | `no passcode configured for this project` | The project has no passcode. Set one as described in "2. Before you start" |
 | `waiting for the passcode from the OS credential store (answer the keychain dialog), retry` | noriba is still reading the passcode. Answer the keychain dialog, then retry |
-| `the passcode could not be read from the OS credential store; enter it again in the project settings` | The read was denied or failed. Open the project settings (Rename Project) and enter the passcode again. The passcode field shows a hint as its placeholder |
+| `the passcode could not be read from the OS credential store; enter it again in the project settings` | The read was denied or failed. Open the project settings (Rename Project) and enter the passcode again. The passcode field shows a hint as its placeholder. An empty field keeps the unreadable passcode; to turn messaging off, enter any passcode, confirm, then clear it |
 | `failed to send message: no matching destination terminals found` | No destination was found: the other side has not joined, the role or ID is wrong, or the ID prefix matches more than one terminal. Check with `msg list`. If the terminal is listed but the message does not arrive, send again with `--wait 3` |
 | `failed to send message: failed to deliver message to target terminals` | A destination was found but did not accept the message: a different passcode, the other noriba quit, or a firewall in the way |
 | `msg send: specify a target <ID>, --role <ROLE> or --all` | No destination was given |

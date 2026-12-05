@@ -210,7 +210,7 @@ pub fn widget_id_to_action(
         WidgetId::RemoteInputButton(tid) => {
             Some(WidgetAction::RemoteInput(RemoteInputAction::Toggle(tid)))
         }
-        // Absorbed: a structural miss would fall through to the terminal below.
+        // Absorbed: a click on the panel itself must not act on anything behind it.
         WidgetId::RemoteInputPanel => Some(WidgetAction::RemoteInput(RemoteInputAction::Absorb)),
         WidgetId::RemoteInputField => {
             Some(WidgetAction::RemoteInput(RemoteInputAction::FocusField))
