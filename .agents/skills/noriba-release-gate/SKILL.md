@@ -104,6 +104,7 @@ allowed-tools: Bash(cargo *), Bash(cargo xtask qa *), Bash(git *), Bash(gh *)
    - UI responsiveness and no deadlock risks on the UI thread (`WM_NORIBA_WAKE` / `WakeFn`).
    - All files adhere to the ~1,000-line guideline (#77).
    - Zero compiler or Clippy warnings (`cargo check-win`, `cargo check-mac`).
+   - ADRs are current: every spec in the release range that lists an ADR in its "ADR の要否" section has that ADR in `docs/adr/` and in the `docs/adr/README.md` index; a change that reverses or narrows an existing ADR (new dependency, protocol change, a rule dropped or loosened) has a new ADR or a "later changes" note on the old one. Missing ADRs are a Gate 2 finding.
 3. Author the formal review record at `docs/superpowers/reviews/YYYY-MM-DD-v<version>-review.md`.
 4. Fix any identified defects, verify clean build, and commit:
    ```bash

@@ -18,15 +18,15 @@ All design and planning documents reside under `docs/superpowers/`:
   - Defines the background, user goals, non-goals, technical architecture, component breakdown, platform-specific trade-offs, and verification strategy.
 - **Implementation Plans**: `docs/superpowers/plans/<date>-noriba-<feature>.md`
   - Decomposes the design into bite-sized, sequentially verifiable tasks. Each task specifies files to create/modify, concrete code snippets, test execution commands, and expected git commit messages.
-- **Architectural Decision Records (ADRs)**: `docs/adr/`
-  - Long-term architectural choices, dependency pinnings (e.g., Rust 1.98.1, `windows` crate `=0.62.2`), and foundational design decisions.
-- **Feature Decisions**: `docs/superpowers/decisions/`
-  - Contextual technical decisions and trade-off evaluations specific to a development stream or release.
+- **Architectural Decision Records (ADRs)**: `docs/adr/` (index and format: `docs/adr/README.md`), written in English
+  - One file per decision that crosses crate / thread / process boundaries, adopts or drops a dependency, OS API, bundled component or toolchain, fixes a wire protocol, storage format or security model, sets a project-wide rule or process, or reverses / narrows an earlier decision, and that had a real rejected alternative.
+  - A spec that makes such a decision lists it, and the ADR is written in the same branch as the spec or before the release (the `noriba-spec` and `noriba-release-gate` skills check this). A later decision that changes an ADR adds a new ADR and a "later changes" note to the old one; the old body is not rewritten.
+  - Smaller trade-offs stay in the spec; there is no separate decisions folder (`docs/superpowers/decisions/` was retired in #349).
 - **Spikes (Throwaway Research)**: `docs/superpowers/spikes/`
   - Exploratory prototypes, API feasibility spikes, performance benchmarks, and experimental measurements.
 
 ### 3. Required Reading Before Modifying Architecture
-Before altering or adding to core architecture, review the foundational design docs under `docs/superpowers/`:
+Before altering or adding to core architecture, read `docs/adr/README.md` and the ADRs of the area you touch (they say why the current structure was chosen and which alternatives were already rejected), then review the foundational design docs under `docs/superpowers/`:
 - `specs/2026-09-05-noriba-design.md`: Core system architecture and data structures.
 - `specs/2026-09-11-noriba-ui-reset-design.md`: UI foundation, styling, and design system.
 - `plans/2026-09-14-noriba-ui-reset-p3-composition.md`: Current composition pipeline (Sidebar + PreviewCarousel + MainTerminalContainer).
@@ -122,7 +122,7 @@ Noriba uses declarative, manifest-driven quality assurance to track test coverag
   - `steps`: Step-by-step reproduction instructions.
   - `expect`: Clear description of the expected user-visible outcome.
 - **Manual QA is not a release blocker/gate**:
-  - Manual rows are checked on-demand via `cargo xtask qa run --with-manual`.
+  - Manual rows are checked on-demand via `cargo xtask qa merge <version> --with-manual` or `cargo xtask qa status <version> --with-manual`.
   - Paths that daily use rarely reaches (crash dialogs, hidden UI states, secondary monitors, obscure IME modes) should be provided with automated tests whenever technically possible, rather than relegated to manual testing.
 
 ### 4. Manifest Validation

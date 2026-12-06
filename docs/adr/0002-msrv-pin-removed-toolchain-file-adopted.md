@@ -1,209 +1,218 @@
-# ADR 0002: MSRV 宣言を廃止し、`rust-toolchain.toml` によるツールチェーン固定へ移行する
+# ADR 0002: Drop the MSRV declaration and pin the toolchain with `rust-toolchain.toml` instead
 
-**Status:** Accepted
+**Status:** Accepted (later changes noted below, 2026-12-06)
 **Date:** 2026-09-11
-**Deciders:** 洋一郎
+**Deciders:** Yoichiro
 **Consulted:** Claude Code (technical review + fork agent adversarial verification + baseline measurement)
 **Supersedes:** —
 
 ## Context
 
-noriba workspace は `rust-version = "1.80"` (workspace root) と `rust-toolchain.toml` (`channel = "1.80.0"`) を併用してツールチェーンを 1.80.0 に固定してきた。プロジェクト開始時点 (2024-07 頃) では妥当な判断だったが、以下の外部変化により見直しが必要になった:
+The noriba workspace has pinned the toolchain to 1.80.0 with both `rust-version = "1.80"` (workspace root) and `rust-toolchain.toml` (`channel = "1.80.0"`). That was a sound choice when the project started (around 2024-07), but the following external changes made a review necessary:
 
-1. **`windows` crate の MSRV 上昇** — crates.io 最新 `windows 0.62.2` (2025-10-06 公開) は `rust-version = "1.82"` を要求。noriba 現行 `windows = "=0.58.0"` の pin を外して最新化しようとすると、Rust 1.80 pin では**ビルド自体が block される**
-2. **edition 2024 の到来** — Rust 1.85.0 (2025-02-20 公開) で edition 2024 が stabilize。特に `unsafe_op_in_unsafe_fn` の default warn 化は、`unsafe extern "system" fn wnd_proc` の巨大な body + IMM32 呼び出しが混在する noriba のコードベースで**危険な境界を可視化する価値が大きい変更**
-3. **MSRV-aware resolver の stabilize** — Rust 1.84.0 (2025-01-09 公開) で MSRV-aware resolver が stable。`edition = "2024"` は `resolver = "3"` を implies し、`incompatible-rust-version = "fallback"` を自動有効化する。**edition 2024 移行後に `rust-version` が workspace に残っていると、Cargo が MSRV を守るため依存版数を自動的に下げ始める "silent freeze" が発生する**
-4. **手動 dep pin cascade が既に発生** — workspace `Cargo.toml:24-27` に `toml = "0.7"` の pin + literal コメント「toml 0.8+ pulls hashbrown 0.17 which requires edition2024; stay on 0.7 until the workspace bumps rust-toolchain past 1.80」が存在。MSRV 起因の in-source 証拠
+1. **The `windows` crate's MSRV went up** — the latest `windows 0.62.2` on crates.io (published 2025-10-06) requires `rust-version = "1.82"`. If we drop noriba's current `windows = "=0.58.0"` pin to update, the Rust 1.80 pin **blocks the build itself**
+2. **Edition 2024 arrived** — Rust 1.85.0 (published 2025-02-20) stabilized edition 2024. In particular, making `unsafe_op_in_unsafe_fn` warn by default is **a change with high value in making dangerous boundaries visible** in the noriba codebase, where the huge body of `unsafe extern "system" fn wnd_proc` is mixed with IMM32 calls
+3. **The MSRV-aware resolver was stabilized** — Rust 1.84.0 (published 2025-01-09) made the MSRV-aware resolver stable. `edition = "2024"` implies `resolver = "3"`, which turns on `incompatible-rust-version = "fallback"` automatically. **If `rust-version` stays in the workspace after the move to edition 2024, Cargo starts lowering dependency versions automatically to respect the MSRV, a "silent freeze"**
+4. **A manual dep pin cascade has already happened** — workspace `Cargo.toml:24-27` has a `toml = "0.7"` pin + the literal comment "toml 0.8+ pulls hashbrown 0.17 which requires edition2024; stay on 0.7 until the workspace bumps rust-toolchain past 1.80". This is in-source evidence caused by the MSRV
 
-加えて、`rust-version` (MSRV) は本来 **crates.io で公開するライブラリが下流の利用者に対して行う互換性の契約**である。noriba は Windows 向けバイナリ配布アプリケーションで下流利用者が存在しないため、MSRV 宣言の受益者がいない。ビルドの再現性は `rust-toolchain.toml` の方が厳密に強力に達成できる (rustup が自動的に切り替える vs. `rust-version` の実質強制力なし)。
+In addition, `rust-version` (MSRV) is by nature **a compatibility contract that a library published on crates.io makes with its downstream users**. noriba is an application distributed as a Windows binary and has no downstream users, so nobody benefits from an MSRV declaration. `rust-toolchain.toml` achieves build reproducibility far more strictly and strongly (rustup switches automatically vs. `rust-version` has no real enforcement).
 
 ## Decision
 
-**MSRV 宣言 (`rust-version`) を廃止し、`rust-toolchain.toml` (channel = 1.98.1) によるツールチェーン固定を主権化する。あわせて edition 2024 への移行 + `windows` crate の最新化 (0.58.0 → 0.62.2) を Phase 0 として先行実施する。**
+**Drop the MSRV declaration (`rust-version`) and make toolchain pinning by `rust-toolchain.toml` (channel = 1.98.1) the authority. Together with this, do the move to edition 2024 + updating the `windows` crate (0.58.0 -> 0.62.2) first, as Phase 0.**
 
-本作業は UI 実装 (ADR 0001 で採用した「単一 D2D + 自作ウィジェット層」の実装、UI spec v2 §5) に着手する前の **Phase 0: 土台整備** として、UI コードが増える前に完了させる。
+This work is **Phase 0: groundwork**, done before starting the UI implementation (the implementation of "single D2D + our own widget layer" adopted in [ADR 0001](0001-ui-framework-not-adopted.md), UI spec v2 §5), and it is finished before the UI code grows.
 
-詳細な採用アーキテクチャと実施順序は spec v2 参照:
+For the detailed architecture and order of work, see spec v2:
 - [`../superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md`](../superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md)
 
-### 具体的な変更内容
+### Concrete changes
 
 - `Cargo.toml` (workspace root):
-  - `rust-version = "1.80"` **削除**
-  - `resolver = "2"` → `"3"` に変更
-  - `edition = "2021"` → `"2024"` に変更 (`[workspace.package]`)
-  - `windows = "=0.58.0"` → `"0.62"` (or `"=0.62.2"`) に変更
-  - `toml = "0.7"` → `"0.8"` に変更、cascade コメント削除
-  - `unicode-segmentation = "=1.11.0"` の pin 見直し (edition 2024 移行後に不要になる可能性)
-- 全 6 メンバー crate: `rust-version.workspace = true` 削除 (cleanup)
-- `rust-toolchain.toml` (既存ファイル更新):
-  - `channel = "1.80.0"` → `"1.98.1"`
-  - `components` に `"rust-src"` 追加
-  - `profile = "minimal"` 追加
-  - `targets` は現状維持 (`["x86_64-pc-windows-msvc"]`、ARM64 は含めない)
-- CI: pinned job (blocking) + stable job (continue-on-error + alert 通知) の 2 本立て
-- ソースコード: `unsafe_op_in_unsafe_fn` 警告 72 件 (実測、window.rs 55 / clipboard.rs 16 / renderer.rs 7 / swapchain.rs 4) の解消
+  - **remove** `rust-version = "1.80"`
+  - change `resolver = "2"` -> `"3"`
+  - change `edition = "2021"` -> `"2024"` (`[workspace.package]`)
+  - change `windows = "=0.58.0"` -> `"0.62"` (or `"=0.62.2"`)
+  - change `toml = "0.7"` -> `"0.8"`, remove the cascade comment
+  - review the `unicode-segmentation = "=1.11.0"` pin (it may become unnecessary after the move to edition 2024)
+- All 6 member crates: remove `rust-version.workspace = true` (cleanup)
+- `rust-toolchain.toml` (update the existing file):
+  - `channel = "1.80.0"` -> `"1.98.1"`
+  - add `"rust-src"` to `components`
+  - add `profile = "minimal"`
+  - keep `targets` as is (`["x86_64-pc-windows-msvc"]`, ARM64 not included)
+- CI: two jobs, a pinned job (blocking) + a stable job (continue-on-error + alert notification)
+- Source code: fix the 72 `unsafe_op_in_unsafe_fn` warnings (measured: window.rs 55 / clipboard.rs 16 / renderer.rs 7 / swapchain.rs 4)
 
 ## Consequences
 
-### 正の帰結
+### Positive consequences
 
-- **`windows` crate の継続的な更新が可能になる** — 0.58 → 0.62 (`Result` / `HSTRING` / `PCWSTR` の分離、ARM64EC 対応, IMM32 型改善等の恩恵)
-- **edition 2024 の言語機能が使える** — `unsafe_op_in_unsafe_fn` (最大の価値)、`&raw const` / `&raw mut`、let chains、trait upcasting、`#[expect(...)]`、`std::io::pipe`
-- **`unsafe` 境界が可視化される** — 72 件の警告を解消することで、safe / unsafe ロジックが混在する `wnd_proc` や IMM32 呼び出しの危険な境界がコード上に明示される
-- **MSRV 起因の手動 dep pin cascade が解消** — `toml = "0.7"` / `unicode-segmentation = "=1.11.0"` のような MSRV 制約起因の pin が不要になる
-- **将来の "silent freeze" リスクを予防** — edition 2024 移行後に `rust-version` を残していると `resolver = "3"` が MSRV を守るため依存版数を下げ始めるリスクを、`rust-version` 削除で回避
-- **ビルド再現性が強化** — `rust-toolchain.toml` の exact 版 pin (`1.98.1`) により、開発者 / CI / エージェントが同一ツールチェーンで動作
-- **開発ツールの品質向上** — `rust-src` component 追加により rust-analyzer / IDE の std ソース参照が完全化
+- **The `windows` crate can be updated continuously** — 0.58 -> 0.62 (benefits such as the split of `Result` / `HSTRING` / `PCWSTR`, ARM64EC support, better IMM32 types)
+- **Edition 2024 language features become available** — `unsafe_op_in_unsafe_fn` (the biggest value), `&raw const` / `&raw mut`, let chains, trait upcasting, `#[expect(...)]`, `std::io::pipe`
+- **`unsafe` boundaries become visible** — fixing the 72 warnings makes the dangerous boundaries in `wnd_proc` and the IMM32 calls, where safe / unsafe logic is mixed, explicit in the code
+- **The manual dep pin cascade caused by the MSRV goes away** — pins caused by MSRV constraints such as `toml = "0.7"` / `unicode-segmentation = "=1.11.0"` are no longer needed
+- **The future "silent freeze" risk is prevented** — the risk that, with `rust-version` left after the move to edition 2024, `resolver = "3"` starts lowering dependency versions to respect the MSRV is avoided by removing `rust-version`
+- **Build reproducibility gets stronger** — with the exact version pin in `rust-toolchain.toml` (`1.98.1`), developers / CI / agents run the same toolchain
+- **Better development tools** — adding the `rust-src` component makes rust-analyzer / IDE std source lookup complete
 
-### 負の帰結 (承知の上)
+### Negative consequences (accepted)
 
-- **72 件の `unsafe_op_in_unsafe_fn` 警告解消の作業コスト** — 76% が window.rs 集中なので実質数時間規模、他プロジェクト事例 (rust-bindgen, winit, tokio) と同じ段階的移行 pattern で管理
-- **`windows` 0.58 → 0.62 の破壊的変更対応** — `Result` / `HSTRING` / `PCWSTR` の分離、`IME_COMPOSITION_STRING` 型変更等。**IMM32 実装は ATOK / Microsoft IME / Google 日本語入力の実機確認を完了条件に含める**
-- **ツールチェーン更新運用のオーバーヘッド** — 6 週間ごとに channel bump + `cargo clippy` + `cargo test` の軽量タスクが発生 (プロダクトリリース直前 2 週間は凍結)
-- **CI stable ジョブの alert 通知セットアップコスト** — Slack / GitHub Issue / メール等の通知手段が必要 (放置を防ぐため)
+- **The work of fixing the 72 `unsafe_op_in_unsafe_fn` warnings** — 76% are in window.rs, so it is really a few hours of work, managed with the same gradual migration pattern as other projects (rust-bindgen, winit, tokio)
+- **Handling the breaking changes of `windows` 0.58 -> 0.62** — the split of `Result` / `HSTRING` / `PCWSTR`, the type change of `IME_COMPOSITION_STRING` and so on. **For the IMM32 implementation, real-device checks with ATOK / Microsoft IME / Google Japanese Input are part of the completion criteria**
+- **Overhead of running toolchain updates** — every 6 weeks a light task of channel bump + `cargo clippy` + `cargo test` (frozen for the 2 weeks before a product release)
+- **Setup cost for alert notification of the CI stable job** — a notification channel such as Slack / GitHub Issue / email is needed (to prevent neglect)
 
-### 中立的影響
+### Neutral effects
 
-- **`Cargo.lock`** は既に committed 済 → 追加作業なし
-- **`taffy`** (UI 決定 spec v2 で採用): `rust-version = "1.71"` / `edition = "2021"` で制約なし
-- **`portable-pty`** (noriba-pty transitive dep): `windows-sys` 0.5x に依存するが、`windows` crate 本体とは別クレートなので両立可能
-- **公開予定 crate は存在しない** → `rust-version` の crates.io 契約役割は現時点で不要
+- **`Cargo.lock`** is already committed -> no extra work
+- **`taffy`** (adopted in the UI decision spec v2): `rust-version = "1.71"` / `edition = "2021"`, no constraint
+- **`portable-pty`** (transitive dep of noriba-pty): depends on `windows-sys` 0.5x, but that is a separate crate from the `windows` crate itself, so both can coexist
+- **There is no crate planned for publishing** -> the crates.io contract role of `rust-version` is not needed for now
 
-## Alternatives Considered
+## Alternatives considered
 
-### Alternative 1: 現状維持 (rust-version = "1.80" 継続)
+### Alternative 1: Keep the status quo (keep rust-version = "1.80")
 
-- **判定:** ❌ 却下
-- **理由:** `windows` crate 0.62.x の MSRV 1.82 に届かない → 土台の依存を塩漬け。`toml = "0.7"` cascade を継続。edition 2024 の `unsafe_op_in_unsafe_fn` の価値を放棄。ADR 0001 で採用した UI アーキテクチャ (単一 D2D + 自作ウィジェット層) の実装で unsafe 境界が可視化されないまま増加
+- **Verdict:** Rejected
+- **Reason:** cannot reach the MSRV 1.82 of `windows` crate 0.62.x -> the base dependency stays frozen. The `toml = "0.7"` cascade continues. The value of edition 2024's `unsafe_op_in_unsafe_fn` is given up. Implementing the UI architecture adopted in [ADR 0001](0001-ui-framework-not-adopted.md) (single D2D + our own widget layer) would grow the unsafe boundaries without making them visible
 
-### Alternative 2: MSRV を 1.82 (windows 0.62.2 の最小) に bump
+### Alternative 2: Bump the MSRV to 1.82 (the minimum for windows 0.62.2)
 
-- **判定:** ❌ 却下
-- **理由:** windows crate の最新化は達成できるが:
-  - edition 2024 (Rust 1.85+) の恩恵を取れない
-  - `unsafe_op_in_unsafe_fn` の warn 化を活用できない
-  - MSRV-aware resolver + `resolver = "3"` の "silent freeze" リスクは MSRV 宣言がある限り残る
-  - 数ヶ月後に再び windows MSRV が上がった時、同じ議論を繰り返すことになる
-- **本質的な問題は「MSRV 宣言そのもの」** (§1-3 の「受益者不在」argument) であり、bump では解決しない
+- **Verdict:** Rejected
+- **Reason:** updating the windows crate would be achieved, but:
+  - we do not get the benefits of edition 2024 (Rust 1.85+)
+  - we cannot use the warn-by-default `unsafe_op_in_unsafe_fn`
+  - the "silent freeze" risk of the MSRV-aware resolver + `resolver = "3"` remains as long as an MSRV is declared
+  - when the windows MSRV goes up again in a few months, we would repeat the same discussion
+- **The real problem is "the MSRV declaration itself"** (the "no beneficiary" argument of §1-3), and a bump does not solve it
 
-### Alternative 3: MSRV を "soft target" として維持 (cargo-msrv 検証あり)
+### Alternative 3: Keep the MSRV as a "soft target" (with cargo-msrv verification)
 
-- **判定:** ❌ 却下
-- **理由:** cargo-msrv による CI 検証を追加すれば「検証されない MSRV 宣言」問題は解消できるが:
-  - noriba には MSRV 宣言の**受益者が存在しない** (§1-3、公開予定 crate なし)
-  - CI 検証コスト (追加ジョブ + 実行時間) が生じるが、その検証で守っている契約に相手がいない
-  - **検証のために検証している状態**になり、cargo-msrv セットアップコスト自体がリスク
+- **Verdict:** Rejected
+- **Reason:** adding CI verification with cargo-msrv would solve the "unverified MSRV declaration" problem, but:
+  - noriba has **no beneficiary** of an MSRV declaration (§1-3, no crate planned for publishing)
+  - there is a CI verification cost (an extra job + run time), but the contract it protects has no counterparty
+  - it becomes **verification for the sake of verification**, and the cargo-msrv setup cost itself is a risk
 
-### Alternative 4: nightly channel に移行
+### Alternative 4: Move to the nightly channel
 
-- **判定:** ❌ 却下
-- **理由:**
-  - ビルド再現性を求めるなら nightly は不適切 (毎日変わる)
-  - unstable feature を使う計画は現時点で無し
-  - Rust エコシステムの主流 (windows crate, taffy, tokio 等) は stable 前提
-  - stable 追従は §3-7 の 6 週間サイクルで十分
+- **Verdict:** Rejected
+- **Reason:**
+  - nightly is unsuitable if we want build reproducibility (it changes every day)
+  - there is no plan to use unstable features for now
+  - the mainstream of the Rust ecosystem (windows crate, taffy, tokio and so on) assumes stable
+  - following stable on the 6-week cycle of §3-7 is enough
 
-### Alternative 5: `rust-toolchain.toml` のみ導入、`rust-version` も併存
+### Alternative 5: Add `rust-toolchain.toml` only, and keep `rust-version` too
 
-- **判定:** ❌ 却下 (partial 解)
-- **理由:**
-  - `rust-toolchain.toml` によるビルド再現性は達成できるが、`rust-version` を残すと以下 2 つの問題が残る:
-    1. **手動 cascade 継続** — 開発者が MSRV を守るために新しい依存を避ける (現在の `toml = "0.7"` 状態)
-    2. **将来の自動 cascade** — edition 2024 移行時に `resolver = "3"` が自動有効化され、`rust-version` を根拠に依存版数が自動的に下がる (silent freeze)
-  - §1-3 の「MSRV の受益者が存在しない」argument はそのまま適用される
+- **Verdict:** Rejected (a partial solution)
+- **Reason:**
+  - `rust-toolchain.toml` achieves build reproducibility, but keeping `rust-version` leaves 2 problems:
+    1. **The manual cascade continues** — developers avoid new dependencies to respect the MSRV (the current `toml = "0.7"` state)
+    2. **A future automatic cascade** — on the move to edition 2024, `resolver = "3"` is turned on automatically and dependency versions drop automatically based on `rust-version` (silent freeze)
+  - The "MSRV has no beneficiary" argument of §1-3 applies as is
 
-### Alternative 6: workspace `rust-version` 削除、crate 単位で残す
+### Alternative 6: Remove the workspace `rust-version`, keep it per crate
 
-- **判定:** ❌ 現時点却下 (将来採用の可能性あり)
-- **理由:**
-  - 現時点で公開予定 crate は存在しないため、crate 単位 `rust-version` の受益者もいない
-  - `noriba-terminal` / `noriba-input` / `noriba-config` のような pure Rust crate は将来的に crates.io 公開の余地があるが、現時点では noriba バイナリの内部モジュールとしてのみ機能
-- **例外規定:** 将来、crates.io 公開 crate をワークスペースから切り出す決定が出た場合、その crate に限り `rust-version` を復活させる (spec v2 §3-2 参照)
+- **Verdict:** Rejected for now (may be adopted in the future)
+- **Reason:**
+  - there is no crate planned for publishing now, so a per-crate `rust-version` has no beneficiary either
+  - pure Rust crates such as `noriba-terminal` / `noriba-input` / `noriba-config` may be published on crates.io in the future, but for now they work only as internal modules of the noriba binary
+- **Exception rule:** if a decision is made in the future to split a crate out of the workspace for publishing on crates.io, `rust-version` is restored for that crate only (see spec v2 §3-2)
 
-### Alternative 7: MSRV 廃止 + `rust-toolchain.toml` 主権化 + edition 2024 + windows 最新化 (採用)
+### Alternative 7: Drop the MSRV + make `rust-toolchain.toml` the authority + edition 2024 + update windows (adopted)
 
-- **判定:** ✅ 採用
-- **理由:** 上記 Alternative 1-6 の弱点を全て解消し、以下を達成:
-  - windows crate の継続的更新パス確保 (§1-1)
-  - edition 2024 の言語機能 (特に `unsafe_op_in_unsafe_fn`) の活用 (§1-4)
-  - 手動 cascade の解消 + 将来の自動 cascade 予防 (§1-2)
-  - ビルド再現性の強化 (§2)
-  - MSRV 受益者不在問題の根本解消 (§1-3)
-- **実装コスト:** unsafe warnings 72 件の解消 (数時間規模、76% window.rs 集中) + windows 破壊的変更対応 (IME 実機確認必須) + CI 2 本立て化
+- **Verdict:** Adopted
+- **Reason:** it solves all the weaknesses of Alternatives 1-6 above and achieves:
+  - a path for continuous updates of the windows crate (§1-1)
+  - use of edition 2024 language features (especially `unsafe_op_in_unsafe_fn`) (§1-4)
+  - removal of the manual cascade + prevention of a future automatic cascade (§1-2)
+  - stronger build reproducibility (§2)
+  - a root fix for the MSRV-has-no-beneficiary problem (§1-3)
+- **Implementation cost:** fixing 72 unsafe warnings (a few hours, 76% in window.rs) + handling the windows breaking changes (real-device IME checks required) + splitting CI into two jobs
 
 ## Corrections applied to draft v1
 
-洋一郎さん初稿 (2026-09-11) に対し、Claude Code による技術レビューで以下 6 補正を適用した。補正は独立の fork agent による adversarial cross-check + `cargo clippy` による `unsafe_op_in_unsafe_fn` 警告先行測定 (72 警告実測) + baseline 調査 (rustc/cargo versions, Cargo.toml 内容, cargo tree, git ls-files 等) で裏付けを取っている。
+To Yoichiro's first draft (2026-09-11), the technical review by Claude Code applied the following 6 corrections. The corrections are backed by an adversarial cross-check from an independent fork agent + an advance measurement of the `unsafe_op_in_unsafe_fn` warnings with `cargo clippy` (72 warnings measured) + a baseline survey (rustc/cargo versions, Cargo.toml contents, cargo tree, git ls-files and so on).
 
-### 1. §1-1 windows crate MSRV: 1.95 → 1.82
+### 1. §1-1 windows crate MSRV: 1.95 -> 1.82
 
-- **draft 表現:** `rust-version = "1.95"` / `edition = "2024"` を windows-rs master の値として引用、「MSRV 1.95 を追い越した」と主張
-- **事実 (fork verify):** crates.io 最新 `windows 0.62.2` (2025-10-06 公開) の実 Cargo.toml は `rust-version = "1.82"` / `edition = "2021"`。draft の 1.95 は **master ブランチの未リリース 0.100.0 dev** の値
-- **補正:** 1.82 に訂正、引用ブロック差替
-- **効果:** 「土台の緊急性」は draft の表現より弱いが、**依然として 1.80 pin では 0.62.x はビルド不能** — 結論の向きは変わらない
-- **根拠:** [docs.rs windows 0.62.2 Cargo.toml.orig](https://docs.rs/crate/windows/0.62.2/source/Cargo.toml.orig), [crates.io windows](https://crates.io/crates/windows)
+- **Draft wording:** quoted `rust-version = "1.95"` / `edition = "2024"` as the values of windows-rs master, and claimed "it has overtaken MSRV 1.95"
+- **Fact (fork verify):** the actual Cargo.toml of the latest `windows 0.62.2` on crates.io (published 2025-10-06) is `rust-version = "1.82"` / `edition = "2021"`. The draft's 1.95 is the value of **the unreleased 0.100.0 dev on the master branch**
+- **Correction:** corrected to 1.82, quote block replaced
+- **Effect:** the "urgency of the groundwork" is weaker than the draft's wording, but **0.62.x still cannot be built with the 1.80 pin** — the direction of the conclusion does not change
+- **Basis:** [docs.rs windows 0.62.2 Cargo.toml.orig](https://docs.rs/crate/windows/0.62.2/source/Cargo.toml.orig), [crates.io windows](https://crates.io/crates/windows)
 
-### 2. §1-2「静かな塩漬け」argument rewrite: 手動 cascade + 自動 cascade の 2 段構造
+### 2. §1-2 "quiet freeze" argument rewritten: a two-stage structure of manual cascade + automatic cascade
 
-- **draft 表現:** 「MSRV 1.80.0 のままだと `cargo update` を実行しても windows は 1.80 対応の古いバージョンに留まり続けます」
-- **事実 (fork verify):** MSRV-aware resolver は Rust 1.84+ で stable、`.cargo/config.toml` で `resolver.incompatible-rust-version = "fallback"` opt-in が必要。`edition = "2024"` を書くと `resolver = "3"` が implies し、`incompatible-rust-version = "fallback"` が自動有効化される。**noriba 現状 (edition 2021 + `resolver = "2"` + exact pin `=0.58.0`) では MSRV-aware resolver は発動していない**
-- **noriba の実際の状態 (baseline verify):** `Cargo.toml:24-27` に literal な in-source コメント「toml 0.8+ pulls hashbrown 0.17 which requires edition2024; stay on 0.7 until the workspace bumps rust-toolchain past 1.80」+ `toml = "0.7"` pin が存在 → **MSRV 起因で dep pin cascade が既に発生している証拠**
-- **補正:** §1-2 を「手動 cascade (現在、`toml = "0.7"` コメントが literal 証拠) + 自動 cascade (edition 2024 移行後の resolver v3 自動有効化)」の 2 段構造に rewrite
-- **根拠:** [Rust Edition Guide — Cargo Resolver](https://doc.rust-lang.org/edition-guide/rust-2024/cargo-resolver.html), [RFC 3537 MSRV Resolver](https://rust-lang.github.io/rfcs/3537-msrv-resolver.html)
+- **Draft wording:** "if we stay on MSRV 1.80.0, even running `cargo update` keeps windows on an old version that supports 1.80"
+- **Fact (fork verify):** the MSRV-aware resolver is stable from Rust 1.84+, and needs a `resolver.incompatible-rust-version = "fallback"` opt-in in `.cargo/config.toml`. Writing `edition = "2024"` implies `resolver = "3"`, and `incompatible-rust-version = "fallback"` is turned on automatically. **In noriba's current state (edition 2021 + `resolver = "2"` + exact pin `=0.58.0`), the MSRV-aware resolver is not active**
+- **noriba's actual state (baseline verify):** `Cargo.toml:24-27` has the literal in-source comment "toml 0.8+ pulls hashbrown 0.17 which requires edition2024; stay on 0.7 until the workspace bumps rust-toolchain past 1.80" + a `toml = "0.7"` pin -> **evidence that a dep pin cascade caused by the MSRV has already happened**
+- **Correction:** rewrite §1-2 as a two-stage structure: "manual cascade (now; the `toml = "0.7"` comment is the literal evidence) + automatic cascade (resolver v3 turned on automatically after the move to edition 2024)"
+- **Basis:** [Rust Edition Guide — Cargo Resolver](https://doc.rust-lang.org/edition-guide/rust-2024/cargo-resolver.html), [RFC 3537 MSRV Resolver](https://rust-lang.github.io/rfcs/3537-msrv-resolver.html)
 
-### 3. §1-4 表: windows 必要バージョン 1.95 → 1.82
+### 3. §1-4 table: required windows version 1.95 -> 1.82
 
-- **draft 表現:** 「windows crate の最新版 → 1.95」
-- **補正:** 1.82 に訂正 (Corrections #1 と同じ根拠)
+- **Draft wording:** "latest windows crate -> 1.95"
+- **Correction:** corrected to 1.82 (same basis as Correction #1)
 
-### 4. §3-1 rust-toolchain.toml: 「追加」→「更新」+ ARM64 target 初期除外
+### 4. §3-1 rust-toolchain.toml: "add" -> "update" + ARM64 target left out at first
 
-- **draft 表現:** 「rust-toolchain.toml をワークスペースルートに追加」+ `targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]`
-- **事実 (baseline verify):** `rust-toolchain.toml` は **既存** (channel = "1.80.0", components 2 個, x86_64 のみ)
-- **事実 (fork verify):** ARM64 Windows target は `rustup が std を download するだけ`、実バイナリビルドには MSVC ARM64 toolset (VS Installer install) + `link.exe` ARM64 版 PATH 設定が必要。GitHub Actions `windows-latest` runner はデフォルトなし → setup action ([`ilammy/msvc-dev-cmd@v1`](https://github.com/ilammy/msvc-dev-cmd)) 必要。テスト実行には `windows-11-arm` runner (2024 preview) or QEMU 必要
-- **補正:** 「追加」→「更新」(既存ファイルの channel bump + components に `rust-src` 追加 + `profile = "minimal"` 追加)。ARM64 target は **初期は含めない** (実需要時に追加、CI setup + runner cost を織り込んで判断)
+- **Draft wording:** "add rust-toolchain.toml at the workspace root" + `targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]`
+- **Fact (baseline verify):** `rust-toolchain.toml` **already exists** (channel = "1.80.0", 2 components, x86_64 only)
+- **Fact (fork verify):** for the ARM64 Windows target, `rustup only downloads std`; an actual binary build needs the MSVC ARM64 toolset (installed via VS Installer) + the ARM64 `link.exe` on PATH. The GitHub Actions `windows-latest` runner does not have it by default -> a setup action ([`ilammy/msvc-dev-cmd@v1`](https://github.com/ilammy/msvc-dev-cmd)) is needed. Running tests needs the `windows-11-arm` runner (2024 preview) or QEMU
+- **Correction:** "add" -> "update" (bump the channel of the existing file + add `rust-src` to components + add `profile = "minimal"`). The ARM64 target is **not included at first** (add it when there is real demand, deciding with the CI setup + runner cost in mind)
 
-### 5. §3-6 CI: stable job に alert 通知要件を追加
+### 5. §3-6 CI: add an alert notification requirement to the stable job
 
-- **draft 表現:** stable ジョブは `continue-on-error: true` で最新 stable でビルド、失敗は非ブロッキング
-- **fork 指摘:** `continue-on-error: true` の job が失敗しても PR status check は緑になる → **放置を防ぐため alert 通知が別途必要**。放置すると stable ジョブが常に赤で誰も気にしない状態になるリスク
-- **補正:** §3-6 に「stable ジョブ失敗時に Slack / GitHub Issue auto-create / メール等の alert 通知をセット。alert 手段が無いなら stable ジョブを設けない方が安全」を追加要件として明記
+- **Draft wording:** the stable job builds with the latest stable with `continue-on-error: true`; failures are non-blocking
+- **Fork's point:** even if a `continue-on-error: true` job fails, the PR status check is green -> **a separate alert notification is needed to prevent neglect**. If neglected, there is a risk that the stable job is always red and nobody cares
+- **Correction:** add to §3-6 as an extra requirement: "set up an alert notification such as Slack / GitHub Issue auto-create / email when the stable job fails. If there is no way to alert, it is safer not to have a stable job"
 
-### 6. §4 実施順序: step 明示化 (5 項目追加)
+### 6. §4 order of work: steps made explicit (5 items added)
 
-draft §4 は 8 step だが、以下 5 項目が暗黙的または欠落していた:
+Draft §4 has 8 steps, but the following 5 items were implicit or missing:
 
-1. **`resolver = "2"` → `"3"` への変更** — edition 2024 移行時に自動 implies されるが、明示 step 化 (Cargo 1.84+ 環境で意図が明確)
-2. **既存 `rust-toolchain.toml` の更新** — 新規追加ではない (baseline 事実)
-3. **`Cargo.toml:24-27` の `toml = "0.7"` コメント処理** — MSRV 制約が外れたら誤導的になる → 削除 + `toml = "0.8+"` に update
-4. **`cargo info` は Cargo 1.80 に存在しない** — baseline 実測で `error: no such command: info` 確認。crates.io Web UI or WebFetch 代替を明記
-5. **依存 unicode-segmentation の pin 見直し** — 過去に framework transitive 起因で `="1.11.0"` に pin されている (commit `59d0dc4`)。MSRV 制約解除後は pin 不要になる可能性
+1. **Change `resolver = "2"` -> `"3"`** — implied automatically on the move to edition 2024, but made an explicit step (the intent is clear in a Cargo 1.84+ environment)
+2. **Update the existing `rust-toolchain.toml`** — not a new addition (baseline fact)
+3. **Handle the `toml = "0.7"` comment in `Cargo.toml:24-27`** — it becomes misleading once the MSRV constraint is gone -> remove it + update to `toml = "0.8+"`
+4. **`cargo info` does not exist in Cargo 1.80** — the baseline measurement confirmed `error: no such command: info`. State the crates.io Web UI or WebFetch as alternatives
+5. **Review the pin of the unicode-segmentation dependency** — it was pinned to `="1.11.0"` in the past because of a framework transitive dependency (commit `59d0dc4`). After the MSRV constraint is lifted, the pin may become unnecessary
 
-**補正後の §4 は 10 step 構成** — spec v2 §4 参照
+**The corrected §4 has 10 steps** — see spec v2 §4
 
-### 追加の細かい指摘 (spec v2 に反映済)
+### Additional minor points (reflected in spec v2)
 
-- **§3-3 実測データ追加:** `cargo clippy -- -W unsafe_op_in_unsafe_fn` で 72 warnings 実測。window.rs 55 (76%) / clipboard.rs 16 (22%) / renderer.rs 7 / swapchain.rs 4 の内訳
-- **§3-5 追加作業不要の明記:** Cargo.lock は既に git tracked、.gitignore にマッチなし → §3-5 は satisfied
-- **§3-2 例外規定不要:** どの Cargo.toml にも `publish = false` なし、公開予定 crate なし → 現状 §3-2 の crates.io 例外規定は不要
-- **§5 リスク追加:** `resolver = "2"` → `"3"` 化で dep resolution が変わりビルドが壊れるリスク、step 3 直後の確認手順を明記
-- **§6 再検討条件追加:** windows crate MSRV が 1.98.1 を追い越した場合の対応 (§3-7 の 6 週間更新ポリシーに従い channel bump)
+- **§3-3 measured data added:** 72 warnings measured with `cargo clippy -- -W unsafe_op_in_unsafe_fn`. Breakdown: window.rs 55 (76%) / clipboard.rs 16 (22%) / renderer.rs 7 / swapchain.rs 4
+- **§3-5 stated that no extra work is needed:** Cargo.lock is already git tracked and matches nothing in .gitignore -> §3-5 is satisfied
+- **§3-2 exception rule not needed:** no Cargo.toml has `publish = false`, and no crate is planned for publishing -> the crates.io exception rule of §3-2 is not needed now
+- **§5 risk added:** the risk that changing `resolver = "2"` -> `"3"` changes dep resolution and breaks the build; a check procedure right after step 3 is stated
+- **§6 reconsideration condition added:** what to do if the windows crate MSRV overtakes 1.98.1 (bump the channel following the 6-week update policy of §3-7)
+
+## Later changes (added 2026-12-06, Issue #349)
+
+The core of the decision (no `rust-version`, pinned to 1.98.1 with `rust-toolchain.toml`, edition 2024 / resolver 3, `windows = "=0.62.2"`) still holds. The following 4 points differ from what was assumed at the time of writing, and none of them reverses the decision.
+
+- **Targets**: it was supposed to be `x86_64-pc-windows-msvc` only, but macOS support (mac.1a, 69954b04, 2026-09-26) added `aarch64-apple-darwin`. Type-checking both OSes with clippy from either host (`cargo check-win` / `cargo check-mac`) became a required gate ([mac.1a design spec](../superpowers/specs/2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md) D2 / D3, [mac.3 design spec](../superpowers/specs/2026-09-28-noriba-v0.5.0-mac.3-gui-core-design.md) D18, `.agents/rules/cross-platform.md`). `cfg` is split per module, not per crate, so that the macOS code is also compiled on Windows.
+- **CI**: the "pinned job (blocking) + stable job (notifying)" of §3-6 was not built (there is no `.github/`). Verification is done with `cargo xtask qa`, run locally on both OSes, and the Dual-Gate release ([ADR 0030](0030-manifest-driven-local-qa-dual-gate.md)).
+- **Updates every 6 weeks**: against the policy of §3-7, the toolchain has not been raised even once since 1.98.1 on 2026-09-11. When it is raised, we will decide at that time whether to follow this policy or change the policy itself.
+- **`unicode-segmentation = "=1.11.0"`**: the pin that was supposed to be reviewed is still in `Cargo.toml`.
 
 ## References
 
-- **本 ADR 対象の spec:** [`../superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md`](../superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md)
-- **前提となる UI アーキテクチャ ADR:** [`0001-ui-framework-not-adopted.md`](0001-ui-framework-not-adopted.md) (本 Phase 0 完了後、UI 実装に着手)
-- **上位 design doc:** [`../superpowers/specs/2026-09-05-noriba-design.md`](../superpowers/specs/2026-09-05-noriba-design.md)
-- **現行 workspace Cargo.toml:** `Cargo.toml` (削除対象の `rust-version = "1.80"`, `toml = "0.7"` cascade コメント, `unicode-segmentation` pin を含む)
-- **現行 rust-toolchain.toml:** `rust-toolchain.toml` (更新対象)
-- **CLAUDE.md:** `CLAUDE.md` (「Rust toolchain is pinned to 1.80.0 via rust-toolchain.toml」および「windows crate is pinned to `=0.58.0`」の記述、本 ADR 完了後に更新要)
+- **Spec covered by this ADR:** [`../superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md`](../superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md)
+- **Prerequisite UI architecture ADR:** [`0001-ui-framework-not-adopted.md`](0001-ui-framework-not-adopted.md) (the UI implementation starts after this Phase 0 is done)
+- **Parent design doc:** [`../superpowers/specs/2026-09-05-noriba-design.md`](../superpowers/specs/2026-09-05-noriba-design.md)
+- **Current workspace Cargo.toml:** `Cargo.toml` (contains `rust-version = "1.80"`, the `toml = "0.7"` cascade comment and the `unicode-segmentation` pin, which are to be removed)
+- **Current rust-toolchain.toml:** `rust-toolchain.toml` (to be updated)
+- **CLAUDE.md:** `CLAUDE.md` (the statements "Rust toolchain is pinned to 1.80.0 via rust-toolchain.toml" and "windows crate is pinned to `=0.58.0`" need updating after this ADR is done)
 
-### 外部参考
+### External references
 
 - **windows crate:** [crates.io windows](https://crates.io/crates/windows), [microsoft/windows-rs Releases](https://github.com/microsoft/windows-rs/releases), [docs.rs windows 0.62.2 Cargo.toml.orig](https://docs.rs/crate/windows/0.62.2/source/Cargo.toml.orig), [microsoft/windows-rs #3334 (CHANGELOG request)](https://github.com/microsoft/windows-rs/issues/3334)
 - **Rust editions & resolver:** [Rust Edition Guide — Cargo Resolver](https://doc.rust-lang.org/edition-guide/rust-2024/cargo-resolver.html), [Rust Edition Guide — unsafe-op-in-unsafe-fn](https://doc.rust-lang.org/edition-guide/rust-2024/unsafe-op-in-unsafe-fn.html), [RFC 3537 MSRV Resolver](https://rust-lang.github.io/rfcs/3537-msrv-resolver.html), [RFC 2585 unsafe-block-in-unsafe-fn](https://rust-lang.github.io/rfcs/2585-unsafe-block-in-unsafe-fn.html)
 - **Rust release notes:** [Rust 1.84.0 blog (MSRV-aware resolver stable)](https://blog.rust-lang.org/2025/01/09/Rust-1.84.0/), [Rust 1.85.0 blog (edition 2024 stable)](https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/)
 - **rustup / toolchain files:** [rustup — The toolchain file](https://rust-lang.github.io/rustup/overrides.html#the-toolchain-file)
 - **CI setup for ARM64:** [ilammy/msvc-dev-cmd](https://github.com/ilammy/msvc-dev-cmd) (MSVC ARM64 toolset setup action)
-- **他プロジェクト事例:** [rust-bindgen #3147](https://github.com/rust-lang/rust-bindgen/issues/3147) (unsafe_op_in_unsafe_fn 段階的移行), [Zed](https://github.com/zed-industries/zed), [Bevy](https://github.com/bevyengine/bevy) (MSRV pin なし、stable 追従の他プロジェクト事例)
+- **Examples from other projects:** [rust-bindgen #3147](https://github.com/rust-lang/rust-bindgen/issues/3147) (gradual migration to unsafe_op_in_unsafe_fn), [Zed](https://github.com/zed-industries/zed), [Bevy](https://github.com/bevyengine/bevy) (other projects with no MSRV pin that follow stable)
