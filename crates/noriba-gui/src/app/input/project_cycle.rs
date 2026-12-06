@@ -13,7 +13,8 @@ pub(super) enum CycleDirection {
 
 /// In-progress Ctrl+Shift+↑/↓ project cycle. Created on the first press
 /// and dropped once committed (Ctrl release, Task 17) or superseded by a
-/// modal-opening shortcut (spec §3.4).
+/// modal-opening shortcut (spec §3.4), or committed when the macOS window
+/// loses focus, since the Command release never arrives (#15).
 pub(super) struct ProjectCycle {
     /// Display order (`App::project_cycle_order`) captured at cycle start
     /// and frozen for its duration, so successive presses index into a
@@ -77,6 +78,15 @@ impl ProjectCycle {
         vk: u32,
     ) {
         if scheme.is_primary_release(vk) && state.take().is_some() {
+            app.commit_cycle_mru();
+            app.invalidate();
+        }
+    }
+
+    /// The window lost focus (#15): the primary modifier's release will
+    /// not reach noriba, so an in-progress cycle is committed now.
+    pub(super) fn on_focus_lost(state: &mut Option<Self>, app: &mut App) {
+        if state.take().is_some() {
             app.commit_cycle_mru();
             app.invalidate();
         }

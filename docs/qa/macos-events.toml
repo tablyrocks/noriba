@@ -499,3 +499,13 @@ kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::links::mev045_cmd_press_alone_reports_modifiers_changed",
 ]
+
+[[item]]
+id = "MEV-046"
+title = "windowDidResignKey: losing key status (Cmd-Tab to another app, #15) during a Cmd+Down project cycle commits its MRU reorder, as a Command release would"
+introduced = "v0.13.1"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::keys::mev046_losing_key_status_commits_the_project_cycle",
+]

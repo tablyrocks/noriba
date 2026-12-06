@@ -8,7 +8,7 @@ use crate::app::input::router::{CursorShape, InputHost, InputRouter};
 use crate::shortcut::ShortcutScheme;
 use crate::state::ids::ProjectId;
 use crate::state::modal::Modal;
-use crate::window::{MOD_CTRL, MOD_SHIFT};
+use crate::window::{MOD_CMD, MOD_CTRL, MOD_SHIFT};
 
 struct QuietHost;
 
@@ -170,4 +170,31 @@ fn dispatch_menu_moves_the_active_project_and_ignores_disabled_commands() {
     // First now: Up is disabled and does nothing.
     app.dispatch_menu(MoveProjectUp);
     assert_eq!(order(&mut app), vec![b, a, c]);
+}
+
+#[test]
+fn a_focus_loss_commits_the_cycle_and_the_next_press_starts_a_new_one() {
+    // #15: a focus loss commits the cycle and drops its snapshot, so the
+    // next press starts from the project active at that time.
+    let mut app = App::new_test_app().unwrap();
+    let a = app.test_state_mut().projects[0].id;
+    let b = app.test_state_mut().add_project("b".into());
+    let _c = app.test_state_mut().add_project("c".into());
+    app.test_state_mut().set_active_project(a);
+    let mut host = QuietHost;
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Mac);
+    let mods = MOD_CMD;
+
+    // Cmd+Down (Cmd held): A -> B, not committed yet.
+    let _ = r.route_key(&mut app, &mut host, 0x28, mods, false, 1);
+    assert_eq!(app.state().active_project, Some(b));
+    assert_ne!(app.project_mru().first().copied(), Some(b));
+
+    r.on_focus_lost(&mut app);
+    assert_eq!(app.project_mru().first().copied(), Some(b), "committed");
+
+    // A is activated while noriba is away; the next press starts from A.
+    app.test_state_mut().set_active_project(a);
+    let _ = r.route_key(&mut app, &mut host, 0x28, mods, false, 1);
+    assert_eq!(app.state().active_project, Some(b), "a new cycle from A");
 }

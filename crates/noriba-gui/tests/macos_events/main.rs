@@ -118,6 +118,10 @@ const TESTS_BEFORE_WEBVIEW: &[MainThreadTest] = &[
         keys::mev002_cmd_release_commits_the_project_cycle,
     ),
     test_runner::test(
+        "keys::mev046_losing_key_status_commits_the_project_cycle",
+        keys::mev046_losing_key_status_commits_the_project_cycle,
+    ),
+    test_runner::test(
         "links::mev045_cmd_press_alone_reports_modifiers_changed",
         links::mev045_cmd_press_alone_reports_modifiers_changed,
     ),
