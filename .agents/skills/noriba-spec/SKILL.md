@@ -83,7 +83,7 @@ Write the specification to `docs/superpowers/specs/YYYY-MM-DD-noriba-<feature>-d
 Read `docs/adr/README.md` ("ADR が要るとき") and check every decision of the spec against it. A decision needs an ADR when it crosses crate / thread / process boundaries, adopts or drops a dependency, OS API, bundled component or toolchain, fixes a wire protocol, storage format or security model, sets a project-wide rule or process, or reverses / narrows an earlier ADR or spec, **and** a real alternative was rejected.
 - Also search `docs/adr/` for ADRs of the same area: if the spec contradicts or narrows one, say so in section 7 and plan the "later changes" note on the old ADR.
 - In section 7, list each such decision with the ADR number it will get (the next free number), or write `なし` with a one-line reason.
-- Write the ADRs in the same branch, after the spec is approved and before the PR is ready (in the format of `docs/adr/README.md`, linking the spec), and add them to the README index.
+- Write the ADRs in English in the same branch, after the spec is approved and before the PR is ready (in the format of `docs/adr/README.md`, linking the spec), and add them to the README index.
 
 ---
 

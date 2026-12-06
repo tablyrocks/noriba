@@ -1,53 +1,53 @@
-# ADR 0013: bash / zsh のシェル統合は、ディスクに書いた起動ファイルで読み込み、PTY に打ち込まない
+# ADR 0013: Load bash / zsh shell integration from startup files written to disk, not by typing into the PTY
 
 **Status:** Accepted
 **Date:** 2026-09-23
-**Recorded:** 2026-12-06 (Issue #349 で後から記録)
-**Deciders:** 洋一郎
+**Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
+**Deciders:** Yoichiro
 **Consulted:** Claude Code
-**Supersedes:** v0.4.6 シェル統合の設計書 [`2026-09-22-noriba-v0.4.6-shell-integration-design.md`](../superpowers/specs/2026-09-22-noriba-v0.4.6-shell-integration-design.md) §4.3 の「送信方法」(WSL のフックを spawn 直後に `ShellInit::SendBytes` で PTY に書き込む部分。一部)
+**Supersedes:** "Delivery method" in §4.3 of the v0.4.6 shell integration design spec [`2026-09-22-noriba-v0.4.6-shell-integration-design.md`](../superpowers/specs/2026-09-22-noriba-v0.4.6-shell-integration-design.md) (the part that writes the WSL hook into the PTY with `ShellInit::SendBytes` right after spawn; in part)
 
 ## Context
 
-v0.4.6 の WSL のシェル統合 (OSC 7 / OSC 133) は、最初は spawn の直後にフックのスクリプトを 1 行にたたんで `pty.write` し、末尾の `clear` で消していた (親設計書 §4.3、v0.3.2 の spike と同じ方式)。対話シェルはこれを「人がキーボードで打った 1 行」として受け取る。
+The v0.4.6 WSL shell integration (OSC 7 / OSC 133) first folded the hook script into one line, wrote it with `pty.write` right after spawn, and erased it with a trailing `clear` (parent design spec §4.3, the same method as the v0.3.2 spike). The interactive shell received this as "one line a person typed on the keyboard".
 
-そのため 2 つの問題が出た (補正設計書 [`2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md`](../superpowers/specs/2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md) §1.2)。
+That caused two problems (corrective design spec [`2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md`](../superpowers/specs/2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md) §1.2).
 
-- インストール用のコマンドが `~/.zsh_history` / `~/.bash_history` にまるごと残る。
-- `clear` が届くまでの 1-2 フレーム、プロンプトにそのコマンドが見えてしまう。scrollback にも残ることがある。
+- The whole install command stays in `~/.zsh_history` / `~/.bash_history`.
+- For 1-2 frames until `clear` arrives, the command is visible at the prompt. It can also stay in the scrollback.
 
-PowerShell は前から `-Command` の引数でフックを渡しており、readline を通らないのでこの問題は無かった (§9.2)。PowerShell は今も引数で渡しており、この ADR の対象は bash / zsh である。
+PowerShell already passed its hook through the `-Command` argument, which does not go through readline, so it did not have this problem (§9.2). PowerShell still passes it by argument; this ADR covers bash / zsh.
 
 ## Decision
 
-**bash / zsh のシェル統合は、ディスクに書いたシェルの起動ファイルで読み込む。PTY にフックを打ち込まない** (rcfile 設計書 §1.1、§5)。
+**bash / zsh shell integration is loaded from shell startup files written to disk. The hook is not typed into the PTY** (rcfile design spec §1.1, §5).
 
-- フックは App の起動時にディスクに書き出す (同じバイトなら書かない)。v0.4.6 の置き場所は `%LOCALAPPDATA%\noriba\wsl-hook\` で、mac.5a で両 OS 共通の `<data_local_dir>/noriba/shell-integration/` に移した (mac.5a §1-2)。bash は `--rcfile`、zsh は `ZDOTDIR` で読ませる。ユーザーの `~/.bashrc` / `~/.zshrc` も読む。
-- WSL は `wsl.exe --exec sh -c '<wrapper>'` で起動し、ラッパーが login shell を調べて bash / zsh / その他に分ける。bash / zsh 以外では統合を切り、警告を 1 行出す (§1.1、§5)。
-- 方式の切り替え (トグル) は作らない。止めたいときは既存の `[shell_integration] enabled = false` / `--no-shell-integration` を使う (§5、§8)。
-- `ShellInit::SendBytes` の variant は消さずに残す。argv が届かないシェル (SSH など) のためである (§9.1)。
-- **mac.5a で広げた (2026-09-29)**: macOS 対応で同じ方針を保ったまま形を変えた (mac.5a 設計書 §1 Q4、§1-1-§1-5)。zsh は `ZDOTDIR` に置いた `.zshenv` の shim (kitty / Ghostty 式) がユーザーの `ZDOTDIR` を戻してから `.zshenv` とフックを読み、ユーザーの起動順を崩さない。macOS の bash は非 login で `--rcfile` を使い、`bash-rcfile.sh` の先頭で login の読み込みを真似る。置き場所は両 OS で `shell-integration/` に揃え、WSL で `~/.zshenv` が読まれなかった漏れも同時に直した。
+- The hook is written to disk when the App starts (not written if the bytes are the same). In v0.4.6 the location was `%LOCALAPPDATA%\noriba\wsl-hook\`; mac.5a moved it to `<data_local_dir>/noriba/shell-integration/`, shared by both OSes (mac.5a §1-2). bash loads it through `--rcfile`, zsh through `ZDOTDIR`. The user's `~/.bashrc` / `~/.zshrc` are also loaded.
+- WSL is started with `wsl.exe --exec sh -c '<wrapper>'`, and the wrapper checks the login shell and branches into bash / zsh / other. For anything other than bash / zsh, integration is turned off with a one-line warning (§1.1, §5).
+- No toggle to switch methods. To turn it off, use the existing `[shell_integration] enabled = false` / `--no-shell-integration` (§5, §8).
+- The `ShellInit::SendBytes` variant is kept, not removed. It is for shells argv cannot reach (SSH and so on) (§9.1).
+- **Widened in mac.5a (2026-09-29)**: macOS support kept the same policy but changed its shape (mac.5a design spec §1 Q4, §1-1-§1-5). For zsh, a `.zshenv` shim placed in `ZDOTDIR` (kitty / Ghostty style) restores the user's `ZDOTDIR`, then loads `.zshenv` and the hook, so the user's startup order is kept. macOS bash runs non-login with `--rcfile`, and the top of `bash-rcfile.sh` imitates the login loading. The location was unified to `shell-integration/` on both OSes, and the gap where `~/.zshenv` was not loaded on WSL was fixed at the same time.
 
 ## Alternatives considered
 
-- **`ShellInit::SendBytes` で打ち込む (元の方式)**: 履歴を汚し、エコーが見える (rcfile 設計書 §1.2)。mac.5a でも案 C として再び却下した (mac.5a §1.2)。
-- **打ち込んだあと履歴を消す (`fc -R /dev/null`、`history -d $HISTCMD`)**: すでに追記された履歴の削除はシェルや設定によって動きが違い、`SHARE_HISTORY` が有効だと別のシェルにもう伝わっているので消しきれない (§1.2)。
-- **両方式を残してトグルで選ぶ**: 新しい方式に旧方式より劣る点が無く、2 本立てのテストの負担を避けるため作らない。判断が誤っていても revert 1 回で戻せる (§5、§8)。
-- **環境変数を `PtySpec` で渡す (v0.4.6 時点)**: WSL へは `WSLENV` が別に要り、`PtySpec` にフィールドを足すと影響が広がるとして採らなかった (§1.4)。この判断は mac.5a で覆した (下記)。
-- **macOS も `/bin/sh -c` のラッパーで起動する (mac.5a 案 B)**: `PtySpec` を変えずに済むが、文字列の組み立てがクォートのバグの元になり、zsh の起動ファイルの shim は結局要るので節約にならない (mac.5a §1.2)。
+- **Type it in with `ShellInit::SendBytes` (the original method)**: pollutes the history and the echo is visible (rcfile design spec §1.2). mac.5a rejected it again as option C (mac.5a §1.2).
+- **Type it in, then delete the history (`fc -R /dev/null`, `history -d $HISTCMD`)**: deleting history that has already been appended behaves differently per shell and setting, and with `SHARE_HISTORY` on it has already reached other shells, so it cannot be fully erased (§1.2).
+- **Keep both methods and choose with a toggle**: not built, because the new method has no weakness compared with the old one, and to avoid the burden of testing two paths. If the judgment is wrong, one revert brings it back (§5, §8).
+- **Pass environment variables through `PtySpec` (as of v0.4.6)**: not taken, because WSL would also need `WSLENV`, and adding a field to `PtySpec` would have wide impact (§1.4). mac.5a reversed this judgment (see below).
+- **Start macOS through a `/bin/sh -c` wrapper too (mac.5a option B)**: it avoids changing `PtySpec`, but building the string is a source of quoting bugs, and the zsh startup file shim is needed anyway, so it saves nothing (mac.5a §1.2).
 
 ## Consequences
 
-- **良い点**: 起動時にインストール用のコマンドが見えず、`history` / `fc -l` にも残らない。ユーザーの dotfiles (alias、PS1、oh-my-zsh など) はそのまま効く。
-- **v0.4.6 の「env は渡さない」を mac.5a が覆した**: mac.5a で `PtySpec` に `env` を足し (§1-1)、zsh の `ZDOTDIR` や bash の `NORIBA_BASH_LOGIN` を argv / env の配列で渡すようにした。空白入りのパス (`~/Library/Application Support`) もクォートが要らない。その後 `PtySpec.env` は Windows でも `NORIBA_TERMINAL_ID` などを運ぶようになり、WSL へは `WSLENV` で渡している (`.agents/rules/invariants.md` の Antigravity OSC 7501 Opt-In)。
-- **既知の差**: macOS の login を真似た bash では `shopt login_shell` が off で、`$0` は `bash` になる。VS Code と同じ妥協である (mac.5a §1-4)。
-- **今の不変条件**: どの起動経路も `apply_session_env` を通り、`App.hook_dir` を渡す (Shell Launch Plumbing)。埋め込みスクリプトは LF 改行で、bash / sh は Bash 3.2 互換を保つ (Embedded Shell Scripts)。
-- 古い `%LOCALAPPDATA%\noriba\wsl-hook\` はもう書かないが、残っていても害が無いので消さない (mac.5a §1-2)。
-- `SendBytes` は今は誰も作らない予約の variant で、`spawn_session` と `terminal_ops` が受け取る口だけが残っている。`state/shell_choice/mod.rs` の `ShellInit` の doc comment はまだ「WSL には SendBytes を送る」と書いており、古い。
+- **Good**: the install command is not visible at startup and does not stay in `history` / `fc -l`. The user's dotfiles (aliases, PS1, oh-my-zsh and so on) work as they are.
+- **mac.5a reversed v0.4.6's "do not pass env"**: mac.5a added `env` to `PtySpec` (§1-1) and passes zsh's `ZDOTDIR` and bash's `NORIBA_BASH_LOGIN` as argv / env arrays. Paths with spaces (`~/Library/Application Support`) need no quoting. Later, `PtySpec.env` also started to carry `NORIBA_TERMINAL_ID` and others on Windows, passed to WSL through `WSLENV` (`.agents/rules/invariants.md`, Antigravity OSC 7501 Opt-In).
+- **Known difference**: in the macOS bash that imitates login, `shopt login_shell` is off and `$0` is `bash`. This is the same compromise as VS Code (mac.5a §1-4).
+- **Current invariants**: every launch path goes through `apply_session_env` and passes `App.hook_dir` (Shell Launch Plumbing). Embedded scripts use LF line endings, and bash / sh stay Bash 3.2 compatible (Embedded Shell Scripts).
+- The old `%LOCALAPPDATA%\noriba\wsl-hook\` is no longer written, but it is harmless if left, so it is not deleted (mac.5a §1-2).
+- `SendBytes` is now a reserved variant that nobody creates; only the receiving ends in `spawn_session` and `terminal_ops` remain. The doc comment on `ShellInit` in `state/shell_choice/mod.rs` still says "send SendBytes to WSL", which is outdated.
 
 ## References
 
-- 親設計書 [`2026-09-22-noriba-v0.4.6-shell-integration-design.md`](../superpowers/specs/2026-09-22-noriba-v0.4.6-shell-integration-design.md) (§4.3)
-- 補正設計書 [`2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md`](../superpowers/specs/2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md) (§1.1、§1.2、§1.4、§5、§8、§9.1)
-- mac.5a 設計書 [`2026-09-29-noriba-v0.5.0-mac.5a-feature-parity-design.md`](../superpowers/specs/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity-design.md) (§1.1 Q4、§1.2、§1)
-- cwd 検出の spike [`2026-09-15-cwd-detection.md`](../superpowers/spikes/2026-09-15-cwd-detection.md)
+- Parent design spec [`2026-09-22-noriba-v0.4.6-shell-integration-design.md`](../superpowers/specs/2026-09-22-noriba-v0.4.6-shell-integration-design.md) (§4.3)
+- Corrective design spec [`2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md`](../superpowers/specs/2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md) (§1.1, §1.2, §1.4, §5, §8, §9.1)
+- mac.5a design spec [`2026-09-29-noriba-v0.5.0-mac.5a-feature-parity-design.md`](../superpowers/specs/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity-design.md) (§1.1 Q4, §1.2, §1)
+- cwd detection spike [`2026-09-15-cwd-detection.md`](../superpowers/spikes/2026-09-15-cwd-detection.md)

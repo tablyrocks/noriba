@@ -1,47 +1,47 @@
-# ADR 0008: 保存は種類ごとに TOML 1 つ + 各自の schema_version、足すだけで育て、裏のスレッドで原子的に書く
+# ADR 0008: Save one TOML file per kind, each with its own schema_version, grow it only by adding fields, and write it atomically on a background thread
 
 **Status:** Accepted
 **Date:** 2026-09-15
-**Recorded:** 2026-12-06 (Issue #349 で後から記録)
-**Deciders:** 洋一郎
+**Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
+**Deciders:** Yoichiro
 **Consulted:** Claude Code
-**Supersedes:** 最初の設計書 [`2026-09-05-noriba-design.md`](../superpowers/specs/2026-09-05-noriba-design.md) §6.4 / §8.1 の「ワークスペースごとの `workspaces/<name>.toml` + 明示保存 + 30 秒ごとの自動保存」(作られる前に置き換えた)
+**Supersedes:** The first design spec [`2026-09-05-noriba-design.md`](../superpowers/specs/2026-09-05-noriba-design.md) §6.4 / §8.1, "one `workspaces/<name>.toml` per workspace + explicit save + autosave every 30 seconds" (replaced before it was built)
 
 ## Context
 
-最初の設計書は、プロジェクトのワークスペースごとに `%APPDATA%\noriba\workspaces\<name>.toml` を置き、`Ctrl+S` 相当の明示保存と 30 秒ごとの自動保存で書く形だった (§6.4 / §8.1)。`schema_version` は最初から入れ (§7.3)、壊れた設定ファイルは `.broken.<timestamp>` に残す方針だった (§9.2)。
+The first design spec put one `%APPDATA%\noriba\workspaces\<name>.toml` per project workspace, written by an explicit save (like `Ctrl+S`) and by an autosave every 30 seconds (§6.4 / §8.1). `schema_version` was there from the start (§7.3), and a broken config file was to be kept as `.broken.<timestamp>` (§9.2).
 
-v0.3.0 の UI リセットで、タブとワークスペースをやめて「Project → Terminals」の 1 画面にした ([ui-reset](../superpowers/specs/2026-09-11-noriba-ui-reset-design.md) §1.2)。v0.3.0 は保存なしで出し、v0.3.1 (P4) で永続化を足した ([P4 persist](../superpowers/specs/2026-09-15-noriba-ui-reset-p4-persist-design.md) §1、8 つの問いはどれも洋一郎さんが推奨案を選んだ)。v0.3.4 でウィンドウの位置と大きさを保存するとき、ユーザー全体の設定を別のファイルに分けた ([v0.3.4](../superpowers/specs/2026-09-17-noriba-v0.3.4-window-geometry-design.md) §1.2)。
+The v0.3.0 UI reset dropped tabs and workspaces and moved to a single "Project -> Terminals" screen ([ui-reset](../superpowers/specs/2026-09-11-noriba-ui-reset-design.md) §1.2). v0.3.0 shipped with no saving, and v0.3.1 (P4) added persistence ([P4 persist](../superpowers/specs/2026-09-15-noriba-ui-reset-p4-persist-design.md) §1; for all 8 questions, Yoichiro chose the recommended option). In v0.3.4, when the window position and size started to be saved, user-wide settings were split into a separate file ([v0.3.4](../superpowers/specs/2026-09-17-noriba-v0.3.4-window-geometry-design.md) §1.2).
 
 ## Decision
 
-**保存するものは種類ごとに TOML ファイルを 1 つにし、それぞれが自分の `schema_version` を持つ。新しい項目は省略可能なフィールドとして足すだけにし、書き込みは裏のスレッドが原子的に行う。**
+**Each kind of saved data gets one TOML file, and each file has its own `schema_version`. New items are only ever added as optional fields. A background thread writes the files atomically.**
 
-- **ファイル** (`paths::config_dir()` の下: Windows は `%APPDATA%\noriba\`、macOS は `~/Library/Application Support/noriba/`):
-  - `config.toml`: ユーザーが手で書く設定。noriba は読むだけで書かない。
-  - `workspace.toml`: プロジェクト、端末 (`TerminalSpec`)、選択中の UI の状態 (P4 §2.2)。
-  - `settings.toml`: ユーザー全体の設定。最初はウィンドウの位置と大きさで、後から端末の設定や外観が載った (v0.3.4 §1.2 / §3.3)。
-- **版は別々** (P4 §4.3): `CURRENT_SCHEMA_VERSION` / `CURRENT_WORKSPACE_SCHEMA_VERSION` / `CURRENT_SETTINGS_SCHEMA_VERSION` を別の定数として持つ。
-- **足すだけで育てる** (P4 §2.5 / §4.3): 新しいフィールドは `#[serde(default)]` 付きで足し、古いファイルもそのまま読めるようにする。このとき版は上げない。
-- **壊れたファイルは上書きしない** (P4 §2.6 / §7.1、v0.3.4 §6.1): `workspace.toml` / `settings.toml` が読めない、または `schema_version` が違うときは `<file>.broken.<UTC-ISO>` に退避し、既定値で起動して WARN を出す。`config.toml` は書かないので、読めなければ警告を出して既定値を使うだけである。
-- **書き込みは裏のスレッド** (P4 §2.3 / §2.8 / §5): UI スレッドは状態のスナップショットを作って mpsc で渡すだけ (`mark_dirty`)。保存スレッドは最後の変更から 500 ms 待って書き、終了時は flush する。保存スレッドは型を問わない `SaveHandle<T: Persistable>` で、`workspace.toml` と `settings.toml` が共有する (v0.3.4 Q1)。書き方は一時ファイルに書いてから rename する (P4 §5.3)。今のコードはその前に `sync_all` も呼ぶ (`workspace_io.rs` / `settings_io.rs`、P4 より後に足した)。失敗したら最新のスナップショットを持ったまま、500 ms 後にもう一度試す。
+- **Files** (under `paths::config_dir()`: `%APPDATA%\noriba\` on Windows, `~/Library/Application Support/noriba/` on macOS):
+  - `config.toml`: settings the user writes by hand. noriba only reads it and never writes it.
+  - `workspace.toml`: projects, terminals (`TerminalSpec`), and the selected UI state (P4 §2.2).
+  - `settings.toml`: user-wide settings. At first it held the window position and size; terminal settings and appearance came later (v0.3.4 §1.2 / §3.3).
+- **Separate versions** (P4 §4.3): `CURRENT_SCHEMA_VERSION` / `CURRENT_WORKSPACE_SCHEMA_VERSION` / `CURRENT_SETTINGS_SCHEMA_VERSION` are separate constants.
+- **Grow only by adding** (P4 §2.5 / §4.3): a new field is added with `#[serde(default)]`, so old files still read as they are. The version is not bumped for this.
+- **Never overwrite a broken file** (P4 §2.6 / §7.1, v0.3.4 §6.1): when `workspace.toml` / `settings.toml` cannot be read, or its `schema_version` differs, it is moved aside to `<file>.broken.<UTC-ISO>`, noriba starts with defaults and logs a WARN. `config.toml` is never written, so if it cannot be read noriba only warns and uses defaults.
+- **Writes happen on a background thread** (P4 §2.3 / §2.8 / §5): the UI thread only builds a snapshot of the state and hands it over an mpsc channel (`mark_dirty`). The save thread waits 500 ms after the last change, then writes, and flushes on exit. The save thread is a type-agnostic `SaveHandle<T: Persistable>`, shared by `workspace.toml` and `settings.toml` (v0.3.4 Q1). It writes to a temp file and then renames it (P4 §5.3). The current code also calls `sync_all` before that (`workspace_io.rs` / `settings_io.rs`, added after P4). On failure it keeps the latest snapshot and tries again 500 ms later.
 
 ## Alternatives considered
 
-- **ワークスペースごとのファイル + 明示保存 + 30 秒ごとの自動保存** (設計書 §6.4 / §8.1): 作る前に、`workspace.toml` 1 つ + 500 ms debounce + 終了時の flush に置き換えた。UI リセットでワークスペースという単位がなくなり、プロジェクトは名前だけのグループになった (ui-reset §1.2)。debounce の理由として P4 に書かれているのは、Splitter のドラッグなどの連続した変更を 1 回の書き込みにまとめることと、強制終了で失うのが最大 500 ms で済むことである (§2.3)。30 秒の案と直接比べた記録はない。
-- **永続化用に新しいクレートを作る** (P4 §2.7): `noriba-config` の読み込み処理・保存場所・`schema_version` のやり方をそのまま使え、OS 非依存も保てて、ビルドの依存グラフもすっきりするので、`noriba-config` に入れた。
-- **UI スレッドで保存する / `SetTimer` で時間を計る** (P4 §2.8): 描画の hot path に影響させないため、また `SetTimer` を使わずに OS 非依存にするため、裏のスレッドにした。
-- **壊れたファイルを黙って上書きする / 読める部分だけ使う** (P4 §2.6 / §7.5): データを失わないよう、黙った上書きはしない。設計書 §9.2 の「壊れた tab だけ skip」は P4 では入れず、ファイル全体を既定値に落とす (部分的な読み込みは将来の改善)。
-- **保存ハンドルを型ごとに作る、または 1 つにまとめる** (v0.3.4 Q1): 約 150 行の重複を避け、2 つのファイルの振る舞いを揃えるため、型を問わない `SaveHandle<T>` にした。ハンドル自体は 2 つ別々に持つので、`workspace.toml` の書き込みの失敗が `settings.toml` を止めない (§5.2)。
+- **One file per workspace + explicit save + autosave every 30 seconds** (design spec §6.4 / §8.1): replaced before it was built by one `workspace.toml` + a 500 ms debounce + a flush on exit. The UI reset removed the workspace as a unit, and a project became just a named group (ui-reset §1.2). The reasons P4 gives for the debounce are to merge a run of changes, such as a Splitter drag, into one write, and to lose at most 500 ms on a forced kill (§2.3). There is no record of a direct comparison with the 30-second option.
+- **A new crate for persistence** (P4 §2.7): put it in `noriba-config` instead, because the loading code, the storage location and the `schema_version` approach of `noriba-config` could be reused as they are, it stays OS-neutral, and the build dependency graph stays clean.
+- **Save on the UI thread / time it with `SetTimer`** (P4 §2.8): used a background thread so the render hot path is not affected, and to stay OS-neutral without `SetTimer`.
+- **Silently overwrite a broken file / use only the readable part** (P4 §2.6 / §7.5): no silent overwrite, so no data is lost. The design spec §9.2 idea "skip only the broken tab" was not taken into P4; the whole file falls back to defaults (partial loading is a future improvement).
+- **One save handle per type, or one merged handle** (v0.3.4 Q1): chose a type-agnostic `SaveHandle<T>` to avoid about 150 lines of duplication and to keep the two files behaving the same. There are still two separate handles, so a failed write of `workspace.toml` does not stop `settings.toml` (§5.2).
 
 ## Consequences
 
-- **良い点**: 3 つのファイルの版は今も 1 のままで、v0.5.1 のサイドバーの折りたたみ、v0.5.0 のビューア、#65 の join、#139 のプレビューを隠す設定などは、どれも省略可能なフィールドとして足した。古いファイルはそのまま読める。保存が描画を止めない。
-- **手で戻せる**: 壊れたファイルは `.broken.*` として残り、ユーザーが手で戻せる。古い `.broken.*` を noriba は消さない。
-- **失うものの上限**: OS がプロセスを強制終了したときは、最大 500 ms 分の変更を失う (P4 §2.3)。
-- **複数のプロセス**: P4 は後勝ちを受け入れた (§7.3)。v0.4.21 の単一インスタンスで同じ exe の 2 重起動はなくなったが、鍵は exe のパスなので、インストール版と開発版は並んで動き、同じファイルを後勝ちで書く。
-- **秘密はファイルに置かない方向に変わった**: #332 で、プロジェクトの passcode は `workspace.toml` から OS の資格情報ストアに移った ([ADR 0026](0026-passcode-in-os-credential-store.md))。今のファイルには `passcode_in_store = true` だけが残り、平文は移行が済んでいない (または失敗した) 間だけ残る (`invariants.md` §13 "Passcode Store")。内蔵ブラウザも origin とパスだけを保存し、query / fragment は保存しない (`invariants.md` §18 "Secrets")。
-- **保存しないもの**: リモート端末 ([ADR 0003](0003-gui-shows-remote-terminals.md))、サイドバーのリスト (`invariants.md` §19) は実行時だけの状態で、`workspace.toml` に書かない。
+- **Good**: all three files are still at version 1. The v0.5.1 sidebar collapse, the v0.5.0 viewer, the #65 join, the #139 hide-previews setting and others were all added as optional fields. Old files still read as they are. Saving never blocks rendering.
+- **Recoverable by hand**: a broken file stays as `.broken.*`, and the user can restore it by hand. noriba does not delete old `.broken.*` files.
+- **Upper bound on loss**: when the OS kills the process, up to 500 ms of changes are lost (P4 §2.3).
+- **Multiple processes**: P4 accepted last-writer-wins (§7.3). The v0.4.21 single instance removed double launches of the same exe, but the key is the exe path, so an installed build and a dev build can run side by side and write the same files, last writer wins.
+- **Secrets moved out of the files**: in #332, the project passcode moved from `workspace.toml` to the OS credential store ([ADR 0026](0026-passcode-in-os-credential-store.md)). The file now keeps only `passcode_in_store = true`; plain text stays only while the migration has not finished (or has failed) (`invariants.md` §13 "Passcode Store"). The in-app browser also saves only the origin and path, not the query / fragment (`invariants.md` §18 "Secrets").
+- **Not saved**: remote terminals ([ADR 0003](0003-gui-shows-remote-terminals.md)) and the sidebar list (`invariants.md` §19) are runtime-only state and are not written to `workspace.toml`.
 
 ## References
 
@@ -50,4 +50,4 @@ v0.3.0 の UI リセットで、タブとワークスペースをやめて「Pro
 - [`2026-09-05-noriba-design.md`](../superpowers/specs/2026-09-05-noriba-design.md) §6.4 / §7.3 / §8 / §9.2
 - [`2026-09-11-noriba-ui-reset-design.md`](../superpowers/specs/2026-09-11-noriba-ui-reset-design.md) §1.2
 - [`2026-10-05-noriba-v0.4.21-single-instance-design.md`](../superpowers/specs/2026-10-05-noriba-v0.4.21-single-instance-design.md)
-- 後の変更: Issue #332 (passcode を OS の資格情報ストアへ、[ADR 0026](0026-passcode-in-os-credential-store.md))
+- Later change: Issue #332 (passcode to the OS credential store, [ADR 0026](0026-passcode-in-os-credential-store.md))

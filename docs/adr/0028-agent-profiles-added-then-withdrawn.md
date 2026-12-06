@@ -1,50 +1,50 @@
-# ADR 0028: エージェントプロファイルは入れて (v0.5.22) 外した (v0.5.24): 作業ディレクトリは起動ごとに決めるもので、プロファイルには持たない
+# ADR 0028: Agent profiles were added (v0.5.22) and removed (v0.5.24): the working directory is decided per launch and is not kept in a profile
 
 **Status:** Accepted
-**Date:** 2026-10-27 (#119 の追加の決定は 2026-10-26)
-**Recorded:** 2026-12-06 (Issue #349 で後から記録)
-**Deciders:** 洋一郎
+**Date:** 2026-10-27 (the #119 decision to add them was 2026-10-26)
+**Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
+**Deciders:** Yoichiro
 **Consulted:** Claude Code
-**Supersedes:** v0.5.22 の設計書 [`2026-10-26-ai-agent-profiles-design.md`](../superpowers/specs/2026-10-26-ai-agent-profiles-design.md) の決定 1-7 (全部。この ADR の前半が記録する #119 の決定そのもの)
+**Supersedes:** Decisions 1-7 of the v0.5.22 design spec [`2026-10-26-ai-agent-profiles-design.md`](../superpowers/specs/2026-10-26-ai-agent-profiles-design.md) (all of them; they are the #119 decision recorded in the first half of this ADR)
 
 ## Context
 
-**#119 の決定 (v0.5.22、2026-10-26、Superseded)**: ターミナルを開いた後に `claude` や `agy` を手で打つ作業が日々の大半だったので、インストール済みのシェルとエージェントを検出し、「エージェント名 (シェル)」のプロファイルをピッカーから 1 打鍵で起動できるようにした (設計書 §1)。
+**The #119 decision (v0.5.22, 2026-10-26, Superseded)**: typing `claude` or `agy` by hand after opening a terminal was most of the daily work, so we detected the installed shells and agents and made "agent name (shell)" profiles launchable from the picker with one keystroke (design spec §1).
 
-- プロファイルは「シェル × エージェント」の組で、初回の検出結果を `settings.toml` の `profiles` に保存し、ユーザーが編集でき、`R` で再検出して足せる (決定 2 / 3)。
-- 起動はピッカーに統合し、専用のショートカットは作らない (決定 1)。エージェントが正常終了したらタブも閉じる (決定 5)。シェルも実在するものだけを出す (決定 6)。
-- `workspace.toml` の `TerminalSpec` に `profile_id` / `command` を持ち、復元時にコマンドを同じシェルで立ち上げ直す (§4.3、復元の挙動は Gate 2 S6 で決定)。
+- A profile is a "shell x agent" pair. The first detection result is saved in `profiles` in `settings.toml`, the user can edit it, and `R` re-detects and adds more (decisions 2 / 3).
+- Launching is merged into the picker, with no dedicated shortcut (decision 1). When the agent exits normally, the tab closes too (decision 5). Only shells that actually exist are shown (decision 6).
+- `TerminalSpec` in `workspace.toml` holds `profile_id` / `command`, and on restore the command is started again in the same shell (§4.3; the restore behavior was decided in Gate 2 S6).
 
-ドッグフーディングで 2 つのことが分かった (撤回の設計書 [`2026-10-27-noriba-issue127-remove-agent-profiles-design.md`](../superpowers/specs/2026-10-27-noriba-issue127-remove-agent-profiles-design.md) §1)。
+Dogfooding showed two things (withdrawal design spec [`2026-10-27-noriba-issue127-remove-agent-profiles-design.md`](../superpowers/specs/2026-10-27-noriba-issue127-remove-agent-profiles-design.md) §1).
 
-1. プロファイルは `cwd: None` で起動するので、Win+R やスタートメニューから起動した noriba ではエージェントがホームで立ち上がる (#126)。コーディングエージェントは「カレントディレクトリの中は自由、外は確認」なので、`.ssh` や `.aws`、他のチェックアウトまで信頼の境界に入る。
-2. ディレクトリは起動 1 回ごとの属性で、プロジェクトやプロファイルの属性ではない。1 つの noriba プロジェクト (例: Remap) がフロントエンド / バックエンド / ビルドサーバー / 管理サーバーを別ディレクトリに持ち、コンポーネントごとに Claude Code を起動する。
+1. Profiles launch with `cwd: None`, so in a noriba started from Win+R or the Start menu, the agent starts in the home directory (#126). Coding agents follow "free inside the current directory, ask outside it", so `.ssh`, `.aws` and other checkouts all fall inside the trust boundary.
+2. The directory is an attribute of each launch, not of a project or a profile. One noriba project (for example, Remap) has frontend / backend / build server / admin server in separate directories, and Claude Code is started per component.
 
 ## Decision
 
-**エージェントプロファイルを機能ごと取り除き、新しい端末の起動と復元を v0.5.21 の形に戻す。作業ディレクトリは起動ごとに決めるもので、プロファイルにもプロジェクトにも持たない** (#127 §1、§2)。
+**Remove agent profiles as a whole feature, and return launching and restoring new terminals to the v0.5.21 form. The working directory is decided per launch, and is kept in neither a profile nor a project** (#127 §1, §2).
 
-- 起動: Windows のピッカーは素のシェル (PS7 / PS5 / WSL ディストロ) だけを出し、macOS はピッカーを開かずにログインシェルを直接起動する (§2 ゴール)。
-- 復元: タブは素のシェルとして、終了時の cwd (OSC 7 で追跡したもの) で開く。`frontend/` で `claude` を動かしていたタブは `frontend/` のシェルで戻る (§2 ゴール)。
-- 方式: PR #120 のマージを `git revert` し、プロファイルと関係のない修正 (#103 の UNC 判定) は残す (§4.1)。v0.5.22 の spec / plan / review は撤回の注記を付けて履歴として残す (§5)。
+- Launch: the Windows picker shows only plain shells (PS7 / PS5 / WSL distros), and macOS launches the login shell directly without opening a picker (§2 goals).
+- Restore: a tab opens as a plain shell in its cwd at exit (tracked by OSC 7). A tab that ran `claude` in `frontend/` comes back as a shell in `frontend/` (§2 goals).
+- Method: `git revert` the merge of PR #120, keeping fixes unrelated to profiles (the UNC check of #103) (§4.1). The v0.5.22 spec / plan / review are kept as history with a withdrawal note (§5).
 
 ## Alternatives considered
 
-- **noriba 自身の cwd で起動する** (v0.5.22 の挙動): ふつうはホームになり、ホームがエージェントの信頼の境界に入る (#127 §1 の 1)。
-- **プロファイルを残し、起動のたびにディレクトリを選ぶ**: #126 をまともに直すにはこの手順が要るが、そうなると「素のシェルを開いて `cd` して `claude` と打つ」方が速い。シェルより遅い起動 UI は抱えない (§1 の 2)。
-- **プロファイルに cwd を焼き込む / プロジェクトにルートを 1 つ持たせる**: プロジェクトは複数のディレクトリにまたがるのでルート 1 つでは合わず、プロファイルに cwd を持たせるとコンポーネント × エージェントの数だけ増える (§1 の 2)。
-- **新しい端末が作業中の端末の cwd を引き継ぐ** (#126 の案の 1 つ): 素のシェルにも役立つが、この撤回では扱わず、別 Issue として起票してから判断するとした (§2 非ゴール)。採らなかった理由はそれ以上記録されていない。
+- **Launch in noriba's own cwd** (the v0.5.22 behavior): usually this is the home directory, and the home directory falls inside the agent's trust boundary (#127 §1 item 1).
+- **Keep profiles and pick a directory at each launch**: a proper fix for #126 needs this step, but then "open a plain shell, `cd`, and type `claude`" is faster. We do not keep a launch UI that is slower than the shell (§1 item 2).
+- **Bake a cwd into the profile / give a project one root**: a project spans several directories, so one root does not fit, and putting a cwd in profiles multiplies them by components x agents (§1 item 2).
+- **A new terminal inherits the cwd of the active terminal** (one of the ideas in #126): useful for plain shells too, but this withdrawal did not handle it; it was to be filed as a separate Issue and decided then (§2 non-goals). No further reason for not adopting it was recorded.
 
 ## Consequences
 
-- **失ったもの**: ピッカーからの 1 打鍵起動、エージェント終了でタブを閉じる動き、実在するシェルだけを出す検出 (#119 決定 6)。Windows のピッカーは v0.5.21 の固定のシェル一覧に戻った。
-- **互換性 (§4.3)**: スキーマは `deny_unknown_fields` を使わないので、v0.5.22 / v0.5.23 が書いた `profiles` / `profile_id` / `command` は未知のキーとして無視され、次の保存で消える。移行コードは書かない。プロファイルから起動した端末は OSC 7 のフックを持たず cwd が無いので、その端末だけ一度 noriba の cwd で開く。
-- **後の起動の口**: v0.5.36 の `noriba-cli terminal open [--cwd <path>] -- <command>` (#178、[ADR 0017](0017-noriba-cli-drives-gui-over-local-ipc.md)) で、エージェントやスクリプトが起動ごとにディレクトリとコマンドを渡してターミナルを開けるようになった。#178 の設計書はプロファイルの代わりとしてではなく、エージェントが見える場所にヘルパーを開くために作ったと書いており、noriba は起動するコマンドの種類を知らない (#178 D4)。人がふつうに使う起動は、今も素のシェルで `cd` して打つ形である。
-- **ルール**: `.agents/rules/` にプロファイルを扱う記述は残っていない (#127 §5 で v0.5.21 の記述に戻した)。
+- **Lost**: one-keystroke launch from the picker, closing the tab when the agent exits, and detection that shows only shells that exist (#119 decision 6). The Windows picker went back to the fixed shell list of v0.5.21.
+- **Compatibility (§4.3)**: the schema does not use `deny_unknown_fields`, so the `profiles` / `profile_id` / `command` written by v0.5.22 / v0.5.23 are ignored as unknown keys and disappear on the next save. No migration code is written. Terminals launched from a profile have no OSC 7 hook and no cwd, so only those terminals open once in noriba's cwd.
+- **The later launch entry point**: v0.5.36's `noriba-cli terminal open [--cwd <path>] -- <command>` (#178, [ADR 0017](0017-noriba-cli-drives-gui-over-local-ipc.md)) lets agents and scripts open a terminal with a directory and command given per launch. The #178 design spec says it was built not as a replacement for profiles but to open helpers where the agent can see them, and noriba does not know what kind of command it launches (#178 D4). The normal launch by a person is still a plain shell, `cd`, and typing.
+- **Rules**: nothing about profiles remains in `.agents/rules/` (#127 §5 returned it to the v0.5.21 text).
 
 ## References
 
-- 設計書 [`2026-10-26-ai-agent-profiles-design.md`](../superpowers/specs/2026-10-26-ai-agent-profiles-design.md) (§1、§2、決定 1-7、§4.3、§7)
-- 設計書 [`2026-10-27-noriba-issue127-remove-agent-profiles-design.md`](../superpowers/specs/2026-10-27-noriba-issue127-remove-agent-profiles-design.md) (§1、§2、§4.1、§4.3、§5)
-- 設計書 [`2026-11-06-noriba-issue178-terminal-open-close-design.md`](../superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md) (§1、§2、D4)
-- `docs/history.md` の v0.5.22 (#119)、v0.5.24 (#127)、v0.5.36 (#178)
+- Design spec [`2026-10-26-ai-agent-profiles-design.md`](../superpowers/specs/2026-10-26-ai-agent-profiles-design.md) (§1, §2, decisions 1-7, §4.3, §7)
+- Design spec [`2026-10-27-noriba-issue127-remove-agent-profiles-design.md`](../superpowers/specs/2026-10-27-noriba-issue127-remove-agent-profiles-design.md) (§1, §2, §4.1, §4.3, §5)
+- Design spec [`2026-11-06-noriba-issue178-terminal-open-close-design.md`](../superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md) (§1, §2, D4)
+- `docs/history.md` v0.5.22 (#119), v0.5.24 (#127), v0.5.36 (#178)

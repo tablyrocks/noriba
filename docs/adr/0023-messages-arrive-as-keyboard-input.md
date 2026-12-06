@@ -1,57 +1,57 @@
-# ADR 0023: メッセージはキーボード入力として届く (bracketed paste 1 回)。Enter と送信者ヘッダーは受け手だけが決め、配信は受け手の端末ごとのキューが持つ
+# ADR 0023: Messages arrive as keyboard input (one bracketed paste); only the receiver decides Enter and the sender header, and delivery is owned by the receiver's per-terminal queue
 
 **Status:** Accepted
 **Date:** 2026-10-11
-**Recorded:** 2026-12-06 (Issue #349 で後から記録)
-**Deciders:** 洋一郎
-**Consulted:** Antigravity (v0.5.4 設計書のドラフト)、Claude Code (#288 の設計書)
-**Supersedes:** v0.5.4 設計書 [`2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](../superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md) §6 の 3「1 回のブラケットペーストとして注入し、Enter は閉じブラケットの後に置く」の注入 (実装では貼り付けと Enter を 1 回の書き込みで送っていた、#288 §1.1) のうち Enter の書き込みだけ。#288 で別の書き込みにした (一部)
+**Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
+**Deciders:** Yoichiro
+**Consulted:** Antigravity (draft of the v0.5.4 design spec), Claude Code (#288 design spec)
+**Supersedes:** In the v0.5.4 design spec [`2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](../superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md) §6 item 3, the injection "inject as one bracketed paste, with Enter placed after the closing bracket" (the implementation sent the paste and the Enter in one write, #288 §1.1): only the write of the Enter. #288 made it a separate write (in part)
 
 ## Context
 
-端末間メッセージング (v0.5.4) は、Windows と macOS のターミナル同士、そこで動く AI エージェント同士が仕事を頼み合うための仕組みである。最初に決める必要があったのは、届いたメッセージを受け手の端末にどう渡すか、そして実行 (Enter) を誰が決めるかだった。
+Terminal-to-terminal messaging (v0.5.4) lets terminals on Windows and macOS, and the AI agents running in them, ask each other to do work. The first thing to decide was how a delivered message is handed to the receiving terminal, and who decides to execute it (Enter).
 
-議論メモ [`2026-10-11-noriba-terminal-messaging-discussion.md`](../superpowers/specs/2026-10-11-noriba-terminal-messaging-discussion.md) の §3.1 は、エージェント専用の RPC を作らず、エージェントが動いていなくても届くことを土台にすると決めた。§4.1 は、Enter を受け手が決める形 (受信者主権) を評価している。
+The discussion memo [`2026-10-11-noriba-terminal-messaging-discussion.md`](../superpowers/specs/2026-10-11-noriba-terminal-messaging-discussion.md) §3.1 decided not to build an agent-only RPC, and to make delivery work even when no agent is running. §4.1 evaluates the form where the receiver decides Enter (receiver sovereignty).
 
-その後、受け取る側のエージェントが Claude Code 以外に広がった。2026-11-28 に、Windows の Codex では貼り付けと同じ書き込みの Enter が改行として扱われ、Antigravity CLI (`agy`) では準備前 (`?2004h` より前) の貼り付けが消えることが分かった ([`2026-11-28-noriba-issue288-msg-agent-delivery-design.md`](../superpowers/specs/2026-11-28-noriba-issue288-msg-agent-delivery-design.md) §1.1 / §1.2)。
+Later, the receiving agents spread beyond Claude Code. On 2026-11-28 we found that on Windows, Codex treats an Enter sent in the same write as the paste as a newline, and Antigravity CLI (`agy`) loses a paste that arrives before it is ready (before `?2004h`) ([`2026-11-28-noriba-issue288-msg-agent-delivery-design.md`](../superpowers/specs/2026-11-28-noriba-issue288-msg-agent-delivery-design.md) §1.1 / §1.2).
 
 ## Decision
 
-**メッセージは受け手の PTY に、人が貼り付けたのと同じ 1 回の bracketed paste として届く。Enter を押すか、送信者ヘッダーを付けるかは受け手だけが決める。配信の順番と時刻は受け手の App が端末ごとのキューで持つ。**
+**A message arrives in the receiver's PTY as one bracketed paste, the same as a paste by a person. Only the receiver decides whether to press Enter and whether to add the sender header. The receiver's App owns the order and timing of delivery in a per-terminal queue.**
 
-- **キーボード入力として届く** (議論メモ §3.1、R8、v0.5.4 §1.2 の 4、§6): クリップボードの貼り付けと同じ `paste_into` で `ESC[200~ … ESC[201~` を 1 回書く。本文は `sanitize_content` (ESC / C0 / DEL / C1 を除く) と閉じ列の除去を通す。bracketed paste が無いシェルで Enter を押さない配送は、CR / LF を空白に潰す。
-- **Enter は受け手が決める** (議論メモ R4、§4.1、v0.5.4 §6 の 2): Enter を押すのは `受け手の auto_enter かつ 送り手が --no-enter でない` ときだけ。送り手の `--no-enter` は安全側に倒すだけで、受け手の意向を越えて実行させることはできない。
-- **送信者ヘッダーも受け手が決める** (v0.5.7 設計書 [`2026-10-14-noriba-v0.5.7-msg-sender-header-design.md`](../superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md) §0 の決定 1 / 2、§3、§4): 本文の前に `[noriba msg from <role>@<host> <id>]` の 1 行を同じ paste に入れる。外すのは受け手の `msg join --raw` だけで、送り手のフラグは作らない。
-- **配信は受け手の端末ごとのキュー** (#288 §3.1 案 A、§3.2 案 2): メッセージもリモート端末への返事 ([ADR 0004](0004-gui-sends-replies-to-remote-terminals.md)) も、端末ごとの `TerminalQueue` に入る。Enter は貼り付けとは別の書き込みで、#288 の時点では 300 ms 後。`terminal open` でコマンド付きで開いた端末は、`?2004h` が有効で出力が 1 秒止まるまで (最長 30 秒) 配信を預かる。UI スレッドは眠らず、`DeadlineKind::Delivery` で次の段を起こす。
-- **相手のプログラムは見分けない** (#288 §2 非ゴール、§3.3): Codex か Claude Code かで動きを変えない。
+- **Arrives as keyboard input** (discussion memo §3.1, R8, v0.5.4 §1.2 item 4, §6): one `ESC[200~ … ESC[201~` is written with `paste_into`, the same path as a clipboard paste. The body goes through `sanitize_content` (removes ESC / C0 / DEL / C1) and removal of the closing sequence. For a delivery without Enter to a shell with no bracketed paste, CR / LF are collapsed to spaces.
+- **The receiver decides Enter** (discussion memo R4, §4.1, v0.5.4 §6 item 2): Enter is pressed only when `the receiver has auto_enter and the sender did not pass --no-enter`. The sender's `--no-enter` can only move toward safety; it cannot force execution against the receiver's wishes.
+- **The receiver also decides the sender header** (v0.5.7 design spec [`2026-10-14-noriba-v0.5.7-msg-sender-header-design.md`](../superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md) §0 decisions 1 / 2, §3, §4): one line `[noriba msg from <role>@<host> <id>]` is put before the body in the same paste. Only the receiver's `msg join --raw` removes it; there is no sender flag.
+- **Delivery goes through the receiver's per-terminal queue** (#288 §3.1 option A, §3.2 option 2): both messages and replies to remote terminals ([ADR 0004](0004-gui-sends-replies-to-remote-terminals.md)) enter the per-terminal `TerminalQueue`. Enter is a separate write from the paste, 300 ms later as of #288. For a terminal opened with a command by `terminal open`, delivery is held until `?2004h` is enabled and output has been quiet for 1 second (30 seconds at most). The UI thread never sleeps; `DeadlineKind::Delivery` wakes the next step.
+- **The target program is not identified** (#288 §2 non-goals, §3.3): behavior does not change for Codex or Claude Code.
 
 ## Alternatives considered
 
-- **エージェント向けの構造化 RPC**: 通常のシェルやスクリプトも含め、どのプロセスとも同じように動くことを土台にしたため採らない (議論メモ §3.1、v0.5.4 §1.2 の 4)。
-- **送り手が実行 (Enter) を決める**: エージェントの暴走で破壊的なコマンドがすぐ実行されるのを構造的に防ぐため、受け手が決める (議論メモ R4、§4.1)。
-- **送り手側のヘッダーのフラグ** (`msg send --raw` など): ヘッダーの有無は受け手だけが決めると洋一郎さんが決めた (v0.5.7 §0 の決定 2、§4)。
-- **呼び出し側が準備を待つ CLI** (`msg send` の前に準備待ちのコマンドを呼ぶ): 呼び忘れると同じ事故が起き、人が手で送る場合は守られない。`msg send` が「届けた」と返して実際は消えるのが一番の問題なので採らない (#288 §3.1 案 B)。
-- **UI スレッドで 300 ms 眠ってから Enter を書く**: UI スレッドを止めるので不可 (#288 §3.2 案 1、invariants §13 UI Thread Non-Blocking)。
-- **PTY の書き込みスレッドで時刻指定の書き込み**: PTY 層に時刻の概念が入り、保留の判定 (端末の状態を見る) は結局 App に要る (#288 §3.2 案 3)。
-- **エンジンごとの出し分け**: 別の CLI で同じ穴に落ちないよう、遅延はすべての auto-enter の配信とリモートへの返事に同じく掛ける (#288 §3.3)。
+- **Structured RPC for agents**: not adopted, because the foundation is to work the same with any process, including plain shells and scripts (discussion memo §3.1, v0.5.4 §1.2 item 4).
+- **The sender decides execution (Enter)**: the receiver decides, to prevent by structure a runaway agent from running a destructive command at once (discussion memo R4, §4.1).
+- **A header flag on the sender side** (`msg send --raw` and so on): Yoichiro decided that only the receiver decides whether there is a header (v0.5.7 §0 decision 2, §4).
+- **A CLI where the caller waits for readiness** (calling a wait-for-ready command before `msg send`): forgetting the call causes the same accident, and a person sending by hand is not protected. The worst problem is `msg send` replying "delivered" while the text is actually lost, so this was not adopted (#288 §3.1 option B).
+- **Sleeping 300 ms on the UI thread before writing Enter**: not allowed, because it blocks the UI thread (#288 §3.2 option 1, invariants §13 UI Thread Non-Blocking).
+- **Timed writes in the PTY writer thread**: this brings a notion of time into the PTY layer, and the hold decision (which looks at terminal state) is still needed in the App (#288 §3.2 option 3).
+- **Per-engine behavior**: so that another CLI does not fall into the same hole, the delay applies equally to every auto-enter delivery and every reply to a remote terminal (#288 §3.3).
 
 ## Consequences
 
-- **良い点**: エージェントだけでなく素のシェルやスクリプトにも同じ仕組みで届く。受け手は `--auto-enter` / `--raw` / `msg leave` で、届き方と実行を自分で決められる。
-- **ヘッダーは自己申告**: 送り手のホスト・ロール・ID は検証しない。パスコードを知る相手はもともと本文を注入できるので新しい脅威は足さないが、制御文字による行の偽装は衛生処理で塞ぐ (v0.5.7 §2.3)。暗号と認証の境界は [ADR 0022](0022-messaging-security-model.md)、ピア間の通り道は [ADR 0021](0021-messaging-p2p-inside-gui.md)。
-- **ルール S2** (#288、`docs/history.md` の v0.11.0): 貼り付けた本文の Enter は必ず書く。取り消すのは端末が死んだ・終わった・閉じたときだけ。
-- **後の変更**:
-  - #310 (`docs/history.md` の v0.12.0): Enter の遅延を「300 ms + 1 文字ごとに 2 ms、最長 30 s」に変えた。Windows の Codex CLI が貼り付けを 1 文字約 0.8 ms で取り込むので、長い本文で Enter が改行になっていた。固定の時間には戻さない (invariants §13 Delivery Queue)。
-  - #42 ([`2026-12-02-noriba-issue42-msg-sanitizer-hidden-format-chars-design.md`](../superpowers/specs/2026-12-02-noriba-issue42-msg-sanitizer-hidden-format-chars-design.md) §3): `sanitize_content` が bidi 制御文字と幅ゼロ文字も、`noriba_viewer::link::is_hidden_format_char` の一覧で落とす。
-- **残る限界**: 相手が作業中・質問中のときに配信を保留しない (#172、議論メモ §4.1 の課題)。Enter を待つ間に人が打った文字は混ざりうる。リモートのキー操作 (`InputAction::Key`) はキューを通らないので、待っている Enter より先に届くことがある (#288 §2 非ゴール)。`msg send` の返事は「受け手の noriba が受け付けた」ことだけを表す。
-- **ルール**: `.agents/rules/invariants.md` §13 の Message Routing & Injection、Delivery Queue、Sender Header Formatting、§3 の Delivery Deadline、§17 の Startup Gate。
+- **Good**: the same mechanism delivers not only to agents but also to plain shells and scripts. The receiver decides how text arrives and whether it runs, with `--auto-enter` / `--raw` / `msg leave`.
+- **The header is self-declared**: the sender's host, role and ID are not verified. Anyone who knows the passcode could already inject a body, so this adds no new threat, but forging lines with control characters is blocked by sanitizing (v0.5.7 §2.3). The crypto and authentication boundary is [ADR 0022](0022-messaging-security-model.md), and the path between peers is [ADR 0021](0021-messaging-p2p-inside-gui.md).
+- **Rule S2** (#288, `docs/history.md` v0.11.0): the Enter for a pasted body is always written. It is canceled only when the terminal died, ended or was closed.
+- **Later changes**:
+  - #310 (`docs/history.md` v0.12.0): the Enter delay became "300 ms plus 2 ms per character, 30 s at most". Codex CLI on Windows takes in a paste at about 0.8 ms per character, so with long bodies the Enter became a newline. We will not go back to a fixed time (invariants §13 Delivery Queue).
+  - #42 ([`2026-12-02-noriba-issue42-msg-sanitizer-hidden-format-chars-design.md`](../superpowers/specs/2026-12-02-noriba-issue42-msg-sanitizer-hidden-format-chars-design.md) §3): `sanitize_content` also drops bidi control characters and zero-width characters, using the list in `noriba_viewer::link::is_hidden_format_char`.
+- **Remaining limits**: delivery is not held while the target is working or asking a question (#172, open issue in discussion memo §4.1). Characters a person types while the Enter is pending can get mixed in. Remote key input (`InputAction::Key`) does not go through the queue, so it can arrive before a pending Enter (#288 §2 non-goals). The reply of `msg send` only means "the receiver's noriba accepted it".
+- **Rules**: `.agents/rules/invariants.md` §13 Message Routing & Injection, Delivery Queue, Sender Header Formatting, §3 Delivery Deadline, §17 Startup Gate.
 
 ## References
 
-- 議論メモ [`2026-10-11-noriba-terminal-messaging-discussion.md`](../superpowers/specs/2026-10-11-noriba-terminal-messaging-discussion.md) (§3.1、§3.2 R4 / R8、§4.1)
-- 設計書 [`2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](../superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md) (§1.2、§6)
-- 設計書 [`2026-10-14-noriba-v0.5.7-msg-sender-header-design.md`](../superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md) (§0、§2、§3、§4)
-- 設計書 [`2026-11-28-noriba-issue288-msg-agent-delivery-design.md`](../superpowers/specs/2026-11-28-noriba-issue288-msg-agent-delivery-design.md) (§1、§2、§3)
-- 設計書 [`2026-12-02-noriba-issue42-msg-sanitizer-hidden-format-chars-design.md`](../superpowers/specs/2026-12-02-noriba-issue42-msg-sanitizer-hidden-format-chars-design.md) (§3)
-- [ADR 0004](0004-gui-sends-replies-to-remote-terminals.md) (リモート端末への返事)
-- `docs/history.md` の v0.5.4、v0.5.7、v0.11.0 (#288)、v0.12.0 (#310、#42)
+- Discussion memo [`2026-10-11-noriba-terminal-messaging-discussion.md`](../superpowers/specs/2026-10-11-noriba-terminal-messaging-discussion.md) (§3.1, §3.2 R4 / R8, §4.1)
+- Design spec [`2026-10-11-noriba-v0.5.4-terminal-messaging-design.md`](../superpowers/specs/2026-10-11-noriba-v0.5.4-terminal-messaging-design.md) (§1.2, §6)
+- Design spec [`2026-10-14-noriba-v0.5.7-msg-sender-header-design.md`](../superpowers/specs/2026-10-14-noriba-v0.5.7-msg-sender-header-design.md) (§0, §2, §3, §4)
+- Design spec [`2026-11-28-noriba-issue288-msg-agent-delivery-design.md`](../superpowers/specs/2026-11-28-noriba-issue288-msg-agent-delivery-design.md) (§1, §2, §3)
+- Design spec [`2026-12-02-noriba-issue42-msg-sanitizer-hidden-format-chars-design.md`](../superpowers/specs/2026-12-02-noriba-issue42-msg-sanitizer-hidden-format-chars-design.md) (§3)
+- [ADR 0004](0004-gui-sends-replies-to-remote-terminals.md) (replies to remote terminals)
+- `docs/history.md` v0.5.4, v0.5.7, v0.11.0 (#288), v0.12.0 (#310, #42)

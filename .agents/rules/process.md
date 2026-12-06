@@ -18,7 +18,7 @@ All design and planning documents reside under `docs/superpowers/`:
   - Defines the background, user goals, non-goals, technical architecture, component breakdown, platform-specific trade-offs, and verification strategy.
 - **Implementation Plans**: `docs/superpowers/plans/<date>-noriba-<feature>.md`
   - Decomposes the design into bite-sized, sequentially verifiable tasks. Each task specifies files to create/modify, concrete code snippets, test execution commands, and expected git commit messages.
-- **Architectural Decision Records (ADRs)**: `docs/adr/` (index and format: `docs/adr/README.md`)
+- **Architectural Decision Records (ADRs)**: `docs/adr/` (index and format: `docs/adr/README.md`), written in English
   - One file per decision that crosses crate / thread / process boundaries, adopts or drops a dependency, OS API, bundled component or toolchain, fixes a wire protocol, storage format or security model, sets a project-wide rule or process, or reverses / narrows an earlier decision, and that had a real rejected alternative.
   - A spec that makes such a decision lists it, and the ADR is written in the same branch as the spec or before the release (the `noriba-spec` and `noriba-release-gate` skills check this). A later decision that changes an ADR adds a new ADR and a "later changes" note to the old one; the old body is not rewritten.
   - Smaller trade-offs stay in the spec; there is no separate decisions folder (`docs/superpowers/decisions/` was retired in #349).

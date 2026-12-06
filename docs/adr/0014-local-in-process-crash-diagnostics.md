@@ -1,51 +1,51 @@
-# ADR 0014: クラッシュ診断はローカル・プロセス内 (JSON レポート + OS 標準のダンプ、スナップショットは opt-in、送信なし)
+# ADR 0014: Crash diagnostics are local and in-process (JSON report + OS standard dump, opt-in snapshots, nothing sent)
 
 **Status:** Accepted
 **Date:** 2026-09-24
-**Recorded:** 2026-12-06 (Issue #349 で後から記録)
-**Deciders:** 洋一郎
+**Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
+**Deciders:** Yoichiro
 **Consulted:** Claude Code
 **Supersedes:** —
 
 ## Context
 
-v0.3.3 の panic hook は、`tracing` のログ、`MessageBoxW`、`process::exit(1)` の 3 つだけだった。ダイアログを閉じるとバックトレースも環境も直前の状態も残らない。さらに Rust の panic で捕まえられない Windows の SEH 例外 (アクセス違反、スタックオーバーフロー) では、ダイアログすら出ずに黙って終わっていた (設計書 [`2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md`](../superpowers/specs/2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md))。
+The v0.3.3 panic hook did only three things: a `tracing` log, `MessageBoxW` and `process::exit(1)`. Once the dialog was closed, no backtrace, environment or recent state remained. Worse, on Windows SEH exceptions that a Rust panic cannot catch (access violation, stack overflow), the process ended silently without even a dialog (design spec [`2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md`](../superpowers/specs/2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md)).
 
-noriba は OSS として公開する予定で、ユーザーがクラッシュレポートを GitHub Issue に添付する使い方を想定している。PTY の出力やキー入力の履歴には、パスワードや API トークンが偶然入る危険が高い (§1.3)。
+noriba is going to be published as OSS, and users are expected to attach crash reports to GitHub Issues. PTY output and key input history have a high risk of accidentally containing passwords or API tokens (§1.3).
 
 ## Decision
 
-**クラッシュ診断は、クラッシュしたプロセスの中で、ローカルのファイルに書くだけにする** (設計書 §1.2、§1.3、§11)。
+**Crash diagnostics run inside the crashing process and only write local files** (design spec §1.2, §1.3, §11).
 
-- **レポート**: panic hook と SEH フィルタ (Windows) が、共通の書き手で `crash-{ISO8601}.json` を書く。中身はトリガー、システム環境、任意のスナップショットである。保存は件数で回す (既定 20 件)。
-- **ダンプはプロセス内で best-effort (§1.2 A 案)**: Windows は自分自身に `MiniDumpWriteDump` を呼び、JSON と同じ名前の `.dmp` を並べて置く。失敗しても JSON は書く。
-- **macOS (mac.5a §3、Q2)**: async-signal-safe な signal handler を足し、事前に組んだ JSON の断片から同じ形のレポートを書く。minidump に当たるものは作らず、OS の ReportCrash (`.ips`) に任せる。
-- **スナップショットは opt-in (§1.3)**: `[crash_diagnostics] include_pty_output` / `include_action_history` は既定で false。無効のときは関連するメモリも確保しない。
-- **送信しない (§11)**: Sentry などの外部サービスへは送らない。クラッシュの処理の中でネットワーク I/O もしない。
-- **前回のクラッシュ**: 起動時刻を `last_launch.txt` に書き、次の起動でそれより新しいレポートを探して知らせる (§1.2)。
-- 診断の途中で何かが失敗しても、v0.3.3 と同じ終わり方を守り、警告ログだけ出して続ける。書けないのは許すが、書こうとして固まるのは許さない (§1.1 の 10)。
+- **Report**: the panic hook and the SEH filter (Windows) write `crash-{ISO8601}.json` through a shared writer. It holds the trigger, the system environment and optional snapshots. Files are rotated by count (default 20).
+- **Dump in-process, best effort (§1.2 option A)**: on Windows the process calls `MiniDumpWriteDump` on itself and puts a `.dmp` with the same name next to the JSON. If that fails, the JSON is still written.
+- **macOS (mac.5a §3, Q2)**: an async-signal-safe signal handler was added, which writes a report of the same shape from JSON fragments built in advance. No minidump equivalent is made; that is left to the OS ReportCrash (`.ips`).
+- **Snapshots are opt-in (§1.3)**: `[crash_diagnostics] include_pty_output` / `include_action_history` default to false. When disabled, the related memory is not even allocated.
+- **Nothing is sent (§11)**: nothing goes to external services such as Sentry. No network I/O happens during crash handling either.
+- **Previous crash**: the launch time is written to `last_launch.txt`, and the next launch looks for reports newer than that and notifies the user (§1.2).
+- If anything fails during diagnostics, noriba keeps the same ending as v0.3.3, logs only a warning and continues. Failing to write is allowed; hanging while trying to write is not (§1.1 item 10).
 
 ## Alternatives considered
 
-- **プロセス外のヘルパーでダンプを書く (Crashpad / Chromium 型)**: 追加のバイナリや IPC が要らず実装が最小なので、プロセス内を選んだ。将来に上げる余地は残した (§1.2、§11 の 5)。今も Backlog の候補である (Issue #22)。
-- **前回のクラッシュを PID の生死や開始 / 終了の印のファイルで調べる**: PID は複数インスタンスに対応していない noriba には過剰で、印のペアは正常終了のときの消すタイミングが複雑になる (§1.2)。
-- **レポートを zip にまとめる / ダンプを base64 で JSON に埋める**: zip は WinDbg ですぐ開けず、base64 はダンプが約 4 倍に大きくなる (§1.2)。圧縮しないことは、レポートをそのまま GitHub Issue にドラッグできるようにするためでもある (§11 の 11)。
-- **スナップショットを既定で有効にする**: 秘密が入る危険が高いので既定は無効にした。診断の力は落ちるが、ローカルで有効にして再現できる (§1.3)。
-- **外部のクラッシュ報告サービスに送る**: ローカルで完結させる。需要があれば opt-in のテレメトリとして別に考える (§11 の 1)。
-- **macOS で minidump に当たるものを自作する**: OS の `.ips` に任せた (mac.5a Q2)。それ以上の理由は記録していない。
+- **Write the dump from an out-of-process helper (Crashpad / Chromium style)**: in-process was chosen because it needs no extra binary or IPC and is the smallest implementation. Room to upgrade later was left (§1.2, §11 item 5). It is still a Backlog candidate (Issue #22).
+- **Detect the previous crash from PID liveness or start / end marker files**: PIDs are overkill for noriba, which does not support multiple instances, and a marker pair makes the timing of deletion on normal exit complicated (§1.2).
+- **Bundle the report into a zip / embed the dump in the JSON as base64**: a zip cannot be opened in WinDbg right away, and base64 makes the dump about 4 times larger (§1.2). Not compressing also lets the report be dragged straight into a GitHub Issue (§11 item 11).
+- **Enable snapshots by default**: disabled by default because of the high risk of secrets. Diagnostic power drops, but they can be enabled locally to reproduce (§1.3).
+- **Send to an external crash reporting service**: kept fully local. If there is demand, opt-in telemetry will be considered separately (§11 item 1).
+- **Build a minidump equivalent on macOS**: left to the OS `.ips` (mac.5a Q2). No further reason was recorded.
 
 ## Consequences
 
-- **良い点**: panic でも SEH 例外でも signal でも、手元にレポートが残る。秘密が入りうる中身は、ユーザーが選んだときだけ入る。
-- **プロセス内ダンプの危険が残る**: v0.4.12 で、DbgHelp を並行して呼ぶとテストが固まることがわかり、`DBGHELP_LOCK` で直列にした。それでも、自分をダンプするとほかのスレッドが止まり、そのスレッドが持つロック (loader / heap) でデッドロックしうる。これはプロセス内でダンプする以上避けられない (`docs/history.md` の v0.4.12)。プロセス外のヘルパーは Issue #22 (Open) として Backlog にある。
-- **1 クラッシュに 1 レポート**: mac.5a で `CRASH_IN_PROGRESS` を足し、panic のあとの abort などで二重に書かないようにした (mac.5a §3-1)。#23 (v0.12.0) で、`CRASH_ONCE` の中にいるスレッドで SEH 例外が起きたときは再入せずに終わるようにした (`IN_CRASH_ONCE`)。
-- **知らせ方が変わった**: 前回のクラッシュは、最初はアプリ内の `StartupCrash` トーストで知らせていた。#213 (v0.5.38) でトーストを廃止し、OS の通知に置き換えた ([ADR 0020](0020-os-notifications-no-in-app-toasts.md))。
-- 今の不変条件は `.agents/rules/invariants.md` の §15 Crash Reporting & Handlers にある。
+- **Good**: a report stays on the machine for a panic, an SEH exception or a signal. Content that may contain secrets is included only when the user chooses.
+- **The risk of in-process dumps remains**: in v0.4.12 it turned out that calling DbgHelp concurrently hangs tests, so it was serialized with `DBGHELP_LOCK`. Even so, when the process dumps itself, its other threads are stopped, and a lock held by such a thread (loader / heap) can deadlock. This is unavoidable as long as the dump is in-process (v0.4.12 in `docs/history.md`). An out-of-process helper is in the Backlog as Issue #22 (Open).
+- **One report per crash**: mac.5a added `CRASH_IN_PROGRESS` so that, for example, an abort after a panic does not write twice (mac.5a §3-1). In #23 (v0.12.0), an SEH exception on a thread already inside `CRASH_ONCE` now ends without re-entering (`IN_CRASH_ONCE`).
+- **How the user is notified changed**: the previous crash was first announced with an in-app `StartupCrash` toast. #213 (v0.5.38) removed toasts and replaced them with OS notifications ([ADR 0020](0020-os-notifications-no-in-app-toasts.md)).
+- The current invariants are in §15 Crash Reporting & Handlers of `.agents/rules/invariants.md`.
 
 ## References
 
-- 設計書 [`2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md`](../superpowers/specs/2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md) (§1.1-§1.3、§11、§12)
-- mac.5a 設計書 [`2026-09-29-noriba-v0.5.0-mac.5a-feature-parity-design.md`](../superpowers/specs/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity-design.md) (§1.1 Q2、§3)
-- #23 の設計書 [`2026-12-02-noriba-issue23-seh-crash-once-reentry-design.md`](../superpowers/specs/2026-12-02-noriba-issue23-seh-crash-once-reentry-design.md)
-- #213 の設計書 [`2026-11-12-noriba-issue213-replace-toasts-design.md`](../superpowers/specs/2026-11-12-noriba-issue213-replace-toasts-design.md) (§5.4)
-- `docs/history.md` の v0.4.12 (DbgHelp のデッドロック修正)、Issue #22
+- Design spec [`2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md`](../superpowers/specs/2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md) (§1.1-§1.3, §11, §12)
+- mac.5a design spec [`2026-09-29-noriba-v0.5.0-mac.5a-feature-parity-design.md`](../superpowers/specs/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity-design.md) (§1.1 Q2, §3)
+- #23 design spec [`2026-12-02-noriba-issue23-seh-crash-once-reentry-design.md`](../superpowers/specs/2026-12-02-noriba-issue23-seh-crash-once-reentry-design.md)
+- #213 design spec [`2026-11-12-noriba-issue213-replace-toasts-design.md`](../superpowers/specs/2026-11-12-noriba-issue213-replace-toasts-design.md) (§5.4)
+- v0.4.12 in `docs/history.md` (DbgHelp deadlock fix), Issue #22

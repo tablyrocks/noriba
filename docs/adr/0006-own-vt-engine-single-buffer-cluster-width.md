@@ -1,43 +1,43 @@
-# ADR 0006: VT エンジンは自作 (`VecDeque<Row>` 1 本 + live viewport、幅は自前の書記素クラスタ幅)
+# ADR 0006: Keep our own VT engine (one `VecDeque<Row>` + a live viewport, widths from our own grapheme cluster width)
 
 **Status:** Accepted
 **Date:** 2026-09-30
-**Recorded:** 2026-12-06 (Issue #349 で後から記録)
-**Deciders:** 洋一郎
+**Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
+**Deciders:** Yoichiro
 **Consulted:** Claude Code
 **Supersedes:** —
 
 ## Context
 
-`noriba-terminal` は v0.0.1 から、自前の VT パーサーと画面バッファを持つ純粋な Rust のクレートである (最初の設計書 §5.3 / §5.4)。この ADR は、その後に何度かあった「このまま自作を続けるか」の判断をまとめて記録する。日付は、既存エンジンへの置き換えを正面から比べた v0.4.14 に合わせた。
+Since v0.0.1, `noriba-terminal` has been a pure Rust crate with its own VT parser and screen buffer (first design spec §5.3 / §5.4). This ADR records together the several later judgments on "do we keep building our own". The date matches v0.4.14, which compared replacing it with an existing engine head-on.
 
-- **バッファの形 (v0.1.0 Feature 5)**: 最初は `Grid` (固定の矩形) と `Scrollback` (その上の `VecDeque`) の 2 つの構造に分かれていた。リサイズのたびに下揃えを保つため 2 つの間で行を移す必要があり、PSReadLine の再描画とぶつかって、Windows Terminal と違う動きになった。そこで `VecDeque<Row>` 1 本に書き直した ([v0.1.0 plan](../superpowers/plans/2026-09-05-noriba-v0.1.0.md) Feature 5、`crates/noriba-terminal/src/terminal/mod.rs` の冒頭コメント)。
-- **文字の幅 (v0.2.0 Feature 4、2026-09-08)**: Claude Code の出力に含まれる絵文字が、隣のセルにはみ出す・構成要素ごとにばらける・VS16 が 1 セルを取る、といった壊れ方をした。セルが scalar 単位で、幅を `unicode-width` だけで決めていたためである ([feature4](../superpowers/specs/2026-09-08-noriba-feature4-design.md) §1 / §3.1)。
-- **スクロール領域 (v0.4.14、2026-09-30)**: macOS の生 PTY で vim などのスクロールが壊れた。DECSTBM などを足すにあたり、エンジンを既存のクレートに置き換えるかを比べた ([v0.4.14](../superpowers/specs/2026-09-30-noriba-v0.4.14-vt-scroll-region-design.md) §1.1 Q3 / §1.2)。
-- **DCS / APC の文字列 (#4、2026-11-20)**: Claude Code の起動時にゴミ文字が出た。パーサーを `vte` に置き換える案も比べた ([#4](../superpowers/specs/2026-11-20-noriba-issue4-vt-string-payloads-design.md) §3)。
+- **Buffer shape (v0.1.0 Feature 5)**: at first it was split into two structures, `Grid` (a fixed rectangle) and `Scrollback` (a `VecDeque` above it). To keep bottom alignment on every resize, rows had to be moved between the two, which collided with PSReadLine's redraw and behaved differently from Windows Terminal. So it was rewritten as one `VecDeque<Row>` ([v0.1.0 plan](../superpowers/plans/2026-09-05-noriba-v0.1.0.md) Feature 5, the top comment of `crates/noriba-terminal/src/terminal/mod.rs`).
+- **Character width (v0.2.0 Feature 4, 2026-09-08)**: emoji in Claude Code's output broke: they spilled into the next cell, fell apart into their components, and VS16 took a cell. This was because cells were per scalar and widths came from `unicode-width` alone ([feature4](../superpowers/specs/2026-09-08-noriba-feature4-design.md) §1 / §3.1).
+- **Scroll region (v0.4.14, 2026-09-30)**: scrolling in vim and similar broke on the raw macOS PTY. While adding DECSTBM and related sequences, we compared replacing the engine with an existing crate ([v0.4.14](../superpowers/specs/2026-09-30-noriba-v0.4.14-vt-scroll-region-design.md) §1.1 Q3 / §1.2).
+- **DCS / APC strings (#4, 2026-11-20)**: garbage characters appeared when Claude Code started. Replacing the parser with `vte` was also compared ([#4](../superpowers/specs/2026-11-20-noriba-issue4-vt-string-payloads-design.md) §3).
 
 ## Decision
 
-**VT エンジン (パーサー、画面バッファ、reflow、選択) は `noriba-terminal` で自作を続け、既存のエンジンに置き換えない** (v0.4.14 Q3 の案 A、#4 の案 1)。
+**Keep building the VT engine (parser, screen buffer, reflow, selection) ourselves in `noriba-terminal`, and do not replace it with an existing engine** (option A of v0.4.14 Q3, option 1 of #4).
 
-- **バッファ**: 画面ごとに追記していく `VecDeque<Row>` を 1 本持つ (primary はスクロールバックあり、alternate はなし)。末尾の `viewport_rows` 行が live viewport で、シェル向けの座標は live の上端からの相対で読む。ユーザーが見ている位置 (`viewport_top`) は別に持つ。高さの変更は viewport を動かすだけで、バッファには触らない。
-- **スクロール領域**: 部分領域のスクロールは live 画面の中の行の remove / insert で行い、スクロールバックには積まない。画面全体が領域のときだけスクロールバックに積む (v0.4.14 §1.3、`.agents/rules/invariants.md` §1)。
-- **幅**: セルは書記素クラスタ (`unicode-segmentation`) を持ち、幅は `cluster_cell_width` で決める: VS15 なら 1、VS16 なら 2、先頭が Emoji_Presentation なら 2、国旗 (RI の対) なら 2、それ以外は `unicode-width` (feature4 §4.1 / §4.2 / §7.4)。**幅を決めるのは noriba (Unicode 準拠) で、シェルの wcwidth には合わせない**。CPR は画面の座標をそのまま返す (§2)。
+- **Buffer**: each screen has one append-only `VecDeque<Row>` (primary has scrollback, alternate has none). The last `viewport_rows` rows are the live viewport, and coordinates for the shell are read relative to the top of the live area. The position the user is looking at (`viewport_top`) is kept separately. A height change only moves the viewport and does not touch the buffer.
+- **Scroll region**: scrolling a partial region is done by removing / inserting rows inside the live screen, and nothing is pushed to scrollback. Only when the region is the whole screen are rows pushed to scrollback (v0.4.14 §1.3, `.agents/rules/invariants.md` §1).
+- **Width**: a cell holds a grapheme cluster (`unicode-segmentation`), and its width is decided by `cluster_cell_width`: 1 for VS15, 2 for VS16, 2 if the first scalar is Emoji_Presentation, 2 for a flag (an RI pair), otherwise `unicode-width` (feature4 §4.1 / §4.2 / §7.4). **noriba (Unicode-conformant) decides the width; we do not follow the shell's wcwidth**. CPR returns the screen coordinates as they are (§2).
 
 ## Alternatives considered
 
-- **`alacritty_terminal` などの既存エンジンに置き換える** (v0.4.14 §1.2 案 C): OSC 133 / OSC 7 / 選択の保持 / 絵文字クラスタ / reflow を載せ直す必要があり、v0.4.14 の規模を大きく超えるので却下した。
-- **パーサーを `vte` に置き換える** (#4 §3 案 3): 実績があり、未対応の列によるゴミをまとめて防げる。しかし `Terminal` のイベント処理を全部書き換える規模で、OSC の上限や高速経路の性能も測り直す必要があるので却下した。却下の理由は「#4 の範囲を大きく超える」であり、`vte` そのものを評価して退けたわけではない。
-- **live のグリッド (リングバッファ) とスクロールバックを分け直す** (v0.4.14 §1.2 案 B): 以前に捨てた設計に戻り、reflow と選択を全面的に書き直すことになるので採らなかった。v0.4.14 の spec は「v0.2 で捨てた」と書くが、実際に捨てたのは v0.1.0 Feature 5 で、そのときの理由はリサイズ時の下揃えが PSReadLine とぶつかり、Windows Terminal と違う動きになることだった。
-- **シェルの wcwidth に合わせる / CPR をシェル向けに変換する** (feature4 §2): Q1 で「noriba がマスター (Unicode 準拠)」を選び、対象外にした。spec に書かれた根拠は、Unicode 準拠を貫く方針と、主な使い方が Claude Code の出力の絵文字を「読む」ことである点 (§3.1) である。シェル同士でも幅の解釈が違う (PS5 / PS7 / WSL bash、§3.1 の (e))。
-- **xterm の流儀で、上端が 0 行目の部分領域でもスクロールバックに積む** (v0.4.14 §1.3): alacritty / kitty と同じく積まないことにした。これ以上の理由は書かれていない。
+- **Replace with an existing engine such as `alacritty_terminal`** (v0.4.14 §1.2 option C): rejected, because OSC 133 / OSC 7 / selection preservation / emoji clusters / reflow would have to be rebuilt on top of it, far beyond the scope of v0.4.14.
+- **Replace the parser with `vte`** (#4 §3 option 3): it is proven and would prevent garbage from unsupported sequences all at once. But it would mean rewriting all of `Terminal`'s event handling, and the OSC limits and fast path performance would need measuring again, so it was rejected. The reason was "far beyond the scope of #4"; it was not that `vte` itself was evaluated and found wanting.
+- **Split the live grid (ring buffer) and scrollback again** (v0.4.14 §1.2 option B): not adopted, because it goes back to a design we already dropped and would mean rewriting reflow and selection entirely. The v0.4.14 spec says "dropped in v0.2", but it was actually dropped in v0.1.0 Feature 5, and the reason then was that bottom alignment on resize collided with PSReadLine and behaved differently from Windows Terminal.
+- **Follow the shell's wcwidth / convert CPR for the shell** (feature4 §2): out of scope, after choosing "noriba is the master (Unicode-conformant)" in Q1. The basis written in the spec is the policy of sticking to Unicode conformance, and that the main use is "reading" emoji in Claude Code's output (§3.1). Shells also differ from each other in how they interpret width (PS5 / PS7 / WSL bash, (e) of §3.1).
+- **Push to scrollback even for a partial region whose top is row 0, as xterm does** (v0.4.14 §1.3): like alacritty / kitty, we decided not to push. No further reason is written.
 
 ## Consequences
 
-- **良い点**: OSC 133 / OSC 7 / OSC 7501、選択の保持、reflow、絵文字クラスタを 1 つのモデルの上で扱える。純粋な Rust なので両 OS で同じコードが動き、テストもしやすい。
-- **VT の網羅は自分たちの責任になる**: 未対応の列はそのままバグになる。スクロール領域 (v0.4.14)、DCS / SOS / PM / APC の読み捨て (#4)、RIS (#5)、XTVERSION (#7) は、どれも見つかってから足した。DCS / APC の問い合わせに応答するには、新しい Issue でパーサーに手を入れる (#4 の案 2 へ広げる)。
-- **シェルとの幅のずれは残る** (feature4 §11.5): ZWJ の絵文字・VS16・国旗などで bash の readline の再描画が重なることがある。Q1 を覆さない限り直さない。Emoji_Presentation でない BMP の絵文字 (❤ など) がはみ出す件 (§11.7) も、今のコードでは幅 1 のままである。
-- **曖昧幅の方針はまだ決まっていない**: `※` などの East Asian Ambiguous は `unicode-width` の既定 (1 セル) に従う。①や❶などの囲み英数字だけは 1 セルに固定し、グリフを 1 セルに縮めて描いている (`invariants.md` §1 "Ambiguous Enclosed Alphanumerics")。曖昧幅の文字をどう描くかの方針は決まっておらず、この縮める描き方も最終的な決定ではない。
+- **Good**: OSC 133 / OSC 7 / OSC 7501, selection preservation, reflow and emoji clusters can be handled on one model. Being pure Rust, the same code runs on both OSes and is easy to test.
+- **VT coverage is our own responsibility**: an unsupported sequence is simply a bug. The scroll region (v0.4.14), discarding DCS / SOS / PM / APC (#4), RIS (#5) and XTVERSION (#7) were all added after they were found. To answer DCS / APC queries, the parser will be changed in a new Issue (widening to option 2 of #4).
+- **Width mismatches with the shell remain** (feature4 §11.5): bash readline's redraw can overlap with ZWJ emoji, VS16, flags and similar. This will not be fixed unless Q1 is reversed. BMP emoji that are not Emoji_Presentation (such as ❤) spilling over (§11.7) are also still width 1 in the current code.
+- **The ambiguous width policy is not decided yet**: East Asian Ambiguous characters such as `※` follow the `unicode-width` default (1 cell). Only enclosed alphanumerics such as ① and ❶ are fixed to 1 cell, and their glyphs are shrunk to fit 1 cell (`invariants.md` §1 "Ambiguous Enclosed Alphanumerics"). How ambiguous width characters should be drawn is not decided, and this shrinking is not a final decision either.
 
 ## References
 

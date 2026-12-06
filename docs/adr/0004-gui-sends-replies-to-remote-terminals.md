@@ -1,41 +1,41 @@
-# ADR 0004: GUI が別マシンの端末へ返事を送る (v0.5.15 の「読み取り専用」を広げる。ただし GUI からだけ)
+# ADR 0004: The GUI sends replies to terminals on other machines (widening v0.5.15's "read-only", but from the GUI only)
 
-**Status:** Accepted (2026-12-06 に「その後の変更」を追記)
+**Status:** Accepted (later changes noted below, 2026-12-06)
 **Date:** 2026-10-22
-**Deciders:** 洋一郎
-**Consulted:** Claude Code (brainstorming、コード調査、fact check / builder check の subagent)
-**Supersedes:** v0.5.15 の設計書 [`2026-10-20-noriba-remote-terminal-view-design.md`](../superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md) の D3「読み取り専用。直接のキー入力は次の段」(読み取り専用の部分だけ。[ADR 0003](0003-gui-shows-remote-terminals.md) の表示の決定は変えない)
+**Deciders:** Yoichiro
+**Consulted:** Claude Code (brainstorming, code research, fact check / builder check subagents)
+**Supersedes:** D3 "read-only; direct key input is the next step" of the v0.5.15 design spec [`2026-10-20-noriba-remote-terminal-view-design.md`](../superpowers/specs/2026-10-20-noriba-remote-terminal-view-design.md) (only the read-only part; the display decision of [ADR 0003](0003-gui-shows-remote-terminals.md) is unchanged)
 
 ## Context
 
-v0.5.15 で、別マシンの端末の画面が手元の GUI に映るようになった ([ADR 0003](0003-gui-shows-remote-terminals.md))。リモート端末へのキー入力・ペースト・ドロップは捨てる作りで、返事は `msg send` で送るしかなかった。
+In v0.5.15, the screen of a terminal on another machine started to show in the local GUI ([ADR 0003](0003-gui-shows-remote-terminals.md)). Key input, pastes and drops aimed at a remote terminal were discarded, and the only way to reply was `msg send`.
 
-2026-10-22 の時点で、遠くの端末の前まで歩いて行って**直接打たないといけない場面**が残っている。洋一郎さんの CLAUDE.md は「GitHub への push は人が直接指示する」と決めているので、Claude Code が「Push は直接指示してください」で止まると、その端末で人が打つ必要がある。選択肢を出して止まったときも、↑↓ と Enter はその端末で押すしかない。欲しいのは待っている相手への**ちょっとした返事**で、SSH のようなフルの遠隔操作ではない (設計書 [`2026-10-22-noriba-v0.5.17-remote-input-design.md`](../superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md) §0、D1 / D2)。
+As of 2026-10-22, there are still **times when one must walk to the distant terminal and type directly**. Yoichiro's CLAUDE.md says "a human gives the instruction to push to GitHub directly", so when Claude Code stops with "Please instruct the push directly", a human has to type at that terminal. When it stops after offering choices, the up/down arrows and Enter can only be pressed at that terminal. What is wanted is **a short reply** to a peer that is waiting, not full remote control like SSH (design spec [`2026-10-22-noriba-v0.5.17-remote-input-design.md`](../superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md) §0, D1 / D2).
 
-返事を送る口をどこに作るかで、安全性が変わる。`noriba-cli` / IPC に口を作ると、ある端末の Claude Code が別の端末の Claude Code に「プッシュしてください」と送れてしまい、「push は人が直接指示する」をエージェント同士ですり抜けられる。
+Where the entry point for sending replies is built changes safety. If it is built into `noriba-cli` / IPC, Claude Code in one terminal can send "please push" to Claude Code in another terminal, and agents could get around "a human gives the push instruction directly" between themselves.
 
 ## Decision
 
-**リモート端末への返事 (文と、Enter / ↑ ↓ ← → / Esc / Tab / Ctrl+C のキー) は、noriba の GUI のパネルからだけ送れる。`noriba-cli` と IPC 要求には送る口を作らない** (設計書 D5 / D6)。
+**Replies to a remote terminal (text, and the keys Enter / up / down / left / right / Esc / Tab / Ctrl+C) can be sent only from a panel in the noriba GUI. No entry point for sending is built into `noriba-cli` or IPC requests** (design spec D5 / D6).
 
-- **D5 (GUI だけ)**: 入口はリモート端末のヘッダの「⌨ 返事」から開く浮かぶパネルだけ。`noriba-cli` の引数表には返事を送るものが無く、その回帰テストを持つ。
-- **D6 (理由)**: 人の手を経ない経路を作らないため。技術的に動いても、エージェントが返事を送れたら失敗 (anti-goal)。SKILL.md にも送る手順は書かない。
-- **通り道 (D13)**: v0.5.15 のミラー接続 (見る側 → 公開側) に新しいフレーム (`Input` / `InputResult`) を足す。`MIRROR_VERSION` は 1 のまま、`Hello` も変えない。見る側は相手の `app_version` が 0.5.17 以上のときだけ `Input` を送る (D10 / D16)。
-- **受け取る側 (D7 / D8 / D14 / D15 / D20)**: 同じ passcode で `msg join` している端末はどれでも受け付ける。`--no-screen` の端末と、その購読者が今 `Wants` で見ていない端末は受け付けない。キーは論理キーで運び、受け取る側がその端末のモードで encode する。文は 1 行にして `MAX_INPUT_TEXT` で検査してから入れる。
-- v0.5.15 の不変条件は「返事の欄にフォーカスがある間を除き、リモート端末へのキー / 文字 / IME はどこにも行かない」に言い直した。
+- **D5 (GUI only)**: the only entry point is the floating panel opened from `"⌨ 返事"` ("Reply"; the label at the time; `⌨ Type` in the current code) in the remote terminal's header. The `noriba-cli` argument table has nothing that sends a reply, and there is a regression test for that.
+- **D6 (reason)**: so as not to create a path that does not go through a human hand. Even if it works technically, it is a failure if an agent can send a reply (anti-goal). SKILL.md does not describe how to send one either.
+- **The path (D13)**: new frames (`Input` / `InputResult`) are added to the v0.5.15 mirror connection (viewing side -> sharing side). `MIRROR_VERSION` stays 1, and `Hello` is unchanged. The viewing side sends `Input` only when the peer's `app_version` is 0.5.17 or later (D10 / D16).
+- **The receiving side (D7 / D8 / D14 / D15 / D20)**: any terminal that has done `msg join` with the same passcode accepts it. A `--no-screen` terminal, and a terminal that its subscriber is not currently watching with `Wants`, do not accept it. Keys are carried as logical keys, and the receiving side encodes them in that terminal's mode. Text is made a single line and checked against `MAX_INPUT_TEXT` before it goes in.
+- The v0.5.15 invariant was restated as "except while the reply field has focus, keys / text / IME aimed at a remote terminal go nowhere".
 
 ## Consequences
 
-- **良い点**: 離れたマシンの前まで歩かずに、push の承認や選択肢の選択ができる。人が押したことが GUI の操作として残る。
-- **打ち込める範囲が広がる** (設計書 R3): 同じ passcode を知っている人は、join 済みの端末に「書く」「読む」に加えて「打ち込む」こともできる。端末ごとの許可 (opt-in) は作らず (D7)、`--no-screen`、`skills/noriba-messaging/SKILL.md`、README に明記する。公開側のログには送り元の host を残し、中身は残さない。
-- **エージェント向けの返事の口は無い**: 自動化したい人は従来どおり `msg send` を使う (送信者ヘッダ付きで、受け取る側の `--auto-enter` に従う)。返事を CLI から送りたい要望が来ても、この ADR を覆す判断として扱う。
-- **古い相手には何も送らない**: v0.5.16 以前の公開側には `Input` を 1 フレームも書かないので、接続を切らない。
-- 議論メモ §6.1 の「操作系は CLI」は、人の返事については GUI に移った。join / leave / role / `--no-screen` は引き続き CLI だけである。
+- **Good**: you can approve a push or pick a choice without walking to the distant machine. That a human pressed it is left as a GUI action.
+- **What can be typed grows** (design spec R3): anyone who knows the same passcode can, in addition to "writing" to and "reading" a joined terminal, also "type into" it. No per-terminal permission (opt-in) is built (D7); this is stated in `--no-screen`, `skills/noriba-messaging/SKILL.md` and the README. The sharing side's log keeps the sender's host, not the contents.
+- **There is no reply entry point for agents**: people who want automation use `msg send` as before (with a sender header, following the receiving side's `--auto-enter`). A request to send replies from the CLI is handled as a decision that reverses this ADR.
+- **Nothing is sent to old peers**: not a single `Input` frame is written to a sharing side of v0.5.16 or earlier, so the connection is not dropped.
+- "Operations are CLI" in discussion memo §6.1 moved to the GUI for human replies. join / leave / role / `--no-screen` stay CLI-only.
 
-## その後の変更 (2026-12-06 追記、Issue #349)
+## Later changes (added 2026-12-06, Issue #349)
 
-「返事は GUI からだけ、`noriba-cli` / IPC には口を作らない」(D5 / D6) は変わっていない。次の 3 点が足された。
+"Replies come only from the GUI; no entry point in `noriba-cli` / IPC" (D5 / D6) has not changed. The following 3 points were added.
 
-- **返事の文も配信のキューを通る (#288、v0.11.0)**: 返事の文は、メッセージと同じ端末ごとのキューに入り、前の配信の Enter より前には貼らない。Enter は貼ってから `enter_delay` (300 ms + 1 文字 2 ms、最大 30 秒、#310、v0.12.0) あとに書く。キューが満杯なら `InputResult` は `Refused` になる ([`2026-11-28-noriba-issue288-msg-agent-delivery-design.md`](../superpowers/specs/2026-11-28-noriba-issue288-msg-agent-delivery-design.md)、`.agents/rules/invariants.md` §13 Remote Input)。配信の決定は [ADR 0023](0023-messages-arrive-as-keyboard-input.md)。キーの操作 (`InputAction::Key`) はキューを通らないので、キューにある文や Enter より先に着くことがある。これは #288 で受け入れた。
-- **パネルの外から送るキーが増えた (v0.5.35、#174)**: スクロールのための PgUp / PgDn、Shift+PgUp / PgDn、ホイールは、パネルを開かずにメイン領域から `Input` フレームで送る。相手の `app_version` が 0.5.35 以上のときだけ送る ([`2026-11-05-noriba-remote-scrollback-design.md`](../superpowers/specs/2026-11-05-noriba-remote-scrollback-design.md) D2 / D9)。どれも人が GUI で押したときだけ送る点は D5 / D6 のままで、待ちを消すこともない。
-- **`Seen` (v0.5.31、#155)**: 入力ではないが、同じく GUI からだけ送るミラーのフレームとして足された。PTY には届かない ([ADR 0003](0003-gui-shows-remote-terminals.md) の「その後の変更」)。
+- **Reply text also goes through the delivery queue (#288, v0.11.0)**: reply text enters the same per-terminal queue as messages, and is not pasted before the Enter of the previous delivery. The Enter is written `enter_delay` (300 ms + 2 ms per character, 30 s at most, #310, v0.12.0) after the paste. If the queue is full, `InputResult` becomes `Refused` ([`2026-11-28-noriba-issue288-msg-agent-delivery-design.md`](../superpowers/specs/2026-11-28-noriba-issue288-msg-agent-delivery-design.md), `.agents/rules/invariants.md` §13 Remote Input). The delivery decision is [ADR 0023](0023-messages-arrive-as-keyboard-input.md). Key actions (`InputAction::Key`) do not go through the queue, so they can arrive before text or an Enter waiting in the queue. This was accepted in #288.
+- **More keys are sent from outside the panel (v0.5.35, #174)**: PgUp / PgDn, Shift+PgUp / PgDn and the wheel for scrolling are sent as `Input` frames from the main area without opening the panel. They are sent only when the peer's `app_version` is 0.5.35 or later ([`2026-11-05-noriba-remote-scrollback-design.md`](../superpowers/specs/2026-11-05-noriba-remote-scrollback-design.md) D2 / D9). All of them are sent only when a human presses them in the GUI, as in D5 / D6, and they do not clear a wait.
+- **`Seen` (v0.5.31, #155)**: not input, but added as another mirror frame sent only from the GUI. It does not reach the PTY ("Later changes" of [ADR 0003](0003-gui-shows-remote-terminals.md)).

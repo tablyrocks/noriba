@@ -1,46 +1,46 @@
-# ADR 0018: 内蔵ブラウザは document viewer とは別のサブシステムにする (信頼の境界 = コードの境界)
+# ADR 0018: The in-app browser is a subsystem separate from the document viewer (trust boundary = code boundary)
 
 **Status:** Accepted
 **Date:** 2026-11-13
-**Recorded:** 2026-12-06 (Issue #349 で後から記録)
-**Deciders:** 洋一郎
+**Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
+**Deciders:** Yoichiro
 **Consulted:** Claude Code
-**Supersedes:** — (ADR ではないが、`.agents/rules/invariants.md` §7 の COM と macOS の WKWebView の使い回し、§8 の「ページはフォーカスを取らない」、§14 の「noriba の外に出るもの」を文書ビューアだけの決まりに狭めた。[ADR 0001](0001-ui-framework-not-adopted.md) の Alternative 6 も、[ADR 0016](0016-viewer-shares-one-os-webview.md) とともに狭めた)
+**Supersedes:** — (not an ADR, but this narrowed the COM and macOS WKWebView reuse rules in `.agents/rules/invariants.md` §7, "the page never takes focus" in §8, and "what goes outside noriba" in §14 to rules for the document viewer only. Together with [ADR 0016](0016-viewer-shares-one-os-webview.md), it also narrowed Alternative 6 of [ADR 0001](0001-ui-framework-not-adopted.md))
 
 ## Context
 
-noriba のビューアは、ローカルのファイル (Markdown / PDF / 画像 / Mermaid / ソースコード) しか開けなかった。洋一郎さんは、手元の開発サーバー (`http://localhost:3000` など) と、Google Docs / Slides などのクラウドサービスを、ターミナルの隣で見ながらエージェントに指示したかった (設計書 [`2026-11-13-noriba-issue169-in-app-web-browser-design.md`](../superpowers/specs/2026-11-13-noriba-issue169-in-app-web-browser-design.md) §1)。
+The noriba viewer could only open local files (Markdown / PDF / images / Mermaid / source code). Yoichiro wanted to view a local dev server (such as `http://localhost:3000`) and cloud services such as Google Docs / Slides next to the terminal while giving instructions to an agent (design spec [`2026-11-13-noriba-issue169-in-app-web-browser-design.md`](../superpowers/specs/2026-11-13-noriba-issue169-in-app-web-browser-design.md) §1).
 
-2026-11-13 の spike で、noriba と同じ組み込み方 (WebView2 の visual hosting / WKWebView) のまま、両 OS で Google にログインでき、Docs も編集できた。同時に、文書ビューアの WebView でウェブページを開くと、noriba への通信口がページから見えることも分かった (macOS の `window.webkit.messageHandlers.noriba`、Windows の `chrome.webview.postMessage`) ([spike](../superpowers/spikes/2026-11-13-in-app-web-browser-spike.md) §3.3)。
+The 2026-11-13 spike showed that with the same embedding as noriba (WebView2 visual hosting / WKWebView), Google login works on both OSes, and Docs can be edited. It also showed that if a web page is opened in the document viewer's WebView, the channel to noriba is visible to the page (`window.webkit.messageHandlers.noriba` on macOS, `chrome.webview.postMessage` on Windows) ([spike](../superpowers/spikes/2026-11-13-in-app-web-browser-spike.md) §3.3).
 
-文書ビューアのページは noriba 自身の「殻」で、信用できる。ウェブページは信用できず、しかもブラウザは**ログイン済みのクラウドサービスを扱う場所**になる。守る相手は、悪意のあるページ、表示と行き先が違うリンク、同じユーザーで動くほかのプロセス (プロンプトインジェクションを受けたエージェントを含む) の 3 つである (§1)。
+The document viewer's page is noriba's own "shell" and can be trusted. A web page cannot be trusted, and on top of that the browser becomes **the place that handles logged-in cloud services**. There are three adversaries: malicious pages, links whose shown text differs from their destination, and other processes running as the same user (including an agent hit by prompt injection) (§1).
 
 ## Decision
 
-**ブラウザは、OS に依存しない `BrowserHub` (`noriba-gui/src/browser/`) と OS ごとの `platform/{windows,macos}/browser/` からなる、文書ビューアとは別の仕組みにする。共有するのは、ふるまいを変えずに取り出した部品 (`webview_common/`) だけにする** (設計書 §3 案 2、D9、§5.1、§5.6)。
+**The browser is a mechanism separate from the document viewer, made of an OS-independent `BrowserHub` (`noriba-gui/src/browser/`) and per-OS `platform/{windows,macos}/browser/`. The only shared parts are components extracted without changing behavior (`webview_common/`)** (design spec §3 option 2, D9, §5.1, §5.6).
 
-- **通信口と資源の配信を最初から持たない (§4)**: Windows は `WebMessageReceived` を登録せず `SetAreHostObjectsAllowed(false)`、macOS は script message handler を登録しない。別の環境・別の保存先で作り、`https://noriba.viewer/*` も `noriba-viewer://` も持たない。
-- **WebView はターミナルごとに 1 つ (D2)**: 切り替えは隠すだけで、ページの状態は残る。ログイン状態は全部のブラウザで 1 つの保存先を共有し、デバッグビルドとは分ける (§5.7)。
-- **URL は 1 つのパーサーで読む (§4、§5.1)**: どの入口も `noriba-viewer` の `WebUrl::parse` (WHATWG) を通す。依存に `url` と `psl` (Public Suffix List) を足した。
-- **ページはフォーカスを勝手に取らない (§4)**: キーボードが移るのはユーザーのクリックか noriba のフォーカス切り替えだけ。一回限りの印で判断する。
+- **No channel and no resource serving from the start (§4)**: on Windows, `WebMessageReceived` is not registered and `SetAreHostObjectsAllowed(false)` is set; on macOS, no script message handler is registered. It is created with a separate environment and a separate storage location, and it has neither `https://noriba.viewer/*` nor `noriba-viewer://`.
+- **One WebView per terminal (D2)**: switching only hides it, so the page state is kept. Login state is shared by all browsers in one storage location, separate from debug builds (§5.7).
+- **URLs are read by one parser (§4, §5.1)**: every entry point goes through `WebUrl::parse` (WHATWG) in `noriba-viewer`. `url` and `psl` (Public Suffix List) were added as dependencies.
+- **The page does not take focus on its own (§4)**: the keyboard moves only on a user click or a noriba focus change. This is decided with a one-shot marker.
 
 ## Alternatives considered
 
-- **今のビューアに足す** (`ViewerState` にウェブの枠、`ViewerHost` が 2 種類の WebView を持つ): 信用度の違う 2 種類のページが同じ管理部分に混ざる。殻のページを前提にした処理 (`page_ready`、`PageSync`、資源の配信) が、うっかりブラウザに効く危険がある (§3 案 1)。
-- **1 つの WebView で殻とウェブページを行き来する**: spike で、通信口と資源の配信がウェブページから届くことが分かった (§3 案 3)。spike は、切り替えるたびにページの状態が失われることも挙げている (spike §4-2)。
+- **Add it to the current viewer** (a web slot in `ViewerState`, `ViewerHost` holding two kinds of WebView): two kinds of pages with different trust levels would mix in the same management code. Processing that assumes the shell page (`page_ready`, `PageSync`, resource serving) could accidentally apply to the browser (§3 option 1).
+- **Switch one WebView between the shell and web pages**: the spike showed that the channel and the resource serving can be reached from a web page (§3 option 3). The spike also notes that the page state is lost on every switch (spike §4-2).
 
 ## Consequences
 
-- **良い点**: 安全の境目がコードの境目と一致する。文書ビューアの決まり (invariants §7 / §8) を崩さずに、ブラウザだけに強い守りを足せる (§3)。
-- **決まりを狭めた (§4.1)**: §7 の COM は「viewer host と browser host が同じ `ensure_com` で初期化する」に、macOS の「WKWebView は作り直さず使い回す」は文書ビューアだけに、§8 の「ページはフォーカスを取らない」は文書ビューアだけにした。§14 は「noriba の外に出るもの」に noriba のブラウザを含めず、表示と行き先が違うリンクはブラウザに開くときも確認する、と足した。ブラウザの決まりは invariants §18 にまとめた。
-- **費用**: WebView 1 つの目安は Windows (WebView2) で約 195 MB、macOS (WKWebView) で約 62 MB (spike §4-2 が過去の spike から引いた値)。ブラウザを開いたターミナルの数だけ増える。共通部品の取り出しを先に別タスクでやる手間も増えた (§3、§5.6)。
-- **WebMCP の土台 (§5.14)**: 独立した WebView、ホストからのスクリプト実行、新しい文書のコミットでだけ増える `document_seq` と origin を用意した。WebMCP 自体 (#217) は別の Issue で、2026-12-06 の時点で Backlog にある。
-- **その後の変更**: v0.9.1 (#264、spec なしのバグ修正) で、Windows でクリックしたページがキーボードを保つよう、host が App の新しい宣言を待ってからフォーカスを返す (`focus_settled`) ようにした。v0.10.0 (#270) で、Windows は背景の無いページを白の下地に置くようにした (`DefaultBackgroundColor` は view を作るときに 1 回だけ白にする)。どちらも別の仕組みという決定は変えていない。
-- 文書ビューア自体の WebView の決定は [ADR 0016](0016-viewer-shares-one-os-webview.md)、リンクの確認の決定は [ADR 0019](0019-links-deny-by-default.md)。`Close` / `ViewStatus` に `#[serde(default)]` で `slot` を足した育て方は [ADR 0025](0025-protocols-grow-additively.md)。
+- **Good**: the safety boundary matches the code boundary. Stronger protection can be added to the browser alone without breaking the document viewer rules (invariants §7 / §8) (§3).
+- **Rules were narrowed (§4.1)**: the COM rule in §7 became "the viewer host and the browser host initialize with the same `ensure_com`", the macOS "WKWebView is reused, not recreated" became document viewer only, and "the page never takes focus" in §8 became document viewer only. §14 does not count noriba's browser as "what goes outside noriba", and adds that a link whose shown text differs from its destination is confirmed even when it opens in the browser. The browser rules are collected in invariants §18.
+- **Cost**: one WebView is roughly 195 MB on Windows (WebView2) and roughly 62 MB on macOS (WKWebView) (values spike §4-2 took from earlier spikes). This grows with the number of terminals that have opened the browser. It also added the work of extracting the shared components first, as a separate task (§3, §5.6).
+- **Groundwork for WebMCP (§5.14)**: an independent WebView, script execution from the host, and a `document_seq` that increments only on a new document commit, plus the origin, were prepared. WebMCP itself (#217) is a separate Issue and is in the Backlog as of 2026-12-06.
+- **Later changes**: in v0.9.1 (#264, a bug fix without a spec), so that a clicked page keeps the keyboard on Windows, the host now waits for a new declaration from the App before handing focus back (`focus_settled`). In v0.10.0 (#270), Windows puts a page with no background on a white base (`DefaultBackgroundColor` is set to white once, when the view is created). Neither changes the decision to keep a separate mechanism.
+- The decision on the document viewer's own WebView is [ADR 0016](0016-viewer-shares-one-os-webview.md), and the decision on link confirmation is [ADR 0019](0019-links-deny-by-default.md). Adding `slot` to `Close` / `ViewStatus` with `#[serde(default)]` follows [ADR 0025](0025-protocols-grow-additively.md).
 
 ## References
 
-- 設計書 [`2026-11-13-noriba-issue169-in-app-web-browser-design.md`](../superpowers/specs/2026-11-13-noriba-issue169-in-app-web-browser-design.md) (§1、§3、§4、§4.1、§5.1、§5.6、§5.7、§5.14、§8)
-- spike [`2026-11-13-in-app-web-browser-spike.md`](../superpowers/spikes/2026-11-13-in-app-web-browser-spike.md) (§3.3、§4)
-- `.agents/rules/invariants.md` §7、§8、§14、§18
-- `docs/history.md` の v0.6.0 (#169)、v0.9.1 (#264)、v0.10.0 (#270)
+- Design spec [`2026-11-13-noriba-issue169-in-app-web-browser-design.md`](../superpowers/specs/2026-11-13-noriba-issue169-in-app-web-browser-design.md) (§1, §3, §4, §4.1, §5.1, §5.6, §5.7, §5.14, §8)
+- Spike [`2026-11-13-in-app-web-browser-spike.md`](../superpowers/spikes/2026-11-13-in-app-web-browser-spike.md) (§3.3, §4)
+- `.agents/rules/invariants.md` §7, §8, §14, §18
+- `docs/history.md` v0.6.0 (#169), v0.9.1 (#264), v0.10.0 (#270)
