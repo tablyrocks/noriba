@@ -29,7 +29,7 @@
 
 ### Task 1: Reproduce and fix the pending cycle after deactivation
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 In `crates/noriba-gui/tests/win_runner_e2e.rs`, add `WA_INACTIVE` and `WM_ACTIVATE` to the `windows::Win32::UI::WindowsAndMessaging` import list (after `SC_CLOSE`), and add this test right after `ctrl_shift_down_previews_and_ctrl_key_up_commits_the_project_cycle` (before the `// ---- SIDEBAR-001 (Windows wiring)` comment):
 
@@ -56,7 +56,7 @@ fn deactivation_mid_cycle_commits_the_project_cycle() {
 
 Run `cargo fmt --all`.
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `cargo test -p noriba-gui --test win_runner_e2e -- deactivation_mid_cycle`
 
@@ -68,7 +68,7 @@ assertion `left == right` failed: losing activation committed the MRU reorder
  right: Some(ProjectId(81a49148-...))
 ```
 
-- [ ] **Step 3: Implement the fix**
+- [x] **Step 3: Implement the fix**
 
 In `crates/noriba-gui/src/platform/windows/runner.rs`, `impl WindowHandler for Runner`, change `on_activate` to:
 
@@ -82,11 +82,11 @@ In `crates/noriba-gui/src/platform/windows/runner.rs`, `impl WindowHandler for R
     }
 ```
 
-- [ ] **Step 4: Run the test and both cross-target checks**
+- [x] **Step 4: Run the test and both cross-target checks**
 
 `cargo test -p noriba-gui --test win_runner_e2e -- project_cycle` (both cycle tests pass), `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
 
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
 
 Commit (`fix(input): commit the project cycle when the Windows window is deactivated (#352)`), push, and run `gh pr create --draft --title "Windows: commit the project cycle when the window loses activation" --body-file <file>`, the file starting with `Closes #352.`
 
