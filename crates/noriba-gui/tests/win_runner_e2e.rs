@@ -22,8 +22,8 @@ use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MK_SHIFT};
 use windows::Win32::UI::Input::Ime::GCS_RESULTSTR;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
-    IsIconic, SC_CLOSE, WM_CLOSE, WM_IME_COMPOSITION, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCHAR, WM_SYSCOMMAND,
+    IsIconic, SC_CLOSE, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE, WM_IME_COMPOSITION, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCHAR, WM_SYSCOMMAND,
 };
 
 const LBTN: u32 = MK_LBUTTON.0;
@@ -266,6 +266,25 @@ fn ctrl_shift_down_previews_and_ctrl_key_up_commits_the_project_cycle() {
         "committed MRU-first on Ctrl up"
     );
     assert_ne!(Some(committed_before), target);
+}
+
+#[test]
+fn deactivation_mid_cycle_commits_the_project_cycle() {
+    // #352: Alt-Tab (or a click on another app) takes activation while
+    // Ctrl is held, so the Ctrl release goes to the other window.
+    let mut e = e2e();
+    e.app_mut().test_state_mut().add_project("B".into());
+    let start = e.app().state().active_project;
+    e.chord(MOD_CTRL | MOD_SHIFT, VK_DOWN);
+    let target = e.app().state().active_project;
+    assert_ne!(target, start, "previewed");
+    assert_eq!(Some(e.app().project_mru()[0]), start, "not committed yet");
+    e.h.send(WM_ACTIVATE, WA_INACTIVE as usize, 0);
+    assert_eq!(
+        Some(e.app().project_mru()[0]),
+        target,
+        "losing activation committed the MRU reorder"
+    );
 }
 
 // ---- SIDEBAR-001 (Windows wiring) -----------------------------------------------

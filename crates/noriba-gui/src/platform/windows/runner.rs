@@ -272,6 +272,10 @@ impl WindowHandler for Runner {
         self.invalidate();
     }
     fn on_activate(&mut self, active: bool) {
+        // #352: Alt-Tab away never delivers the Ctrl release.
+        if !active {
+            self.router.on_focus_lost(&mut self.app);
+        }
         self.app.set_window_focus(active);
     }
     fn on_minimize(&mut self) {
