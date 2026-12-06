@@ -37,7 +37,7 @@ spec v2 §3-6 が別 HWND を退けた理由の 1 つは、IMM32 の入力コン
 
 ## Consequences
 
-- **良い点**: ビューア (v0.5.0) と内蔵ブラウザ (v0.6.0) の WebView の上にもモーダルが出る (ADR 0016、ADR 0018)。DWM の影、ドラッグでの移動、親を止める動きは OS がやってくれる。
+- **良い点**: ビューア (v0.5.0) と内蔵ブラウザ (v0.6.0) の WebView の上にもモーダルが出る ([ADR 0016](0016-viewer-shares-one-os-webview.md)、[ADR 0018](0018-in-app-browser-separate-subsystem.md))。DWM の影、ドラッグでの移動、親を止める動きは OS がやってくれる。
 - **再入の規則が増えた**: 作ったり壊したりするのは `dispatch_depth() == 0` の `modal::flush_all`、または `Window::apply_sheets` だけ、という規則を `.agents/rules/invariants.md` §5 に書いた。閉じる順番 (先にオーナーを有効に戻してから `DestroyWindow`) や、自分のウィンドウ同士でアクティブが移ってもフォーカスの変化として扱わないことも同じ節にある。
 - **コスト**: Windows はモーダルごとに D3D / D2D のデバイスを作る (開くたびに数十 ms。v0.4.19 §7)。フォントのローダーは両 OS ともメインウィンドウのものを共有するので、文字の形はメインと同じになる。
 - 開くときのフェードはなくなった。macOS のシートにはタイトルバーと閉じるボタンがない (閉じるのは Esc / Cancel)。

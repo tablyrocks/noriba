@@ -38,7 +38,7 @@ v0.5.0 のファイルビューアでは、ターミナルの中のエージェ�
 ## Consequences
 
 - **良い点**: どのシェル (PowerShell、cmd.exe、WSL の非対話シェル、fish / nushell) からも、出力と終了コードが返る。インストール版と開発中の版は別の宛先を持つので、`cargo run` の noriba がふだん使いの noriba の要求を受けることはない。
-- **口が増えていった**: 同じ IPC に `view` の goto / find / outline / status (v0.5.14)、`msg` (ADR 0021)、`terminal open` / `close` (#178)、`list set` / `clear` (#298) が載った。プロトコルの育て方 (`#[serde(default)]` のフィールドを足すだけ、版は上げない) は ADR 0025。
+- **口が増えていった**: 同じ IPC に `view` の goto / find / outline / status (v0.5.14)、`msg` ([ADR 0021](0021-messaging-p2p-inside-gui.md))、`terminal open` / `close` (#178)、`list set` / `clear` (#298) が載った。プロトコルの育て方 (`#[serde(default)]` のフィールドを足すだけ、版は上げない) は [ADR 0025](0025-protocols-grow-additively.md)。
 - **`terminal open` / `close` はローカルの IPC だけ** (#178): 別のマシンにターミナルを作ることは非目標とし、ローカルの IPC でだけ受け付け、呼び出し元のプロジェクトの中だけで動き、1 プロジェクト 32 個で断る (設計書 [`2026-11-06-noriba-issue178-terminal-open-close-design.md`](../superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md) §2、D8)。`-- <command>` で何でも起動でき、noriba は起動するエージェントの種類を知らない。「メッセージングのバスやミラーからは開け閉めできない」は `.agents/rules/invariants.md` §17 の書き方である。
 - **タイムアウトは後で分かれた**: PDF の find / outline などページを往復する要求だけ、応答を 30 秒待つ (`PAGE_REPLY_SECS`、v0.5.14)。v0.5.0 の Gate 2 で、送ってこない・読まないクライアントがスレッドを止めないよう、unix は読み書きに 5 秒、Windows は接続ごとに 16 秒の見張り (`CancelSynchronousIo`) を足した (§6.3)。
 - **守りの限界**: `NORIBA_TERMINAL_ID` は同じユーザーのプロセスなら誰でも名乗れる。守るのは「別のユーザー・別のマシンから繋げない」までである。

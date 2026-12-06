@@ -36,7 +36,7 @@ noriba のビューアは、ローカルのファイル (Markdown / PDF / 画像
 - **費用**: WebView 1 つの目安は Windows (WebView2) で約 195 MB、macOS (WKWebView) で約 62 MB (spike §4-2 が過去の spike から引いた値)。ブラウザを開いたターミナルの数だけ増える。共通部品の取り出しを先に別タスクでやる手間も増えた (§3、§5.6)。
 - **WebMCP の土台 (§5.14)**: 独立した WebView、ホストからのスクリプト実行、新しい文書のコミットでだけ増える `document_seq` と origin を用意した。WebMCP 自体 (#217) は別の Issue で、2026-12-06 の時点で Backlog にある。
 - **その後の変更**: v0.9.1 (#264、spec なしのバグ修正) で、Windows でクリックしたページがキーボードを保つよう、host が App の新しい宣言を待ってからフォーカスを返す (`focus_settled`) ようにした。v0.10.0 (#270) で、Windows は背景の無いページを白の下地に置くようにした (`DefaultBackgroundColor` は view を作るときに 1 回だけ白にする)。どちらも別の仕組みという決定は変えていない。
-- 文書ビューア自体の WebView の決定は [ADR 0016](0016-viewer-shares-one-os-webview.md)、リンクの確認の決定は [ADR 0019](0019-links-deny-by-default.md)。`Close` / `ViewStatus` に `#[serde(default)]` で `slot` を足した育て方は ADR 0025。
+- 文書ビューア自体の WebView の決定は [ADR 0016](0016-viewer-shares-one-os-webview.md)、リンクの確認の決定は [ADR 0019](0019-links-deny-by-default.md)。`Close` / `ViewStatus` に `#[serde(default)]` で `slot` を足した育て方は [ADR 0025](0025-protocols-grow-additively.md)。
 
 ## References
 

@@ -37,7 +37,7 @@ mac.6 (2026-10-06) の目的は、noriba を `cargo run` ではなく `/Applicat
 
 - **ほかの Mac では Gatekeeper に止められる**: 公証していないので、v1.0.0 までは手で開く手順が要る (mac.6 §7 R5)。
 - **プライバシーの許可**: ad-hoc 署名のアプリは cdhash で見分けられる。そのため、ビルドし直すとプライバシーの許可 (TCC) を取り直すことになる。mac.6 では自己署名の証明書を勧めた (mac.6 §0、§7 R3)。
-- **キーチェーン (v0.13.0、#332)**: entitlements を付けないので、データ保護キーチェーンは使えない (-34018)。パスコードはログインキーチェーンの 1 項目に置く。ad-hoc 署名では、ビルドし直すたびに、起動時のキーチェーンのダイアログが出る。自己署名の証明書でも出る。そこで、Xcode で無料で作れる Apple Development 証明書を `--sign` か `NORIBA_CODESIGN_IDENTITY` で使うことを勧めるようにした。これなら最初の 1 回で済む ([`2026-12-04-noriba-passcode-credential-store-design.md`](../superpowers/specs/2026-12-04-noriba-passcode-credential-store-design.md) §2 非ゴール、§5.9、ADR 0026)。
+- **キーチェーン (v0.13.0、#332)**: entitlements を付けないので、データ保護キーチェーンは使えない (-34018)。パスコードはログインキーチェーンの 1 項目に置く。ad-hoc 署名では、ビルドし直すたびに、起動時のキーチェーンのダイアログが出る。自己署名の証明書でも出る。そこで、Xcode で無料で作れる Apple Development 証明書を `--sign` か `NORIBA_CODESIGN_IDENTITY` で使うことを勧めるようにした。これなら最初の 1 回で済む ([`2026-12-04-noriba-passcode-credential-store-design.md`](../superpowers/specs/2026-12-04-noriba-passcode-credential-store-design.md) §2 非ゴール、§5.9、[ADR 0026](0026-passcode-in-os-credential-store.md))。
 - **規則**: 「entitlements は決して付けない (`verify` が拒む)」と `--install` の安全規則を `.agents/rules/invariants.md` §15 に書いた。
 - **後からの追加**: v0.5.0 から、`.app` には別に署名した `noriba-cli` も入る (先に CLI に署名し、`--deep` は使わない)。CLI が Hardened Runtime の下で動くことを確かめてからインストールする (`xtask/src/bundle/sign.rs`、`mod.rs`)。
 

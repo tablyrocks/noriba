@@ -1,6 +1,6 @@
 # ADR 0001: UI フレームワークを採用せず、単一 Direct2D レンダリング + 自作ウィジェット層で進める
 
-**Status:** Accepted (一部を ADR 0009 / 0010 / 0011 / 0016 / 0018 が狭めた。下の「その後の変更」を参照)
+**Status:** Accepted (一部を [ADR 0009](0009-macos-native-objc2-metal-coretext.md) / 0010 / 0011 / 0016 / 0018 が狭めた。下の「その後の変更」を参照)
 **Date:** 2026-09-11
 **Deciders:** 洋一郎
 **Consulted:** Claude Code (technical review + fork agent adversarial verification)
@@ -173,9 +173,9 @@ PoC-A は本決定をもって終了。
 
 「UI フレームワークを使わない」「chrome もウィジェットも自作する」「レイアウトは `taffy`」の 3 点は今も成り立つ (`noriba-gallery`、`crates/noriba-gui/src/widget_tree/`)。次の 3 点は後の決定で狭まった、または覆った。
 
-- **「単一 Direct2D レンダリング」**: macOS 対応で、描画は `noriba-render` の OS 非依存な `Canvas` / `FontLoader` / `RenderBackend` トレイトの向こうに置き、Windows は Direct2D、macOS は Metal + CoreText で描くようになった。「chrome と端末を OS ごとに 1 つの自前レンダラで描く」という原則は残っている (ADR 0009、ADR 0010)。
-- **「アプリ内モーダルは自前のオーバーレイで、別 HWND にしない」(spec v2 §3-6)**: v0.4.19 / v0.4.20 で、モーダルは別の OS ウィンドウ (Windows は owned window、macOS は sheet) になった。窓の中に描くのは、作れなかったときの代わりだけ (ADR 0011)。
-- **Alternative 6「WebView2 は却下」**: chrome と端末には今も使わないが、ファイルビューア (v0.5.0) と内蔵ブラウザ (v0.6.0) は WebView2 / WKWebView を使う。メモリ (Windows の WebView2 で約 195 MB、WKWebView で約 62 MB) は、ビューアを開いたときだけ作ることで受け入れた (ADR 0016、ADR 0018)。
+- **「単一 Direct2D レンダリング」**: macOS 対応で、描画は `noriba-render` の OS 非依存な `Canvas` / `FontLoader` / `RenderBackend` トレイトの向こうに置き、Windows は Direct2D、macOS は Metal + CoreText で描くようになった。「chrome と端末を OS ごとに 1 つの自前レンダラで描く」という原則は残っている ([ADR 0009](0009-macos-native-objc2-metal-coretext.md)、[ADR 0010](0010-shared-os-neutral-core-thin-platform-layer.md))。
+- **「アプリ内モーダルは自前のオーバーレイで、別 HWND にしない」(spec v2 §3-6)**: v0.4.19 / v0.4.20 で、モーダルは別の OS ウィンドウ (Windows は owned window、macOS は sheet) になった。窓の中に描くのは、作れなかったときの代わりだけ ([ADR 0011](0011-modals-are-separate-os-windows.md))。
+- **Alternative 6「WebView2 は却下」**: chrome と端末には今も使わないが、ファイルビューア (v0.5.0) と内蔵ブラウザ (v0.6.0) は WebView2 / WKWebView を使う。メモリ (Windows の WebView2 で約 195 MB、WKWebView で約 62 MB) は、ビューアを開いたときだけ作ることで受け入れた ([ADR 0016](0016-viewer-shares-one-os-webview.md)、[ADR 0018](0018-in-app-browser-separate-subsystem.md))。
 
 ## References
 

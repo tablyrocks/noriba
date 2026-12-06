@@ -5,7 +5,7 @@
 **Recorded:** 2026-12-06 (Issue #349 で後から記録)
 **Deciders:** 洋一郎
 **Consulted:** Claude Code
-**Supersedes:** 最初の設計書 [`2026-09-05-noriba-design.md`](../superpowers/specs/2026-09-05-noriba-design.md) §3.1 の「Windows 専用ネイティブ。クロスプラットフォーム対応は現段階では明示的に非スコープ」。あわせて [ADR 0001](0001-ui-framework-not-adopted.md) の「単一 Direct2D レンダリング」(一部。描画の抽象は ADR 0010)
+**Supersedes:** 最初の設計書 [`2026-09-05-noriba-design.md`](../superpowers/specs/2026-09-05-noriba-design.md) §3.1 の「Windows 専用ネイティブ。クロスプラットフォーム対応は現段階では明示的に非スコープ」。あわせて [ADR 0001](0001-ui-framework-not-adopted.md) の「単一 Direct2D レンダリング」(一部。描画の抽象は [ADR 0010](0010-shared-os-neutral-core-thin-platform-layer.md))
 
 ## Context
 
@@ -38,7 +38,7 @@ Windows 版は Direct2D / DirectWrite / IMM32 を直接使って、描画の性�
 ## Consequences
 
 - **良い点**: IME は `NSTextInputClient` の契約に従えばすべての IME で動く。spike-05 では「`keyDown:` で `-interpretKeyEvents:` に渡さないと何も起きない」という、Apple の文書にない配線が見つかり、最初から組み込んだ。Metal では部分再描画ができると分かり、mac.5b で使った。
-- **OS ごとのコードが倍になる**: OS 依存のコードは `crates/noriba-gui/src/platform/{windows,macos}/` と `noriba-render` の OS ごとの backend に閉じ込める。両 OS とも、どちらのホストからでも `cargo check-mac` / `cargo check-win` で型検査する (`.agents/rules/cross-platform.md`)。描画は OS 共通の `Canvas` トレイトの向こうに置く (ADR 0010)。
+- **OS ごとのコードが倍になる**: OS 依存のコードは `crates/noriba-gui/src/platform/{windows,macos}/` と `noriba-render` の OS ごとの backend に閉じ込める。両 OS とも、どちらのホストからでも `cargo check-mac` / `cargo check-win` で型検査する (`.agents/rules/cross-platform.md`)。描画は OS 共通の `Canvas` トレイトの向こうに置く ([ADR 0010](0010-shared-os-neutral-core-thin-platform-layer.md))。
 - **macOS 14 以上の理由が変わった**: 最低バージョンを 14 にした理由は `CAMetalDisplayLink` だった。しかし mac.5b ([`2026-09-30-noriba-v0.5.0-mac.5b-render-polish-design.md`](../superpowers/specs/2026-09-30-noriba-v0.5.0-mac.5b-render-polish-design.md) §1.3) で `CAMetalDisplayLink` は Backlog に送られ、今は v0.4.7 と同じ止まるスレッドで tick を出している。`LSMinimumSystemVersion` は 14.0 のまま残っている (`xtask/src/bundle/plist.rs`)。
 - 同じ macos-support spec の「SF Mono を既定にする」は、システムに SF Mono が登録されていないため取りやめた。既定は Menlo のまま (mac.5b §1.3)。
 - 最初の設計書の「Windows 専用」は、今は「Windows と macOS」になった。それ以外の OS では pure Rust のクレートだけがビルドされる (`cross-platform.md`)。

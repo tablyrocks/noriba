@@ -41,7 +41,7 @@
 - **良い点**: IPC の層、プロトコルの版管理、再接続と再 spawn の処理が要らない。キー入力は同じプロセスから PTY に直接書くので、間に IPC が挟まらない。
 - **失うもの**: GUI のクラッシュや強制終了で、全部のシェルと実行中のコマンドが失われる。対策は「失うものを減らす」方向で取っている: `workspace.toml` の 500 ms debounce 保存 ([ADR 0008](0008-per-kind-toml-additive-schema-background-save.md))、ローカルのクラッシュ診断 ([ADR 0014](0014-local-in-process-crash-diagnostics.md))。
 - 設計書 §5.4 の「真実の情報源は `noribasvc`、GUI はステートレスなビュー」は採らず、状態は GUI の `AppState` に置く (UI リセット §5.1)。§5.3 にあった `noriba-daemon` / `noriba-ipc` / `noriba-core` クレートは作られず、今の構成は 9 クレート (`.agents/rules/architecture.md`)。`noriba-cli` は `noriba-gui` の 2 つ目のバイナリになった。
-- デーモンを残す理由だった 3 点は、別の形になった。別マシンとの連携は GUI 同士の P2P (v0.5.4 のメッセージング、ADR 0003 / 0004 のミラー接続) で実現した。複数ウィンドウは対象外のまま (v0.4.21 §1.2)。テストは `AppState` を直接たたく形で書いている。
+- デーモンを残す理由だった 3 点は、別の形になった。別マシンとの連携は GUI 同士の P2P (v0.5.4 のメッセージング、[ADR 0003](0003-gui-shows-remote-terminals.md) / 0004 のミラー接続) で実現した。複数ウィンドウは対象外のまま (v0.4.21 §1.2)。テストは `AppState` を直接たたく形で書いている。
 - 再評価の項目は今も残っている: [`docs/vision.md`](../vision.md) の v1.0.0「常駐サービス (`noribasvc` / LaunchAgent) の再評価」、ロードマップ v2 §4 の v1.0.0、macOS 対応設計の §6 (LaunchAgent は初期リリースの対象外)。セッションの常駐プロセスを作るときは、この ADR を覆す判断として扱う。
 
 ## References

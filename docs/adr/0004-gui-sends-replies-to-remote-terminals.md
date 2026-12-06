@@ -1,6 +1,6 @@
 # ADR 0004: GUI が別マシンの端末へ返事を送る (v0.5.15 の「読み取り専用」を広げる。ただし GUI からだけ)
 
-**Status:** Accepted
+**Status:** Accepted (2026-12-06 に「その後の変更」を追記)
 **Date:** 2026-10-22
 **Deciders:** 洋一郎
 **Consulted:** Claude Code (brainstorming、コード調査、fact check / builder check の subagent)
@@ -8,7 +8,7 @@
 
 ## Context
 
-v0.5.15 で、別マシンの端末の画面が手元の GUI に映るようになった (ADR 0003)。リモート端末へのキー入力・ペースト・ドロップは捨てる作りで、返事は `msg send` で送るしかなかった。
+v0.5.15 で、別マシンの端末の画面が手元の GUI に映るようになった ([ADR 0003](0003-gui-shows-remote-terminals.md))。リモート端末へのキー入力・ペースト・ドロップは捨てる作りで、返事は `msg send` で送るしかなかった。
 
 2026-10-22 の時点で、遠くの端末の前まで歩いて行って**直接打たないといけない場面**が残っている。洋一郎さんの CLAUDE.md は「GitHub への push は人が直接指示する」と決めているので、Claude Code が「Push は直接指示してください」で止まると、その端末で人が打つ必要がある。選択肢を出して止まったときも、↑↓ と Enter はその端末で押すしかない。欲しいのは待っている相手への**ちょっとした返事**で、SSH のようなフルの遠隔操作ではない (設計書 [`2026-10-22-noriba-v0.5.17-remote-input-design.md`](../superpowers/specs/2026-10-22-noriba-v0.5.17-remote-input-design.md) §0、D1 / D2)。
 
@@ -31,3 +31,11 @@ v0.5.15 で、別マシンの端末の画面が手元の GUI に映るように�
 - **エージェント向けの返事の口は無い**: 自動化したい人は従来どおり `msg send` を使う (送信者ヘッダ付きで、受け取る側の `--auto-enter` に従う)。返事を CLI から送りたい要望が来ても、この ADR を覆す判断として扱う。
 - **古い相手には何も送らない**: v0.5.16 以前の公開側には `Input` を 1 フレームも書かないので、接続を切らない。
 - 議論メモ §6.1 の「操作系は CLI」は、人の返事については GUI に移った。join / leave / role / `--no-screen` は引き続き CLI だけである。
+
+## その後の変更 (2026-12-06 追記、Issue #349)
+
+「返事は GUI からだけ、`noriba-cli` / IPC には口を作らない」(D5 / D6) は変わっていない。次の 3 点が足された。
+
+- **返事の文も配信のキューを通る (#288、v0.11.0)**: 返事の文は、メッセージと同じ端末ごとのキューに入り、前の配信の Enter より前には貼らない。Enter は貼ってから `enter_delay` (300 ms + 1 文字 2 ms、最大 30 秒、#310、v0.12.0) あとに書く。キューが満杯なら `InputResult` は `Refused` になる ([`2026-11-28-noriba-issue288-msg-agent-delivery-design.md`](../superpowers/specs/2026-11-28-noriba-issue288-msg-agent-delivery-design.md)、`.agents/rules/invariants.md` §13 Remote Input)。配信の決定は [ADR 0023](0023-messages-arrive-as-keyboard-input.md)。キーの操作 (`InputAction::Key`) はキューを通らないので、キューにある文や Enter より先に着くことがある。これは #288 で受け入れた。
+- **パネルの外から送るキーが増えた (v0.5.35、#174)**: スクロールのための PgUp / PgDn、Shift+PgUp / PgDn、ホイールは、パネルを開かずにメイン領域から `Input` フレームで送る。相手の `app_version` が 0.5.35 以上のときだけ送る ([`2026-11-05-noriba-remote-scrollback-design.md`](../superpowers/specs/2026-11-05-noriba-remote-scrollback-design.md) D2 / D9)。どれも人が GUI で押したときだけ送る点は D5 / D6 のままで、待ちを消すこともない。
+- **`Seen` (v0.5.31、#155)**: 入力ではないが、同じく GUI からだけ送るミラーのフレームとして足された。PTY には届かない ([ADR 0003](0003-gui-shows-remote-terminals.md) の「その後の変更」)。

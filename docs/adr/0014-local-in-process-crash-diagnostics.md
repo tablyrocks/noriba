@@ -39,7 +39,7 @@ noriba は OSS として公開する予定で、ユーザーがクラッシュ�
 - **良い点**: panic でも SEH 例外でも signal でも、手元にレポートが残る。秘密が入りうる中身は、ユーザーが選んだときだけ入る。
 - **プロセス内ダンプの危険が残る**: v0.4.12 で、DbgHelp を並行して呼ぶとテストが固まることがわかり、`DBGHELP_LOCK` で直列にした。それでも、自分をダンプするとほかのスレッドが止まり、そのスレッドが持つロック (loader / heap) でデッドロックしうる。これはプロセス内でダンプする以上避けられない (`docs/history.md` の v0.4.12)。プロセス外のヘルパーは Issue #22 (Open) として Backlog にある。
 - **1 クラッシュに 1 レポート**: mac.5a で `CRASH_IN_PROGRESS` を足し、panic のあとの abort などで二重に書かないようにした (mac.5a §3-1)。#23 (v0.12.0) で、`CRASH_ONCE` の中にいるスレッドで SEH 例外が起きたときは再入せずに終わるようにした (`IN_CRASH_ONCE`)。
-- **知らせ方が変わった**: 前回のクラッシュは、最初はアプリ内の `StartupCrash` トーストで知らせていた。#213 (v0.5.38) でトーストを廃止し、OS の通知に置き換えた (ADR 0020)。
+- **知らせ方が変わった**: 前回のクラッシュは、最初はアプリ内の `StartupCrash` トーストで知らせていた。#213 (v0.5.38) でトーストを廃止し、OS の通知に置き換えた ([ADR 0020](0020-os-notifications-no-in-app-toasts.md))。
 - 今の不変条件は `.agents/rules/invariants.md` の §15 Crash Reporting & Handlers にある。
 
 ## References

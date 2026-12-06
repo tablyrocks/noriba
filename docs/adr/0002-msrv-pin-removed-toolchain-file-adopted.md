@@ -21,7 +21,7 @@ noriba workspace は `rust-version = "1.80"` (workspace root) と `rust-toolchai
 
 **MSRV 宣言 (`rust-version`) を廃止し、`rust-toolchain.toml` (channel = 1.98.1) によるツールチェーン固定を主権化する。あわせて edition 2024 への移行 + `windows` crate の最新化 (0.58.0 → 0.62.2) を Phase 0 として先行実施する。**
 
-本作業は UI 実装 (ADR 0001 で採用した「単一 D2D + 自作ウィジェット層」の実装、UI spec v2 §5) に着手する前の **Phase 0: 土台整備** として、UI コードが増える前に完了させる。
+本作業は UI 実装 ([ADR 0001](0001-ui-framework-not-adopted.md) で採用した「単一 D2D + 自作ウィジェット層」の実装、UI spec v2 §5) に着手する前の **Phase 0: 土台整備** として、UI コードが増える前に完了させる。
 
 詳細な採用アーキテクチャと実施順序は spec v2 参照:
 - [`../superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md`](../superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md)
@@ -75,7 +75,7 @@ noriba workspace は `rust-version = "1.80"` (workspace root) と `rust-toolchai
 ### Alternative 1: 現状維持 (rust-version = "1.80" 継続)
 
 - **判定:** ❌ 却下
-- **理由:** `windows` crate 0.62.x の MSRV 1.82 に届かない → 土台の依存を塩漬け。`toml = "0.7"` cascade を継続。edition 2024 の `unsafe_op_in_unsafe_fn` の価値を放棄。ADR 0001 で採用した UI アーキテクチャ (単一 D2D + 自作ウィジェット層) の実装で unsafe 境界が可視化されないまま増加
+- **理由:** `windows` crate 0.62.x の MSRV 1.82 に届かない → 土台の依存を塩漬け。`toml = "0.7"` cascade を継続。edition 2024 の `unsafe_op_in_unsafe_fn` の価値を放棄。[ADR 0001](0001-ui-framework-not-adopted.md) で採用した UI アーキテクチャ (単一 D2D + 自作ウィジェット層) の実装で unsafe 境界が可視化されないまま増加
 
 ### Alternative 2: MSRV を 1.82 (windows 0.62.2 の最小) に bump
 

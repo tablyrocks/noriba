@@ -40,7 +40,7 @@ v0.3.0 の UI リセットで、タブとワークスペースをやめて「Pro
 - **手で戻せる**: 壊れたファイルは `.broken.*` として残り、ユーザーが手で戻せる。古い `.broken.*` を noriba は消さない。
 - **失うものの上限**: OS がプロセスを強制終了したときは、最大 500 ms 分の変更を失う (P4 §2.3)。
 - **複数のプロセス**: P4 は後勝ちを受け入れた (§7.3)。v0.4.21 の単一インスタンスで同じ exe の 2 重起動はなくなったが、鍵は exe のパスなので、インストール版と開発版は並んで動き、同じファイルを後勝ちで書く。
-- **秘密はファイルに置かない方向に変わった**: #332 で、プロジェクトの passcode は `workspace.toml` から OS の資格情報ストアに移った (ADR 0026)。今のファイルには `passcode_in_store = true` だけが残り、平文は移行が済んでいない (または失敗した) 間だけ残る (`invariants.md` §13 "Passcode Store")。内蔵ブラウザも origin とパスだけを保存し、query / fragment は保存しない (`invariants.md` §18 "Secrets")。
+- **秘密はファイルに置かない方向に変わった**: #332 で、プロジェクトの passcode は `workspace.toml` から OS の資格情報ストアに移った ([ADR 0026](0026-passcode-in-os-credential-store.md))。今のファイルには `passcode_in_store = true` だけが残り、平文は移行が済んでいない (または失敗した) 間だけ残る (`invariants.md` §13 "Passcode Store")。内蔵ブラウザも origin とパスだけを保存し、query / fragment は保存しない (`invariants.md` §18 "Secrets")。
 - **保存しないもの**: リモート端末 ([ADR 0003](0003-gui-shows-remote-terminals.md))、サイドバーのリスト (`invariants.md` §19) は実行時だけの状態で、`workspace.toml` に書かない。
 
 ## References
@@ -50,4 +50,4 @@ v0.3.0 の UI リセットで、タブとワークスペースをやめて「Pro
 - [`2026-09-05-noriba-design.md`](../superpowers/specs/2026-09-05-noriba-design.md) §6.4 / §7.3 / §8 / §9.2
 - [`2026-09-11-noriba-ui-reset-design.md`](../superpowers/specs/2026-09-11-noriba-ui-reset-design.md) §1.2
 - [`2026-10-05-noriba-v0.4.21-single-instance-design.md`](../superpowers/specs/2026-10-05-noriba-v0.4.21-single-instance-design.md)
-- 後の変更: Issue #332 (passcode を OS の資格情報ストアへ、ADR 0026)
+- 後の変更: Issue #332 (passcode を OS の資格情報ストアへ、[ADR 0026](0026-passcode-in-os-credential-store.md))

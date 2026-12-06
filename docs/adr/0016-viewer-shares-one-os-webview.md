@@ -26,17 +26,17 @@
 
 ## Alternatives considered
 
-- **自前の `Canvas` 描画 + PDFium (ロードマップ §5.5 ①、2026-10-02)**: 一度決めたが覆した。退けた理由の Airspace は ADR 0011 とビジュアル方式で消えた (spike 2026-10-03 Executive Summary)。pdf.js にすると、PDFium の DLL / dylib の配り方、壊れた PDF でのクラッシュの隔離、PDFium がスレッドセーフでないことへの対応、という未決の論点も消える (同 §5)。Markdown も HTML にすれば表やハイライトがそろい、自前の描画よりずっと安い (同 §5)。同じ節で退けていた OS の PDF API (Windows の `Windows.Data.Pdf` はテキストを取り出せない) と MuPDF (AGPL) は、pdf.js にしたので viewer の設計書では検討し直していない。
+- **自前の `Canvas` 描画 + PDFium (ロードマップ §5.5 ①、2026-10-02)**: 一度決めたが覆した。退けた理由の Airspace は [ADR 0011](0011-modals-are-separate-os-windows.md) とビジュアル方式で消えた (spike 2026-10-03 Executive Summary)。pdf.js にすると、PDFium の DLL / dylib の配り方、壊れた PDF でのクラッシュの隔離、PDFium がスレッドセーフでないことへの対応、という未決の論点も消える (同 §5)。Markdown も HTML にすれば表やハイライトがそろい、自前の描画よりずっと安い (同 §5)。同じ節で退けていた OS の PDF API (Windows の `Windows.Data.Pdf` はテキストを取り出せない) と MuPDF (AGPL) は、pdf.js にしたので viewer の設計書では検討し直していない。
 - **WebView2 のウィンドウ方式 (`CreateCoreWebView2Controller`)**: 退けた。子 HWND になり、noriba が Direct2D で描いたトーストがその下に隠れる (spike 2026-10-03 §1)。
 - **`wry` (Tauri の WebView 層)**: 見送った。自前の `Window` に raw-window-handle の実装が要り、ウィンドウ方式 (子 HWND) が前提である (spike 2026-10-03 §1)。
-- **CEF (`cef-rs`) のオフスクリーン描画**: Airspace は完全になくなるが、+200MB 前後の同梱と起動の重さが ADR 0001 の方針とぶつかる (spike 2026-10-03 §1)。Servo は未成熟、Ultralight は独自ライセンスで OSS 公開と両立しにくい (同 §1)。
+- **CEF (`cef-rs`) のオフスクリーン描画**: Airspace は完全になくなるが、+200MB 前後の同梱と起動の重さが [ADR 0001](0001-ui-framework-not-adopted.md) の方針とぶつかる (spike 2026-10-03 §1)。Servo は未成熟、Ultralight は独自ライセンスで OSS 公開と両立しにくい (同 §1)。
 - **ターミナルごとに WebView を持つ**: 退けた。メモリが膨らむので、描画のインスタンスはアプリ全体で 1 つにする (議論メモ §2.2)。
 - **PDF 専用の 2 枚目の殻 (案 B)、pdf.js の完成版ビューアの iframe (案 C)**: 不採用 (v0.5.8 D3)。理由は設計書に書かれていない。
 
 ## Consequences
 
 - **メモリ**: ビューアを出すと、Windows の WebView2 で private 約 195 MB (6 プロセス、spike 2026-10-03、デバッグビルド)、macOS の WKWebView で +約 62 MB (spike 2026-10-06、リリースビルド) 増える (v0.5.0 §0)。議論メモ §2.2 の「約 195MB」は Windows の値である。ターミナルしか使わない人には増えないよう、最初に表示するときまで作らない。macOS では壊してもメモリが戻らないので、隠して使い回す (v0.5.0 §3.4)。
-- **ADR 0001 の Alternative 6 は狭まった**: chrome と端末は今も Direct2D / Metal で描き、WebView を使うのは本文の表示面だけである。ADR 0001 の「その後の変更」に注記がある。
+- **[ADR 0001](0001-ui-framework-not-adopted.md) の Alternative 6 は狭まった**: chrome と端末は今も Direct2D / Metal で描き、WebView を使うのは本文の表示面だけである。[ADR 0001](0001-ui-framework-not-adopted.md) の「その後の変更」に注記がある。
 - **規則**: WebView の生成と寿命、`PageSync`、フォーカス、プロセスが落ちたときの 1 回だけの読み直しは `.agents/rules/invariants.md` §7、ジャンプと検索は §8、pdf.js の資産表と CSP は §9 にある。
 - **CSP は v0.5.8 で広げた**: pdf.js の worker と画像デコーダのために `'wasm-unsafe-eval'`、`worker-src` / `connect-src` (どれも殻の宛先だけ) を足した。今の形は `noriba_viewer::shell::csp` で、`blob:` は使わない (v0.5.8 §2.4、invariants §9)。
 - **バイナリが大きくなる**: pdf.js の同梱で `noriba.exe` は 22.6 MB から約 30 MB になった (v0.5.8 §2.3)。PDF は古い WebKit (Safari 17.4 相当未満) では開かず、更新の案内を出す (v0.5.8 D6)。

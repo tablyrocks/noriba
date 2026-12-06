@@ -39,7 +39,7 @@ v0.5.0 で macOS 対応 (mac.0〜mac.5) に入ったとき、コードは Window
 ## Consequences
 
 - **良い点**: 1 つの修正が両 OS に効く。Windows 側は振る舞いを変えない移動で済み、ピクセルスナップショット (許容差 0) で確かめた (mac.1b D2)。
-- **ADR 0001 との関係**: UI フレームワークを使わない、ウィジェットは自作、レイアウトは `taffy`、描画パスは 1 本、という部分は今も成り立つ。変わったのは「Direct2D 1 本」だけで、今は OS ごとの backend が `Canvas` の後ろにある。部分フレームは Metal にだけある ([ADR 0007](0007-render-on-demand-on-ui-thread.md))。
+- **[ADR 0001](0001-ui-framework-not-adopted.md) との関係**: UI フレームワークを使わない、ウィジェットは自作、レイアウトは `taffy`、描画パスは 1 本、という部分は今も成り立つ。変わったのは「Direct2D 1 本」だけで、今は OS ごとの backend が `Canvas` の後ろにある。部分フレームは Metal にだけある ([ADR 0007](0007-render-on-demand-on-ui-thread.md))。
 - **両 OS のビルド確認が必須になった**: `size()` / `dpi_scale()` / `set_dpi()` などの backend の inherent メソッドは、トレイトでは保証されていない。`App` を `cargo check-win` と `cargo check-mac` の両方でコンパイルすることで担保している (mac.3 §2.2 / D18、CLAUDE.md の Directive 5)。トレイトへの格上げは Backlog のままで、今も inherent メソッドである。
 - **「薄い」の意味**: OS 層の中身は少なくない (WebView のホスト、通知、トレイなど)。「薄い」とは、ルーティング、モーダルのフォーカストラップ、ショートカット表といったアプリの判断を持たない、という意味である (`.agents/rules/architecture.md` の「Platform layers must never re-implement routing logic, modal focus traps, or shortcut tables」)。
 - v0.4.5 §3.2 の「`app/` は 100% OS 非依存」は字義どおりではない。`app/` にも `#[cfg(target_os)]` が残っている (例: `app/lifecycle/mod.rs` の Windows 用コンストラクタが使う `HWND`)。OS の API を呼ぶ処理そのものは `platform/` に置く。

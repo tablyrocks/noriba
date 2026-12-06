@@ -33,7 +33,7 @@ Windows では、noriba の中で Claude Code が OSC 7501 を出さなかった
 
 ## Consequences
 
-- **良い点**: Windows でも Claude Code が OSC 7501 を使い、待ちの種類の表示と `msg=` の文が出る (ADR 0027)。
+- **良い点**: Windows でも Claude Code が OSC 7501 を使い、待ちの種類の表示と `msg=` の文が出る ([ADR 0027](0027-osc7501-single-source-of-agent-status.md))。
 - **ホストは 1 プロセスに 1 回、最初の spawn の前に読む**: `App::new` が `from_parts` の前に入れる。遅れた `load` は `AlreadyLoaded` のエラーになり、黙って何もしないことはない。`OpenConsole.exe` が消えると `conpty.dll` は黙って conhost を起動するので、`active_host()` が `HostMissing` を報告する (`.agents/rules/invariants.md` の Bundled Console Host)。
 - **動きの違い**: 新しいホストは起動時に DA1 (`CSI c`) を聞くので、noriba が答えるようにした (G5)。クライアントの出力をそのまま流し、最初の画面消去や `OSC 0` のタイトル差し込み、末尾の色付き空白の `ESC[K` への書き換えをしない (§5)。
 - **大きさと置き場所**: Windows の実行ファイルはそれぞれ約 1.2 MB 大きくなる。ユーザーが書ける場所に実行ファイルを置くが、DLL はフルパスで読み、起動のたびに埋め込みのバイトと比べる (§6)。

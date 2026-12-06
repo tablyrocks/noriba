@@ -1,6 +1,6 @@
 # ADR 0003: GUI が別マシンの端末を表示する (メッセージングの「GUI は読み取り専用ステータスのみ」を広げる)
 
-**Status:** Accepted
+**Status:** Accepted (2026-12-06 に「その後の変更」を追記)
 **Date:** 2026-10-20
 **Deciders:** 洋一郎
 **Consulted:** Claude Code (brainstorming、コード調査、fact check / builder check の subagent)
@@ -29,3 +29,13 @@ v0.5.4 の端末間メッセージングは、議論メモ §6.1 の **CLI-First
 - **messaging の土台が変わる**: 発見は host ごとの止めない browse と `PeerTable` に一本化し、`msg list` / `send` もそこから答える (D17)。ミラーは同じ TCP ポートに来る別種の長生きする接続 (別ラベル、方向別の鍵とカウンタ nonce、専用の上限 8) で、既存の 1 往復の `msg send` 経路は変えない (D13 / D14)。
 - **状態モデルの境界**: リモート端末は `AppState.remote` (`RemoteHub`、Session を持たない) に置き、id は手元で振る (D18 / D21)。`workspace.toml` には何も書かない。「端末 = Session を持つ `TerminalSpec`」という既存の前提は崩さない。
 - 議論メモ §6.1 の「GUI 実装の複雑度を下げる」という狙いは、操作系を CLI に残すことで引き続き守る。広げたのは「表示」だけである。
+
+## その後の変更 (2026-12-06 追記、Issue #349)
+
+表示を GUI に広げた決定そのものは変わっていない。次の 5 点で中身が動いた。
+
+- **待ちの種類を運ぶ (v0.5.25、#129)**: ミラーに末尾の variant `TerminalsV2` を足し、OSC 7501 の待ちの種類を運ぶ。相手の `app_version` が 0.5.25 以上のときだけ送り、古い相手には今までの `Terminals` を送る (設計書 [`2026-10-27-noriba-issue129-remote-wait-kind-design.md`](../superpowers/specs/2026-10-27-noriba-issue129-remote-wait-kind-design.md) D1 / D2)。この育て方は [ADR 0025](0025-protocols-grow-additively.md) にまとめた。
+- **眺めたら向こうの待ちも消す (v0.5.31、#155)**: 設計書 D10 は「手元で眺めても相手側の入力待ちは消さない」だった。#155 で、手元で見たら `Seen` を送り、公開側が手元と同じ規則で待ちを消すように変えた。Permission / Question / Auth の待ちは、見ただけでは今も消さない ([`2026-10-30-noriba-issue154-155-remote-fresh-and-seen-design.md`](../superpowers/specs/2026-10-30-noriba-issue154-155-remote-fresh-and-seen-design.md) G3 と非ゴール)。`Seen` も GUI からだけ送る。
+- **join を保存し、再起動後も公開を続ける (v0.5.35、#65)**: join の設定 (`share_screen` を含む) を `workspace.toml` に保存し、起動時に入り直す ([`2026-11-04-noriba-issue65-persist-messaging-joins-design.md`](../superpowers/specs/2026-11-04-noriba-issue65-persist-messaging-joins-design.md))。「公開は join と同時に始まる」(D7) は、保存した join から入り直したときにも当てはまる。
+- **スクロールバックを遡れる (v0.5.35、#174)**: スクロールバックは今も運ばない。代わりに見る側がメイン領域から PgUp / PgDn、Shift+PgUp / PgDn、ホイールを送り、公開側が自分のスクロールバックを動かして見えている行を流す ([`2026-11-05-noriba-remote-scrollback-design.md`](../superpowers/specs/2026-11-05-noriba-remote-scrollback-design.md) D2 / D9)。「リモート端末へのキー入力は捨てる」の例外はこの 4 つだけである (`.agents/rules/invariants.md` §13 RemoteHub & Input Isolation)。
+- **相手が別の宛先で見つかっても忘れない (v0.7.1、#249)**: 同じ相手に新しい宛先で繋がり直したとき、古い接続が終わっても画面を消さず、Stale にもしない (`docs/history.md` の v0.7.1)。mDNS の名前の決め方は [ADR 0024](0024-mdns-without-probe-per-daemon-host.md)。
