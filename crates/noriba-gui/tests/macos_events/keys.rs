@@ -132,6 +132,42 @@ pub fn mev002_cmd_release_commits_the_project_cycle() {
     );
 }
 
+/// #15: Cmd-Tab hands the key window to another app before Command is
+/// released, so the release never reaches noriba; losing key status
+/// commits the cycle instead.
+pub fn mev046_losing_key_status_commits_the_project_cycle() {
+    let h = MacHarness::new();
+    h.with_app(|app| app.test_state_mut().add_project("second".into()));
+    h.render();
+    let first = h.with_app(|app| app.test_state_mut().active_project);
+    let win = h.window_number();
+    h.main
+        .view
+        .flagsChanged(&events::flags_changed(win, F::Command, kc::COMMAND));
+    assert_eq!(
+        send_key(&h, F::Command, "\u{F701}", "\u{F701}", kc::DOWN),
+        vec![KeyRouted::Consumed]
+    );
+    let (active, front) =
+        h.with_app(|app| (app.test_state_mut().active_project, app.project_mru()[0]));
+    assert_ne!(
+        active, first,
+        "the cycle activates the next project at once"
+    );
+    assert_eq!(Some(front), first, "not committed while Cmd is held");
+    let _ = h.take_dispatched();
+    // SAFETY: a valid AppKit notification name.
+    h.notify_window(unsafe { objc2_app_kit::NSWindowDidResignKeyNotification });
+    assert_eq!(h.take_dispatched(), vec![PendingInput::Focus(false)]);
+    let (active, front) =
+        h.with_app(|app| (app.test_state_mut().active_project, app.project_mru()[0]));
+    assert_eq!(
+        Some(front),
+        active,
+        "losing key status committed the MRU reorder"
+    );
+}
+
 /// The sidebar display order, which the project cycle never changes.
 pub(crate) fn display_order(app: &mut App) -> Vec<ProjectId> {
     app.test_state_mut().projects.iter().map(|p| p.id).collect()

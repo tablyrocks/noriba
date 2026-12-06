@@ -543,6 +543,11 @@ impl InputRouter {
         ProjectCycle::on_key_up(&mut self.cycling_project, app, self.scheme, vk);
     }
 
+    /// Window focus loss (#15): commits an in-progress project cycle.
+    pub fn on_focus_lost(&mut self, app: &mut App) {
+        ProjectCycle::on_focus_lost(&mut self.cycling_project, app);
+    }
+
     /// macOS Option+←/→ (spec §1-4): readline word motion, `ESC b` /
     /// `ESC f`, whatever the Option-as-Meta setting. With a modal open the
     /// arrow goes to the modal as usual (text-field caret).

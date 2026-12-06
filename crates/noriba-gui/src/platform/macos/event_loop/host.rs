@@ -47,7 +47,13 @@ impl MacHost {
                 self.app.rescale(scale as f32);
                 self.resize_to_view();
             }
-            PendingInput::Focus(focused) => self.app.set_window_focus(focused),
+            PendingInput::Focus(focused) => {
+                // #15: Cmd-Tab away never delivers the Command release.
+                if !focused {
+                    self.router.on_focus_lost(&mut self.app);
+                }
+                self.app.set_window_focus(focused)
+            }
             PendingInput::Minimized(minimized) => self.app.set_window_minimized(minimized),
             PendingInput::Occluded(occluded) => self.app.set_window_occluded(occluded),
             PendingInput::PowerSource(src) => self.app.set_power_source(src),

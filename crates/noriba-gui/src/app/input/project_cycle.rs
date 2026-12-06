@@ -81,4 +81,13 @@ impl ProjectCycle {
             app.invalidate();
         }
     }
+
+    /// The window lost focus (#15): the primary modifier's release will
+    /// not reach noriba, so an in-progress cycle is committed now.
+    pub(super) fn on_focus_lost(state: &mut Option<Self>, app: &mut App) {
+        if state.take().is_some() {
+            app.commit_cycle_mru();
+            app.invalidate();
+        }
+    }
 }
