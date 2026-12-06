@@ -75,8 +75,15 @@ Write the specification to `docs/superpowers/specs/YYYY-MM-DD-noriba-<feature>-d
 ## 4. セキュリティ影響度判定 (Security Impact Assessment)
 ## 5. 詳細設計 (データ構造、モジュール分割、Win/Mac プラットフォーム固有設計)
 ## 6. 検証戦略 (テスト方針、noriba-gallery 先行検証、QA マニフェスト)
-## 7. レビューと承認ゲート
+## 7. ADR の要否 (要る決定と ADR 番号、または「なし」と理由)
+## 8. レビューと承認ゲート
 ```
+
+### Step 6: Does This Need an ADR?
+Read `docs/adr/README.md` ("ADR が要るとき") and check every decision of the spec against it. A decision needs an ADR when it crosses crate / thread / process boundaries, adopts or drops a dependency, OS API, bundled component or toolchain, fixes a wire protocol, storage format or security model, sets a project-wide rule or process, or reverses / narrows an earlier ADR or spec, **and** a real alternative was rejected.
+- Also search `docs/adr/` for ADRs of the same area: if the spec contradicts or narrows one, say so in section 7 and plan the "later changes" note on the old ADR.
+- In section 7, list each such decision with the ADR number it will get (the next free number), or write `なし` with a one-line reason.
+- Write the ADRs in the same branch, after the spec is approved and before the PR is ready (in the format of `docs/adr/README.md`, linking the spec), and add them to the README index.
 
 ---
 
