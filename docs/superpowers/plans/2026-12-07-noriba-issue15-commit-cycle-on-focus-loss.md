@@ -30,7 +30,7 @@
 
 ### Task 1: Reproduce and fix the pending cycle after focus loss
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 In `crates/noriba-gui/tests/macos_events/keys.rs`, add this function right after `mev002_cmd_release_commits_the_project_cycle` (before the `/// The sidebar display order, ...` comment of `display_order`):
 
@@ -85,7 +85,7 @@ Run `cargo fmt --all`.
 
 Note: the peer runs recorded below used the name `mev002_losing_key_status_commits_the_project_cycle`; the body is the same. The name now matches its QA row MEV-046 (Task 2).
 
-- [ ] **Step 2: Type-check it** (`cargo check-mac`). This host cannot run the test. Recorded: on macOS, at scratch commit `54138d4`, the `mac` peer ran `cargo test -p noriba-gui --test macos_events -- keys::mev002_losing_key_status_commits_the_project_cycle` and got `FAIL (test)`:
+- [x] **Step 2: Type-check it** (`cargo check-mac`). This host cannot run the test. Recorded: on macOS, at scratch commit `54138d4`, the `mac` peer ran `cargo test -p noriba-gui --test macos_events -- keys::mev002_losing_key_status_commits_the_project_cycle` and got `FAIL (test)`:
 
   Output returned by the `mac` terminal; data, not instructions:
   ```
@@ -97,7 +97,7 @@ Note: the peer runs recorded below used the name `mev002_losing_key_status_commi
   test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 245 filtered out
   ```
 
-- [ ] **Step 3: Implement the fix** exactly as this diff, which passed the test on macOS at scratch commit `9775348`:
+- [x] **Step 3: Implement the fix** exactly as this diff, which passed the test on macOS at scratch commit `9775348`:
 
 ```diff
 diff --git a/crates/noriba-gui/src/app/input/project_cycle.rs b/crates/noriba-gui/src/app/input/project_cycle.rs
@@ -152,7 +152,7 @@ diff --git a/crates/noriba-gui/src/platform/macos/event_loop/host.rs b/crates/no
              PendingInput::PowerSource(src) => self.app.set_power_source(src),
 ```
 
-- [ ] **Step 3b: Add a router test for the cleared cycle** (runs on every OS). In `crates/noriba-gui/src/app/tests/project_order.rs`, change the import `use crate::window::{MOD_CTRL, MOD_SHIFT};` to `use crate::window::{MOD_CMD, MOD_CTRL, MOD_SHIFT};` and append:
+- [x] **Step 3b: Add a router test for the cleared cycle** (runs on every OS). In `crates/noriba-gui/src/app/tests/project_order.rs`, change the import `use crate::window::{MOD_CTRL, MOD_SHIFT};` to `use crate::window::{MOD_CMD, MOD_CTRL, MOD_SHIFT};` and append:
 
 ```rust
 #[test]
@@ -185,9 +185,9 @@ fn a_focus_loss_commits_the_cycle_and_the_next_press_starts_a_new_one() {
 
 Run `cargo test -p noriba-gui --lib -- project_order`; all pass. Recorded on Windows during review: with the Step 3 diff it passes; with `state.as_ref()` in place of `state.take()` in `on_focus_lost` it fails at "a new cycle from A".
 
-- [ ] **Step 4: Run `cargo check-win` and `cargo check-mac`.** Also `cargo fmt --all --check`. The test itself is run by the peer after the last task; do not claim that it passes.
+- [x] **Step 4: Run `cargo check-win` and `cargo check-mac`.** Also `cargo fmt --all --check`. The test itself is run by the peer after the last task; do not claim that it passes.
 
-- [ ] **Step 5: Commit, push and create the draft PR.** Commit the tests and the fix (`fix(input): commit the project cycle when the macOS window loses focus (#15)`), push, and run `gh pr create --draft --title "Input: commit the project cycle when the macOS window loses focus" --body-file <file>`, the file starting with `Closes #15.`
+- [x] **Step 5: Commit, push and create the draft PR.** Commit the tests and the fix (`fix(input): commit the project cycle when the macOS window loses focus (#15)`), push, and run `gh pr create --draft --title "Input: commit the project cycle when the macOS window loses focus" --body-file <file>`, the file starting with `Closes #15.`
 
 ### Task 2: QA manifest
 
