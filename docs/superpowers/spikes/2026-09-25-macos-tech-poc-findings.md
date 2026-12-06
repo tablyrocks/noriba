@@ -3,7 +3,7 @@
 **実施日:** 2026-09-25 〜 (実施中)
 **環境:** macOS 26.3.1 (Apple Silicon)、Rust 1.98.1
 **Spec:** [../specs/2026-09-25-noriba-v0.5.0-mac.0-poc-design.md](../specs/2026-09-25-noriba-v0.5.0-mac.0-poc-design.md)
-**Decision:** [../decisions/2026-09-25-macos-poc-gate-decision.md](../decisions/2026-09-25-macos-poc-gate-decision.md) (Task 5 / Task 9 で作成)
+**Decision:** [2026-09-25-macos-poc-gate-decision.md](2026-09-25-macos-poc-gate-decision.md) (Task 5 / Task 9 で作成)
 
 ## Executive Summary
 
@@ -18,7 +18,7 @@
 
 ### Phase 1 (mac.1) 設計への反映事項
 
-**Detail は decision doc (`../decisions/2026-09-25-macos-poc-gate-decision.md`) の "v0.5.0-mac.1 Foundation 着手方針" 節参照**。summary:
+**Detail は decision doc (`2026-09-25-macos-poc-gate-decision.md`) の "v0.5.0-mac.1 Foundation 着手方針" 節参照**。summary:
 
 - `RenderBackend` trait: draw_rect / draw_glyph_run / begin_frame / end_frame / present、Retina scale は begin_frame(scale) で明示
 - `TextLayoutEngine` trait: attribute-based color 必須、font descriptor と drawing font の 2 段構成 (SF Mono fallback 問題対応)

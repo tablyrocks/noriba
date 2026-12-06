@@ -1041,7 +1041,7 @@ ID signing + notarization were deferred to v1.0.0 on 2026-09-29). Runtime fix hi
 `02c4e54` (kCTForegroundColorAttributeName), `2f113b1` (IME callback panic →
 graceful eprintln+empty). Findings:
 `docs/superpowers/spikes/2026-09-25-macos-tech-poc-findings.md`, Decision:
-`docs/superpowers/decisions/2026-09-25-macos-poc-gate-decision.md`, per-spike
+`docs/superpowers/spikes/2026-09-25-macos-poc-gate-decision.md`, per-spike
 notes: `docs/superpowers/spikes/mac-poc-notes/spike-*.md`, evidence:
 `docs/superpowers/spikes/assets/mac-poc-spike-*.png` (7 files), spike code
 archived at `archive/spike-macos-tech-poc-2026-09-25` tag (spike branch
@@ -1493,7 +1493,7 @@ Authoritative documents (read these before touching architecture):
 - v0.5.0-mac.0 spec (macOS tech PoC): `docs/superpowers/specs/2026-09-25-noriba-v0.5.0-mac.0-poc-design.md`
 - v0.5.0-mac.0 plan: `docs/superpowers/plans/2026-09-25-noriba-v0.5.0-mac.0-poc.md`
 - v0.5.0-mac.0 findings: `docs/superpowers/spikes/2026-09-25-macos-tech-poc-findings.md`
-- v0.5.0-mac.0 decision: `docs/superpowers/decisions/2026-09-25-macos-poc-gate-decision.md`
+- v0.5.0-mac.0 decision: `docs/superpowers/spikes/2026-09-25-macos-poc-gate-decision.md`
 - v0.5.0-mac.0 per-spike notes: `docs/superpowers/spikes/mac-poc-notes/spike-{01..07}.md`
 - macOS overall design (2026-09-23): `docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`
 - v0.5.0-mac.1a design (macOS foundation + cross-check gate): `docs/superpowers/specs/2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md`
