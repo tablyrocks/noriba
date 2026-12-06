@@ -1,6 +1,6 @@
 # ADR 0001: UI フレームワークを採用せず、単一 Direct2D レンダリング + 自作ウィジェット層で進める
 
-**Status:** Accepted
+**Status:** Accepted (一部を ADR 0009 / 0010 / 0011 / 0016 / 0018 が狭めた。下の「その後の変更」を参照)
 **Date:** 2026-09-11
 **Deciders:** 洋一郎
 **Consulted:** Claude Code (technical review + fork agent adversarial verification)
@@ -168,6 +168,14 @@ PoC-A は本決定をもって終了。
 - **§3-6 モーダル合成順序:** アプリ内モーダル (scrim) 開閉アニメ中に OS ダイアログが上に開いても、別 HWND なので DWM が最前面で合成する (順序自体は問題なし)。背景ブラーは scrim だけで妥協
 - **§3-7 `ID2D1SvgDocument`:** Windows 10 1703+ で使用可、ただし SVG 1.1 の filter や複雑アニメは非対応 (アイコン用途は OK)
 - **§5 実装順序:** taffy retained substrate を明示 step 化、panic hook + アニメ tick thread も明示 step 化
+
+## その後の変更 (2026-12-06 追記、Issue #349)
+
+「UI フレームワークを使わない」「chrome もウィジェットも自作する」「レイアウトは `taffy`」の 3 点は今も成り立つ (`noriba-gallery`、`crates/noriba-gui/src/widget_tree/`)。次の 3 点は後の決定で狭まった、または覆った。
+
+- **「単一 Direct2D レンダリング」**: macOS 対応で、描画は `noriba-render` の OS 非依存な `Canvas` / `FontLoader` / `RenderBackend` トレイトの向こうに置き、Windows は Direct2D、macOS は Metal + CoreText で描くようになった。「chrome と端末を OS ごとに 1 つの自前レンダラで描く」という原則は残っている (ADR 0009、ADR 0010)。
+- **「アプリ内モーダルは自前のオーバーレイで、別 HWND にしない」(spec v2 §3-6)**: v0.4.19 / v0.4.20 で、モーダルは別の OS ウィンドウ (Windows は owned window、macOS は sheet) になった。窓の中に描くのは、作れなかったときの代わりだけ (ADR 0011)。
+- **Alternative 6「WebView2 は却下」**: chrome と端末には今も使わないが、ファイルビューア (v0.5.0) と内蔵ブラウザ (v0.6.0) は WebView2 / WKWebView を使う。メモリ (Windows の WebView2 で約 195 MB、WKWebView で約 62 MB) は、ビューアを開いたときだけ作ることで受け入れた (ADR 0016、ADR 0018)。
 
 ## References
 

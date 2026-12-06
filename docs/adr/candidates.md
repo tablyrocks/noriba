@@ -2,7 +2,7 @@
 
 `docs/superpowers/specs/` の 144 本 (と `docs/superpowers/decisions/` の 1 本) を 8 班に分けて読み、Issue #349 の基準で ADR になる決定を拾った結果。
 
-- **判定**: keep = 書く / borderline = 洋一郎さんの判断待ち (私の推奨つき) / fold = 他の行に吸収する / skip = 書かない
+- **判定**: keep = 書く / skip = 書かない / fold = 他の行に吸収する / skip = 書かない
 - **基準**: 下の 5 つのどれかに当たり、**しかも実際に検討して却下した代案がある**こと: クレート / スレッド / プロセスをまたぐ構造、依存・OS API・同梱物・ツールチェーンの採否、後から変えにくいワイヤプロトコル・保存形式・セキュリティモデル、プロジェクト全体のルールやプロセス、前の決定を覆す / 狭めるもの
 - **番号**: 仮の番号。分野ごとにバッチ A〜D で書き、各バッチをレビューしてから次へ進む (レビューゲート 2)
 - **「狭める」**: 後の決定が既存の ADR / spec の一部を変えたもの。新しい ADR に `Supersedes (in part)` と書き、古い ADR には `Amended by` の注記を足す
@@ -26,15 +26,15 @@
 |---|---|---|---|---|
 | 0005 | 1 プロセス: 端末は GUI と生死を共にし、セッションのデーモン (noribasvc) は作らない | 2026-09-05 design §3.3 / §4 / §5、ui-reset §9 | tmux 型の独立セッション、Named Pipe + グリッド差分のデーモン (詳細設計まであったが延期し、作らなかった) | keep |
 | 0006 | VT エンジンは自作: `VecDeque<Row>` 1 本 + live viewport、幅は自前の書記素クラスタ幅 | v0.4.14 §1.2、feature4 §4 / §11.5、#4 §3 | `alacritty_terminal` に置き換え、`vte` に置き換え、live ring と scrollback の分割 (v0.2 で捨てた設計)、シェルの wcwidth に合わせる | keep |
-| 0007 | 描画は UI スレッドで要求があったときだけ: WM_PAINT / wake、描画スレッドなし、時間で動くものは `FrameDeadlines` + ambient グリッド | ui-arch §3-2 / §6、render-perf §2.2、v0.4.7 §4 / §9、#140 D8、#148 | WaitMessage ループ、SetTimer、AtlasEngine 型の描画スレッド、16 ms のティックスレッド、FLIP_SEQUENTIAL での部分 Present (一度入れて戻した) | borderline (推奨 keep: 何度も同じ代案が出ては却下されている) |
-| 0008 | 保存は種類ごとに TOML 1 つ + 各自の `schema_version`、足すだけで育て、裏のスレッドで原子的に書く | P4 persist §2.3 / §2.6-2.8、v0.3.4 §1.2 | ワークスペースごとのファイル + 30 秒自動保存、UI スレッドでの保存、壊れたファイルの上書き | borderline (推奨 keep: 形式を変えるのは高くつく。ただし代案の検討は浅い) |
+| 0007 | 描画は UI スレッドで要求があったときだけ: WM_PAINT / wake、描画スレッドなし、時間で動くものは `FrameDeadlines` + ambient グリッド | ui-arch §3-2 / §6、render-perf §2.2、v0.4.7 §4 / §9、#140 D8、#148 | WaitMessage ループ、SetTimer、AtlasEngine 型の描画スレッド、16 ms のティックスレッド、FLIP_SEQUENTIAL での部分 Present (一度入れて戻した) | keep (2026-12-06 承認、borderline から) |
+| 0008 | 保存は種類ごとに TOML 1 つ + 各自の `schema_version`、足すだけで育て、裏のスレッドで原子的に書く | P4 persist §2.3 / §2.6-2.8、v0.3.4 §1.2 | ワークスペースごとのファイル + 30 秒自動保存、UI スレッドでの保存、壊れたファイルの上書き | keep (2026-12-06 承認、borderline から) |
 | 0009 | macOS の基盤: objc2 を直接使い Metal + CoreText で描く、winit / wgpu は使わない、Apple Silicon + macOS 14 以上 | macos-support §1.2 / §2 / §6、mac.0 §2 A3、mac.1b D14、`decisions/2026-09-25-macos-poc-gate-decision.md` | winit、wgpu / Skia / metal-rs、MTKView、servo `core-text`、Intel / Universal、CVDisplayLink | keep (0001 を一部狭める) |
 | 0010 | 共通の OS 非依存コア + 薄い OS 層: `Canvas` トレイトと `PlatformBackend`、共通の `App` + `InputRouter` (VK + MOD_* が共通語彙) | mac.1b D3 / D15、mac.3 D1 / D3 / D7 / D13、mac.4 Q10、v0.4.5 §3 | display list、`Canvas<B>` / `App<B>` ジェネリクス、OS ごとの入力の再実装 (mac.3 v1 で実際に失敗)、`noriba-input::Key` の新設、NSMenu を唯一の入口にする | keep |
 | 0011 | モーダルは別の OS ウィンドウ (Windows は owned window、macOS は sheet)、作るのは `&mut App` の外で遅延 | v0.4.19、v0.4.20 | 窓の中に描くモーダル (WebView との airspace)、入れ子のモーダルループ / `runModalForWindow:`、NSPanel、ハンドラの中で同期的に作る | keep (0001 の §3-6 を覆す) |
 | 0012 | 新しい ConPTY ホスト (conpty.dll + OpenConsole.exe) を同梱し、フルパスで読み込む | #124 | inbox conhost のまま (OSC の返事を捨てる)、ビルド時 / 実行時に取得、設定キー、portable-pty へのパッチ | keep |
 | 0013 | シェル統合はディスクに書いた起動ファイルで読み込み、PTY に打ち込まない | v0.4.6 wsl-rcfile §1.2、mac.5a §1 | `ShellInit::SendBytes` で打ち込む (履歴を汚す)、打ち込み + 履歴の削除、両方式をトグルで残す | keep |
 | 0014 | クラッシュ診断はローカル・プロセス内: JSON レポート + OS 標準のダンプ、スナップショットは opt-in、送信なし | v0.4.8 §1.2 / §1.3、mac.5a §3 | プロセス外のヘルパー (Crashpad 型、Backlog #22 で今も候補)、zip / base64、スナップショットを既定で on、外部サービスへの送信 | keep |
-| 0015 | macOS の配布: `cargo xtask bundle`、既定は ad-hoc 署名、Sandbox なし、entitlements なし、公証は v1.0 まで延期 | macos-support §3.3、mac.6 §1.4 | App Sandbox / App Store (PTY と両立しない)、今すぐ Developer ID + 公証、6 キーの entitlements、cargo-bundle | borderline (推奨 keep: セキュリティモデルの選択で、代案もはっきりしている) |
+| 0015 | macOS の配布: `cargo xtask bundle`、既定は ad-hoc 署名、Sandbox なし、entitlements なし、公証は v1.0 まで延期 | macos-support §3.3、mac.6 §1.4 | App Sandbox / App Store (PTY と両立しない)、今すぐ Developer ID + 公証、6 キーの entitlements、cargo-bundle | keep (2026-12-06 承認、borderline から) |
 
 ### バッチ B: viewer・CLI・リンク・通知
 
@@ -54,9 +54,9 @@
 | 0022 | メッセージングのセキュリティモデル: passcode → Argon2id のマスター鍵、HMAC の相互チャレンジ、HKDF のセッション鍵、ChaCha20-Poly1305、CLI に passcode を渡さない | msg discussion §5.5、v0.5.4 §3.2 / §3.3 | 公開鍵 / 証明書、`HMAC(Passcode, Project)` をハッシュと鍵の両方に使う (Gate 2 C1 で発見)、`--passcode` 引数 (CWE-214)、認証後は平文 | keep |
 | 0023 | メッセージはキーボード入力として届く (bracketed paste 1 回)、Enter とヘッダーは受け手だけが決め、配信は受け手の端末ごとのキューが持つ | msg discussion §4.1、v0.5.4 §6、v0.5.7 §0 / §4、#288 §3 | 構造化 RPC、送り手が実行を決める、送り手側のヘッダーフラグ、呼び出し側が待つ CLI、UI スレッドでの sleep、PTY 層での時間指定の書き込み、エンジンごとの挙動 | keep (0004 D17、#310 は注記) |
 | 0024 | mDNS は probe なしで、デーモンごとの `noriba-<hex8>.local.` で登録し、mdns-sd を fork せず browse スレッドから再問い合わせする | #237 §3.1-§3.3 | OS のホスト名のまま probe を切る、loopback / IPv6 を切る、mdns-sd の fork、`ServiceDaemon` の作り直し、OS の wake 通知 | keep |
-| 0025 | プロトコルは足すだけで育てる: IPC は `#[serde(default)]` のフィールドを足し、mirror は末尾に variant を足して相手の `app_version` で出し分ける。版は上げず、必須を `Option` にしない | #129 D1 / D2、#155 §4.2、remote scrollback、#177 D7、#318、v0.5.7 | 既存の variant にフィールドを足す、新しいフレームを全員に送る、`MIRROR_VERSION` / `PROTOCOL_VERSION` を上げる、必須フィールドを `Option` にする | borderline (推奨 keep: 4 本以上の spec で繰り返されているのに、invariants にはフィールドごとにしか書かれていない) |
+| 0025 | プロトコルは足すだけで育てる: IPC は `#[serde(default)]` のフィールドを足し、mirror は末尾に variant を足して相手の `app_version` で出し分ける。版は上げず、必須を `Option` にしない | #129 D1 / D2、#155 §4.2、remote scrollback、#177 D7、#318、v0.5.7 | 既存の variant にフィールドを足す、新しいフレームを全員に送る、`MIRROR_VERSION` / `PROTOCOL_VERSION` を上げる、必須フィールドを `Option` にする | keep (2026-12-06 承認、borderline から) |
 | 0026 | passcode は OS の資格情報ストアに置き、OS API を専用ワーカーから直接呼ぶ、平文への逃げ道も起動時の掃除もなし | #332 §2 / §3 / §5 | `keyring` クレート、ストアの鍵 + 暗号化ファイル、macOS でプロジェクトごとの項目、data protection keychain、開発用の平文バイパス、起動時の孤児削除 | keep (0022 の保存の部分を狭める) |
-| 0027 | OSC 7501 (Program Status Protocol) を一度送ったセッションでは、エージェントの状態はそれだけで決める | #112 D1 / D2、v0.4.23 §0、#114 | タイトル / ベルからの推測だけ (v0.4.23 の方針)、エージェントごとにユーザーに設定させる、推測と混ぜる | borderline (推奨 keep: 外部のエージェントとの約束で、v0.4.23 を狭める) |
+| 0027 | OSC 7501 (Program Status Protocol) を一度送ったセッションでは、エージェントの状態はそれだけで決める | #112 D1 / D2、v0.4.23 §0、#114 | タイトル / ベルからの推測だけ (v0.4.23 の方針)、エージェントごとにユーザーに設定させる、推測と混ぜる | keep (2026-12-06 承認、borderline から) |
 | 0028 | エージェントプロファイルは入れて (v0.5.22) 外した (v0.5.24): 作業ディレクトリは起動ごとに決めるもので、プロファイルには持たない | #119、#127 §1 / §2 / §4.3 | プロファイルを残して起動ごとにディレクトリを選ぶ、作業中の端末の cwd を引き継ぐ、noriba 自身の cwd で起動する (home が信頼の境界に入る) | keep (#119 の決定は Superseded として本文に書く) |
 
 ### バッチ D: プロセスとルール
@@ -69,9 +69,9 @@
 | 0032 | エージェントに依存しない置き場所: ルールは `.agents/rules/` が正本、スキルは `.agents/skills/` が正本。`CLAUDE.md` / `AGENTS.md` / `.claude/skills/` / `.codex/skills/` は入口かリンクだけ | contributor-workflow §1 / §2、dev-lifecycle-skills、#309 §3 | 大きな `CLAUDE.md` 1 つ、入口ごとにコピーする、CLI ごとのスキル、共通の本文 + 薄い入口 | keep |
 | 0033 | SDD は見える noriba のタブでメッセージバス越しに回す。タブは controller が持ち、モデルは毎回指定し、マージは決してしない | #189、#196、#198、teardown-watchdog、#191 | ハーネスの組み込みサブエージェント、プロンプトを CLI 引数で渡す、ロール名で送る、サブエージェントが自分で閉じる、受け身で待つ、レビュー後に自動マージ、CLI の既定モデルを継ぐ | keep |
 | 0034 | 無人の bug-fix autopilot は人の承認ゲートに対するただ 1 つの狭い例外 (他 OS の peer による確認、複数の CLI からの起動を含む) | #302 §3 / §5.0、#304 §5.0、#309 §5 | spec / plan / SDD に無人の分岐を足す、スケジュールした `claude -p`、広い `allowed-tools`、peer に実装させる、peer が git ref / PR コメントで返す、クォータが尽きたらエンジンを自動で切り替える | keep (#304 / #309 は本文で amendment として書く) |
-| 0035 | first-class のシェルとプラットフォームは本人が使うもの (PS5 / PS7 / WSL + macOS の login shell) に絞る。それ以外は Backlog に置き、要望 3 件以上で復活 | roadmap-v2 §1.2 / §5.1 / §5.4、mac.1a D6 | v0.4.0 の軸を SSH にする、fish / nushell / cmd.exe を `ShellChoice` に入れる、Linux / Intel Mac、macOS で bash / zsh を選ばせる | borderline (推奨 skip: アーキテクチャというより製品の範囲。`docs/vision.md` に書いてあれば十分) |
+| 0035 | first-class のシェルとプラットフォームは本人が使うもの (PS5 / PS7 / WSL + macOS の login shell) に絞る。それ以外は Backlog に置き、要望 3 件以上で復活 | roadmap-v2 §1.2 / §5.1 / §5.4、mac.1a D6 | v0.4.0 の軸を SSH にする、fish / nushell / cmd.exe を `ShellChoice` に入れる、Linux / Intel Mac、macOS で bash / zsh を選ばせる | skip (2026-12-06 承認: 製品の範囲で、`docs/vision.md` に書いてあれば十分) |
 
-合計: keep 25、borderline 6 (0007 / 0008 / 0015 / 0025 / 0027 / 0035)。borderline を推奨どおりにすると 30 本 (keep 25 + 5) で、Issue の見込み (15〜30) の上限ちょうどになる。
+**レビューゲート 1 (2026-12-06)**: 洋一郎さんが推奨どおりで承認。borderline のうち 0007 / 0008 / 0015 / 0025 / 0027 は keep、0035 は skip にして、書くのは 0005〜0034 の 30 本。`decisions/` は推奨どおり廃止する。
 
 ## 書かない (skip) / 他の行に吸収する (fold)
 
@@ -108,7 +108,7 @@
 
 中にあるのは `2026-09-25-macos-poc-gate-decision.md` 1 本だけで、中身は spike の go / no-go の記録 (合格表、コミット SHA、次の作業のチェックリスト) で、ADR の形をしていない。後まで残る中身 (objc2 を直接使う、Metal + CoreText、winit / wgpu を使わない、PIVOT の代案) は 0009 に書いて、このファイルを参照する。
 
-**推奨**: ファイルは `docs/superpowers/spikes/` に移し、`decisions/` フォルダは廃止する。`process.md` の "Feature Decisions" の項は「決定は ADR に書く」に置き換える。
+**決定 (2026-12-06)**: ファイルは `docs/superpowers/spikes/` に移し、`decisions/` フォルダは廃止する。`process.md` の "Feature Decisions" の項は「決定は ADR に書く」に置き換える。
 
 ## 進め方の確認
 

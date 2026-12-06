@@ -1,6 +1,6 @@
 # ADR 0002: MSRV 宣言を廃止し、`rust-toolchain.toml` によるツールチェーン固定へ移行する
 
-**Status:** Accepted
+**Status:** Accepted (2026-12-06 に「その後の変更」を追記)
 **Date:** 2026-09-11
 **Deciders:** 洋一郎
 **Consulted:** Claude Code (technical review + fork agent adversarial verification + baseline measurement)
@@ -189,6 +189,15 @@ draft §4 は 8 step だが、以下 5 項目が暗黙的または欠落して�
 - **§3-2 例外規定不要:** どの Cargo.toml にも `publish = false` なし、公開予定 crate なし → 現状 §3-2 の crates.io 例外規定は不要
 - **§5 リスク追加:** `resolver = "2"` → `"3"` 化で dep resolution が変わりビルドが壊れるリスク、step 3 直後の確認手順を明記
 - **§6 再検討条件追加:** windows crate MSRV が 1.98.1 を追い越した場合の対応 (§3-7 の 6 週間更新ポリシーに従い channel bump)
+
+## その後の変更 (2026-12-06 追記、Issue #349)
+
+決定の中心 (`rust-version` を書かない、`rust-toolchain.toml` で 1.98.1 に固定、edition 2024 / resolver 3、`windows = "=0.62.2"`) は今も成り立つ。書いた時点の想定とずれたのは次の 4 点で、どれも決定を覆すものではない。
+
+- **ターゲット**: `x86_64-pc-windows-msvc` だけのはずが、macOS 対応 (mac.1a、69954b04、2026-09-26) で `aarch64-apple-darwin` が加わった。どちらのホストからも両 OS を clippy で型検査する (`cargo check-win` / `cargo check-mac`) のが必須のゲートになった ([mac.1a 設計書](../superpowers/specs/2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md) D2 / D3、[mac.3 設計書](../superpowers/specs/2026-09-28-noriba-v0.5.0-mac.3-gui-core-design.md) D18、`.agents/rules/cross-platform.md`)。crate 単位ではなくモジュール単位で `cfg` を切るのは、macOS のコードが Windows でもコンパイル対象になるようにするため。
+- **CI**: §3-6 の「固定版のジョブ (止める) + stable のジョブ (知らせる)」は作っていない (`.github/` がない)。検証は両 OS のローカルで回す `cargo xtask qa` と Dual-Gate リリースで行う (ADR 0030)。
+- **6 週ごとの更新**: §3-7 の方針に反して、2026-09-11 の 1.98.1 から一度も上げていない。上げるときは、この方針に従うか方針自体を変えるかをその時に決める。
+- **`unicode-segmentation = "=1.11.0"`**: 見直す予定だった固定が `Cargo.toml` に残っている。
 
 ## References
 
