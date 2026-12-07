@@ -110,15 +110,15 @@
   - `pub(in crate::app) fn sync_ime_off(&mut self)`. On a change to off, it first drops the field's preedit (`TextField::on_composition_cancel` on the focused modal field), sets `self.composition = None` and calls `cancel_imm32_composition()`. It then calls `self.window().set_ime_allowed(!off)` and stores the new value.
   - `#[doc(hidden)] pub fn test_ime_off_applied(&self) -> bool`.
 
-- [ ] **Step 1: Write failing tests** (`App::new_test_app()`):
+- [x] **Step 1: Write failing tests** (`App::new_test_app()`):
   - `clicking_the_passcode_field_turns_the_ime_off_and_the_name_field_back_on`: `push_modal(Modal::new_project())`, `dispatch(WidgetAction::ModalFocusPasscodeField)` → `test_ime_off_applied()`; `dispatch(WidgetAction::ModalFocusTextField)` → not.
   - `tab_and_shift_tab_turn_the_ime_off_and_on`: route `VK_TAB` through `dispatch_key_maybe_modal(VK_TAB, KeyMods::default(), None)` → off; again (Create button) → on; Shift+Tab back → off.
   - `closing_the_modal_on_the_passcode_field_turns_the_ime_back_on`: focus the passcode field, `close_top_modal_cancel()`, then drive the closing animation to the end as the existing modal tests do (find the helper in `app/tests/`, e.g. the one used by `passcode_dialog.rs::confirm_and_settle`) → not off.
   - `the_rename_modal_behaves_the_same`: `Modal::rename_project(..)` + click → off.
-- [ ] **Step 2: Run to verify failure**: `cargo test -p noriba-gui --lib passcode_ime`.
-- [ ] **Step 3: Implement** the field, `ime_gate.rs`, and the calls listed under Files. Comment each call site with one line naming #354.
-- [ ] **Step 4: Run** `cargo test -p noriba-gui --lib passcode_ime`, `cargo test -p noriba-gui --lib`, the modal integration tests `cargo test -p noriba-gui --test modal_input_routing --test modal_focus_trap --test modal_lifecycle --test modal_project_crud`, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push and comment on the PR**
+- [x] **Step 2: Run to verify failure**: `cargo test -p noriba-gui --lib passcode_ime`.
+- [x] **Step 3: Implement** the field, `ime_gate.rs`, and the calls listed under Files. Comment each call site with one line naming #354.
+- [x] **Step 4: Run** `cargo test -p noriba-gui --lib passcode_ime`, `cargo test -p noriba-gui --lib`, the modal integration tests `cargo test -p noriba-gui --test modal_input_routing --test modal_focus_trap --test modal_lifecycle --test modal_project_crud`, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push and comment on the PR**
   Commit: `fix(gui): turn the IME off while the project modal's passcode field has the focus (#354)`
 
 ### Task 5: Drop IME input that arrives while the IME should be off
