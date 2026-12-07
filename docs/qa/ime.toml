@@ -256,10 +256,11 @@ paths = [
   "crates/noriba-gui/src/platform/macos/ime_gate.rs",
 ]
 steps = """
-1. With ATOK (Windows) and the macOS Japanese input, both in Japanese mode, open Project Settings (Rename Project), then separately New Project
+1. With ATOK (Windows) and the macOS Japanese input, both in Japanese mode, open Rename Project (menu), then separately New Project
 2. Click into the passcode field and type `abc`
-3. Press Tab to the name field and type `きょう` then Space
-4. Press Shift+Tab back into the passcode field and type `def`
-5. Close the modal and type in the terminal with the IME
+3. Press Shift+Tab back to the name field and type `きょう` then Space
+4. Press Tab into the passcode field and type `def`
+5. Press Tab once more to Create / Save and check the IME is back on (the focus ring is on the button; Shift+Tab returns to the passcode field)
+6. Close the modal and type in the terminal with the IME
 """
 expect = "In the passcode field the keys go in as `•••` with no preedit, no underline and no candidate window (on macOS the input menu shows a Roman input source while the field has the focus); in the name field the IME converts as before; after the modal closes the terminal's IME works"

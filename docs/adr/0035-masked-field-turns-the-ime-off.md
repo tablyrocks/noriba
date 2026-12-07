@@ -19,8 +19,8 @@ The routing has had this shape since v0.5.17; it is not a regression from the pa
 **A masked field turns the OS IME off while it has the focus**, as a Win32 `ES_PASSWORD` edit or an `NSSecureTextField` does. In Japanese mode the keys are typed as direct (ASCII) input and shown as `•`; there is no preedit and no candidate window.
 
 - **Predicate**: `Modal::wants_ime_off` is true on the passcode field of the project modal, however the focus got there (click, Tab, Shift+Tab).
-- **One sync point**: `App::sync_ime_off` is the only place that decides it. It calls the window only when the answer changes (Windows `ImmAssociateContextEx` with no context; macOS Roman-only `allowedInputSourceLocales` on the sheet's input context).
-- **Re-apply on window changes**: the OS state is per window, and modal windows and sheets are made and ended after the stack changes, so `on_modal_surfaces_changed` calls `reapply_ime_gate`.
+- **One decision, one sync**: `App::ime_should_be_off` (the top modal's `wants_ime_off`) decides it. `App::sync_ime_off` applies it only when the answer changes, and drops any live preedit when it turns the IME off. The target is the window the user types into: the top modal window or sheet, else the main window (Windows `ImmAssociateContextEx` with no context; macOS Roman-only `allowedInputSourceLocales` on the sheet's input context).
+- **Re-apply on window changes**: the OS state is per window, and modal windows and sheets are made and ended after the stack changes, so `on_modal_surfaces_changed` calls `reapply_ime_gate`, which runs `sync_ime_off` and then applies the value again to the window now on top, whether or not it changed.
 - **Guard**: the IME entry points of `keyboard.rs` drop composition and commit while the IME is off, so a stray IME event neither fills the passcode, nor draws plain text, nor reaches a terminal.
 
 ## Alternatives considered
@@ -34,7 +34,7 @@ Yoichiro chose B (turn the IME off) on 2026-12-07.
 ## Consequences
 
 - New masked fields (for example the memo panel of #333) follow the same rule: report it through the predicate, and the existing sync point does the rest.
-- Passcodes are typed as direct input, so a kana passcode cannot be entered. It could never be typed reliably on another machine anyway.
+- Passcodes are typed as direct input, so a kana passcode cannot be *typed* (it can still be pasted, and Rename Project keeps an existing one). It could never be typed reliably on another machine anyway.
 - macOS Secure Event Input is not used (a non-goal; Windows has no equivalent).
 - The macOS immediate switch of the input source cannot be checked by an automated test, so it is checked by hand (IME-014); the sheet's allowed input sources are covered by MEV-047.
 
