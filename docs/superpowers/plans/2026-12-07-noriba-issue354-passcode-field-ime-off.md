@@ -62,11 +62,11 @@
 **Interfaces:**
 - Produces: `impl Window { pub fn set_ime_allowed(&self, allowed: bool) }` (Windows), and `pub(super) fn set_ime_allowed(hwnd: HWND, allowed: bool)` in `ime_gate.rs`. Off: `ImmAssociateContextEx(hwnd, HIMC::default(), 0)`. On: `ImmAssociateContextEx(hwnd, HIMC::default(), IACE_DEFAULT)`. A failed call is logged at `debug` and ignored.
 
-- [ ] **Step 1: Write the failing test** `the_ime_is_off_on_the_modal_window_until_allowed_again`: `Window::create_test()`, `set_modal_surfaces(vec![spec(1, 400.0, 300.0)], None)`, `let modal = main.modal_surface_hwnd(0)`. Assert that `ImmGetContext(modal)` is valid (release it). `main.set_ime_allowed(false)` → `ImmGetContext(modal).is_invalid()`. `main.set_ime_allowed(true)` → valid again. Release every context obtained and close the surfaces at the end.
-- [ ] **Step 2: Run to verify failure**: `cargo test -p noriba-gui --test modal_window_lifecycle the_ime_is_off` (no method).
-- [ ] **Step 3: Implement** `ime_gate.rs` (module doc: `//! #354: turning the IMM32 IME off for a window while a masked field has the focus.`) and the `Window` wrapper.
-- [ ] **Step 4: Run the test and the checks**: the test above, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push and comment on the PR**
+- [x] **Step 1: Write the failing test** `the_ime_is_off_on_the_modal_window_until_allowed_again`: `Window::create_test()`, `set_modal_surfaces(vec![spec(1, 400.0, 300.0)], None)`, `let modal = main.modal_surface_hwnd(0)`. Assert that `ImmGetContext(modal)` is valid (release it). `main.set_ime_allowed(false)` → `ImmGetContext(modal).is_invalid()`. `main.set_ime_allowed(true)` → valid again. Release every context obtained and close the surfaces at the end.
+- [x] **Step 2: Run to verify failure**: `cargo test -p noriba-gui --test modal_window_lifecycle the_ime_is_off` (no method).
+- [x] **Step 3: Implement** `ime_gate.rs` (module doc: `//! #354: turning the IMM32 IME off for a window while a masked field has the focus.`) and the `Window` wrapper.
+- [x] **Step 4: Run the test and the checks**: the test above, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push and comment on the PR**
   Commit: `feat(gui): let a Windows window turn its IME off and on (#354)`
   Push: `git push origin fix/354-passcode-field-ime`, then `gh pr comment` with the test result.
 
