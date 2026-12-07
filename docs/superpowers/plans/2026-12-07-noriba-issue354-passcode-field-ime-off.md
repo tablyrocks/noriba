@@ -156,11 +156,11 @@
 - Create: `docs/adr/0035-masked-field-turns-the-ime-off.md` (English, README format, linking the spec; Alternatives = spec §3 A / C / D)
 - Modify: `docs/adr/README.md` (index row for 0035)
 
-- [ ] **Step 1: Write the rows**, copying the field layout of the neighbouring items (`introduced = "v0.13.1"`, provisional like WEV-024).
-- [ ] **Step 2: Run** `cargo xtask qa lint` and fix every complaint.
-- [ ] **Step 3: Write the invariant bullet, the ADR and its index row.**
+- [x] **Step 1: Write the rows**, copying the field layout of the neighbouring items (`introduced = "v0.13.1"`, provisional like WEV-024).
+- [x] **Step 2: Run** `cargo xtask qa lint` and fix every complaint.
+- [x] **Step 3: Write the invariant bullet, the ADR and its index row.**
 - [ ] **Step 4: Ask 洋一郎さん to approve the rewritten Issue #354 body** (Items for approach B), then `gh issue edit 354 --body-file -`.
-- [ ] **Step 5: Commit, push and comment on the PR**
+- [x] **Step 5: Commit, push and comment on the PR**
   Commit: `docs: record the passcode field IME rule in QA, invariants and ADR 0035 (#354)`
 
 ### Task 7: Whole-branch verification and Ready for review
