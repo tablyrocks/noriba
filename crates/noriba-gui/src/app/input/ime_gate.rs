@@ -33,6 +33,14 @@ impl App {
         self.ime_off_applied = off;
     }
 
+    /// Re-apply the IME state to whichever native window is on top now. The
+    /// OS state is per window and modal windows are made or destroyed after
+    /// the stack changes, so `sync_ime_off` may have reached an old window.
+    pub(in crate::app) fn reapply_ime_gate(&mut self) {
+        self.sync_ime_off();
+        self.window().set_ime_allowed(!self.ime_should_be_off());
+    }
+
     /// Whether the window was last told to turn the IME off (tests only).
     #[doc(hidden)]
     pub fn test_ime_off_applied(&self) -> bool {

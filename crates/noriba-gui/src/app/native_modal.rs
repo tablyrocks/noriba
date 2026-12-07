@@ -138,6 +138,8 @@ impl App {
         self.restart_download_guards();
         self.refresh_modal_presentation();
         self.refresh_ime_windows();
+        // #354: the top window may be a new one; give it the passcode IME state.
+        self.reapply_ime_gate();
         self.invalidate();
     }
 

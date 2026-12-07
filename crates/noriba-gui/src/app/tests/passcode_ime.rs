@@ -103,3 +103,48 @@ fn the_rename_modal_behaves_the_same() {
     click_passcode_field(&mut app);
     assert!(app.test_ime_off_applied());
 }
+
+#[test]
+fn a_modal_stacked_over_the_passcode_field_hands_the_ime_state_back_when_it_closes() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(Modal::new_project());
+    click_passcode_field(&mut app);
+    assert!(app.test_ime_off_applied());
+    app.push_modal(Modal::exit_app(1));
+    assert!(
+        !app.test_ime_off_applied(),
+        "the stacked modal allows the IME"
+    );
+    // Mirror the real close: pop, then restore the saved focus.
+    app.remove_modal_at(1);
+    assert!(app.test_ime_off_applied(), "back on the passcode field");
+}
+
+/// A native modal window made or replaced after the stack changed starts
+/// with the default input context; `on_modal_surfaces_changed` must take it
+/// away again while the passcode field has the focus.
+#[cfg(target_os = "windows")]
+#[test]
+fn modal_surfaces_changing_reapplies_the_ime_state_to_the_top_window() {
+    use windows::Win32::UI::Input::Ime::{ImmGetContext, ImmReleaseContext};
+
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(Modal::new_project());
+    click_passcode_field(&mut app);
+    assert!(app.test_ime_off_applied());
+    // What a replaced window looks like: the default context is back.
+    app.window().set_ime_allowed(true);
+    app.on_modal_surfaces_changed();
+    let hwnd = app.window().modal_surface_hwnd(0).expect("native modal");
+    let himc = unsafe { ImmGetContext(hwnd) };
+    let has_context = !himc.is_invalid();
+    if has_context {
+        unsafe {
+            let _ = ImmReleaseContext(hwnd, himc);
+        }
+    }
+    assert!(
+        !has_context,
+        "the passcode field's window has no IME context"
+    );
+}
