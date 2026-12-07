@@ -271,3 +271,57 @@ fn ending_a_composition_on_the_passcode_field_drops_its_preedit() {
     assert_eq!(focused_field_text_and_ime(&app), (String::new(), false));
     assert!(app.composition().is_none());
 }
+
+/// Click the passcode field, then Shift+Tab: the ordinal is 0 again but `focused_widget` is still `ModalPasscodeField`.
+fn click_passcode_then_shift_tab(app: &mut App) {
+    app.push_modal(Modal::new_project());
+    click_passcode_field(app);
+    let shift = KeyMods {
+        shift: true,
+        ..Default::default()
+    };
+    app.dispatch_key_maybe_modal(0x09, shift, None);
+    assert!(!app.test_ime_off_applied(), "name field again");
+}
+
+#[test]
+fn a_click_on_the_passcode_field_then_shift_tab_lets_the_name_field_take_an_ime_commit() {
+    let mut app = App::new_test_app().unwrap();
+    click_passcode_then_shift_tab(&mut app);
+    app.on_widget_ime_result("きょう".into());
+    assert_eq!(focused_field_text_and_ime(&app).0, "きょう");
+}
+
+#[test]
+fn a_click_on_the_passcode_field_then_shift_tab_shows_a_preedit_in_the_name_field() {
+    let mut app = App::new_test_app().unwrap();
+    click_passcode_then_shift_tab(&mut app);
+    app.on_widget_ime_composition("き".into(), vec![], 1);
+    assert_eq!(focused_field_text_and_ime(&app), (String::new(), true));
+}
+
+#[test]
+fn a_click_on_the_passcode_field_then_shift_tab_anchors_the_candidate_window_at_the_name_field() {
+    let mut app = App::new_test_app().unwrap();
+    click_passcode_then_shift_tab(&mut app);
+    assert!(app.focused_text_field_rect_px().is_some());
+}
+
+#[test]
+fn the_passcode_field_still_drops_ime_input_after_a_click_then_tab_shift_tab() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(Modal::new_project());
+    click_passcode_field(&mut app);
+    app.dispatch_key_maybe_modal(0x09, KeyMods::default(), None);
+    app.dispatch_key_maybe_modal(
+        0x09,
+        KeyMods {
+            shift: true,
+            ..Default::default()
+        },
+        None,
+    );
+    assert!(app.test_ime_off_applied(), "on the passcode field");
+    app.on_widget_ime_result("あ".into());
+    assert_eq!(focused_field_text_and_ime(&app), (String::new(), false));
+}

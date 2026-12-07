@@ -70,7 +70,7 @@ impl App {
     /// composition tied to the widget losing it — a modal opening or
     /// closing must not leave a stale preedit overlay targeting a widget
     /// that no longer has focus. When the widget losing focus was an
-    /// actual IME target (`ModalTextField` or `MainTerminal`), also tell
+    /// actual IME target (`ModalTextField`, `ModalPasscodeField` - a click there can be followed by Tab back to the name field - or `MainTerminal`), also tell
     /// IMM32 itself to cancel — otherwise the IME can carry a live
     /// composition across the focus change and resurrect it against
     /// whatever now has focus.
@@ -83,9 +83,12 @@ impl App {
         }
         if matches!(
             old,
-            WidgetId::ModalTextField | WidgetId::MainTerminal | WidgetId::RemoteInputField
+            WidgetId::ModalTextField
+                | WidgetId::ModalPasscodeField
+                | WidgetId::MainTerminal
+                | WidgetId::RemoteInputField
         ) {
-            if old == WidgetId::ModalTextField
+            if matches!(old, WidgetId::ModalTextField | WidgetId::ModalPasscodeField)
                 && let Some(modal) = self.state.modal_stack.last_mut()
                 && let Some(tf) = modal.text_field_mut()
             {

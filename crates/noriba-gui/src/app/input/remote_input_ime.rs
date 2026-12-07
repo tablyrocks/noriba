@@ -13,10 +13,16 @@ use crate::widget_id::WidgetId;
 use super::super::App;
 
 /// The text field `focused_widget` names, when it exists: the top modal's
-/// before the reply field (a modal takes the focus over the panel).
+/// before the reply field (a modal takes the focus over the panel). #354: a
+/// click leaves `focused_widget` on `ModalPasscodeField` while Tab / Shift+Tab
+/// move `focused_ordinal` back to the name field, so both modal field ids reach
+/// `Modal::text_field[_mut]`, which picks the field by ordinal; the IME entry
+/// points check `ime_should_be_off` first, so ordinal 1 stays empty.
 fn focused_field_in(state: &mut AppState) -> Option<&mut TextField> {
     match state.focused_widget {
-        WidgetId::ModalTextField => state.modal_stack.last_mut()?.text_field_mut(),
+        WidgetId::ModalTextField | WidgetId::ModalPasscodeField => {
+            state.modal_stack.last_mut()?.text_field_mut()
+        }
         WidgetId::RemoteInputField => state.remote_input.as_mut().map(|p| &mut p.field),
         _ => None,
     }
@@ -24,10 +30,13 @@ fn focused_field_in(state: &mut AppState) -> Option<&mut TextField> {
 
 impl App {
     /// The text field that has the keyboard focus (a modal's or the reply
-    /// field), or `None` when the focus is anywhere else.
+    /// field), or `None` when the focus is anywhere else. Both modal field
+    /// ids resolve through the modal's ordinal (#354, see `focused_field_in`).
     pub fn focused_text_field(&self) -> Option<&TextField> {
         match self.state.focused_widget {
-            WidgetId::ModalTextField => self.state.modal_stack.last()?.text_field(),
+            WidgetId::ModalTextField | WidgetId::ModalPasscodeField => {
+                self.state.modal_stack.last()?.text_field()
+            }
             WidgetId::RemoteInputField => self.state.remote_input.as_ref().map(|p| &p.field),
             _ => None,
         }
