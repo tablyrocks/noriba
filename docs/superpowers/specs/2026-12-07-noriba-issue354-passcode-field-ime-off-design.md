@@ -88,6 +88,7 @@
   - 切るときは `discardMarkedText()` の後、`setAllowedInputSourceLocales(Some([NSAllRomanInputSourcesLocaleIdentifier]))`。`NSSecureTextField` が使う仕組みで、ローマ字の入力ソースだけが使えるようになる。
   - 戻すときは `setAllowedInputSourceLocales(None)`。
 - 確認すること: 既にアクティブな入力コンテキストに設定したとき、入力ソースがすぐ切り替わるか。切り替わらないなら、設定の直後に `deactivate()` → `activate()` を呼ぶ。plan の最初のタスクで mac ロールに実機で確かめてもらう。
+- 結果 (2026-12-07): 洋一郎さんが macOS の実機で IME-014 を確かめ、パスコード欄にフォーカスするとすぐ Roman 入力になった。`deactivate()` / `activate()` は足さない。
 - headless のウィンドウ (テスト用) は呼ばれた値を記録するだけにして、テストから読めるようにする。
 - `objc2-app-kit` 0.3.2 の既定の features に `NSTextInputContext::setAllowedInputSourceLocales` と `NSAllRomanInputSourcesLocaleIdentifier` がある。依存の追加はない。
 

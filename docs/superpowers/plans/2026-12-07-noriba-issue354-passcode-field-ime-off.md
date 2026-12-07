@@ -167,6 +167,6 @@
 
 - [x] **Step 1: Windows**: `cargo fmt --all --check`, `cargo check-win`, `cargo check-mac`, `cargo test --workspace` (aggregate with the awk one-liner from memory; compare with the last baseline), `cargo xtask qa run --gates lint,build,test,link`.
 - [x] **Step 2: macOS (`mac` role)**: `cargo check-mac`, `cargo test -p noriba-gui --test macos_events`, `cargo test -p noriba-gui --lib passcode_ime`.
-- [x] **Step 3: Real-machine check by 洋一郎さん on Windows** (IME-014): click into the passcode field with ATOK in Japanese mode and type. A manual check is not a completion gate, but this bug was found by hand, so the PR records the result.
+- [x] **Step 3: Real-machine check by 洋一郎さん on Windows** (IME-014): click into the passcode field with ATOK in Japanese mode and type. A manual check is not a completion gate, but this bug was found by hand, so the PR records the result. Done 2026-12-07 on Windows (ATOK) and on macOS (the input source switches to Roman at once; no `deactivate()` / `activate()` needed).
 - [x] **Step 4: Whole-branch code review** (`superpowers:requesting-code-review`), with the two Security Review points in the header, then fix the findings.
 - [x] **Step 5: `noriba-doc-sync`**: update the docs that change, then mark the PR Ready for review and wait for 洋一郎さん's merge. Clean up the subagents and stray test processes (never touch 洋一郎さん's `noriba.exe`).
