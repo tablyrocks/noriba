@@ -17,6 +17,7 @@ pub mod event_loop;
 mod frame_cause_window;
 pub mod geometry;
 pub mod ime;
+mod ime_gate;
 pub mod input;
 pub mod locale;
 pub mod menu;

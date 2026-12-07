@@ -30,6 +30,7 @@ use crate::state::window_state::PowerSource;
 pub use crate::widget_id::WidgetId;
 
 mod geometry;
+mod ime_gate;
 pub use geometry::{
     FIXED_WINDOW_STYLE, INITIAL_CLIENT_SIZE, PersistedWindow, adjust_client_to_outer,
     compute_primary_center_default, dip_to_px, is_geometry_on_screen, normalize_placement,
@@ -647,6 +648,13 @@ impl Window {
                 let _ = ImmReleaseContext(hwnd, himc);
             }
         }
+    }
+
+    /// Allow or forbid the IMM32 IME on the window the user types into
+    /// (`ime_hwnd`): off while a masked field has the focus (#354).
+    #[cfg(target_os = "windows")]
+    pub fn set_ime_allowed(&self, allowed: bool) {
+        ime_gate::set_ime_allowed(self.ime_hwnd(), allowed);
     }
 
     /// The window whose IME context receives the user's typing: the top

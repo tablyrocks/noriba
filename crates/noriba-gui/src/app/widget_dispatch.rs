@@ -274,6 +274,8 @@ impl App {
                         // A click is the user's own choice of the field.
                         modal.unlock_prompt_field();
                     }
+                    // #354: the ordinal is set only now, so sync again.
+                    self.sync_ime_off();
                     self.invalidate();
                 }
                 None
@@ -284,6 +286,8 @@ impl App {
                     if let Some(modal) = self.state.modal_stack.last_mut() {
                         modal.focused_ordinal = 1;
                     }
+                    // #354: the ordinal is set only now, so sync again.
+                    self.sync_ime_off();
                     self.invalidate();
                 }
                 None

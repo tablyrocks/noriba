@@ -211,3 +211,64 @@ steps = """
 3. Type a longer text so the caret moves toward the right end of the field and open the candidates again
 """
 expect = "The candidate window appears just below the caret inside the reply field (not at the remote terminal's cursor cell or the window corner) and follows the caret as the text grows; Enter while converting commits without sending"
+
+[[item]]
+id = "IME-013"
+title = "The project modal's passcode field turns the OS IME off (click, Tab, Shift+Tab), turns it back on when the focus leaves or the modal closes, re-applies it when modal windows change, and drops any IME input that still arrives (#354)"
+introduced = "v0.13.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::passcode_ime::new_project_wants_the_ime_off_only_on_the_passcode_field",
+  "noriba-gui[lib]::app::tests::passcode_ime::rename_project_wants_the_ime_off_on_the_passcode_field",
+  "noriba-gui[lib]::app::tests::passcode_ime::other_modals_never_want_the_ime_off",
+  "noriba-gui[lib]::app::tests::passcode_ime::clicking_the_passcode_field_turns_the_ime_off_and_the_name_field_back_on",
+  "noriba-gui[lib]::app::tests::passcode_ime::tab_and_shift_tab_turn_the_ime_off_and_on",
+  "noriba-gui[lib]::app::tests::passcode_ime::closing_the_modal_on_the_passcode_field_turns_the_ime_back_on",
+  "noriba-gui[lib]::app::tests::passcode_ime::the_rename_modal_behaves_the_same",
+  "noriba-gui[lib]::app::tests::passcode_ime::a_click_on_the_passcode_field_then_shift_tab_lets_the_name_field_take_an_ime_commit",
+  "noriba-gui[lib]::app::tests::passcode_ime::a_click_on_the_passcode_field_then_shift_tab_shows_a_preedit_in_the_name_field",
+  "noriba-gui[lib]::app::tests::passcode_ime::a_click_on_the_passcode_field_then_shift_tab_anchors_the_candidate_window_at_the_name_field",
+  "noriba-gui[lib]::app::tests::passcode_ime::the_passcode_field_still_drops_ime_input_after_a_click_then_tab_shift_tab",
+  "noriba-gui[lib]::app::tests::passcode_ime::clicking_the_passcode_field_again_drops_a_live_name_field_preedit",
+  "noriba-gui[lib]::app::tests::passcode_ime::no_stale_marked_text_is_reported_after_the_passcode_field_was_visited",
+  "noriba-gui[lib]::app::tests::passcode_ime::tabbing_from_a_composing_name_field_to_the_passcode_field_drops_the_preedit",
+  "noriba-gui[lib]::app::tests::passcode_ime::leaving_the_clicked_passcode_widget_drops_a_name_field_preedit",
+  "noriba-gui[lib]::app::tests::passcode_ime::a_modal_stacked_over_the_passcode_field_hands_the_ime_state_back_when_it_closes",
+  "noriba-gui[lib]::app::tests::passcode_ime::an_ime_composition_on_a_clicked_passcode_field_is_dropped",
+  "noriba-gui[lib]::app::tests::passcode_ime::an_ime_composition_on_a_tabbed_passcode_field_is_dropped",
+  "noriba-gui[lib]::app::tests::passcode_ime::an_ime_commit_on_the_passcode_field_is_dropped_and_reaches_no_terminal",
+  "noriba-gui[lib]::app::tests::passcode_ime::direct_typing_still_fills_the_passcode_field",
+  "noriba-gui[lib]::app::tests::passcode_ime::the_name_field_still_takes_ime_input",
+  "noriba-gui[lib]::app::tests::passcode_ime::an_ime_commit_on_a_tabbed_passcode_field_is_dropped",
+  "noriba-gui[lib]::app::tests::passcode_ime::a_terminal_preedit_is_not_started_behind_the_passcode_field",
+  "noriba-gui[lib]::app::tests::passcode_ime::a_commit_behind_the_passcode_field_reaches_no_terminal",
+  "noriba-gui[lib]::app::tests::passcode_ime::ending_a_composition_on_the_passcode_field_drops_its_preedit",
+]
+tests_windows = [
+  "noriba-gui[lib]::app::tests::passcode_ime::modal_surfaces_changing_reapplies_the_ime_state_to_the_top_window",
+  "noriba-gui[test:modal_window_lifecycle]::the_ime_is_off_on_the_modal_window_until_allowed_again",
+]
+
+[[item]]
+id = "IME-014"
+title = "Real IME (#354 passcode field): with ATOK and the macOS Japanese input in Japanese mode, the passcode field of the project modal takes keys as direct input with no preedit or candidate window, and the name field converts as before"
+introduced = "v0.13.1"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "real-ime"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/input/ime_gate.rs",
+  "crates/noriba-gui/src/platform/windows/ime_gate.rs",
+  "crates/noriba-gui/src/platform/macos/ime_gate.rs",
+]
+steps = """
+1. With ATOK (Windows) and the macOS Japanese input, both in Japanese mode, open Rename Project (menu), then separately New Project
+2. Click into the passcode field and type `abc`
+3. Press Shift+Tab back to the name field and type `きょう` then Space
+4. Press Tab into the passcode field and type `def`
+5. Press Tab once more to Create / Save and check the IME is back on (the focus ring is on the button; Shift+Tab returns to the passcode field)
+6. Close the modal and type in the terminal with the IME
+"""
+expect = "In the passcode field the keys go in as `•••` with no preedit, no underline and no candidate window (on macOS the input menu shows a Roman input source while the field has the focus); in the name field the IME converts as before; after the modal closes the terminal's IME works"

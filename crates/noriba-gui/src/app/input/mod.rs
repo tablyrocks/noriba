@@ -3,6 +3,7 @@
 
 mod char_input;
 pub(in crate::app) mod dnd;
+mod ime_gate;
 mod keyboard;
 pub use keyboard::{KeySent, MAX_KEY_REPEAT};
 pub(in crate::app) mod links;

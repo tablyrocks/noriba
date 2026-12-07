@@ -305,6 +305,7 @@ impl App {
             dpi_scale,
             blink: super::blink::BlinkPhase::new(),
             composition: None,
+            ime_off_applied: false,
             wheel_accumulator: 0,
             cached_scroll_lines: 3,
             animations,

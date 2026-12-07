@@ -188,6 +188,8 @@ impl App {
         if !matches!(action, ModalKeyAction::Ignore) {
             self.refresh_ime_windows();
         }
+        // #354: Tab / Shift+Tab may have moved onto or off the passcode field.
+        self.sync_ime_off();
     }
 
     /// Handle a `WM_CLOSE` request (Task 21). If a modal is already open,
@@ -445,6 +447,8 @@ impl App {
         }
         self.invalidate();
         self.refresh_anim_tick_awake();
+        // #354: the new top modal decides whether the IME is off.
+        self.sync_ime_off();
     }
 
     /// Pop the top modal off `AppState::modal_stack`, refreshing the
@@ -461,6 +465,8 @@ impl App {
             self.action_history.push(ActionKind::ModalClose);
             self.refresh_blink_tick_awake(); // NEW (v0.4.7)
         }
+        // #354: the modal beneath (or none) decides whether the IME is off.
+        self.sync_ime_off();
         popped
     }
 
@@ -490,6 +496,8 @@ impl App {
         self.pop_modal_surface();
         self.action_history.push(ActionKind::ModalClose);
         self.refresh_blink_tick_awake();
+        // #354: the top modal is unchanged, but keep the IME state in step.
+        self.sync_ime_off();
         self.invalidate();
     }
 
