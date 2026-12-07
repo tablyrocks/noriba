@@ -461,7 +461,7 @@ impl Window {
 
     /// The live view, or `None` for a headless window, a torn-down view,
     /// or a call off the main thread (logged: every `App` path runs on it).
-    fn view(&self) -> Option<Retained<NSView>> {
+    pub(super) fn view(&self) -> Option<Retained<NSView>> {
         let Inner::AppKit { view, .. } = &*self.inner else {
             return None;
         };
