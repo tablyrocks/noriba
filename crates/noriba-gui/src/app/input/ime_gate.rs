@@ -21,16 +21,21 @@ impl App {
         }
         if off {
             // A live preedit must not survive into the passcode field.
-            if let Some(modal) = self.state.modal_stack.last_mut()
-                && let Some(tf) = modal.text_field_mut()
-            {
-                tf.on_composition_cancel();
-            }
-            self.composition = None;
+            self.drop_modal_field_preedit();
             self.cancel_imm32_composition();
         }
         self.window().set_ime_allowed(!off);
         self.ime_off_applied = off;
+    }
+
+    /// Drop the top modal's focused field preedit and the terminal one.
+    pub(in crate::app) fn drop_modal_field_preedit(&mut self) {
+        if let Some(modal) = self.state.modal_stack.last_mut()
+            && let Some(tf) = modal.text_field_mut()
+        {
+            tf.on_composition_cancel();
+        }
+        self.composition = None;
     }
 
     /// Re-apply the IME state to whichever native window is on top now. The

@@ -149,7 +149,7 @@ fn modal_surfaces_changing_reapplies_the_ime_state_to_the_top_window() {
     );
 }
 
-fn passcode_field_text_and_ime(app: &App) -> (String, bool) {
+fn focused_field_text_and_ime(app: &App) -> (String, bool) {
     let tf = app
         .state()
         .modal_stack
@@ -160,13 +160,14 @@ fn passcode_field_text_and_ime(app: &App) -> (String, bool) {
     (tf.text.clone(), tf.ime.is_some())
 }
 
+// The click path is already covered by the "no focused field" arms; the Tab tests below pin the guards.
 #[test]
 fn an_ime_composition_on_a_clicked_passcode_field_is_dropped() {
     let mut app = App::new_test_app().unwrap();
     app.push_modal(Modal::new_project());
     click_passcode_field(&mut app);
     app.on_widget_ime_composition("あ".into(), vec![], 1);
-    assert_eq!(passcode_field_text_and_ime(&app), (String::new(), false));
+    assert_eq!(focused_field_text_and_ime(&app), (String::new(), false));
 }
 
 #[test]
@@ -175,9 +176,10 @@ fn an_ime_composition_on_a_tabbed_passcode_field_is_dropped() {
     app.push_modal(Modal::new_project());
     app.dispatch_key_maybe_modal(0x09, KeyMods::default(), None);
     app.on_widget_ime_composition("あ".into(), vec![], 1);
-    assert_eq!(passcode_field_text_and_ime(&app), (String::new(), false));
+    assert_eq!(focused_field_text_and_ime(&app), (String::new(), false));
 }
 
+// The click path is already covered by the "no focused field" arms; the Tab tests below pin the guards.
 #[test]
 fn an_ime_commit_on_the_passcode_field_is_dropped_and_reaches_no_terminal() {
     let mut app = App::new_test_app().unwrap();
@@ -186,7 +188,7 @@ fn an_ime_commit_on_the_passcode_field_is_dropped_and_reaches_no_terminal() {
     app.push_modal(Modal::new_project());
     click_passcode_field(&mut app);
     app.on_widget_ime_result("あ".into());
-    assert_eq!(passcode_field_text_and_ime(&app), (String::new(), false));
+    assert_eq!(focused_field_text_and_ime(&app), (String::new(), false));
     assert_eq!(fake.lock().unwrap().outgoing().to_vec(), before);
 }
 
@@ -197,7 +199,7 @@ fn direct_typing_still_fills_the_passcode_field() {
     click_passcode_field(&mut app);
     app.dispatch_key_maybe_modal(0, KeyMods::default(), Some('a'));
     app.dispatch_key_maybe_modal(0, KeyMods::default(), Some('b'));
-    assert_eq!(passcode_field_text_and_ime(&app).0, "ab");
+    assert_eq!(focused_field_text_and_ime(&app).0, "ab");
 }
 
 #[test]
@@ -205,5 +207,67 @@ fn the_name_field_still_takes_ime_input() {
     let mut app = App::new_test_app().unwrap();
     app.push_modal(Modal::new_project());
     app.on_widget_ime_result("あ".into());
-    assert_eq!(passcode_field_text_and_ime(&app).0, "あ");
+    assert_eq!(focused_field_text_and_ime(&app).0, "あ");
+}
+
+fn tab_to_the_passcode_field(app: &mut App) {
+    app.push_modal(Modal::new_project());
+    app.dispatch_key_maybe_modal(0x09, KeyMods::default(), None);
+    assert!(app.test_ime_off_applied());
+}
+
+#[test]
+fn an_ime_commit_on_a_tabbed_passcode_field_is_dropped() {
+    let mut app = App::new_test_app().unwrap();
+    tab_to_the_passcode_field(&mut app);
+    app.on_widget_ime_result("あ".into());
+    assert_eq!(focused_field_text_and_ime(&app), (String::new(), false));
+}
+
+#[test]
+fn a_terminal_preedit_is_not_started_behind_the_passcode_field() {
+    let mut app = App::new_test_app().unwrap();
+    let (_tid, _fake) = app.test_seed_fake_session();
+    tab_to_the_passcode_field(&mut app);
+    app.update_composition("い".into(), vec![], 1);
+    assert!(app.composition().is_none());
+}
+
+#[test]
+fn a_commit_behind_the_passcode_field_reaches_no_terminal() {
+    let mut app = App::new_test_app().unwrap();
+    let (_tid, fake) = app.test_seed_fake_session();
+    let before = fake.lock().unwrap().outgoing().to_vec();
+    tab_to_the_passcode_field(&mut app);
+    app.commit_composition("う".into());
+    assert_eq!(fake.lock().unwrap().outgoing().to_vec(), before);
+}
+
+#[test]
+fn ending_a_composition_on_the_passcode_field_drops_its_preedit() {
+    use noriba_gallery::primitives::CompositionSnapshot;
+
+    let mut app = App::new_test_app().unwrap();
+    tab_to_the_passcode_field(&mut app);
+    app.state_mut()
+        .modal_stack
+        .last_mut()
+        .unwrap()
+        .text_field_mut()
+        .unwrap()
+        .on_composition_update(&CompositionSnapshot {
+            text: "あ".into(),
+            attrs: vec![],
+            cursor_wchar: 1,
+        });
+    assert!(focused_field_text_and_ime(&app).1, "preedit seeded");
+    // A stale terminal preedit, set directly (the guarded entry points refuse it).
+    app.composition = Some(crate::app::CompositionState::new(
+        "い".into(),
+        Vec::new(),
+        1,
+    ));
+    app.on_widget_ime_end();
+    assert_eq!(focused_field_text_and_ime(&app), (String::new(), false));
+    assert!(app.composition().is_none());
 }

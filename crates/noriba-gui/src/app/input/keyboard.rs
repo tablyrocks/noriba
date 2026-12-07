@@ -488,15 +488,7 @@ impl App {
     pub fn on_widget_ime_end(&mut self) {
         // #354: the IME is off on the passcode field; drop only its preedit.
         if self.ime_should_be_off() {
-            if let Some(tf) = self
-                .state
-                .modal_stack
-                .last_mut()
-                .and_then(|modal| modal.text_field_mut())
-            {
-                tf.on_composition_cancel();
-            }
-            self.composition = None;
+            self.drop_modal_field_preedit();
             return;
         }
         if self.edit_focused_text_field(TextField::on_composition_cancel) {
