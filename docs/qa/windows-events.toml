@@ -323,3 +323,13 @@ tests = [
   "noriba-gui[test:wnd_proc_translation]::sys_char_carries_the_lparam_repeat_count",
   "noriba-gui[test:win_runner_e2e]::a_repeated_sys_char_with_a_modal_open_is_dropped_whole",
 ]
+
+[[item]]
+id = "WEV-024"
+title = "WM_ACTIVATE WA_INACTIVE (Alt-Tab to another app, #352) during a Ctrl+Shift+Down project cycle commits its MRU reorder, as a Ctrl release would"
+introduced = "v0.13.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:win_runner_e2e]::deactivation_mid_cycle_commits_the_project_cycle",
+]

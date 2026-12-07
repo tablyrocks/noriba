@@ -220,7 +220,8 @@ pub trait WindowHandler {
     }
     /// v0.4.7: WM_ACTIVATE fired. `active=true` for WA_ACTIVE /
     /// WA_CLICKACTIVE, `false` for WA_INACTIVE. Runner routes to
-    /// `App::set_window_focus`.
+    /// `App::set_window_focus`; on deactivation it first commits an
+    /// in-progress project cycle (`InputRouter::on_focus_lost`, #352).
     fn on_activate(&mut self, _active: bool) {}
     /// v0.4.7: WM_SIZE with SIZE_MINIMIZED — window iconified.
     /// Runner routes to `App::set_window_minimized(true)`.
