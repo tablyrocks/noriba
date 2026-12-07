@@ -509,3 +509,13 @@ kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::keys::mev046_losing_key_status_commits_the_project_cycle",
 ]
+
+[[item]]
+id = "MEV-047"
+title = "The passcode sheet's input context allows only Roman input sources while the IME is off, and none of that limit after it is allowed again (#354)"
+introduced = "v0.13.1"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal_passcode::mev047_the_passcode_sheet_allows_only_roman_input_sources",
+]
