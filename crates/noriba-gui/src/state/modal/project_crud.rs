@@ -76,6 +76,14 @@ impl Modal {
             focused_ordinal: 0,
         }
     }
+
+    /// #354: the passcode field is focused, so the OS IME must be off (as in a Win32 ES_PASSWORD edit or an NSSecureTextField).
+    pub fn wants_ime_off(&self) -> bool {
+        matches!(
+            self.form,
+            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. }
+        ) && self.focused_ordinal == 1
+    }
 }
 
 pub(super) fn name_conflicts(projects: &[Project], name: &str, exclude: Option<ProjectId>) -> bool {
