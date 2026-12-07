@@ -36,14 +36,14 @@
 **Interfaces:**
 - Produces: `impl Modal { pub fn wants_ime_off(&self) -> bool }`. True only for `ModalForm::NewProject` / `ModalForm::RenameProject` with `focused_ordinal == 1`. It never reads `AppState::focused_widget`.
 
-- [ ] **Step 1: Write failing unit tests** in `passcode_ime.rs`:
+- [x] **Step 1: Write failing unit tests** in `passcode_ime.rs`:
   - `new_project_wants_the_ime_off_only_on_the_passcode_field`: `Modal::new_project()`; false at ordinal 0; after `focus_next()` (ordinal 1) true; after another `focus_next()` (Create button) false; after `focus_prev()` back to 1 true.
   - `rename_project_wants_the_ime_off_on_the_passcode_field`: `Modal::rename_project(pid, "p", &ProjectPasscode::None)` (use the variant the constructor accepts for "no passcode"; check `state/project.rs`), same checks.
   - `other_modals_never_want_the_ime_off`: `Modal::delete_project(..)` / `Modal::exit_app(1)` with `focused_ordinal = 1` are false.
-- [ ] **Step 2: Run to verify failure**: `cargo test -p noriba-gui --lib passcode_ime` (compile error: no method `wants_ime_off`).
-- [ ] **Step 3: Implement** `wants_ime_off` in `project_crud.rs` with a doc comment: `/// #354: the passcode field is focused, so the OS IME must be off (as in a Win32 ES_PASSWORD edit or an NSSecureTextField).`
-- [ ] **Step 4: Run the tests and the cross-target check**: `cargo test -p noriba-gui --lib passcode_ime`, `cargo check-win`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 2: Run to verify failure**: `cargo test -p noriba-gui --lib passcode_ime` (compile error: no method `wants_ime_off`).
+- [x] **Step 3: Implement** `wants_ime_off` in `project_crud.rs` with a doc comment: `/// #354: the passcode field is focused, so the OS IME must be off (as in a Win32 ES_PASSWORD edit or an NSSecureTextField).`
+- [x] **Step 4: Run the tests and the cross-target check**: `cargo test -p noriba-gui --lib passcode_ime`, `cargo check-win`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit, push and create the draft PR**
   Commit: `feat(gui): tell when the project modal's passcode field wants the IME off (#354)`
   Push: `git push -u origin fix/354-passcode-field-ime`
   Draft PR: `gh pr create --draft --title "UI: turn the IME off while the project modal's passcode field has the focus" --body-file -` with a body starting `Closes #354.`, then one paragraph on the cause (click → `ModalPasscodeField` is no IME target; Tab → plain-text preedit in a masked field), then links to the spec and this plan.
