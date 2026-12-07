@@ -26,6 +26,8 @@ mod menu;
 #[cfg(target_os = "macos")]
 mod modal;
 #[cfg(target_os = "macos")]
+mod modal_passcode;
+#[cfg(target_os = "macos")]
 mod modal_stale;
 #[cfg(target_os = "macos")]
 mod mouse;
@@ -448,6 +450,10 @@ const TESTS_BEFORE_WEBVIEW: &[MainThreadTest] = &[
     test_runner::test(
         "modal::dock_quit_while_minimized_brings_forward_then_attaches_the_sheet",
         modal::dock_quit_while_minimized_brings_forward_then_attaches_the_sheet,
+    ),
+    test_runner::test(
+        "modal_passcode::mev047_the_passcode_sheet_allows_only_roman_input_sources",
+        modal_passcode::mev047_the_passcode_sheet_allows_only_roman_input_sources,
     ),
     test_runner::test(
         "modal_stale::stale_sheet_after_the_modal_is_popped_drops_all_input",
