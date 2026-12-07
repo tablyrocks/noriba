@@ -365,6 +365,11 @@ impl App {
         clauses: &[u32],
         cursor_wchar: usize,
     ) {
+        // #354: the IME is off on the passcode field; nothing composed may land or show there.
+        if self.ime_should_be_off() {
+            self.cancel_imm32_composition();
+            return;
+        }
         if self.remote_input_has_focus() {
             self.text_field_ime_update(text, attrs, cursor_wchar);
             return;
@@ -381,6 +386,11 @@ impl App {
     /// WM_CHAR would use. Also clears composition state so the renderer
     /// stops drawing the overlay.
     pub fn commit_composition(&mut self, text: String) {
+        // #354: the IME is off on the passcode field; nothing composed may land or show there.
+        if self.ime_should_be_off() {
+            self.cancel_imm32_composition();
+            return;
+        }
         self.composition = None;
         if self.remote_input_has_focus() {
             self.edit_focused_text_field(|tf| tf.on_composition_commit(&text));
@@ -429,6 +439,11 @@ impl App {
         clauses: Vec<u32>,
         cursor_wchar: usize,
     ) {
+        // #354: the IME is off on the passcode field; nothing composed may land or show there.
+        if self.ime_should_be_off() {
+            self.cancel_imm32_composition();
+            return;
+        }
         if self.focused_text_field().is_some() {
             self.text_field_ime_update(text, attrs, cursor_wchar);
             return;
@@ -451,6 +466,11 @@ impl App {
     /// preedit; otherwise it falls back to `commit_composition`, which
     /// sends the bytes to the active terminal session.
     pub fn on_widget_ime_result(&mut self, text: String) {
+        // #354: the IME is off on the passcode field; nothing composed may land or show there.
+        if self.ime_should_be_off() {
+            self.cancel_imm32_composition();
+            return;
+        }
         if self.edit_focused_text_field(|tf| tf.on_composition_commit(&text)) {
             return;
         }
@@ -466,6 +486,19 @@ impl App {
     /// "cancelled without committing" path (Esc during composition) for
     /// whichever widget is focused.
     pub fn on_widget_ime_end(&mut self) {
+        // #354: the IME is off on the passcode field; drop only its preedit.
+        if self.ime_should_be_off() {
+            if let Some(tf) = self
+                .state
+                .modal_stack
+                .last_mut()
+                .and_then(|modal| modal.text_field_mut())
+            {
+                tf.on_composition_cancel();
+            }
+            self.composition = None;
+            return;
+        }
         if self.edit_focused_text_field(TextField::on_composition_cancel) {
             return;
         }

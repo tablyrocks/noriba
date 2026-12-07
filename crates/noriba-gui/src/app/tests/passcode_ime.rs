@@ -148,3 +148,62 @@ fn modal_surfaces_changing_reapplies_the_ime_state_to_the_top_window() {
         "the passcode field's window has no IME context"
     );
 }
+
+fn passcode_field_text_and_ime(app: &App) -> (String, bool) {
+    let tf = app
+        .state()
+        .modal_stack
+        .last()
+        .unwrap()
+        .text_field()
+        .unwrap();
+    (tf.text.clone(), tf.ime.is_some())
+}
+
+#[test]
+fn an_ime_composition_on_a_clicked_passcode_field_is_dropped() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(Modal::new_project());
+    click_passcode_field(&mut app);
+    app.on_widget_ime_composition("あ".into(), vec![], 1);
+    assert_eq!(passcode_field_text_and_ime(&app), (String::new(), false));
+}
+
+#[test]
+fn an_ime_composition_on_a_tabbed_passcode_field_is_dropped() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(Modal::new_project());
+    app.dispatch_key_maybe_modal(0x09, KeyMods::default(), None);
+    app.on_widget_ime_composition("あ".into(), vec![], 1);
+    assert_eq!(passcode_field_text_and_ime(&app), (String::new(), false));
+}
+
+#[test]
+fn an_ime_commit_on_the_passcode_field_is_dropped_and_reaches_no_terminal() {
+    let mut app = App::new_test_app().unwrap();
+    let (_tid, fake) = app.test_seed_fake_session();
+    let before = fake.lock().unwrap().outgoing().to_vec();
+    app.push_modal(Modal::new_project());
+    click_passcode_field(&mut app);
+    app.on_widget_ime_result("あ".into());
+    assert_eq!(passcode_field_text_and_ime(&app), (String::new(), false));
+    assert_eq!(fake.lock().unwrap().outgoing().to_vec(), before);
+}
+
+#[test]
+fn direct_typing_still_fills_the_passcode_field() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(Modal::new_project());
+    click_passcode_field(&mut app);
+    app.dispatch_key_maybe_modal(0, KeyMods::default(), Some('a'));
+    app.dispatch_key_maybe_modal(0, KeyMods::default(), Some('b'));
+    assert_eq!(passcode_field_text_and_ime(&app).0, "ab");
+}
+
+#[test]
+fn the_name_field_still_takes_ime_input() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(Modal::new_project());
+    app.on_widget_ime_result("あ".into());
+    assert_eq!(passcode_field_text_and_ime(&app).0, "あ");
+}
