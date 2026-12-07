@@ -7,6 +7,7 @@
 use noriba_gui::platform::windows::modal::ModalDisableGuard;
 use noriba_gui::window::{ModalSurfaceSpec, Window};
 use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::UI::Input::Ime::{ImmGetContext, ImmReleaseContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::{
     GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetForegroundWindow, GetWindow,
@@ -25,6 +26,17 @@ fn spec(id: u64, width_dip: f32, height_dip: f32) -> ModalSurfaceSpec {
 
 fn enabled(hwnd: HWND) -> bool {
     unsafe { IsWindowEnabled(hwnd).as_bool() }
+}
+
+fn has_ime_context(hwnd: HWND) -> bool {
+    unsafe {
+        let himc = ImmGetContext(hwnd);
+        if himc.is_invalid() {
+            return false;
+        }
+        let _ = ImmReleaseContext(hwnd, himc);
+        true
+    }
 }
 
 fn alive(hwnd: HWND) -> bool {
@@ -194,5 +206,21 @@ fn a_failure_above_a_native_modal_tears_the_whole_stack_down() {
     assert_eq!(main.modal_surface_count(), 0);
     assert!(enabled(main.hwnd()));
     assert!(!main.modal_surface_is_native());
+    main.set_modal_surfaces(Vec::new(), None);
+}
+
+#[test]
+fn the_ime_is_off_on_the_modal_window_until_allowed_again() {
+    let main = Window::create_test().expect("test window");
+    main.set_modal_surfaces(vec![spec(1, 400.0, 300.0)], None);
+    let modal = main.modal_surface_hwnd(0).expect("modal window");
+    assert!(has_ime_context(modal));
+
+    main.set_ime_allowed(false);
+    assert!(!has_ime_context(modal));
+
+    main.set_ime_allowed(true);
+    assert!(has_ime_context(modal));
+
     main.set_modal_surfaces(Vec::new(), None);
 }
