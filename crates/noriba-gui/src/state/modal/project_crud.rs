@@ -84,6 +84,23 @@ impl Modal {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. }
         ) && self.focused_ordinal == 1
     }
+
+    /// #354: drop the preedit of both fields of a project modal, so none survives the IME going off.
+    pub fn cancel_project_field_preedits(&mut self) {
+        if let ModalForm::NewProject {
+            text_field,
+            passcode_field,
+        }
+        | ModalForm::RenameProject {
+            text_field,
+            passcode_field,
+            ..
+        } = &mut self.form
+        {
+            text_field.on_composition_cancel();
+            passcode_field.on_composition_cancel();
+        }
+    }
 }
 
 pub(super) fn name_conflicts(projects: &[Project], name: &str, exclude: Option<ProjectId>) -> bool {

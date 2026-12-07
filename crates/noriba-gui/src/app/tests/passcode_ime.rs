@@ -325,3 +325,75 @@ fn the_passcode_field_still_drops_ime_input_after_a_click_then_tab_shift_tab() {
     app.on_widget_ime_result("あ".into());
     assert_eq!(focused_field_text_and_ime(&app), (String::new(), false));
 }
+
+fn name_field_preedit(app: &App) -> bool {
+    focused_field_text_and_ime(app).1
+}
+
+#[test]
+fn clicking_the_passcode_field_again_drops_a_live_name_field_preedit() {
+    let mut app = App::new_test_app().unwrap();
+    click_passcode_then_shift_tab(&mut app);
+    app.on_widget_ime_composition("き".into(), vec![], 1);
+    assert!(name_field_preedit(&app), "preedit seeded");
+    click_passcode_field(&mut app);
+    assert!(app.test_ime_off_applied());
+    // Back on the name field (ordinal 0) to read its state.
+    app.dispatch_key_maybe_modal(
+        0x09,
+        KeyMods {
+            shift: true,
+            ..Default::default()
+        },
+        None,
+    );
+    assert!(!name_field_preedit(&app), "stale name-field preedit");
+}
+
+#[test]
+fn no_stale_marked_text_is_reported_after_the_passcode_field_was_visited() {
+    let mut app = App::new_test_app().unwrap();
+    click_passcode_then_shift_tab(&mut app);
+    app.on_widget_ime_composition("き".into(), vec![], 1);
+    click_passcode_field(&mut app);
+    app.dispatch_key_maybe_modal(
+        0x09,
+        KeyMods {
+            shift: true,
+            ..Default::default()
+        },
+        None,
+    );
+    assert_eq!(app.ime_marked_utf16_len(), None);
+    assert_eq!(focused_field_text_and_ime(&app).0, "");
+}
+
+#[test]
+fn tabbing_from_a_composing_name_field_to_the_passcode_field_drops_the_preedit() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(Modal::new_project());
+    app.on_widget_ime_composition("き".into(), vec![], 1);
+    assert!(name_field_preedit(&app), "preedit seeded");
+    app.dispatch_key_maybe_modal(0x09, KeyMods::default(), None);
+    assert!(app.test_ime_off_applied());
+    app.dispatch_key_maybe_modal(
+        0x09,
+        KeyMods {
+            shift: true,
+            ..Default::default()
+        },
+        None,
+    );
+    assert!(!name_field_preedit(&app), "stale name-field preedit");
+}
+
+/// Pins `set_focused_widget` leaving `ModalPasscodeField`.
+#[test]
+fn leaving_the_clicked_passcode_widget_drops_a_name_field_preedit() {
+    let mut app = App::new_test_app().unwrap();
+    click_passcode_then_shift_tab(&mut app);
+    app.on_widget_ime_composition("き".into(), vec![], 1);
+    assert!(name_field_preedit(&app), "preedit seeded");
+    app.dispatch(WidgetAction::ModalFocusTextField);
+    assert!(!name_field_preedit(&app), "preedit dropped on the move");
+}

@@ -35,6 +35,10 @@ impl App {
         {
             tf.on_composition_cancel();
         }
+        // #354: a click can leave the ordinal on the other field, so cancel both.
+        if let Some(modal) = self.state.modal_stack.last_mut() {
+            modal.cancel_project_field_preedits();
+        }
         self.composition = None;
     }
 

@@ -70,10 +70,11 @@ impl App {
     /// composition tied to the widget losing it — a modal opening or
     /// closing must not leave a stale preedit overlay targeting a widget
     /// that no longer has focus. When the widget losing focus was an
-    /// actual IME target (`ModalTextField`, `ModalPasscodeField` - a click there can be followed by Tab back to the name field - or `MainTerminal`), also tell
-    /// IMM32 itself to cancel — otherwise the IME can carry a live
-    /// composition across the focus change and resurrect it against
-    /// whatever now has focus.
+    /// actual IME target (`ModalTextField`, `ModalPasscodeField` (a click
+    /// there can be followed by Tab back to the name field) or
+    /// `MainTerminal`), also tell IMM32 itself to cancel — otherwise the
+    /// IME can carry a live composition across the focus change and
+    /// resurrect it against whatever now has focus.
     pub(in crate::app) fn set_focused_widget(&mut self, wid: WidgetId) {
         let old = self.state.focused_widget.clone();
         if old == wid {
