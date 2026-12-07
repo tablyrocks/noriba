@@ -81,11 +81,11 @@
 **Interfaces:**
 - Produces: `impl Window { pub fn set_ime_allowed(&self, allowed: bool) }` (macOS). It targets `top_sheet_view()`, or else `view()`, the same view as `cancel_ime_composition`. Off: `discardMarkedText()`, then `setAllowedInputSourceLocales(Some(&NSArray::from_retained_slice(&[NSAllRomanInputSourcesLocaleIdentifier.copy()])))`. On: `setAllowedInputSourceLocales(None)`. A headless window does nothing.
 
-- [ ] **Step 1: Write the failing test** `mev047_the_passcode_sheet_allows_only_roman_input_sources`: open New Project with Cmd+N (`open_new_project` style helper copied locally), then `h.with_app(|app| app.window().set_ime_allowed(false))`. The sheet view's `inputContext().allowedInputSourceLocales()` must equal `[NSAllRomanInputSourcesLocaleIdentifier]`. After `set_ime_allowed(true)` it must be `None`.
-- [ ] **Step 2: Ask the `mac` role** (`noriba-cli msg send --to mac`) to pull the pushed commit, run `cargo test -p noriba-gui --test macos_events -- modal_passcode::` and confirm the failure (no method). Also ask it to check, by hand with ATOK / Kotoeri in Japanese mode, whether typing into the sheet switches to Roman input at once after the call. Spec §5.3 leaves this open; if the switch is not immediate, add `context.deactivate(); context.activate();` after the setter in Step 3.
-- [ ] **Step 3: Implement** `ime_gate.rs` (module doc as in Task 2, naming `allowedInputSourceLocales` and `NSSecureTextField`).
-- [ ] **Step 4: The `mac` role runs** the test, `cargo check-mac` and `cargo clippy` for macOS. Windows host: `cargo check-mac`.
-- [ ] **Step 5: Commit, push and comment on the PR**
+- [x] **Step 1: Write the failing test** `mev047_the_passcode_sheet_allows_only_roman_input_sources`: open New Project with Cmd+N (`open_new_project` style helper copied locally), then `h.with_app(|app| app.window().set_ime_allowed(false))`. The sheet view's `inputContext().allowedInputSourceLocales()` must equal `[NSAllRomanInputSourcesLocaleIdentifier]`. After `set_ime_allowed(true)` it must be `None`.
+- [x] **Step 2: Ask the `mac` role** (`noriba-cli msg send --to mac`) to pull the pushed commit, run `cargo test -p noriba-gui --test macos_events -- modal_passcode::` and confirm the failure (no method). Also ask it to check, by hand with ATOK / Kotoeri in Japanese mode, whether typing into the sheet switches to Roman input at once after the call. Spec §5.3 leaves this open; if the switch is not immediate, add `context.deactivate(); context.activate();` after the setter in Step 3.
+- [x] **Step 3: Implement** `ime_gate.rs` (module doc as in Task 2, naming `allowedInputSourceLocales` and `NSSecureTextField`).
+- [x] **Step 4: The `mac` role runs** the test, `cargo check-mac` and `cargo clippy` for macOS. Windows host: `cargo check-mac`.
+- [x] **Step 5: Commit, push and comment on the PR**
   Commit: `feat(gui): let a macOS window limit its sheet to Roman input sources (#354)`
   Push, then `gh pr comment` with the `mac` role's result.
 
