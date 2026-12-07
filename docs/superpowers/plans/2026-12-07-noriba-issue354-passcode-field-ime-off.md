@@ -132,15 +132,15 @@
 - Consumes: `App::ime_should_be_off` (Task 4).
 - Produces: at the top of each listed entry point, `if self.ime_should_be_off() { self.cancel_imm32_composition(); return; }`. `on_widget_ime_end` only cancels the field's preedit.
 
-- [ ] **Step 1: Write failing tests**:
+- [x] **Step 1: Write failing tests**:
   - `an_ime_composition_on_the_passcode_field_is_dropped`: after a click on the passcode field (and, in a second case, after Tab), `on_widget_ime_composition("あ".into(), vec![], 1)` leaves the passcode field's `ime` as `None` and its `text` empty.
   - `an_ime_commit_on_the_passcode_field_is_dropped_and_reaches_no_terminal`: `on_widget_ime_result("あ".into())` leaves the field empty, and the active terminal's `FakePty` outgoing bytes are unchanged (use the FakePty helpers of `app/tests/`).
   - `direct_typing_still_fills_the_passcode_field`: `dispatch_key_maybe_modal(0, KeyMods::default(), Some('a'))` and `Some('b')` → the passcode field's `text == "ab"`.
   - `the_name_field_still_takes_ime_input`: ordinal 0, `on_widget_ime_result("あ")` → the name field's `text == "あ"`.
-- [ ] **Step 2: Run to verify failure** (the Tab case of the first test fails today: the preedit lands in the field).
-- [ ] **Step 3: Implement** the guards with a one-line comment each (`// #354: the IME is off on the passcode field; nothing composed may land or show there.`).
-- [ ] **Step 4: Run** `cargo test -p noriba-gui --lib`, `cargo test -p noriba-gui --test ime_modal_smoke --test ime_marked_state`, `cargo check-win`, `cargo check-mac`. Ask the `mac` role to run `cargo test -p noriba-gui --test macos_events -- modal::` (the existing sheet IME tests MEV-020 and others must still pass).
-- [ ] **Step 5: Commit, push and comment on the PR**
+- [x] **Step 2: Run to verify failure** (the Tab case of the first test fails today: the preedit lands in the field).
+- [x] **Step 3: Implement** the guards with a one-line comment each (`// #354: the IME is off on the passcode field; nothing composed may land or show there.`).
+- [x] **Step 4: Run** `cargo test -p noriba-gui --lib`, `cargo test -p noriba-gui --test ime_modal_smoke --test ime_marked_state`, `cargo check-win`, `cargo check-mac`. Ask the `mac` role to run `cargo test -p noriba-gui --test macos_events -- modal::` (the existing sheet IME tests MEV-020 and others must still pass).
+- [x] **Step 5: Commit, push and comment on the PR**
   Commit: `fix(gui): drop IME input that reaches the passcode field while the IME is off (#354)`
 
 ---
