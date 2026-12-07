@@ -1,5 +1,9 @@
 //! #354: the OS IME is off while the project modal's passcode field has the focus.
 
+use noriba_gallery::primitives::KeyMods;
+
+use crate::app::App;
+use crate::dispatch::WidgetAction;
 use crate::state::ids::ProjectId;
 use crate::state::modal::Modal;
 use crate::state::project::ProjectPasscode;
@@ -36,4 +40,66 @@ fn other_modals_never_want_the_ime_off() {
     let mut e = Modal::exit_app(1);
     e.focused_ordinal = 1;
     assert!(!e.wants_ime_off());
+}
+
+fn click_passcode_field(app: &mut App) {
+    app.dispatch(WidgetAction::ModalFocusPasscodeField);
+}
+
+#[test]
+fn clicking_the_passcode_field_turns_the_ime_off_and_the_name_field_back_on() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(Modal::new_project());
+    assert!(!app.test_ime_off_applied());
+    click_passcode_field(&mut app);
+    assert!(app.test_ime_off_applied());
+    app.dispatch(WidgetAction::ModalFocusTextField);
+    assert!(!app.test_ime_off_applied());
+}
+
+#[test]
+fn tab_and_shift_tab_turn_the_ime_off_and_on() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(Modal::new_project());
+    let tab = KeyMods::default();
+    let shift = KeyMods {
+        shift: true,
+        ..Default::default()
+    };
+    app.dispatch_key_maybe_modal(0x09, tab, None);
+    assert!(app.test_ime_off_applied(), "passcode field");
+    app.dispatch_key_maybe_modal(0x09, tab, None);
+    assert!(!app.test_ime_off_applied(), "Create button");
+    app.dispatch_key_maybe_modal(0x09, shift, None);
+    assert!(app.test_ime_off_applied(), "back on the passcode field");
+}
+
+#[test]
+fn closing_the_modal_on_the_passcode_field_turns_the_ime_back_on() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(Modal::new_project());
+    click_passcode_field(&mut app);
+    assert!(app.test_ime_off_applied());
+    app.close_top_modal_cancel();
+    for _ in 0..100 {
+        app.drive_modal_animation();
+        if app.state().modal_stack.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(app.state().modal_stack.is_empty());
+    assert!(!app.test_ime_off_applied());
+}
+
+#[test]
+fn the_rename_modal_behaves_the_same() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(Modal::rename_project(
+        ProjectId::new(),
+        "p",
+        &ProjectPasscode::None,
+    ));
+    click_passcode_field(&mut app);
+    assert!(app.test_ime_off_applied());
 }

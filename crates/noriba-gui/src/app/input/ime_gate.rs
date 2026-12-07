@@ -1,0 +1,41 @@
+//! #354: the OS IME is off while the project modal's passcode field has the focus; this keeps the window's IME state in step with the focus.
+
+use super::super::App;
+use crate::state::modal::Modal;
+
+impl App {
+    /// The top modal wants the IME off (#354).
+    pub(in crate::app) fn ime_should_be_off(&self) -> bool {
+        self.state
+            .modal_stack
+            .last()
+            .is_some_and(Modal::wants_ime_off)
+    }
+
+    /// Apply `ime_should_be_off` to the window when it differs from what was
+    /// applied last.
+    pub(in crate::app) fn sync_ime_off(&mut self) {
+        let off = self.ime_should_be_off();
+        if off == self.ime_off_applied {
+            return;
+        }
+        if off {
+            // A live preedit must not survive into the passcode field.
+            if let Some(modal) = self.state.modal_stack.last_mut()
+                && let Some(tf) = modal.text_field_mut()
+            {
+                tf.on_composition_cancel();
+            }
+            self.composition = None;
+            self.cancel_imm32_composition();
+        }
+        self.window().set_ime_allowed(!off);
+        self.ime_off_applied = off;
+    }
+
+    /// Whether the window was last told to turn the IME off (tests only).
+    #[doc(hidden)]
+    pub fn test_ime_off_applied(&self) -> bool {
+        self.ime_off_applied
+    }
+}

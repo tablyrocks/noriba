@@ -77,6 +77,8 @@ impl App {
     pub(in crate::app) fn set_focused_widget(&mut self, wid: WidgetId) {
         let old = self.state.focused_widget.clone();
         if old == wid {
+            // #354: the ordinal can change while the widget does not.
+            self.sync_ime_off();
             return;
         }
         if matches!(
@@ -99,6 +101,8 @@ impl App {
         }
         self.composition = None;
         self.state.focused_widget = wid;
+        // #354: keep the window's IME state in step with the new focus.
+        self.sync_ime_off();
     }
 
     /// Cancel any in-flight IMM32 composition at the OS level

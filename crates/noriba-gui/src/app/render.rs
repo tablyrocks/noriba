@@ -307,6 +307,8 @@ impl App {
     }
 
     pub fn render(&mut self) -> Result<(), AppError> {
+        // #354: safety net so the IME state never drifts from the focus.
+        self.sync_ime_off();
         // === Phase A: state updates (always runs, even while minimized) ===
         // #148: sampled before Phase A, which may arm the ambient tick itself.
         let deadline_due = self.frame_deadlines.due(Instant::now());

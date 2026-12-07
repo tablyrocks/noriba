@@ -156,6 +156,8 @@ pub struct App {
     /// otherwise. `render` overlays this at the cursor cell during
     /// `App::render` when present.
     composition: Option<CompositionState>,
+    /// What the OS was last told about the IME (#354: `true` = turned off), so the window is called only on a change.
+    ime_off_applied: bool,
     /// Running sum of raw `WM_MOUSEWHEEL` deltas that have not yet
     /// crossed a `WHEEL_DELTA` (120) threshold. Feeds
     /// `wheel::accumulate_wheel` so Precision Touchpad's small,
