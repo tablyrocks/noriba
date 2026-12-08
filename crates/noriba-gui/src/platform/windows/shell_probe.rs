@@ -6,6 +6,7 @@ use super::wsl_registry::count_distributions;
 use crate::shell_probe::{ShellProbe, find_on_path};
 use crate::state::shell_choice::ShellAvailability;
 
+/// Windows probe: PowerShell 5 / 7 by file lookup, WSL by registered distributions.
 pub struct WindowsShellProbe;
 
 impl ShellProbe for WindowsShellProbe {

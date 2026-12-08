@@ -1,6 +1,7 @@
 //! #359: finds out which shells this machine has (PowerShell 5 / 7, WSL).
 
 pub mod path_search;
+pub mod worker;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -8,7 +9,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::state::shell_choice::ShellAvailability;
 
 pub use path_search::find_on_path;
+pub use worker::ProbeWorker;
 
+/// Finds out which shells this machine has; run on the probe worker thread.
 pub trait ShellProbe: Send {
     fn probe(&mut self) -> ShellAvailability;
 }

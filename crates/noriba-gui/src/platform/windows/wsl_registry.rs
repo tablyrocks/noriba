@@ -1,4 +1,4 @@
-//! Reads the default WSL distribution name from the registry (issue #3).
+//! Reads the default WSL distribution name from the registry (issue #3). Also counts the registered distributions (#359).
 
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{
