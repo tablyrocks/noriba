@@ -113,4 +113,20 @@ mod windows_unchanged {
         assert!(app.dispatch_shortcut(ShortcutAction::OpenShellPicker));
         assert_eq!(top_modal_kind(&app), Some("ShellPicker"));
     }
+
+    #[test]
+    fn notice_confirm_closes_the_modal() {
+        let mut app = App::new_test_app().expect("test app");
+        app.push_modal(Modal::notice("T", &["x".to_string()]));
+        assert_eq!(top_modal_kind(&app), Some("Notice"));
+        app.confirm_top_modal();
+        for _ in 0..200 {
+            app.drive_modal_animation();
+            if app.state().modal_stack.is_empty() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the notice never closed");
+    }
 }
