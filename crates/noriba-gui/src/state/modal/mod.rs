@@ -139,6 +139,8 @@ pub enum ModalForm {
     /// Initial focus lands on `last_spawned` (or PS7 when None).
     ShellPicker {
         last_spawned: Option<NewTerminalShell>,
+        /// #359: which shells this PC can start (last probe).
+        availability: crate::state::shell_choice::ShellAvailability,
     },
     /// Task 4 (v0.4.0): Terminal settings modal dialog.
     TerminalSettings(Box<terminal_settings::TerminalSettingsState>),
@@ -445,6 +447,7 @@ impl Modal {
     pub fn focus_next(&mut self) {
         match &mut self.form {
             ModalForm::TerminalSettings(state) => state.focus_next(),
+            ModalForm::ShellPicker { .. } => shell_picker::step_focus(self, true),
             _ => {
                 let n = self.focusable_count();
                 self.focused_ordinal = (self.focused_ordinal + 1) % n;
@@ -458,6 +461,7 @@ impl Modal {
     pub fn focus_prev(&mut self) {
         match &mut self.form {
             ModalForm::TerminalSettings(state) => state.focus_prev(),
+            ModalForm::ShellPicker { .. } => shell_picker::step_focus(self, false),
             _ => {
                 let n = self.focusable_count();
                 self.focused_ordinal = (self.focused_ordinal + n - 1) % n;
@@ -597,53 +601,8 @@ impl Modal {
                     ],
                 }
             }
-            ModalForm::ShellPicker { .. } => {
-                let body = frame.body_rect();
-                let pad = ModalFrame::BODY_PADDING_DIP;
-                let button_width = 100.0;
-                let button_height = 40.0;
-                let gap = 12.0;
-                let row_width = 3.0 * button_width + 2.0 * gap;
-                let row_x = body.x + (body.width - row_width) / 2.0;
-                let row_y = body.y + pad + 24.0; // 24 = prompt line height
-                let cancel_width = 96.0;
-                let cancel_height = 32.0;
-                let cancel_x = body.x + (body.width - cancel_width) / 2.0;
-                let cancel_y = row_y + button_height + 20.0;
-
-                let mk_shell = |idx: u8, label: &str| ButtonView {
-                    rect: Rect::new(
-                        row_x + (idx as f32) * (button_width + gap),
-                        row_y,
-                        button_width,
-                        button_height,
-                    ),
-                    label: format!("{}. {}", idx + 1, label),
-                    kind: ModalButtonKind::Primary,
-                    enabled: true,
-                    focused: focused_ordinal == idx as usize,
-                    widget_id: WidgetId::ShellPickerButton(idx),
-                };
-                let shells = crate::state::shell_choice::available_picker_shells();
-                let cancel_button = ButtonView {
-                    rect: Rect::new(cancel_x, cancel_y, cancel_width, cancel_height),
-                    label: "Cancel".into(),
-                    kind: ModalButtonKind::Secondary,
-                    enabled: true,
-                    focused: focused_ordinal == shells.len(),
-                    widget_id: WidgetId::ShellPickerCancelButton,
-                };
-                let shell_buttons: Vec<ButtonView> = shells
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, entry)| mk_shell(idx as u8, entry.label))
-                    .collect();
-                ModalFormView::ShellPicker {
-                    title,
-                    prompt: "Choose a shell:".into(),
-                    shell_buttons,
-                    cancel_button,
-                }
+            ModalForm::ShellPicker { availability, .. } => {
+                shell_picker::picker_form_view(&frame, title, focused_ordinal, *availability)
             }
             ModalForm::TerminalSettings(state) => terminal_settings_view(state, frame.rect, title),
             ModalForm::OpenExternal { .. } => {
@@ -734,7 +693,10 @@ impl Modal {
             ModalForm::DeleteProject { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
             ModalForm::CloseTerminal { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ExitApp { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
-            ModalForm::ShellPicker { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+            ModalForm::ShellPicker { availability, .. } => (
+                ModalFrame::DEFAULT_WIDTH_DIP,
+                shell_picker::desired_height(availability.picker_notes().len()),
+            ),
             ModalForm::OpenExternal { kind, target } => (
                 ModalFrame::DEFAULT_WIDTH_DIP,
                 open_external::desired_height(*kind, target),

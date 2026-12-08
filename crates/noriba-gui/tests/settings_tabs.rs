@@ -470,7 +470,10 @@ fn appearance_state(theme: AppTheme) -> TerminalSettingsState {
     let mut modal = settings_modal().with_appearance(theme);
     let ModalForm::TerminalSettings(s) = std::mem::replace(
         &mut modal.form,
-        ModalForm::ShellPicker { last_spawned: None },
+        ModalForm::ShellPicker {
+            last_spawned: None,
+            availability: Default::default(),
+        },
     ) else {
         unreachable!()
     };

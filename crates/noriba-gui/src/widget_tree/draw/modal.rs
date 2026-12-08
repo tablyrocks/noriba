@@ -147,6 +147,8 @@ fn draw_modal_contents(
             prompt,
             shell_buttons,
             cancel_button,
+            notes,
+            notes_rect,
             ..
         } => {
             draw_modal_body_lines(
@@ -160,6 +162,23 @@ fn draw_modal_contents(
             );
             for button in shell_buttons {
                 draw_modal_button(canvas, fonts, palette, button);
+            }
+            let line_h = TextStyle::BodyMd.line_height_px();
+            for (i, note) in notes.iter().enumerate() {
+                Text::new(
+                    Rect::new(
+                        notes_rect.x,
+                        notes_rect.y + i as f32 * (line_h + 4.0),
+                        notes_rect.width,
+                        line_h,
+                    ),
+                    note.clone(),
+                    TextStyle::BodyMd,
+                    palette.on_surface_variant,
+                )
+                .centered()
+                .with_alpha(alpha)
+                .draw(canvas, fonts);
             }
             draw_modal_button(canvas, fonts, palette, cancel_button);
         }

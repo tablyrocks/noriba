@@ -469,6 +469,10 @@ pub enum ModalFormView {
         prompt: String,
         shell_buttons: Vec<ButtonView>,
         cancel_button: ButtonView,
+        /// #359: one line per shell this PC cannot start, between the button
+        /// row and Cancel; empty when every shell is available.
+        notes: Vec<String>,
+        notes_rect: Rect,
     },
     /// Task 4 (v0.4.0): Terminal Settings modal dialog (spec §3.3).
     TerminalSettings(Box<TerminalSettingsView>),
