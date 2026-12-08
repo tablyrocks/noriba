@@ -23,8 +23,8 @@ fn cells(s: &str) -> usize {
 }
 
 /// Wraps one paragraph to `NOTICE_LINE_CELLS` cells, breaking at the last
-/// space that fits (the space is dropped). A token longer than a line is cut
-/// by cells, like `wrap_target`. More than `NOTICE_PARAGRAPH_MAX_LINES` lines
+/// space that fits (the space is dropped) or right after a wide (CJK)
+/// character. A token longer than a line is cut by cells, like `wrap_target`. More than `NOTICE_PARAGRAPH_MAX_LINES` lines
 /// become the first 3, a line `…`, and the last 2.
 fn wrap_paragraph(p: &str) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
@@ -32,24 +32,36 @@ fn wrap_paragraph(p: &str) -> Vec<String> {
     let mut cur_w = 0usize;
     for ch in p.chars() {
         let w = char_cell_width(ch) as usize;
-        if cur_w + w > NOTICE_LINE_CELLS && !cur.is_empty() {
+        let mut dropped = false;
+        while cur_w + w > NOTICE_LINE_CELLS && !cur.is_empty() {
             if ch == ' ' {
                 lines.push(std::mem::take(&mut cur));
                 cur_w = 0;
-                continue;
+                dropped = true;
+                break;
             }
-            match cur.rfind(' ') {
-                Some(sp) if sp > 0 => {
-                    let rest = cur[sp + 1..].to_string();
-                    cur.truncate(sp);
-                    lines.push(std::mem::replace(&mut cur, rest));
-                    cur_w = cells(&cur);
-                }
-                _ => {
-                    lines.push(std::mem::take(&mut cur));
-                    cur_w = 0;
+            // The last break point: (end of the line, start of the rest).
+            let mut best: Option<(usize, usize)> = None;
+            for (i, c) in cur.char_indices() {
+                if c == ' ' && i > 0 {
+                    best = Some((i, i + 1));
+                } else if char_cell_width(c) == 2 {
+                    best = Some((i + c.len_utf8(), i + c.len_utf8()));
                 }
             }
+            let rest = match best {
+                Some((end, start)) => {
+                    let rest = cur[start..].to_string();
+                    cur.truncate(end);
+                    rest
+                }
+                None => String::new(),
+            };
+            lines.push(std::mem::replace(&mut cur, rest));
+            cur_w = cells(&cur);
+        }
+        if dropped {
+            continue;
         }
         if ch == ' ' && cur.is_empty() {
             continue;
@@ -57,8 +69,9 @@ fn wrap_paragraph(p: &str) -> Vec<String> {
         cur.push(ch);
         cur_w += w;
     }
+    let cur = cur.trim_end();
     if !cur.is_empty() {
-        lines.push(cur);
+        lines.push(cur.to_string());
     }
     if lines.len() > NOTICE_PARAGRAPH_MAX_LINES {
         let tail = lines.split_off(lines.len() - 2);
@@ -143,6 +156,57 @@ mod tests {
         assert_eq!(lines.concat(), path);
     }
 
+    fn notice_lines(paragraph: &str) -> Vec<String> {
+        let modal = Modal::notice("T", &[paragraph.to_string()]);
+        let ModalForm::Notice { lines, .. } = modal.form else {
+            panic!("Notice form");
+        };
+        lines
+    }
+
+    #[test]
+    fn a_paragraph_past_six_lines_keeps_three_head_an_ellipsis_and_two_tail() {
+        // 80 words wrap to 9 lines of 8 or 9 words before the elision.
+        let lines = notice_lines(&"word ".repeat(80));
+        assert_eq!(lines.len(), 6);
+        assert_eq!(lines[3], "…");
+        let full = ["word"; 9].join(" ");
+        for l in &lines[..3] {
+            assert_eq!(l, &full);
+            assert_eq!(cells(l), 44);
+        }
+        assert_eq!(lines[4], full);
+        assert_eq!(lines[5], ["word"; 80 - 9 * 8].join(" "));
+    }
+
+    #[test]
+    fn a_long_path_is_cut_by_cells_then_elided() {
+        let path = "abcdefghij".repeat(40);
+        let lines = notice_lines(&path);
+        assert_eq!(lines.len(), 6);
+        assert_eq!(lines[3], "…");
+        // 400 cells = 9 full lines of 44 and one of 4.
+        assert_eq!(lines[0], path[..44]);
+        assert_eq!(lines[2], path[88..132]);
+        assert_eq!(lines[4], path[path.len() - 48..path.len() - 4]);
+        assert_eq!(lines[5], path[path.len() - 4..]);
+    }
+
+    #[test]
+    fn a_break_is_allowed_right_after_a_wide_character() {
+        let text = "failed to spawn: 指定されたファイルが見つかりません。 (os error 2)";
+        let lines = notice_lines(text);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].starts_with("failed to spawn: 指定"));
+        assert_eq!(
+            format!("{}{}", lines[0], lines[1]).replace(' ', ""),
+            text.replace(' ', "")
+        );
+        for l in &lines {
+            assert!(cells(l) <= NOTICE_LINE_CELLS, "too wide: {l:?}");
+        }
+    }
+
     #[test]
     fn cjk_text_fits_44_cells_per_line() {
         let text = "ファイルが見つかりません。".repeat(6);
@@ -168,14 +232,14 @@ mod tests {
     }
 
     #[test]
-    fn long_paragraph_wraps_to_at_most_six_lines_of_52_cells() {
+    fn long_paragraph_wraps_to_at_most_six_lines_of_line_cells() {
         let modal = Modal::notice("T", &[long_text()]);
         let ModalForm::Notice { lines, .. } = &modal.form else {
             panic!("Notice form");
         };
         assert!(lines.len() > 1 && lines.len() <= 6, "{} lines", lines.len());
         for l in lines {
-            assert!(l.chars().count() <= NOTICE_LINE_CELLS, "too wide: {l:?}");
+            assert!(cells(l) <= NOTICE_LINE_CELLS, "too wide: {l:?}");
         }
     }
 
