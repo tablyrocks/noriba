@@ -680,10 +680,13 @@ impl Modal {
             }
             ModalForm::About { .. } | ModalForm::Notice { .. } => {
                 let btn_rects = frame.footer_button_rects(1);
+                // A notice carries paths and OS error text: monospace, so the
+                // cell budget of `NOTICE_LINE_CELLS` is exact.
+                let mono_from = matches!(self.form, ModalForm::Notice { .. }).then_some(0);
                 ModalFormView::confirm(
                     title,
                     body_lines,
-                    None,
+                    mono_from,
                     vec![ButtonView {
                         rect: btn_rects[0],
                         label: "OK".into(),

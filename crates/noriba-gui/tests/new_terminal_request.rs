@@ -113,6 +113,12 @@ mod windows_unchanged {
         assert!(app.dispatch_shortcut(ShortcutAction::OpenShellPicker));
         assert_eq!(top_modal_kind(&app), Some("ShellPicker"));
     }
+}
+
+/// #359: the Notice modal (one OK button) closes through the app's confirm path.
+#[cfg(target_os = "windows")]
+mod notice_modal {
+    use super::*;
 
     #[test]
     fn notice_confirm_closes_the_modal() {
@@ -122,7 +128,7 @@ mod windows_unchanged {
         app.confirm_top_modal();
         for _ in 0..200 {
             app.drive_modal_animation();
-            if app.state().modal_stack.is_empty() {
+            if app.modal_stack().is_empty() {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
