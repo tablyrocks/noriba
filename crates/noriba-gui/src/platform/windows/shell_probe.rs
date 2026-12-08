@@ -15,7 +15,10 @@ impl ShellProbe for WindowsShellProbe {
         // Execution Alias reparse point that `metadata` / `Path::exists` cannot
         // follow, so only `symlink_metadata` sees it.
         let exists = |p: &Path| std::fs::symlink_metadata(p).is_ok();
-        let path_var = std::env::var_os("PATH").unwrap_or_default();
+        // The spawn searches the PATH portable-pty rebuilds from the registry, not this process's own.
+        let path_var = noriba_pty::child_base_env("PATH")
+            .or_else(|| std::env::var_os("PATH"))
+            .unwrap_or_default();
         let system_root = std::env::var_os("SystemRoot")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));

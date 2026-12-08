@@ -58,7 +58,7 @@ v0.5.22 (#119) には `detect/` モジュールで「実在するシェルだけ
 
 | 案 | 内容 | 評価 |
 |---|---|---|
-| **A. ファイルとレジストリだけを見る (推奨)** | PS: `PATH` の各フォルダに `pwsh.exe` / `powershell.exe` があるか (PS 5 はまず `%SystemRoot%\System32\WindowsPowerShell\v1.0\`)。WSL: `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss\{guid}\DistributionName` が 1 つ以上あるか | プロセスを起動しない。速く、UTF-16 の出力解析も要らない。`wsl_registry.rs` を流用できる |
+| **A. ファイルとレジストリだけを見る (推奨)** | PS: 起動 (portable-pty) が探す `PATH` (レジストリの system + user から組み直したもの) の各フォルダに `pwsh.exe` / `powershell.exe` があるか (PS 5 はまず `%SystemRoot%\System32\WindowsPowerShell\v1.0\`)。WSL: `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss\{guid}\DistributionName` が 1 つ以上あるか | プロセスを起動しない。速く、UTF-16 の出力解析も要らない。`wsl_registry.rs` を流用できる |
 | B. 実際に起動して確かめる | `pwsh -NoProfile -Command exit`、`wsl.exe -l -q` を動かす | 確実だが遅い (数百 ms〜秒)、#121 の UTF-16 / メッセージ行の罠を抱え直す、ユーザーのプロファイルを動かさない配慮も要る |
 | C. `SearchPathW` | Win32 API に探させる | 探す順に noriba のフォルダやカレントディレクトリが入り、ConPTY の起動 (portable-pty の PATH 探索) と結果がずれうる |
 
@@ -97,8 +97,9 @@ pub trait ShellProbe: Send {
 
 - **Windows 実装** (`platform/windows/shell_probe.rs`):
   - `find_on_path(exe, path_var)`: `PATH` を `;` で分け、各フォルダの `<dir>\<exe>` を `std::fs::symlink_metadata` で調べる。**`metadata` / `Path::exists` は使わない**: Microsoft Store 版 PS 7 の `pwsh.exe` は `WindowsApps` の App Execution Alias (reparse point) で、`metadata` はリンク先を辿って失敗する。空のフォルダ名や `"` で囲まれたフォルダを扱う。純粋関数にして、存在確認だけ注入してテストする。
-  - PS 5: `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`、無ければ `PATH`。
-  - PS 7: `PATH` の `pwsh.exe`。
+  - PS 5: `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`、無ければその `PATH`。
+  - PS 7: その `PATH` の `pwsh.exe`。
+  - 探す `PATH` は起動が探す `PATH` (レジストリの system + user から組み直したもの、`noriba_pty::child_base_env("PATH")`、取れなければこのプロセスの `PATH`)。noriba の起動中に入れた PS 7 も次にピッカーを開いたときに見える。
   - WSL: `wsl_registry.rs` に `count_distributions()` を足す (`Lxss` の子キーを列挙し、`DistributionName` が空でないものを数える)。`wsl.exe` の有無は見ない (ディストリが登録されていれば wsl.exe はある)。
 - **macOS / その他**: 何も調べず `ShellAvailability::default()` (全部「未調査 = 使える扱い」)。
 - **worker** (`shell_probe/worker.rs`): スレッド `noriba-shell-probe` で probe を実行し、結果をチャネルに送って `WakeFn` で UI を起こす。`App` は wake のときに結果を取り込む (passcode_store の `StoreWorker` と同じ流れ)。**実行中に再要求が来たら重ねない** (in-flight フラグ、要求は最大 1 件だけ待たせる)。probe が panic しても 2 回目以降は答えを返し続ける (passcode_store と同じ防御)。
