@@ -20,6 +20,8 @@ pub use about::{ABOUT_UNKNOWN, AboutInfo};
 mod browser;
 pub use browser::{BrowserSlot, DialogRequest, SAVE_GUARD};
 mod confirm;
+mod notice;
+pub use notice::{NOTICE_LINE_CELLS, NOTICE_MAX_LINES};
 mod open_external;
 use noriba_gallery::target_wrap::OPEN_TARGET_FIRST_LINE;
 mod project_crud;
@@ -128,6 +130,11 @@ pub enum ModalForm {
     About {
         info: AboutInfo,
     },
+    /// #359: a message with one OK button (a terminal that could not be started).
+    Notice {
+        title: String,
+        lines: Vec<String>,
+    },
     /// Task 8 (v0.3.6): shell selection modal opened by Ctrl+Shift+T.
     /// Initial focus lands on `last_spawned` (or PS7 when None).
     ShellPicker {
@@ -155,6 +162,7 @@ impl ModalForm {
             ModalForm::BrowserDownload { .. } => "BrowserDownload",
             ModalForm::ClearBrowserData => "ClearBrowserData",
             ModalForm::About { .. } => "About",
+            ModalForm::Notice { .. } => "Notice",
             ModalForm::ShellPicker { .. } => "ShellPicker",
             ModalForm::TerminalSettings(_) => "TerminalSettings",
         }
@@ -352,7 +360,7 @@ impl Modal {
                 WidgetId::ModalTextField
             }
             ModalForm::ShellPicker { .. } => self.focused_widget_id(),
-            ModalForm::About { .. } => WidgetId::ModalPrimaryButton,
+            ModalForm::About { .. } | ModalForm::Notice { .. } => WidgetId::ModalPrimaryButton,
             ModalForm::BrowserDialog {
                 kind: crate::browser::event::DialogKind::Prompt,
                 ..
@@ -387,7 +395,7 @@ impl Modal {
             | ModalForm::BrowserDownload { .. }
             | ModalForm::ClearBrowserData => 2,
             ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
-            ModalForm::About { .. } => 1,
+            ModalForm::About { .. } | ModalForm::Notice { .. } => 1,
             ModalForm::TerminalSettings(_) => 14,
         }
     }
@@ -422,7 +430,7 @@ impl Modal {
                 1 => WidgetId::ModalDestructiveButton,
                 _ => WidgetId::ModalSecondaryButton,
             },
-            ModalForm::About { .. } => WidgetId::ModalPrimaryButton,
+            ModalForm::About { .. } | ModalForm::Notice { .. } => WidgetId::ModalPrimaryButton,
             ModalForm::ShellPicker { .. } => match self.focused_ordinal {
                 0 => WidgetId::ShellPickerButton(0),
                 1 => WidgetId::ShellPickerButton(1),
@@ -670,7 +678,7 @@ impl Modal {
             | ModalForm::ClearBrowserData) => {
                 browser::form_view(form, focused_ordinal, &frame, title, body_lines)
             }
-            ModalForm::About { .. } => {
+            ModalForm::About { .. } | ModalForm::Notice { .. } => {
                 let btn_rects = frame.footer_button_rects(1);
                 ModalFormView::confirm(
                     title,
@@ -747,6 +755,10 @@ impl Modal {
                         + ModalFrame::FOOTER_HEIGHT_DIP,
                 )
             }
+            ModalForm::Notice { lines, .. } => (
+                ModalFrame::DEFAULT_WIDTH_DIP,
+                noriba_gallery::target_wrap::confirm_height(lines.len()),
+            ),
             ModalForm::TerminalSettings(_) => (Self::SETTINGS_FRAME_W_DIP, 600.0),
         }
     }
@@ -759,6 +771,7 @@ impl Modal {
             ModalForm::CloseTerminal { .. } => "Close terminal?".into(),
             ModalForm::ExitApp { .. } => "Quit noriba?".into(),
             ModalForm::About { .. } => "About noriba".into(),
+            ModalForm::Notice { title, .. } => title.clone().into(),
             ModalForm::OpenExternal { kind, .. } => open_external::title(*kind).into(),
             form @ (ModalForm::OpenInBrowser { .. }
             | ModalForm::BrowserDialog { .. }
@@ -844,6 +857,7 @@ impl Modal {
             | ModalForm::BrowserDownload { .. }
             | ModalForm::ClearBrowserData) => browser::body_lines(form, cfg!(target_os = "macos")),
             ModalForm::About { info } => info.body_lines(),
+            ModalForm::Notice { lines, .. } => lines.clone(),
             _ => vec![],
         }
     }

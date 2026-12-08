@@ -26,6 +26,7 @@ mod messaging_hosts;
 mod messaging_inject;
 mod mirror_publish;
 mod mouse_route;
+mod notice;
 mod open_external;
 mod passcode_dialog;
 mod passcode_ime;
