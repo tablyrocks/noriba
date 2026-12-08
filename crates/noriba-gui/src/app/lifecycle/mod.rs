@@ -35,6 +35,7 @@ use super::{App, AppError, PlatformBackend};
 mod boot_spawn;
 mod shared_state;
 mod test_support;
+mod test_support_modal;
 mod window_state;
 
 pub(super) use boot_spawn::spawn_session;
