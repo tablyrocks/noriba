@@ -251,6 +251,9 @@ pub(super) fn first_run(
     let (mut state, pid) = AppState::seeded();
     let shell = cli_shell.unwrap_or_else(|| ShellChoice::from_config(config));
     let requested = shell_display_name(&shell);
+    // Compared by variant, never by display text: a WSL distribution is not
+    // part of the question "is this already the default?".
+    let requested_variant = std::mem::discriminant(&shell);
     let mut issues: Vec<BootIssue> = Vec::new();
     let (mut spec, pty_spec, init) = first_run_launch(
         shell,
@@ -266,7 +269,7 @@ pub(super) fn first_run(
         Err(e) => {
             let default = ShellChoice::platform_default();
             let used = shell_display_name(&default);
-            if used == requested {
+            if std::mem::discriminant(&default) == requested_variant {
                 return Err(e);
             }
             tracing::warn!(
@@ -377,11 +380,8 @@ mod tests {
 
 #[cfg(test)]
 mod issue_tests {
-    use std::sync::{Arc, Mutex};
-
     use noriba_config::Config;
-    use noriba_pty::{FakePty, PtyError, PtySpec};
-    use noriba_terminal::TerminalDefaults;
+    use noriba_pty::{PtyError, PtySpec};
 
     #[cfg(windows)]
     use super::super::boot_issue::BootIssue;
@@ -389,21 +389,25 @@ mod issue_tests {
     #[cfg(windows)]
     use super::restore_from_workspace;
     use crate::app::AppError;
-    use crate::session::{Session, fake_pty_box};
+    use crate::session::Session;
     #[cfg(windows)]
     use crate::state::shell_choice::shell_display_name;
     use crate::state::shell_choice::{ShellChoice, ShellInit};
 
     /// A session over a `FakePty`: no process is started.
+    #[cfg(windows)]
     fn fake(cols: u16, rows: u16) -> Session {
+        use std::sync::{Arc, Mutex};
+
         Session::with_defaults(
-            fake_pty_box(Arc::new(Mutex::new(FakePty::new()))),
+            crate::session::fake_pty_box(Arc::new(Mutex::new(noriba_pty::FakePty::new()))),
             cols,
             rows,
-            TerminalDefaults::default(),
+            noriba_terminal::TerminalDefaults::default(),
         )
     }
 
+    #[cfg(windows)]
     /// A spawn stand-in that fails for every exe in `failing` (by file name)
     /// and counts its calls.
     fn spawner<'a>(
@@ -533,12 +537,22 @@ mod issue_tests {
         assert_eq!(calls, 2);
     }
 
+    /// A spawn stand-in that fails every time, whatever the exe, so no test
+    /// depends on the machine's login shell.
+    fn always_failing(
+        calls: &mut u32,
+    ) -> impl FnMut(PtySpec, ShellInit) -> Result<Session, AppError> + '_ {
+        move |_spec, _init| {
+            *calls += 1;
+            Err(AppError::Pty(PtyError::Io("boom".into())))
+        }
+    }
+
     #[test]
     fn first_run_where_every_shell_fails_is_an_error() {
         let default = ShellChoice::platform_default();
-        let all = ["powershell.exe", "pwsh.exe", "wsl.exe", "zsh", "bash", "sh"];
         let mut calls = 0;
-        let mut spawn = spawner(&all, &mut calls);
+        let mut spawn = always_failing(&mut calls);
         let result = first_run(
             Some(default),
             &Config::default(),
@@ -559,9 +573,8 @@ mod issue_tests {
     #[cfg(windows)]
     #[test]
     fn first_run_where_the_fallback_also_fails_tries_exactly_twice() {
-        let all = ["powershell.exe", "pwsh.exe", "wsl.exe"];
         let mut calls = 0;
-        let mut spawn = spawner(&all, &mut calls);
+        let mut spawn = always_failing(&mut calls);
         let result = first_run(
             Some(ShellChoice::PowerShell7),
             &Config::default(),
