@@ -149,13 +149,13 @@ impl Modal {
     /// One OK button; Esc / Enter / OK / scrim close it.
     pub fn notice(title: impl Into<String>, paragraphs: &[String]) -> Self;
 }
-/// Body width in cells for `wrap_target` (BodyMd in the 400 DIP frame).
-pub const NOTICE_LINE_CELLS: usize = 52;
+/// Body width in cells: the Notice body is drawn in mono (`mono_from: Some(0)`), like the open-target lines.
+pub const NOTICE_LINE_CELLS: usize = noriba_gallery::target_wrap::TARGET_LINE_CELLS; // 44
 pub const NOTICE_MAX_LINES: usize = 14;
 ```
-`Modal::notice` wraps each paragraph with `noriba_gallery::target_wrap::wrap_target(p, NOTICE_LINE_CELLS, 6)` and caps the total at `NOTICE_MAX_LINES` (last kept line becomes `…`); height = `confirm_height(lines.len())`.
+`Modal::notice` wraps each paragraph with a Notice-local word-aware `wrap_paragraph` (break at the last space or after a wide character within `NOTICE_LINE_CELLS`, cell cut for a longer token, more than 6 lines → first 3, `…`, last 2; amended in Task 4 review rounds, see the SDD ledger) and caps the total at `NOTICE_MAX_LINES` (last kept line becomes `…`); height = `confirm_height(lines.len())`.
 
-- [ ] **Step 1: Write failing tests** in `notice.rs`: a short paragraph is one line; a 200-char error wraps to ≤ 6 lines each ≤ 52 cells; 20 paragraphs cap at 14 lines ending in `…`; `kind_name() == "Notice"`; `scrim_close_ok`; `focusable_count() == 1`; `handle_modal_key` Esc → `Cancel`, Enter → `Confirm`; the built view has exactly one button labelled `OK` with `WidgetId::ModalPrimaryButton`; desired height grows with line count and is ≥ 200.
+- [ ] **Step 1: Write failing tests** in `notice.rs`: a short paragraph is one line; a 200-char error wraps to ≤ 6 lines each ≤ `NOTICE_LINE_CELLS` cells; a full line of cells fits the body width in mono; 20 paragraphs cap at 14 lines ending in `…`; `kind_name() == "Notice"`; `scrim_close_ok`; `focusable_count() == 1`; `handle_modal_key` Esc → `Cancel`, Enter → `Confirm`; the built view has exactly one button labelled `OK` with `WidgetId::ModalPrimaryButton`; desired height grows with line count and is ≥ 200.
 - [ ] **Step 2: Run** `cargo test -p noriba-gui --lib modal::notice` → fail.
 - [ ] **Step 3: Implement**; in `modal_ops.rs` make `confirm_top_modal` (Enter / OK, line ~576) and the primary-click path (line ~688) close a Notice the same way they close About. Check the Windows native modal window and macOS sheet code need no per-form arm (`grep -rn "ModalForm::About" crates/noriba-gui/src/platform` must stay empty); if an exhaustive match elsewhere fails to compile, add the Notice arm next to About.
 - [ ] **Step 4: Run** tests, `wc -l crates/noriba-gui/src/state/modal/mod.rs` (≤ ~1,000, else apply the split from Global Constraints), `cargo check-win`, `cargo check-mac`.
