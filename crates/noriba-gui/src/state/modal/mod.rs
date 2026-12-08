@@ -20,11 +20,14 @@ pub use about::{ABOUT_UNKNOWN, AboutInfo};
 mod browser;
 pub use browser::{BrowserSlot, DialogRequest, SAVE_GUARD};
 mod confirm;
+mod notice;
+pub use notice::{NOTICE_LINE_CELLS, NOTICE_MAX_LINES};
 mod open_external;
 use noriba_gallery::target_wrap::OPEN_TARGET_FIRST_LINE;
 mod project_crud;
 mod settings_builders;
 mod shell_picker;
+pub use shell_picker::PICKER_NOTE_GAP_DIP;
 pub mod terminal_settings;
 mod view_build;
 
@@ -128,10 +131,18 @@ pub enum ModalForm {
     About {
         info: AboutInfo,
     },
+    /// #359: a message with one OK button (a terminal that could not be started).
+    Notice {
+        title: String,
+        lines: Vec<String>,
+    },
     /// Task 8 (v0.3.6): shell selection modal opened by Ctrl+Shift+T.
-    /// Initial focus lands on `last_spawned` (or PS7 when None).
+    /// Initial focus lands on `last_spawned` (or PS7 when None); a shell the PC
+    /// cannot start is skipped (see `Modal::shell_picker_with`).
     ShellPicker {
         last_spawned: Option<NewTerminalShell>,
+        /// #359: which shells this PC can start (last probe).
+        availability: crate::state::shell_choice::ShellAvailability,
     },
     /// Task 4 (v0.4.0): Terminal settings modal dialog.
     TerminalSettings(Box<terminal_settings::TerminalSettingsState>),
@@ -155,6 +166,7 @@ impl ModalForm {
             ModalForm::BrowserDownload { .. } => "BrowserDownload",
             ModalForm::ClearBrowserData => "ClearBrowserData",
             ModalForm::About { .. } => "About",
+            ModalForm::Notice { .. } => "Notice",
             ModalForm::ShellPicker { .. } => "ShellPicker",
             ModalForm::TerminalSettings(_) => "TerminalSettings",
         }
@@ -352,7 +364,7 @@ impl Modal {
                 WidgetId::ModalTextField
             }
             ModalForm::ShellPicker { .. } => self.focused_widget_id(),
-            ModalForm::About { .. } => WidgetId::ModalPrimaryButton,
+            ModalForm::About { .. } | ModalForm::Notice { .. } => WidgetId::ModalPrimaryButton,
             ModalForm::BrowserDialog {
                 kind: crate::browser::event::DialogKind::Prompt,
                 ..
@@ -387,7 +399,7 @@ impl Modal {
             | ModalForm::BrowserDownload { .. }
             | ModalForm::ClearBrowserData => 2,
             ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
-            ModalForm::About { .. } => 1,
+            ModalForm::About { .. } | ModalForm::Notice { .. } => 1,
             ModalForm::TerminalSettings(_) => 14,
         }
     }
@@ -422,7 +434,7 @@ impl Modal {
                 1 => WidgetId::ModalDestructiveButton,
                 _ => WidgetId::ModalSecondaryButton,
             },
-            ModalForm::About { .. } => WidgetId::ModalPrimaryButton,
+            ModalForm::About { .. } | ModalForm::Notice { .. } => WidgetId::ModalPrimaryButton,
             ModalForm::ShellPicker { .. } => match self.focused_ordinal {
                 0 => WidgetId::ShellPickerButton(0),
                 1 => WidgetId::ShellPickerButton(1),
@@ -437,6 +449,7 @@ impl Modal {
     pub fn focus_next(&mut self) {
         match &mut self.form {
             ModalForm::TerminalSettings(state) => state.focus_next(),
+            ModalForm::ShellPicker { .. } => shell_picker::step_focus(self, true),
             _ => {
                 let n = self.focusable_count();
                 self.focused_ordinal = (self.focused_ordinal + 1) % n;
@@ -450,6 +463,7 @@ impl Modal {
     pub fn focus_prev(&mut self) {
         match &mut self.form {
             ModalForm::TerminalSettings(state) => state.focus_prev(),
+            ModalForm::ShellPicker { .. } => shell_picker::step_focus(self, false),
             _ => {
                 let n = self.focusable_count();
                 self.focused_ordinal = (self.focused_ordinal + n - 1) % n;
@@ -589,53 +603,8 @@ impl Modal {
                     ],
                 }
             }
-            ModalForm::ShellPicker { .. } => {
-                let body = frame.body_rect();
-                let pad = ModalFrame::BODY_PADDING_DIP;
-                let button_width = 100.0;
-                let button_height = 40.0;
-                let gap = 12.0;
-                let row_width = 3.0 * button_width + 2.0 * gap;
-                let row_x = body.x + (body.width - row_width) / 2.0;
-                let row_y = body.y + pad + 24.0; // 24 = prompt line height
-                let cancel_width = 96.0;
-                let cancel_height = 32.0;
-                let cancel_x = body.x + (body.width - cancel_width) / 2.0;
-                let cancel_y = row_y + button_height + 20.0;
-
-                let mk_shell = |idx: u8, label: &str| ButtonView {
-                    rect: Rect::new(
-                        row_x + (idx as f32) * (button_width + gap),
-                        row_y,
-                        button_width,
-                        button_height,
-                    ),
-                    label: format!("{}. {}", idx + 1, label),
-                    kind: ModalButtonKind::Primary,
-                    enabled: true,
-                    focused: focused_ordinal == idx as usize,
-                    widget_id: WidgetId::ShellPickerButton(idx),
-                };
-                let shells = crate::state::shell_choice::available_picker_shells();
-                let cancel_button = ButtonView {
-                    rect: Rect::new(cancel_x, cancel_y, cancel_width, cancel_height),
-                    label: "Cancel".into(),
-                    kind: ModalButtonKind::Secondary,
-                    enabled: true,
-                    focused: focused_ordinal == shells.len(),
-                    widget_id: WidgetId::ShellPickerCancelButton,
-                };
-                let shell_buttons: Vec<ButtonView> = shells
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, entry)| mk_shell(idx as u8, entry.label))
-                    .collect();
-                ModalFormView::ShellPicker {
-                    title,
-                    prompt: "Choose a shell:".into(),
-                    shell_buttons,
-                    cancel_button,
-                }
+            ModalForm::ShellPicker { availability, .. } => {
+                shell_picker::picker_form_view(&frame, title, focused_ordinal, *availability)
             }
             ModalForm::TerminalSettings(state) => terminal_settings_view(state, frame.rect, title),
             ModalForm::OpenExternal { .. } => {
@@ -670,12 +639,15 @@ impl Modal {
             | ModalForm::ClearBrowserData) => {
                 browser::form_view(form, focused_ordinal, &frame, title, body_lines)
             }
-            ModalForm::About { .. } => {
+            ModalForm::About { .. } | ModalForm::Notice { .. } => {
                 let btn_rects = frame.footer_button_rects(1);
+                // A notice carries paths and OS error text: monospace, so the
+                // cell budget of `NOTICE_LINE_CELLS` is exact.
+                let mono_from = matches!(self.form, ModalForm::Notice { .. }).then_some(0);
                 ModalFormView::confirm(
                     title,
                     body_lines,
-                    None,
+                    mono_from,
                     vec![ButtonView {
                         rect: btn_rects[0],
                         label: "OK".into(),
@@ -723,7 +695,10 @@ impl Modal {
             ModalForm::DeleteProject { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
             ModalForm::CloseTerminal { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ExitApp { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
-            ModalForm::ShellPicker { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+            ModalForm::ShellPicker { availability, .. } => (
+                ModalFrame::DEFAULT_WIDTH_DIP,
+                shell_picker::desired_height(availability.picker_notes().len()),
+            ),
             ModalForm::OpenExternal { kind, target } => (
                 ModalFrame::DEFAULT_WIDTH_DIP,
                 open_external::desired_height(*kind, target),
@@ -747,6 +722,10 @@ impl Modal {
                         + ModalFrame::FOOTER_HEIGHT_DIP,
                 )
             }
+            ModalForm::Notice { lines, .. } => (
+                ModalFrame::DEFAULT_WIDTH_DIP,
+                noriba_gallery::target_wrap::confirm_height(lines.len()),
+            ),
             ModalForm::TerminalSettings(_) => (Self::SETTINGS_FRAME_W_DIP, 600.0),
         }
     }
@@ -759,6 +738,7 @@ impl Modal {
             ModalForm::CloseTerminal { .. } => "Close terminal?".into(),
             ModalForm::ExitApp { .. } => "Quit noriba?".into(),
             ModalForm::About { .. } => "About noriba".into(),
+            ModalForm::Notice { title, .. } => title.clone().into(),
             ModalForm::OpenExternal { kind, .. } => open_external::title(*kind).into(),
             form @ (ModalForm::OpenInBrowser { .. }
             | ModalForm::BrowserDialog { .. }
@@ -844,6 +824,7 @@ impl Modal {
             | ModalForm::BrowserDownload { .. }
             | ModalForm::ClearBrowserData) => browser::body_lines(form, cfg!(target_os = "macos")),
             ModalForm::About { info } => info.body_lines(),
+            ModalForm::Notice { lines, .. } => lines.clone(),
             _ => vec![],
         }
     }

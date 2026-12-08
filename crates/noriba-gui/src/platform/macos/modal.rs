@@ -25,7 +25,7 @@ use noriba_render::coretext::CoreTextFontLoader;
 use noriba_render::metal::MetalBackend;
 use noriba_render::{Canvas, RenderBackend, RenderError, RenderFrame};
 
-use crate::modal_surface::{ModalSurfaceSpec, SurfaceStep, next_surface_step};
+use crate::modal_surface::{LiveSurface, ModalSurfaceSpec, SurfaceStep, next_surface_step};
 
 use super::event_loop::{ModalView, OffscreenWindow, PendingInput, TerminalView};
 use super::geometry::physical_size;
@@ -488,7 +488,11 @@ impl Window {
         loop {
             let step = {
                 let host = sheets.borrow();
-                let live: Vec<u64> = host.live.iter().map(|s| s.id).collect();
+                let live: Vec<LiveSurface> = host
+                    .live
+                    .iter()
+                    .map(|s| (s.id, s.size_dip.0, s.size_dip.1))
+                    .collect();
                 next_surface_step(&live, &host.desired, host.fallback)
             };
             let Some(step) = step else {
@@ -501,6 +505,32 @@ impl Window {
                     if let Some(sheet) = sheet {
                         sheet.close(mtm);
                     }
+                }
+                SurfaceStep::Resize { index, spec } => {
+                    // The window and scale are copied out: `setContentSize:`
+                    // can call delegates, so no host borrow may be alive.
+                    let target = {
+                        let host = sheets.borrow();
+                        host.live
+                            .get(index)
+                            .map(|s| (s.window.clone(), s.view.clone(), s.scale))
+                    };
+                    let Some((window, view, scale)) = target else {
+                        // Unreachable today; `continue` would recompute the same step forever.
+                        break;
+                    };
+                    let size = NSSize::new(f64::from(spec.width_dip), f64::from(spec.height_dip));
+                    window.setContentSize(size);
+                    let (w, h) = physical_size(size.width, size.height, f64::from(scale));
+                    let mut host = sheets.borrow_mut();
+                    if let Some(sheet) = host.live.get_mut(index) {
+                        sheet.size_dip = (spec.width_dip, spec.height_dip);
+                        if let Err(err) = sheet.backend.resize(w, h) {
+                            tracing::warn!(?err, "sheet resize failed");
+                        }
+                    }
+                    drop(host);
+                    view.request_redraw();
                 }
                 SurfaceStep::Create { index, spec } => {
                     let (parent, fonts, fail) = {

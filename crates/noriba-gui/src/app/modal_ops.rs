@@ -233,7 +233,12 @@ impl App {
     /// more than one shell).
     pub fn push_shell_picker_modal(&mut self) {
         let last = self.state.last_spawned_shell;
-        self.push_modal(Modal::shell_picker(last));
+        self.push_modal(Modal::shell_picker_with(
+            last,
+            self.state.shell_availability,
+        ));
+        // #359: look again; the answer updates the open picker.
+        self.shell_probe.request();
     }
 
     /// v0.5.0-mac.4 (spec §4-3): the single entry for every "new
@@ -267,6 +272,7 @@ impl App {
                 }
                 if let Err(err) = self.spawn_terminal(shell) {
                     tracing::warn!(error = %err, ?shell, "new terminal spawn failed");
+                    self.report_spawn_failure(shell, &err);
                 }
             }
         }
@@ -316,7 +322,19 @@ impl App {
     /// `last_spawned_shell` and marks the workspace dirty. Not
     /// unit-tested at App level (same convention as `commit_cycle_mru`);
     /// Task 19's integration test verifies the end-to-end flow.
+    /// #359: the unavailable-shell guard is covered by
+    /// `tests/shell_availability_picker.rs`.
     pub fn confirm_shell_picker(&mut self, shell: NewTerminalShell) {
+        // #359: a disabled picker button can still be clicked, or hit by a stale key.
+        if let Some(a) = self
+            .state
+            .modal_stack
+            .last()
+            .and_then(|m| m.shell_availability())
+            && !a.is_available(shell)
+        {
+            return;
+        }
         // Defer the spawn into the modal's on_complete closure so:
         //   1. Auto-repeat re-entry (held 1/2/3 or Enter) just overwrites
         //      the pending closure — no duplicate spawn, no stalled
@@ -327,7 +345,10 @@ impl App {
         // Matches NewProject/RenameProject's ModalPrimary →
         // `commit_primary_action` convention exactly.
         self.close_top_modal_confirm_with(move |app| {
-            let _ = app.spawn_terminal(shell);
+            if let Err(err) = app.spawn_terminal(shell) {
+                tracing::warn!(error = %err, ?shell, "new terminal spawn failed");
+                app.report_spawn_failure(shell, &err);
+            }
         });
     }
 
@@ -573,7 +594,7 @@ impl App {
                     self.close_top_modal_cancel();
                 }
             }
-            ModalForm::About { .. } => self.close_top_modal_cancel(),
+            ModalForm::About { .. } | ModalForm::Notice { .. } => self.close_top_modal_cancel(),
             // ShellPicker's confirm paths (Enter → ModalKeyAction::ShellPickerConfirm
             // handled in route_key_to_modal, click → WidgetAction::ShellPickerConfirm
             // handled in App::dispatch) bypass this generic confirm_top_modal entirely
@@ -685,7 +706,7 @@ impl App {
                 let (settings, wsl) = state.to_settings();
                 self.confirm_terminal_settings(settings, wsl);
             }
-            ModalForm::About { .. } => self.close_top_modal_cancel(),
+            ModalForm::About { .. } | ModalForm::Notice { .. } => self.close_top_modal_cancel(),
             ModalForm::BrowserDialog { .. } => {
                 self.confirm_top_browser_modal();
             }

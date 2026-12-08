@@ -26,7 +26,7 @@ tests = [
 
 [[item]]
 id = "MODAL-003"
-title = "Every modal (New / Rename / Delete Project, Close Terminal, Exit App, Shell Picker, Terminal Settings) looks right in its own window: the frame matches the main window (dark title bar only when the main window has one), the window sits centred on the main window, nothing is clipped"
+title = "Every modal (New / Rename / Delete Project, Close Terminal, Exit App, Shell Picker, Terminal Settings, Notice) looks right in its own window: the frame matches the main window (dark title bar only when the main window has one), the window sits centred on the main window, nothing is clipped"
 introduced = "v0.4.19"
 os = ["windows"]
 kind = "manual"
@@ -451,16 +451,36 @@ tests = [
 
 [[item]]
 id = "MODAL-036"
-title = "The native surface reconciliation step (OS-neutral, shared by Windows and macOS): nothing to do when the live surfaces match the declaration, the lowest missing surface is created first, surfaces above the first mismatch are destroyed top first, an emptied declaration destroys everything top first, and the fallback destroys everything and creates nothing"
+title = "The native surface reconciliation step (OS-neutral, shared by Windows and macOS): nothing to do when the live surfaces match the declaration, the lowest missing surface is created first, surfaces above the first mismatch are destroyed top first, an emptied declaration destroys everything top first, and the fallback destroys everything and creates nothing; a live surface whose declared size changed is resized (not recreated) before anything is created, after anything above a mismatch is destroyed, and a difference within 0.5 DIP is ignored; on Windows the live window's client area follows the new size"
 introduced = "v0.4.20"
 os = ["windows", "macos"]
 kind = "auto"
-tests = [
+tests_windows = [
   "noriba-gui[lib]::modal_surface::tests::nothing_to_do_when_live_matches_desired",
   "noriba-gui[lib]::modal_surface::tests::creates_the_lowest_missing_surface_first",
   "noriba-gui[lib]::modal_surface::tests::destroys_from_the_top_above_the_first_mismatch",
   "noriba-gui[lib]::modal_surface::tests::an_emptied_declaration_destroys_everything_top_first",
   "noriba-gui[lib]::modal_surface::tests::fallback_destroys_everything_and_creates_nothing",
+  "noriba-gui[lib]::modal_surface::tests::resizes_a_live_surface_whose_declared_size_changed",
+  "noriba-gui[lib]::modal_surface::tests::no_resize_when_the_size_is_equal_or_within_the_epsilon",
+  "noriba-gui[lib]::modal_surface::tests::resizes_the_lowest_mismatching_surface_first",
+  "noriba-gui[lib]::modal_surface::tests::destroys_before_it_resizes",
+  "noriba-gui[lib]::modal_surface::tests::resizes_before_it_creates",
+  "noriba-gui[lib]::modal_surface::tests::fallback_never_resizes",
+  "noriba-gui[test:modal_window_lifecycle]::a_live_surface_whose_declared_size_changes_is_resized_in_place",
+]
+tests_macos = [
+  "noriba-gui[lib]::modal_surface::tests::nothing_to_do_when_live_matches_desired",
+  "noriba-gui[lib]::modal_surface::tests::creates_the_lowest_missing_surface_first",
+  "noriba-gui[lib]::modal_surface::tests::destroys_from_the_top_above_the_first_mismatch",
+  "noriba-gui[lib]::modal_surface::tests::an_emptied_declaration_destroys_everything_top_first",
+  "noriba-gui[lib]::modal_surface::tests::fallback_destroys_everything_and_creates_nothing",
+  "noriba-gui[lib]::modal_surface::tests::resizes_a_live_surface_whose_declared_size_changed",
+  "noriba-gui[lib]::modal_surface::tests::no_resize_when_the_size_is_equal_or_within_the_epsilon",
+  "noriba-gui[lib]::modal_surface::tests::resizes_the_lowest_mismatching_surface_first",
+  "noriba-gui[lib]::modal_surface::tests::destroys_before_it_resizes",
+  "noriba-gui[lib]::modal_surface::tests::resizes_before_it_creates",
+  "noriba-gui[lib]::modal_surface::tests::fallback_never_resizes",
 ]
 
 [[item]]

@@ -83,6 +83,8 @@ pub struct AppState {
     /// preselect the same choice next time. Persisted through
     /// settings.toml (Task 18).
     pub last_spawned_shell: Option<NewTerminalShell>,
+    /// #359: which shells this PC can start (the last probe; unknown until the first answer).
+    pub shell_availability: crate::state::shell_choice::ShellAvailability,
     /// Inactive terminals with unread bell notifications (v0.4.4).
     pub unread_bells: HashSet<TerminalId>,
     /// v0.4.6: terminals with a non-zero exit awaiting user acknowledgment.
@@ -165,6 +167,7 @@ impl AppState {
             modal_presentation: ModalPresentation::Inline,
             focus_before_modal: Vec::new(),
             last_spawned_shell: None,
+            shell_availability: Default::default(),
             unread_bells: HashSet::new(),
             unread_failures: HashMap::new(),
             attention: HashMap::new(),
@@ -210,6 +213,7 @@ impl AppState {
             modal_presentation: ModalPresentation::Inline,
             focus_before_modal: Vec::new(),
             last_spawned_shell: None,
+            shell_availability: Default::default(),
             unread_bells: HashSet::new(),
             unread_failures: HashMap::new(),
             attention: HashMap::new(),

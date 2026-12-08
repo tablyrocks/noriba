@@ -286,6 +286,7 @@ pub use status_popup::{RectPx, popup_origin};
 pub use taskbar_theme::{
     app_uses_dark as os_apps_use_dark, app_uses_dark_for, set_os_apps_use_dark_for_test,
 };
+pub mod shell_probe; // #359
 mod wsl_registry;
 pub use os_notify::{
     init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
@@ -1302,6 +1303,13 @@ impl Window {
     /// HWND of the native modal window at stack `index`.
     pub fn modal_surface_hwnd(&self, index: usize) -> Option<HWND> {
         modal::surface_hwnd(self.hwnd, index)
+    }
+
+    /// Test-only: the client size (DIPs) the native modal window at `index`
+    /// was created or last resized with.
+    #[doc(hidden)]
+    pub fn test_modal_surface_size_dip(&self, index: usize) -> Option<(f32, f32)> {
+        modal::surface_size_dip(self.hwnd, index)
     }
 
     /// DPI scale of the top native modal window (its own monitor's).

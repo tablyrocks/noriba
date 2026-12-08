@@ -121,6 +121,7 @@ impl AppState {
             modal_presentation: Default::default(),
             focus_before_modal: Vec::new(),
             last_spawned_shell: None, // Task 18: will be populated from settings.toml
+            shell_availability: Default::default(),
             unread_bells: HashSet::new(),
             unread_failures: HashMap::new(),
             attention: HashMap::new(), // v0.4.23: runtime-only, never persisted

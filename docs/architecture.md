@@ -144,6 +144,20 @@ UI thread ─→ StoreJob ─→ noriba-passcode-store thread ─→ PasscodeSto
                                                                         → sync_messaging_hosts
 ```
 
+Shell availability (#359): which shells this PC can start is probed on the `noriba-shell-probe` thread
+(`crates/noriba-gui/src/shell_probe/`; the `App` side is `app/shell_probe.rs`), at boot and on every picker open.
+The Windows probe reads files and the registry only (the spawn's PATH, `Lxss`), so a slow PATH entry never freezes the window.
+
+```
+UI thread ─→ ProbeWorker::request ─→ noriba-shell-probe thread ─→ ShellProbe (Windows: PATH + Lxss; else NullProbe)
+                                         └─ ShellAvailability + WakeFn
+                                               └─ Phase A sync_shell_probe → AppState cache → open picker
+                                                     (size change → sync_modal_surfaces → SurfaceStep::Resize)
+```
+
+A failed terminal start becomes a Notice: `report_spawn_failure` / boot `BootIssue`s → `App.pending_notices` → `flush_pending_notices`
+pushes one when no modal is open.
+
 ## Remote terminal view (v0.5.15, input v0.5.17, wait kinds v0.5.25, Seen v0.5.31, scrollback v0.5.35)
 
 Mirror connections share the messaging port but are their own connection kind

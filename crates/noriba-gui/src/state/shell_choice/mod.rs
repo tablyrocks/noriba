@@ -10,11 +10,13 @@ use noriba_pty::PtySpec;
 
 use crate::widget_id::NewTerminalShell;
 
+mod availability;
 pub mod command_spec;
 mod login_shell;
 mod picker;
 mod windows_args;
 
+pub use availability::{PS5_MISSING_NOTE, PS7_MISSING_NOTE, ShellAvailability, WSL_MISSING_NOTE};
 pub use login_shell::{LoginShellFamily, login_shell_family, login_shell_pty_spec};
 pub use picker::{NewTerminalPlan, PickerShellEntry, available_picker_shells, new_terminal_plan};
 pub use windows_args::powershell_args;

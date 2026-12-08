@@ -1,6 +1,6 @@
 # ADR 0028: Agent profiles were added (v0.5.22) and removed (v0.5.24): the working directory is decided per launch and is not kept in a profile
 
-**Status:** Accepted
+**Status:** Accepted (partly narrowed by [ADR 0036](0036-shell-availability-probe-and-failure-notice.md))
 **Date:** 2026-10-27 (the #119 decision to add them was 2026-10-26)
 **Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
 **Deciders:** Yoichiro
@@ -48,3 +48,7 @@ Dogfooding showed two things (withdrawal design spec [`2026-10-27-noriba-issue12
 - Design spec [`2026-10-27-noriba-issue127-remove-agent-profiles-design.md`](../superpowers/specs/2026-10-27-noriba-issue127-remove-agent-profiles-design.md) (§1, §2, §4.1, §4.3, §5)
 - Design spec [`2026-11-06-noriba-issue178-terminal-open-close-design.md`](../superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md) (§1, §2, D4)
 - `docs/history.md` v0.5.22 (#119), v0.5.24 (#127), v0.5.36 (#178)
+
+## Later changes
+
+Issue #359 brought back a narrower form of the detection lost here: a probe that starts no process (it reads `PATH` and the registry), shows a missing shell greyed out in the picker instead of hiding it, and has no profiles. See [ADR 0036](0036-shell-availability-probe-and-failure-notice.md).
