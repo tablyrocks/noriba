@@ -43,8 +43,9 @@ v0.5.22 (#119) had detection that showed only existing shells, but ADR 0028 remo
 
 ## Consequences
 
-- A new shell backend must also be added to the probe and to `ShellAvailability` (`.agents/rules/invariants.md` §16; doc-sync updates it later).
-- The probe is a hint. The Notice raised by the real spawn is the authority, so a wrong probe costs one Notice, not a broken terminal.
+- A new shell backend must also be added to the probe and to `ShellAvailability` (`.agents/rules/invariants.md` §16).
+- The probe is a hint. The Notice raised by the real spawn is the authority, so a wrong probe costs one Notice, not a broken terminal. The probe searches the PATH the spawn searches, so a shell the spawn would find is not greyed out.
+- An open picker grows or shrinks when a probe answer adds or removes note lines, so a live native modal window now follows its declared size in place (`SurfaceStep::Resize`: Windows `SetWindowPos` keeping the centre, macOS `setContentSize:`). Rejected: recreating the window at the new size (it flickers and takes the activation again) and reserving room for every note from the start (an empty band on most PCs).
 - The Notice body is drawn in mono and wrapped at 44 cells, at spaces or after a wide character, with 6 lines per paragraph and 14 lines in total. Kinsoku (line-break prohibition rules) is not applied; this is a cosmetic follow-up.
 - `test_support.rs` of the lifecycle module was split (`test_support_modal.rs`) to stay under the file size guideline.
 - A WSL tab restored on a PC with no distribution still shows the `wsl.exe` message inside the tab (a non-goal of the spec).

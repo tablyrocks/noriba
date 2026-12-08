@@ -228,7 +228,8 @@ cargo run -p noriba-gui -- --help             # all options (--font, --font-size
 of each shell's `PATH`.
 
 New terminals: the `+` button or `Ctrl+Shift+T` opens the shell picker on Windows
-(PowerShell 5, PowerShell 7, WSL); on macOS `⌘T` starts your login shell directly.
+(PowerShell 5, PowerShell 7, WSL); a shell this PC does not have is greyed out with a note saying why,
+and a terminal that cannot be started is reported in a small dialog. On macOS `⌘T` starts your login shell directly.
 
 ### macOS app bundle
 
