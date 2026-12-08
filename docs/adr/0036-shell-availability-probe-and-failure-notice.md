@@ -4,7 +4,7 @@
 **Date:** 2026-12-08
 **Deciders:** Yoichiro
 **Consulted:** Claude Code
-**Supersedes:** —
+**Supersedes:** The consequence "Lost: ... detection that shows only shells that exist" of [ADR 0028](0028-agent-profiles-added-then-withdrawn.md) (in part; agent profiles stay removed)
 
 ## Context
 
@@ -24,7 +24,7 @@ v0.5.22 (#119) had detection that showed only existing shells, but ADR 0028 remo
 
 - **Probe (approach A, files and registry only, no process)**: PS 5 is looked for in `%SystemRoot%\System32\WindowsPowerShell\v1.0\`, then on `PATH`; PS 7 is `pwsh.exe` on `PATH`; WSL means at least one `Lxss` distribution with a non-empty `DistributionName`. `PATH` entries are checked with `symlink_metadata`, because the Microsoft Store `pwsh.exe` is an App Execution Alias (a reparse point) that `metadata` fails to follow. macOS and other OSes probe nothing: every shell counts as available.
 - **Worker and cache**: a `noriba-shell-probe` thread runs the probe at boot and on every picker open, wakes the UI with `WakeFn`, and requests made while a probe runs collapse into at most one more. The answer is cached in `AppState` (`ShellAvailability`, `None` = not probed yet = available), so a picker opened later is built from it and an open picker updates when a result arrives. A probe that panics makes every shell count as available from then on.
-- **Picker**: a missing shell keeps its button and its digit but is disabled, with a note line in the picker (`PS 7 was not found on PATH.`). Digit keys, Enter and Tab skip it; initial focus goes to an available shell.
+- **Picker**: a missing shell keeps its button and its digit but is disabled, with a note line in the picker (`PS 7 (pwsh.exe) was not found on PATH.`). Digit keys, Enter and Tab skip it; initial focus goes to an available shell.
 - **Notice**: a new `ModalForm::Notice` (title, wrapped body lines, one OK button). A failed start queues a Notice in a pending queue; the queue is flushed when no modal is open, one Notice at a time. This is the plan's refinement of spec §5.3, which said "show it only if the modal stack is empty, else log only": queueing loses nothing when the picker is still closing.
 - **Restore and first run**: restore still drops a terminal whose shell fails, but reports all of them in one Notice after the first frame. A first run whose configured shell fails falls back once to the platform default (PS 5), and says so in the same Notice; if the default also fails, `App::new` fails as before.
 

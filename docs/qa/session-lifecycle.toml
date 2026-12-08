@@ -174,7 +174,9 @@ tests = [
   "noriba-gui[lib]::state::modal::shell_picker::tests::enter_on_a_disabled_ordinal_is_ignored_but_cancel_still_cancels",
   "noriba-gui[lib]::state::modal::shell_picker::tests::focus_steps_over_a_disabled_button_both_ways",
   "noriba-gui[lib]::state::modal::shell_picker::tests::a_missing_shell_greys_its_button_and_adds_a_note_line",
+  "noriba-gui[lib]::state::modal::shell_picker::tests::shell_availability_is_none_for_other_forms",
   "noriba-gui[lib]::state::shell_choice::tests::shell_availability_tests::picker_notes_follow_picker_order",
+  "noriba-gui[lib]::state::shell_choice::tests::shell_availability_tests::all_present_has_no_notes",
 ]
 
 [[item]]
@@ -212,6 +214,7 @@ tests = [
   "noriba-gui[lib]::state::shell_choice::tests::shell_availability_tests::default_has_every_shell_available",
   "noriba-gui[lib]::state::shell_choice::tests::shell_availability_tests::ps7_missing_affects_only_ps7",
   "noriba-gui[lib]::state::shell_choice::tests::shell_availability_tests::unprobed_is_available_and_not_known_missing",
+  "noriba-gui[lib]::state::shell_choice::tests::shell_availability_tests::login_shell_is_always_available",
 ]
 
 [[item]]
@@ -234,7 +237,7 @@ title = "The Notice modal has one OK button, a mono body wrapped at 44 cells (at
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
-tests = [
+tests_windows = [
   "noriba-gui[lib]::state::modal::notice::tests::a_full_line_of_cells_fits_the_notice_body",
   "noriba-gui[lib]::state::modal::notice::tests::english_prose_breaks_only_at_spaces",
   "noriba-gui[lib]::state::modal::notice::tests::a_path_without_spaces_is_cut_by_cells",
@@ -251,6 +254,23 @@ tests = [
   "noriba-gui[lib]::state::modal::notice::tests::form_view_is_one_primary_ok_button",
   "noriba-gui[lib]::state::modal::notice::tests::desired_height_is_at_least_200_and_grows_with_lines",
   "noriba-gui[test:new_terminal_request]::notice_modal::notice_confirm_closes_the_modal",
+]
+tests_macos = [
+  "noriba-gui[lib]::state::modal::notice::tests::a_full_line_of_cells_fits_the_notice_body",
+  "noriba-gui[lib]::state::modal::notice::tests::english_prose_breaks_only_at_spaces",
+  "noriba-gui[lib]::state::modal::notice::tests::a_path_without_spaces_is_cut_by_cells",
+  "noriba-gui[lib]::state::modal::notice::tests::a_paragraph_past_six_lines_keeps_three_head_an_ellipsis_and_two_tail",
+  "noriba-gui[lib]::state::modal::notice::tests::a_long_path_is_cut_by_cells_then_elided",
+  "noriba-gui[lib]::state::modal::notice::tests::a_break_is_allowed_right_after_a_wide_character",
+  "noriba-gui[lib]::state::modal::notice::tests::cjk_text_fits_44_cells_per_line",
+  "noriba-gui[lib]::state::modal::notice::tests::short_paragraph_is_one_unchanged_line",
+  "noriba-gui[lib]::state::modal::notice::tests::long_paragraph_wraps_to_at_most_six_lines_of_line_cells",
+  "noriba-gui[lib]::state::modal::notice::tests::empty_paragraph_yields_no_line",
+  "noriba-gui[lib]::state::modal::notice::tests::total_is_capped_at_14_lines_with_an_ellipsis_last",
+  "noriba-gui[lib]::state::modal::notice::tests::notice_has_one_focusable_ok_and_closes_on_scrim",
+  "noriba-gui[lib]::state::modal::notice::tests::enter_confirms_and_escape_cancels",
+  "noriba-gui[lib]::state::modal::notice::tests::form_view_is_one_primary_ok_button",
+  "noriba-gui[lib]::state::modal::notice::tests::desired_height_is_at_least_200_and_grows_with_lines",
 ]
 
 [[item]]
