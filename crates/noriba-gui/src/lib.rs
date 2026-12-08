@@ -39,6 +39,7 @@ pub mod platform;
 pub mod session;
 pub mod shadows;
 pub mod shell_integration; // v0.4.6
+pub mod shell_probe; // #359
 pub mod shortcut;
 pub mod state;
 pub mod status_item; // #144

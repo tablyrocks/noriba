@@ -212,6 +212,19 @@ fn wsl_default_distribution_parses_the_lxss_values() {
 }
 
 #[test]
+fn count_named_ignores_missing_and_empty_names() {
+    use super::wsl_registry::count_named;
+    let names = ["{a}", "{b}", "{c}", "{d}"].map(str::to_owned);
+    let n = count_named(names, |g| match g {
+        "{a}" => Some("Ubuntu".to_owned()),
+        "{b}" => None,
+        "{c}" => Some(String::new()),
+        _ => Some("Debian".to_owned()),
+    });
+    assert_eq!(n, 2);
+}
+
+#[test]
 fn platform_is_package_is_false_on_windows() {
     assert!(!super::platform_is_package(std::path::Path::new(
         r"C:\a.app"

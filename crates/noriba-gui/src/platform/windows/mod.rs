@@ -286,7 +286,8 @@ pub use status_popup::{RectPx, popup_origin};
 pub use taskbar_theme::{
     app_uses_dark as os_apps_use_dark, app_uses_dark_for, set_os_apps_use_dark_for_test,
 };
-mod wsl_registry;
+pub mod shell_probe;
+mod wsl_registry; // #359
 pub use os_notify::{
     init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
 };
