@@ -18,26 +18,26 @@ pub(crate) fn spawn_failure_notice(
     let (first, missing) = match shell {
         NewTerminalShell::Ps5 => (
             "PowerShell 5 (powershell.exe) could not be started.".to_string(),
-            "It was not found on PATH.",
+            Some("It was not found on PATH."),
         ),
         NewTerminalShell::Ps7 => (
             "PowerShell 7 (pwsh.exe) could not be started.".to_string(),
-            "It was not found on PATH.",
+            Some("It was not found on PATH."),
         ),
         NewTerminalShell::Wsl => (
             "WSL (wsl.exe) could not be started.".to_string(),
-            "No Linux distribution is installed.",
+            Some("No Linux distribution is installed."),
         ),
         NewTerminalShell::LoginShell => (
             format!(
                 "{} could not be started.",
                 shell_display_name(&ShellChoice::LoginShell)
             ),
-            "",
+            None,
         ),
     };
     let mut paragraphs = vec![first];
-    if known_missing && !missing.is_empty() {
+    if let (true, Some(missing)) = (known_missing, missing) {
         paragraphs.push(missing.to_string());
     }
     paragraphs.push(error.to_string());
@@ -112,6 +112,22 @@ mod tests {
         ));
         assert!(!lines.join(" ").contains("not found"), "{lines:?}");
         assert!(lines.iter().any(|l| l.contains("os error 2")));
+    }
+
+    #[test]
+    fn a_login_shell_has_no_missing_line_even_when_known_missing() {
+        let (_, lines) = notice_text(&spawn_failure_notice(
+            NewTerminalShell::LoginShell,
+            true,
+            "os error 2",
+        ));
+        let text = lines.join(" ");
+        assert!(!text.contains("not found"), "{lines:?}");
+        assert!(!text.contains("PATH"), "{lines:?}");
+        // Only the sentence and the error: no "missing" paragraph was added.
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(text.contains("could not be started."), "{lines:?}");
+        assert!(text.contains("os error 2"), "{lines:?}");
     }
 
     #[test]

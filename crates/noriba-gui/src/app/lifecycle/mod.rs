@@ -32,6 +32,7 @@ use crate::state::shell_choice::ShellChoice;
 
 use super::{App, AppError, PlatformBackend};
 
+mod boot_issue;
 mod boot_spawn;
 mod shared_state;
 mod test_support;
@@ -199,30 +200,39 @@ impl App {
         let viewer_env = viewer_ipc
             .as_ref()
             .map(|s| crate::viewer::session_env::SessionEnvBase::for_this_process(s.endpoint()));
-        let (mut state, sessions, initial_dirty) = match workspace {
-            Some(ws) => restore_from_workspace(
-                ws,
+        // #359: sessions start through one closure so the boot functions can
+        // be driven by a stub in tests.
+        let mut spawn = |pty_spec, init| {
+            spawn_session(
+                pty_spec,
+                init,
                 wake_fn.clone(),
                 cols,
                 rows,
                 defaults,
+                include_pty_output,
+            )
+        };
+        let (mut state, sessions, initial_dirty, boot_issues) = match workspace {
+            Some(ws) => restore_from_workspace(
+                ws,
+                &mut spawn,
+                cols,
+                rows,
                 integration_enabled,
                 hook_dir.as_deref(),
                 lang.as_deref(),
-                include_pty_output,
                 viewer_env.as_ref(),
             )?,
             None => first_run(
                 cli_shell,
                 &config,
-                wake_fn.clone(),
+                &mut spawn,
                 cols,
                 rows,
-                defaults,
                 integration_enabled,
                 hook_dir.as_deref(),
                 lang.as_deref(),
-                include_pty_output,
                 viewer_env.as_ref(),
             )?,
         };
@@ -455,6 +465,10 @@ impl App {
         app.start_passcode_store();
         // #359: the first look at which shells this PC has.
         app.shell_probe.request();
+        // #359: what could not be reopened, in one Notice once no modal is open.
+        if let Some(notice) = boot_issue::boot_notice(&boot_issues) {
+            app.queue_notice(notice);
+        }
 
         Ok(app)
     }

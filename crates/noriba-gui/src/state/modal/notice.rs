@@ -94,9 +94,9 @@ impl Modal {
     }
 
     /// One OK button; Esc, Enter, OK and a scrim click close it.
-    /// Each paragraph is wrapped to `NOTICE_LINE_CELLS` cells at spaces or after
-    /// a wide character (at most 6 lines each); the total is capped at `NOTICE_MAX_LINES`, the last kept line
-    /// replaced by `…`.
+    /// Each paragraph is wrapped to `NOTICE_LINE_CELLS` cells at spaces or
+    /// after a wide character (at most 6 lines each); the total is capped at
+    /// `NOTICE_MAX_LINES`, the last kept line replaced by `…`.
     pub fn notice(title: impl Into<String>, paragraphs: &[String]) -> Self {
         let mut lines: Vec<String> = paragraphs.iter().flat_map(|p| wrap_paragraph(p)).collect();
         if lines.len() > NOTICE_MAX_LINES {
