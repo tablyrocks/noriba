@@ -516,7 +516,8 @@ impl Window {
                             .map(|s| (s.window.clone(), s.view.clone(), s.scale))
                     };
                     let Some((window, view, scale)) = target else {
-                        continue;
+                        // Unreachable today; `continue` would recompute the same step forever.
+                        break;
                     };
                     let size = NSSize::new(f64::from(spec.width_dip), f64::from(spec.height_dip));
                     window.setContentSize(size);
