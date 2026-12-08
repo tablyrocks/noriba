@@ -277,9 +277,9 @@ tests_macos = [
 id = "SESS-017"
 title = "A terminal that cannot be started queues a Notice with the shell, the cause and the error, shown when no modal is open"
 introduced = "v0.14.0"
-os = ["windows"]
+os = ["windows", "macos"]
 kind = "auto"
-tests = [
+tests_windows = [
   "noriba-gui[lib]::app::notices::tests::a_missing_ps7_names_the_shell_the_path_and_the_error_in_order",
   "noriba-gui[lib]::app::notices::tests::an_unknown_cause_has_no_not_found_line",
   "noriba-gui[lib]::app::notices::tests::a_login_shell_has_no_missing_line_even_when_known_missing",
@@ -287,6 +287,12 @@ tests = [
   "noriba-gui[test:shell_availability_picker]::a_failed_start_shows_a_notice_with_the_error",
   "noriba-gui[test:shell_availability_picker]::a_notice_waits_while_another_modal_is_open",
   "noriba-gui[test:shell_availability_picker]::two_failures_queue_two_notices_shown_one_at_a_time",
+]
+tests_macos = [
+  "noriba-gui[lib]::app::notices::tests::a_missing_ps7_names_the_shell_the_path_and_the_error_in_order",
+  "noriba-gui[lib]::app::notices::tests::an_unknown_cause_has_no_not_found_line",
+  "noriba-gui[lib]::app::notices::tests::a_login_shell_has_no_missing_line_even_when_known_missing",
+  "noriba-gui[lib]::app::notices::tests::a_missing_wsl_says_no_distribution_is_installed",
 ]
 
 [[item]]
@@ -301,15 +307,22 @@ tests = [
 
 [[item]]
 id = "SESS-019"
-title = "Restore drops a terminal whose shell fails and reports it in one Notice, and a first run whose shell fails falls back to the platform default"
+title = "Restore drops a terminal whose shell fails and reports it in one Notice, and on Windows a first run whose shell fails falls back to the platform default"
 introduced = "v0.14.0"
-os = ["windows"]
+os = ["windows", "macos"]
 kind = "auto"
-tests = [
+tests_windows = [
   "noriba-gui[lib]::app::lifecycle::boot_spawn::issue_tests::a_terminal_that_cannot_start_is_dropped_and_reported",
   "noriba-gui[lib]::app::lifecycle::boot_spawn::issue_tests::first_run_falls_back_to_the_platform_default",
   "noriba-gui[lib]::app::lifecycle::boot_spawn::issue_tests::first_run_where_every_shell_fails_is_an_error",
   "noriba-gui[lib]::app::lifecycle::boot_spawn::issue_tests::first_run_where_the_fallback_also_fails_tries_exactly_twice",
+  "noriba-gui[lib]::app::lifecycle::boot_issue::tests::no_issues_no_notice",
+  "noriba-gui[lib]::app::lifecycle::boot_issue::tests::one_dropped_terminal_is_one_line_under_the_title",
+  "noriba-gui[lib]::app::lifecycle::boot_issue::tests::more_than_the_cap_ends_with_a_count_of_the_rest",
+  "noriba-gui[lib]::app::lifecycle::boot_issue::tests::a_fallback_names_both_shells_and_the_error",
+]
+tests_macos = [
+  "noriba-gui[lib]::app::lifecycle::boot_spawn::issue_tests::first_run_where_every_shell_fails_is_an_error",
   "noriba-gui[lib]::app::lifecycle::boot_issue::tests::no_issues_no_notice",
   "noriba-gui[lib]::app::lifecycle::boot_issue::tests::one_dropped_terminal_is_one_line_under_the_title",
   "noriba-gui[lib]::app::lifecycle::boot_issue::tests::more_than_the_cap_ends_with_a_count_of_the_rest",
