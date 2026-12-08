@@ -84,3 +84,26 @@ fn an_available_shell_is_confirmed() {
     let top = app.modal_stack().last().expect("picker closing");
     assert!(matches!(top.animation, ModalAnimation::Closing { .. }));
 }
+
+#[test]
+fn a_picker_opened_after_a_cached_answer_is_built_from_it() {
+    let mut app = App::new_test_app().expect("test app");
+    let calls = open_picker_with_ps7_missing(&mut app);
+    app.test_pop_modal();
+
+    app.request_new_terminal_from(&WINDOWS_THREE);
+
+    // Before the re-probe answers: the picker must come from the cached state.
+    let picker = app.modal_stack().last().expect("picker");
+    assert_eq!(
+        picker.shell_availability().expect("picker").ps7,
+        Some(false)
+    );
+    assert_ne!(
+        picker.focused_ordinal, 1,
+        "focus is not on the missing PS 7"
+    );
+
+    app.test_wait_shell_probe();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}

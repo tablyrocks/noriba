@@ -321,6 +321,8 @@ impl App {
     /// `last_spawned_shell` and marks the workspace dirty. Not
     /// unit-tested at App level (same convention as `commit_cycle_mru`);
     /// Task 19's integration test verifies the end-to-end flow.
+    /// #359: the unavailable-shell guard is covered by
+    /// `tests/shell_availability_picker.rs`.
     pub fn confirm_shell_picker(&mut self, shell: NewTerminalShell) {
         // #359: a disabled picker button can still be clicked, or hit by a stale key.
         if let Some(a) = self
