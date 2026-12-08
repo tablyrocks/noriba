@@ -26,7 +26,7 @@ tests = [
 
 [[item]]
 id = "MODAL-003"
-title = "Every modal (New / Rename / Delete Project, Close Terminal, Exit App, Shell Picker, Terminal Settings) looks right in its own window: the frame matches the main window (dark title bar only when the main window has one), the window sits centred on the main window, nothing is clipped"
+title = "Every modal (New / Rename / Delete Project, Close Terminal, Exit App, Shell Picker, Terminal Settings, Notice) looks right in its own window: the frame matches the main window (dark title bar only when the main window has one), the window sits centred on the main window, nothing is clipped"
 introduced = "v0.4.19"
 os = ["windows"]
 kind = "manual"
