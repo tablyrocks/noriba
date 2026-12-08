@@ -192,6 +192,7 @@ tests = [
   "noriba-gui[test:shell_availability_picker]::a_missing_shell_is_not_confirmed",
   "noriba-gui[test:shell_availability_picker]::an_available_shell_is_confirmed",
   "noriba-gui[test:shell_availability_picker]::a_picker_opened_after_a_cached_answer_is_built_from_it",
+  "noriba-gui[test:shell_availability_picker]::a_probe_answer_that_adds_notes_resizes_the_open_pickers_window",
 ]
 
 [[item]]

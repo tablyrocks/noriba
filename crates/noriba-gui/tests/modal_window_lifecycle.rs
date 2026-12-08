@@ -48,6 +48,35 @@ fn owner_of(hwnd: HWND) -> HWND {
 }
 
 #[test]
+fn a_live_surface_whose_declared_size_changes_is_resized_in_place() {
+    let main = Window::create_test().expect("test window");
+    main.set_modal_surfaces(vec![spec(1, 400.0, 200.0)], None);
+    let modal = main.modal_surface_hwnd(0).expect("modal window");
+    let scale = main.modal_surface_scale().expect("scale");
+
+    main.set_modal_surfaces(vec![spec(1, 400.0, 248.0)], None);
+
+    assert_eq!(main.modal_surface_count(), 1);
+    assert_eq!(
+        main.modal_surface_hwnd(0),
+        Some(modal),
+        "the same window, not a new one"
+    );
+    assert_eq!(main.test_modal_surface_size_dip(0), Some((400.0, 248.0)));
+    let mut client = RECT::default();
+    unsafe { GetClientRect(modal, &mut client) }.expect("client rect");
+    assert_eq!(
+        (client.right, client.bottom),
+        (
+            (400.0 * scale).round() as i32,
+            (248.0 * scale).round() as i32
+        ),
+        "the client area follows the new declared size"
+    );
+    main.set_modal_surfaces(Vec::new(), None);
+}
+
+#[test]
 fn the_disable_guard_re_enables_its_window() {
     let window = Window::create_test().expect("test window");
     let hwnd = window.hwnd();

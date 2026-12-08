@@ -29,6 +29,9 @@ impl App {
         // Only an open picker shows the answer; a bare state update asks for
         // no frame (the boot probe must not force one).
         if picker_changed {
+            // The notes change the picker's height: declare the new size so
+            // its native window follows (the surface step resizes it).
+            self.sync_modal_surfaces();
             self.invalidate();
         }
     }

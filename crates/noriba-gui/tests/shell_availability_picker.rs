@@ -55,6 +55,32 @@ fn the_probe_answer_reaches_the_open_picker_and_the_state() {
 }
 
 #[test]
+fn a_probe_answer_that_adds_notes_resizes_the_open_pickers_window() {
+    let mut app = App::new_test_app().expect("test app");
+    app.test_set_shell_probe_answer(ShellAvailability {
+        ps5: Some(true),
+        ps7: Some(false),
+        wsl: Some(false),
+    });
+    app.request_new_terminal_from(&WINDOWS_THREE);
+    let (_, before) = app
+        .window()
+        .test_modal_surface_size_dip(0)
+        .expect("the picker has a native window");
+    app.test_wait_shell_probe();
+    let (_, after) = app
+        .window()
+        .test_modal_surface_size_dip(0)
+        .expect("the picker keeps its native window");
+    assert!(
+        after > before,
+        "two notes make the window taller: {before} -> {after}"
+    );
+    let wanted = app.modal_stack().last().expect("picker").desired_size().1;
+    assert!((after - wanted).abs() < 0.5, "{after} vs {wanted}");
+}
+
+#[test]
 fn opening_the_picker_issues_one_probe() {
     let mut app = App::new_test_app().expect("test app");
     let calls = app.test_set_shell_probe_answer(ps7_missing());

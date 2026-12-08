@@ -64,7 +64,7 @@ use windows::core::{BOOL, PCWSTR, w};
 use noriba_render::d2d::{D2dBackend, DWriteFontLoader};
 use noriba_render::{Canvas, RenderBackend, RenderFrame};
 
-use crate::modal_surface::{SurfaceStep, next_surface_step};
+use crate::modal_surface::{LiveSurface, SurfaceStep, next_surface_step};
 
 use super::WindowError;
 use super::wnd_proc::{DispatchOp, call_handler, dispatch_depth};
@@ -420,6 +420,14 @@ thread_local! {
 /// One unit of work `flush_all` performs outside any `HOSTS` borrow.
 enum Step {
     Destroy(Box<ModalWindow>),
+    /// Bring a live window to a new client size (`size_dip` is recorded
+    /// already, so `draw` and the next reconcile see it).
+    Resize {
+        main: HWND,
+        hwnd: HWND,
+        size_dip: (f32, f32),
+        scale: f32,
+    },
     Create {
         main: HWND,
         index: usize,
@@ -431,10 +439,24 @@ enum Step {
 
 fn next_step(hosts: &mut Vec<Host>) -> Option<Step> {
     for host in hosts.iter_mut() {
-        let live: Vec<u64> = host.live.iter().map(|w| w.id).collect();
+        let live: Vec<LiveSurface> = host
+            .live
+            .iter()
+            .map(|w| (w.id, w.size_dip.0, w.size_dip.1))
+            .collect();
         match next_surface_step(&live, &host.desired, host.fallback) {
             Some(SurfaceStep::DestroyTop) => {
                 return host.live.pop().map(|w| Step::Destroy(Box::new(w)));
+            }
+            Some(SurfaceStep::Resize { index, spec }) => {
+                let window = &mut host.live[index];
+                window.size_dip = (spec.width_dip, spec.height_dip);
+                return Some(Step::Resize {
+                    main: host.main,
+                    hwnd: window.hwnd,
+                    size_dip: window.size_dip,
+                    scale: window.scale,
+                });
             }
             Some(SurfaceStep::Create { index, spec }) => {
                 return Some(Step::Create {
@@ -452,6 +474,32 @@ fn next_step(hosts: &mut Vec<Host>) -> Option<Step> {
     None
 }
 
+/// Resize the modal window `hwnd` to a client area of `size_dip`, keeping
+/// its centre (moved only as far as needed to stay in the work area). Runs
+/// outside any `HOSTS` borrow: the `WM_SIZE` it sends resizes the render
+/// target and the invalidation repaints the new size. Never activates.
+fn resize_window(main: HWND, hwnd: HWND, size_dip: (f32, f32), scale: f32) {
+    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return;
+    }
+    let ex_style = if super::is_test_window(main) {
+        WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+    } else {
+        WINDOW_EX_STYLE::default()
+    };
+    let (w, h) = outer_size(size_dip, scale, ex_style);
+    let mut current = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(hwnd, &mut current);
+    }
+    let work = work_area_of(hwnd).unwrap_or(current);
+    let (x, y) = centered_position(current, (w, h), work);
+    unsafe {
+        let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        let _ = InvalidateRect(Some(hwnd), None, false);
+    }
+}
+
 /// Bring every main window's native modal windows in line with what `App`
 /// last asked for. Runs with no handler borrow alive (see the module docs);
 /// re-entrant calls from messages it causes are no-ops, the outer loop
@@ -467,6 +515,12 @@ pub(super) fn flush_all(notify: bool) {
         changed = true;
         match step {
             Step::Destroy(window) => drop(window),
+            Step::Resize {
+                main,
+                hwnd,
+                size_dip,
+                scale,
+            } => resize_window(main, hwnd, size_dip, scale),
             Step::Create {
                 main,
                 index,
@@ -559,6 +613,12 @@ pub(super) fn surface_count(main: HWND) -> usize {
 
 pub(super) fn surface_hwnd(main: HWND, index: usize) -> Option<HWND> {
     with_host(main, |h| h.live.get(index).map(|w| w.hwnd)).flatten()
+}
+
+/// The client size (DIPs) the live window at `index` was created or last
+/// resized with.
+pub(super) fn surface_size_dip(main: HWND, index: usize) -> Option<(f32, f32)> {
+    with_host(main, |h| h.live.get(index).map(|w| w.size_dip)).flatten()
 }
 
 pub(super) fn top_hwnd(main: HWND) -> Option<HWND> {

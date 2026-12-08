@@ -1305,6 +1305,13 @@ impl Window {
         modal::surface_hwnd(self.hwnd, index)
     }
 
+    /// Test-only: the client size (DIPs) the native modal window at `index`
+    /// was created or last resized with.
+    #[doc(hidden)]
+    pub fn test_modal_surface_size_dip(&self, index: usize) -> Option<(f32, f32)> {
+        modal::surface_size_dip(self.hwnd, index)
+    }
+
     /// DPI scale of the top native modal window (its own monitor's).
     pub fn modal_surface_scale(&self) -> Option<f32> {
         modal::top_scale(self.hwnd)
