@@ -168,7 +168,8 @@ fn draw_modal_contents(
                 Text::new(
                     Rect::new(
                         notes_rect.x,
-                        notes_rect.y + i as f32 * (line_h + 4.0),
+                        notes_rect.y
+                            + i as f32 * (line_h + crate::state::modal::PICKER_NOTE_GAP_DIP),
                         notes_rect.width,
                         line_h,
                     ),

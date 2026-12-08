@@ -124,6 +124,8 @@ pub struct App {
     messaging_test_failure: Option<String>,
     /// #332: the thread that runs every OS credential store call.
     passcode_store: crate::passcode_store::StoreWorker,
+    /// #359: the thread that probes which shells this PC has.
+    shell_probe: crate::shell_probe::ProbeWorker,
     /// #332 D4: the newest store job number per project; an outcome with an
     /// older number is ignored.
     passcode_seq: std::collections::HashMap<crate::state::ids::ProjectId, u64>,
@@ -431,6 +433,7 @@ mod list_ipc;
 mod list_ops;
 mod messaging;
 mod passcodes;
+mod shell_probe;
 mod terminal_ipc;
 mod terminal_ops;
 mod viewer;

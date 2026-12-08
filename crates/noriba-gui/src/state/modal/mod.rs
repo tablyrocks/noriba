@@ -27,6 +27,7 @@ use noriba_gallery::target_wrap::OPEN_TARGET_FIRST_LINE;
 mod project_crud;
 mod settings_builders;
 mod shell_picker;
+pub use shell_picker::PICKER_NOTE_GAP_DIP;
 pub mod terminal_settings;
 mod view_build;
 
@@ -136,7 +137,8 @@ pub enum ModalForm {
         lines: Vec<String>,
     },
     /// Task 8 (v0.3.6): shell selection modal opened by Ctrl+Shift+T.
-    /// Initial focus lands on `last_spawned` (or PS7 when None).
+    /// Initial focus lands on `last_spawned` (or PS7 when None); a shell the PC
+    /// cannot start is skipped (see `Modal::shell_picker_with`).
     ShellPicker {
         last_spawned: Option<NewTerminalShell>,
         /// #359: which shells this PC can start (last probe).

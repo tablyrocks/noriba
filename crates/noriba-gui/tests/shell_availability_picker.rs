@@ -1,0 +1,86 @@
+//! #359 Task 6: the App probes the shells at each picker open and feeds the
+//! result to the open picker; a shell this PC cannot start is not confirmed.
+#![cfg(target_os = "windows")]
+
+use std::sync::atomic::Ordering;
+
+use noriba_gui::app::App;
+use noriba_gui::state::modal::ModalAnimation;
+use noriba_gui::state::shell_choice::{PickerShellEntry, ShellAvailability};
+use noriba_gui::widget_id::NewTerminalShell;
+
+const WINDOWS_THREE: [PickerShellEntry; 3] = [
+    PickerShellEntry {
+        shell: NewTerminalShell::Ps5,
+        label: "PS 5",
+        mnemonic_digit: 0x31,
+    },
+    PickerShellEntry {
+        shell: NewTerminalShell::Ps7,
+        label: "PS 7",
+        mnemonic_digit: 0x32,
+    },
+    PickerShellEntry {
+        shell: NewTerminalShell::Wsl,
+        label: "WSL",
+        mnemonic_digit: 0x33,
+    },
+];
+
+fn ps7_missing() -> ShellAvailability {
+    ShellAvailability {
+        ps5: Some(true),
+        ps7: Some(false),
+        wsl: Some(true),
+    }
+}
+
+fn open_picker_with_ps7_missing(app: &mut App) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+    let calls = app.test_set_shell_probe_answer(ps7_missing());
+    app.request_new_terminal_from(&WINDOWS_THREE);
+    app.test_wait_shell_probe();
+    calls
+}
+
+#[test]
+fn the_probe_answer_reaches_the_open_picker_and_the_state() {
+    let mut app = App::new_test_app().expect("test app");
+    open_picker_with_ps7_missing(&mut app);
+    let picker = app.modal_stack().last().expect("picker");
+    assert_eq!(
+        picker.shell_availability().expect("picker").ps7,
+        Some(false)
+    );
+    assert_eq!(app.state().shell_availability.ps7, Some(false));
+}
+
+#[test]
+fn opening_the_picker_issues_one_probe() {
+    let mut app = App::new_test_app().expect("test app");
+    let calls = app.test_set_shell_probe_answer(ps7_missing());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    app.request_new_terminal_from(&WINDOWS_THREE);
+    app.test_wait_shell_probe();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_missing_shell_is_not_confirmed() {
+    let mut app = App::new_test_app().expect("test app");
+    app.enable_fake_spawn_for_test();
+    open_picker_with_ps7_missing(&mut app);
+    app.confirm_shell_picker(NewTerminalShell::Ps7);
+    let top = app.modal_stack().last().expect("picker stays");
+    assert!(!matches!(top.animation, ModalAnimation::Closing { .. }));
+    assert!(app.test_fake_spawns().is_empty());
+}
+
+#[test]
+fn an_available_shell_is_confirmed() {
+    let mut app = App::new_test_app().expect("test app");
+    app.enable_fake_spawn_for_test();
+    open_picker_with_ps7_missing(&mut app);
+    app.confirm_shell_picker(NewTerminalShell::Ps5);
+    let top = app.modal_stack().last().expect("picker closing");
+    assert!(matches!(top.animation, ModalAnimation::Closing { .. }));
+}

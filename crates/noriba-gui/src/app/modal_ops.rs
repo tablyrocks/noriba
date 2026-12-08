@@ -233,7 +233,12 @@ impl App {
     /// more than one shell).
     pub fn push_shell_picker_modal(&mut self) {
         let last = self.state.last_spawned_shell;
-        self.push_modal(Modal::shell_picker(last));
+        self.push_modal(Modal::shell_picker_with(
+            last,
+            self.state.shell_availability,
+        ));
+        // #359: look again; the answer updates the open picker.
+        self.shell_probe.request();
     }
 
     /// v0.5.0-mac.4 (spec §4-3): the single entry for every "new
@@ -317,6 +322,16 @@ impl App {
     /// unit-tested at App level (same convention as `commit_cycle_mru`);
     /// Task 19's integration test verifies the end-to-end flow.
     pub fn confirm_shell_picker(&mut self, shell: NewTerminalShell) {
+        // #359: a disabled picker button can still be clicked, or hit by a stale key.
+        if let Some(a) = self
+            .state
+            .modal_stack
+            .last()
+            .and_then(|m| m.shell_availability())
+            && !a.is_available(shell)
+        {
+            return;
+        }
         // Defer the spawn into the modal's on_complete closure so:
         //   1. Auto-repeat re-entry (held 1/2/3 or Enter) just overwrites
         //      the pending closure — no duplicate spawn, no stalled

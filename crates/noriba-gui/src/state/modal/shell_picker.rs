@@ -4,6 +4,9 @@
 use super::*;
 use crate::state::shell_choice::ShellAvailability;
 
+/// #359: the gap (DIP) added to one body line between two note lines under the shell buttons.
+pub const PICKER_NOTE_GAP_DIP: f32 = 4.0;
+
 impl Modal {
     /// Default (all available) availability; see `shell_picker_with`.
     pub fn shell_picker(last_spawned: Option<NewTerminalShell>) -> Self {
@@ -101,7 +104,9 @@ pub(super) fn step_focus(modal: &mut Modal, forward: bool) {
 
 /// 200 DIP plus one BodyMd line (+4 DIP gap) per note.
 pub(super) fn desired_height(notes: usize) -> f32 {
-    200.0 + notes as f32 * (noriba_gallery::tokens::TextStyle::BodyMd.line_height_px() + 4.0)
+    200.0
+        + notes as f32
+            * (noriba_gallery::tokens::TextStyle::BodyMd.line_height_px() + PICKER_NOTE_GAP_DIP)
 }
 
 /// The render-time snapshot of the shell picker: 3 shell buttons in a row,
@@ -134,7 +139,7 @@ pub(super) fn picker_form_view(
         body.x + pad,
         row_y + button_height + 8.0,
         (body.width - pad * 2.0).max(0.0),
-        notes.len() as f32 * (line_h + 4.0),
+        notes.len() as f32 * (line_h + PICKER_NOTE_GAP_DIP),
     );
     let cancel_y = row_y + button_height + 20.0 + notes_rect.height;
 
@@ -217,6 +222,7 @@ pub(super) fn handle_shell_picker_key(modal: &Modal, vk: u32, mods: KeyMods) -> 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
+    use crate::state::shell_choice::PS7_MISSING_NOTE;
     use crate::widget_id::{NewTerminalShell, WidgetId};
 
     #[test]
@@ -408,7 +414,6 @@ mod tests {
             _ => panic!("expected ShellPicker view"),
         }
     }
-    use crate::state::shell_choice::{PS7_MISSING_NOTE, ShellAvailability};
 
     fn missing(ps5: bool, ps7: bool, wsl: bool) -> ShellAvailability {
         let f = |present: bool| (!present).then_some(false);
@@ -530,7 +535,7 @@ mod tests {
         };
 
         let mut modal = Modal::shell_picker_with(None, ps7_missing());
-        assert!((modal.desired_size().1 - plain_h - (line_h + 4.0)).abs() < 0.01);
+        assert!((modal.desired_size().1 - plain_h - (line_h + PICKER_NOTE_GAP_DIP)).abs() < 0.01);
         match modal.build_form_view(&projects, viewport) {
             ModalFormView::ShellPicker {
                 shell_buttons,
@@ -543,12 +548,12 @@ mod tests {
                 assert!(shell_buttons[0].enabled && shell_buttons[2].enabled);
                 assert_eq!(shell_buttons[1].label, "2. PS 7");
                 assert_eq!(notes, vec![PS7_MISSING_NOTE.to_string()]);
-                assert!((notes_rect.height - (line_h + 4.0)).abs() < 0.01);
+                assert!((notes_rect.height - (line_h + PICKER_NOTE_GAP_DIP)).abs() < 0.01);
                 assert!(
                     (cancel_button.rect.y
                         - shell_buttons[0].rect.y
                         - plain_cancel_y
-                        - (line_h + 4.0))
+                        - (line_h + PICKER_NOTE_GAP_DIP))
                         .abs()
                         < 0.5
                 );

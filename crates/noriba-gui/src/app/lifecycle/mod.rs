@@ -116,6 +116,8 @@ pub(crate) struct AppParts {
     /// #332: the OS credential store the passcodes live in (a `FakeStore`
     /// in tests).
     pub passcode_store: Box<dyn crate::passcode_store::PasscodeStore>,
+    /// #359: probes which shells this PC has (a FakeProbe in tests).
+    pub shell_probe: Box<dyn crate::shell_probe::ShellProbe>,
 }
 
 impl App {
@@ -144,6 +146,7 @@ impl App {
             webview_data_dir,
             viewer_webview,
             passcode_store,
+            shell_probe,
         } = parts;
 
         let cols = config.grid.cols.max(1);
@@ -272,6 +275,14 @@ impl App {
                 .unwrap_or_else(|| std::sync::Arc::new(|| {})),
         );
 
+        // #359: every shell probe runs on this thread.
+        let shell_probe_worker = crate::shell_probe::ProbeWorker::spawn(
+            shell_probe,
+            wake_fn
+                .clone()
+                .unwrap_or_else(|| std::sync::Arc::new(|| {})),
+        );
+
         let mut app = Self {
             sessions,
             state,
@@ -288,6 +299,7 @@ impl App {
             messaging_mdns: true,
             messaging_test_failure: None,
             passcode_store: passcode_worker,
+            shell_probe: shell_probe_worker,
             passcode_seq: std::collections::HashMap::new(),
             messaging_starting: std::collections::HashMap::new(),
             messaging_failed: std::collections::HashMap::new(),
@@ -438,6 +450,8 @@ impl App {
 
         // #332: load the marked projects' passcodes and migrate plain text ones (async; never deletes).
         app.start_passcode_store();
+        // #359: the first look at which shells this PC has.
+        app.shell_probe.request();
 
         Ok(app)
     }
@@ -543,6 +557,7 @@ impl App {
             webview_data_dir: crate::viewer::webview_data_dir(),
             viewer_webview: false,
             passcode_store: Box::new(crate::passcode_store::WindowsCredentialStore),
+            shell_probe: Box::new(crate::platform::windows::shell_probe::WindowsShellProbe),
         })?;
 
         // v0.4.7: baseline power probe + initial blink park decision.
@@ -609,6 +624,7 @@ impl App {
             webview_data_dir: None,
             viewer_webview: true,
             passcode_store: Box::new(crate::passcode_store::MacKeychainStore::default()),
+            shell_probe: Box::new(crate::shell_probe::NullProbe),
         })?;
         app.set_power_source(crate::platform::macos::os_state::power_source());
         app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());

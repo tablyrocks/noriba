@@ -410,6 +410,7 @@ impl App {
         self.refresh_blink_tick_awake();
         self.run_notification_syncs();
         self.sync_passcode_store();
+        self.sync_shell_probe();
         self.sync_messaging_hosts();
         self.sync_viewer_requests();
         self.sync_messaging_incoming();
