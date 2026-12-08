@@ -272,6 +272,7 @@ impl App {
                 }
                 if let Err(err) = self.spawn_terminal(shell) {
                     tracing::warn!(error = %err, ?shell, "new terminal spawn failed");
+                    self.report_spawn_failure(shell, &err);
                 }
             }
         }
@@ -344,7 +345,10 @@ impl App {
         // Matches NewProject/RenameProject's ModalPrimary →
         // `commit_primary_action` convention exactly.
         self.close_top_modal_confirm_with(move |app| {
-            let _ = app.spawn_terminal(shell);
+            if let Err(err) = app.spawn_terminal(shell) {
+                tracing::warn!(error = %err, ?shell, "new terminal spawn failed");
+                app.report_spawn_failure(shell, &err);
+            }
         });
     }
 

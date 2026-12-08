@@ -364,6 +364,11 @@ pub struct App {
     /// build FakePty sessions and record each launch here instead of
     /// spawning a process. Never set by the product.
     pub(crate) fake_spawns: Option<Vec<FakeSpawn>>,
+    /// #359: Notices waiting for the modal stack to empty.
+    pending_notices: Vec<crate::state::modal::Modal>,
+    /// Test-only (#359): the error the next fake spawn returns instead of a
+    /// session. Never set by the product.
+    fail_next_spawn: Option<String>,
     /// v0.4.19 (Windows), v0.4.20 (macOS): one id per `modal_stack` entry
     /// pushed by `push_modal`, naming its native modal window (`ModalSurfaceSpec::id`).
     modal_surface_ids: Vec<u64>,
@@ -426,6 +431,7 @@ pub use menu::{
 mod browser;
 mod modal_ops;
 mod native_modal;
+mod notices;
 mod widget_dispatch;
 
 mod links;

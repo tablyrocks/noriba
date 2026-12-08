@@ -371,6 +371,8 @@ impl App {
             state_hook_keeper: None,
             action_history: Arc::new(ActionHistoryRing::new()),
             fake_spawns: None,
+            pending_notices: Vec::new(),
+            fail_next_spawn: None,
             modal_surface_ids: Vec::new(),
             next_modal_surface_id: 1,
             modal_hits: HitTestMap::new(),

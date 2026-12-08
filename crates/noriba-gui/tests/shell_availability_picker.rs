@@ -107,3 +107,76 @@ fn a_picker_opened_after_a_cached_answer_is_built_from_it() {
     app.test_wait_shell_probe();
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
+
+fn fail_one_spawn(app: &mut App, msg: &str) {
+    app.test_fail_next_spawn(msg);
+    app.request_new_terminal_from(&WINDOWS_THREE);
+    app.test_wait_shell_probe();
+    app.confirm_shell_picker(NewTerminalShell::Ps5);
+    app.test_finish_modal_close();
+}
+
+fn top_notice_lines(app: &App) -> Vec<String> {
+    let top = app.modal_stack().last().expect("a modal");
+    assert_eq!(top.form.kind_name(), "Notice");
+    top.notice_lines().expect("notice lines").to_vec()
+}
+
+#[test]
+fn a_failed_start_shows_a_notice_with_the_error() {
+    let mut app = App::new_test_app().expect("test app");
+    app.enable_fake_spawn_for_test();
+    let before = app.state().live_terminal_count();
+    fail_one_spawn(&mut app, "os error 2");
+    app.flush_pending_notices();
+    assert!(
+        top_notice_lines(&app)
+            .iter()
+            .any(|l| l.contains("os error 2"))
+    );
+    assert_eq!(app.state().live_terminal_count(), before);
+}
+
+#[test]
+fn a_notice_waits_while_another_modal_is_open() {
+    let mut app = App::new_test_app().expect("test app");
+    app.enable_fake_spawn_for_test();
+    fail_one_spawn(&mut app, "os error 2");
+    app.push_modal(noriba_gui::state::modal::Modal::new_project());
+    app.flush_pending_notices();
+    assert_eq!(
+        app.modal_stack().last().unwrap().form.kind_name(),
+        "NewProject"
+    );
+    assert_eq!(app.test_pending_notice_count(), 1);
+    app.close_top_modal_cancel();
+    app.test_finish_modal_close();
+    app.flush_pending_notices();
+    assert_eq!(app.test_pending_notice_count(), 0);
+    top_notice_lines(&app);
+}
+
+#[test]
+fn two_failures_queue_two_notices_shown_one_at_a_time() {
+    let mut app = App::new_test_app().expect("test app");
+    app.enable_fake_spawn_for_test();
+    fail_one_spawn(&mut app, "first error");
+    fail_one_spawn(&mut app, "second error");
+    assert_eq!(app.test_pending_notice_count(), 2);
+    app.flush_pending_notices();
+    assert!(
+        top_notice_lines(&app)
+            .iter()
+            .any(|l| l.contains("first error"))
+    );
+    app.flush_pending_notices();
+    assert_eq!(app.test_pending_notice_count(), 1, "one at a time");
+    app.close_top_modal_cancel();
+    app.test_finish_modal_close();
+    app.flush_pending_notices();
+    assert!(
+        top_notice_lines(&app)
+            .iter()
+            .any(|l| l.contains("second error"))
+    );
+}

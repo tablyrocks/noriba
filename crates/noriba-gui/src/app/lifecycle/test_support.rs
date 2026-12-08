@@ -620,6 +620,24 @@ impl App {
             .push(crate::state::modal::Modal::exit_app(0));
     }
 
+    /// Test-only (#359): let the top modal's closing animation finish (backdate
+    /// its start by 1 s) and drive it, so its `on_complete` runs.
+    #[doc(hidden)]
+    pub fn test_finish_modal_close(&mut self) {
+        if let Some(crate::state::modal::ModalAnimation::Closing { started_at, .. }) =
+            self.state.modal_stack.last_mut().map(|m| &mut m.animation)
+        {
+            *started_at = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        }
+        self.drive_modal_animation();
+    }
+
+    /// Test-only (#359): how many Notices wait for the modal stack to empty.
+    #[doc(hidden)]
+    pub fn test_pending_notice_count(&self) -> usize {
+        self.pending_notices.len()
+    }
+
     /// Test-only: pop the top modal.
     #[doc(hidden)]
     pub fn test_pop_modal(&mut self) {

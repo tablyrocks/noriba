@@ -136,3 +136,23 @@ mod notice_modal {
         panic!("the notice never closed");
     }
 }
+
+/// #359: a direct spawn (macOS login shell) that fails queues a Notice, shown
+/// once the modal stack is empty. The fake seam keeps it hermetic.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_failed_direct_spawn_queues_a_notice() {
+    let mut app = App::new_test_app().expect("test app");
+    app.enable_fake_spawn_for_test();
+    app.test_fail_next_spawn("os error 2");
+    let before = app.state().live_terminal_count();
+
+    app.request_new_terminal_from(&LOGIN_ONLY);
+
+    assert_eq!(app.state().live_terminal_count(), before);
+    assert_eq!(app.test_pending_notice_count(), 1);
+    app.flush_pending_notices();
+    assert_eq!(top_modal_kind(&app), Some("Notice"));
+    let lines = app.modal_stack().last().unwrap().notice_lines().unwrap();
+    assert!(lines.iter().any(|l| l.contains("os error 2")));
+}

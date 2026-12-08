@@ -24,8 +24,9 @@ fn cells(s: &str) -> usize {
 
 /// Wraps one paragraph to `NOTICE_LINE_CELLS` cells, breaking at the last
 /// space that fits (the space is dropped) or right after a wide (CJK)
-/// character. A token longer than a line is cut by cells, like `wrap_target`. More than `NOTICE_PARAGRAPH_MAX_LINES` lines
-/// become the first 3, a line `…`, and the last 2.
+/// character. A token longer than a line is cut by cells, like
+/// `wrap_target`. More than `NOTICE_PARAGRAPH_MAX_LINES` lines become the
+/// first 3, a line `…`, and the last 2.
 fn wrap_paragraph(p: &str) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     let mut cur = String::new();
@@ -83,9 +84,18 @@ fn wrap_paragraph(p: &str) -> Vec<String> {
 }
 
 impl Modal {
+    /// The wrapped body lines of a Notice; `None` for any other modal.
+    #[doc(hidden)]
+    pub fn notice_lines(&self) -> Option<&[String]> {
+        match &self.form {
+            ModalForm::Notice { lines, .. } => Some(lines),
+            _ => None,
+        }
+    }
+
     /// One OK button; Esc, Enter, OK and a scrim click close it.
-    /// Each paragraph is wrapped to `NOTICE_LINE_CELLS` cells at spaces (at most
-    /// 6 lines each); the total is capped at `NOTICE_MAX_LINES`, the last kept line
+    /// Each paragraph is wrapped to `NOTICE_LINE_CELLS` cells at spaces or after
+    /// a wide character (at most 6 lines each); the total is capped at `NOTICE_MAX_LINES`, the last kept line
     /// replaced by `…`.
     pub fn notice(title: impl Into<String>, paragraphs: &[String]) -> Self {
         let mut lines: Vec<String> = paragraphs.iter().flat_map(|p| wrap_paragraph(p)).collect();

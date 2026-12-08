@@ -411,6 +411,7 @@ impl App {
         self.run_notification_syncs();
         self.sync_passcode_store();
         self.sync_shell_probe();
+        self.flush_pending_notices();
         self.sync_messaging_hosts();
         self.sync_viewer_requests();
         self.sync_messaging_incoming();

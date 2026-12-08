@@ -33,6 +33,13 @@ impl App {
         self.fake_spawns.get_or_insert_with(Vec::new);
     }
 
+    /// Test-only (#359): make the next fake spawn fail with `msg`. It only arms
+    /// the seam; it has effect only when `enable_fake_spawn_for_test` is on.
+    #[doc(hidden)]
+    pub fn test_fail_next_spawn(&mut self, msg: &str) {
+        self.fail_next_spawn = Some(msg.to_string());
+    }
+
     /// Test-only: the launches the fake spawn seam intercepted.
     #[doc(hidden)]
     pub fn test_fake_spawns(&self) -> &[FakeSpawn] {
@@ -57,15 +64,26 @@ impl App {
         Some(fake)
     }
 
-    /// The fake session for `pty_spec`, when the seam is on.
-    fn fake_session(&mut self, pty_spec: &PtySpec, cols: u16, rows: u16) -> Option<Session> {
+    /// The fake session for `pty_spec`, when the seam is on. `Some(Err(..))`
+    /// when `test_fail_next_spawn` armed a failure.
+    fn fake_session(
+        &mut self,
+        pty_spec: &PtySpec,
+        cols: u16,
+        rows: u16,
+    ) -> Option<Result<Session, AppError>> {
+        if self.fake_spawns.is_some()
+            && let Some(msg) = self.fail_next_spawn.take()
+        {
+            return Some(Err(AppError::Pty(noriba_pty::PtyError::Io(msg))));
+        }
         let fake = self.push_fake_spawn(pty_spec)?;
-        Some(Session::with_defaults(
+        Some(Ok(Session::with_defaults(
             crate::session::fake_pty_box(fake),
             cols,
             rows,
             self.terminal_defaults,
-        ))
+        )))
     }
 
     /// v0.5.0-mac.5a: the launch a running `App` builds for `shell`. Both
@@ -147,7 +165,8 @@ impl App {
             .clone()
             .unwrap_or_else(|| self.window().make_wake_fn());
         let session = match self.fake_session(&pty_spec, cols, rows) {
-            Some(session) => session,
+            Some(Ok(session)) => session,
+            Some(Err(err)) => return Err(err),
             None => spawn_session(
                 pty_spec,
                 init,
