@@ -31,10 +31,15 @@ fn tid(p: u8, k: u8) -> [u8; 16] {
     id
 }
 
+/// Never zero and distinct per ticket, so a copy that lost or zeroed its secret is visible.
+fn secret_of(p: u8, k: u8) -> [u8; 32] {
+    [p.wrapping_mul(16) | k | 0x80; 32]
+}
+
 fn pending(g: &ProjectGuard, p: u8, k: u8) -> PendingTicket {
     PendingTicket {
         id: tid(p, k),
-        secret: Zeroizing::new([p ^ k; 32]),
+        secret: Zeroizing::new(secret_of(p, k)),
         peer: peer(p),
         epoch: g.epoch(),
     }
@@ -391,7 +396,7 @@ fn ticket_for_offer_copies_the_ticket_with_its_epoch_and_checks_the_peer() {
     install(&g, 1, 1);
     let (copy, epoch) = g.ticket_for_offer(&tid(1, 1), &peer(1)).expect("ticket");
     assert_eq!((copy.id, copy.peer, epoch), (tid(1, 1), peer(1), g.epoch()));
-    assert_eq!(*copy.secret, [1 ^ 1; 32]);
+    assert_eq!(*copy.secret, secret_of(1, 1));
     assert!(
         g.ticket_for_offer(&tid(1, 1), &peer(2)).is_none(),
         "another peer's instance"
@@ -413,7 +418,7 @@ fn a_copy_outlives_the_ticket_it_was_taken_from() {
     assert!(!has(&g, 1, 1));
     assert_eq!(
         (copy.id, *copy.secret, copy.peer),
-        (tid(1, 1), [0; 32], peer(1))
+        (tid(1, 1), secret_of(1, 1), peer(1))
     );
 }
 
@@ -523,6 +528,32 @@ fn the_offer_plan_is_the_newest_used_first_then_the_rest_newest_first() {
 }
 
 #[test]
+fn an_offer_plan_copy_carries_the_tickets_secret() {
+    let (g, _) = guard();
+    install(&g, 1, 1);
+    install(&g, 1, 2);
+    let plan = g.offer_plan(&peer(1));
+    let secrets: Vec<_> = plan.iter().map(|(c, _)| (c.id, *c.secret)).collect();
+    assert_eq!(
+        secrets,
+        vec![(tid(1, 2), secret_of(1, 2)), (tid(1, 1), secret_of(1, 1))]
+    );
+}
+
+#[test]
+fn a_mirror_that_starts_after_the_deadline_does_not_revive_an_unswept_ticket() {
+    let (g, clock) = guard();
+    install(&g, 1, 1);
+    clock.advance(DAY); // expired, but no lookup or sweep has removed it
+    live(&g, 1, true);
+    assert!(g.ticket_ids().is_empty(), "removed at once, not revived");
+    assert!(g.offer_plan(&peer(1)).is_empty());
+    clock.advance(DAY * 5);
+    g.sweep();
+    assert!(g.ticket_ids().is_empty());
+}
+
+#[test]
 fn each_plan_takes_the_next_counter_of_every_ticket_starting_at_one() {
     let (g, _) = guard();
     install(&g, 1, 1);
@@ -622,7 +653,7 @@ fn a_listener_stays_until_the_peers_last_ticket_is_evicted() {
     g.record_verified_listener(g.epoch(), peer(1), addr(7000));
     install(&g, 2, 1);
     g.record_verified_listener(g.epoch(), peer(2), addr(7100));
-    // Fill the project with other peers' used tickets so peer 1's only ticket is the one evicted.
+    // Fill the project with other peers' unused tickets so peer 1's only ticket is the one evicted.
     live(&g, 2, true);
     for p in 10..137u8 {
         install(&g, p, 1);

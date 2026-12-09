@@ -37,6 +37,15 @@ struct Ticket {
     expires_at: Option<SystemTime>,
 }
 
+impl Ticket {
+    /// A copy of the secret built in place, so no unwiped by-value temporary is left behind.
+    fn secret_copy(&self) -> Zeroizing<[u8; 32]> {
+        let mut copy = Zeroizing::new([0u8; 32]);
+        copy.copy_from_slice(&*self.secret);
+        copy
+    }
+}
+
 struct Verified {
     peer: InstanceId,
     addr: SocketAddrV4,
@@ -221,7 +230,7 @@ impl Tickets {
                 t.next_counter += 1;
                 let copy = TicketCopy {
                     id: t.id,
-                    secret: Zeroizing::new(*t.secret),
+                    secret: t.secret_copy(),
                     peer: t.peer,
                 };
                 Some((copy, counter))
@@ -292,6 +301,7 @@ impl ProjectGuard {
             return;
         }
         let wall = self.clock.wall();
+        g.tickets.expire(wall); // an expired ticket is gone before a new mirror could restart its clock
         g.tickets.mirror_alive(peer, ip, alive, wall);
     }
 
@@ -387,7 +397,7 @@ impl TicketPolicy for ProjectGuard {
             .find(|t| t.id == *id && t.peer == *peer)?;
         let copy = TicketCopy {
             id: t.id,
-            secret: Zeroizing::new(*t.secret),
+            secret: t.secret_copy(),
             peer: t.peer,
         };
         Some((copy, epoch))
