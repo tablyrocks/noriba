@@ -22,8 +22,16 @@
 //! - **Bare dials.** They reserve the send budget at selection (the `Dial` carries the `SendLease`; dropping the
 //!   `Dial` refunds it). No budget: the candidate is skipped and takes no slot. A bare candidate at a stopped
 //!   address (`address_paused`) is dialled only when `take_hourly_retry` grants the shared right (the `Dial` is
-//!   then marked `hourly_retry`); a ticketed candidate is dialled at a stopped address. The ticketed address
-//!   backoff (`address_backoff`) and the local silent backoff skip an address for both kinds.
+//!   then marked `hourly_retry`); a ticketed candidate is dialled at a stopped address.
+//! - **Skips for both kinds** (`Round::dialable`, checked before any lease or the hourly right is taken): an
+//!   address in flight; a candidate named by an instance with a live session (`set_live`); the remembered second
+//!   address of a live instance (`remember_other_address`, forgotten when the instance stops being live); a
+//!   silent address (`on_silent`: 5 s doubling to 10 min); an unreachable one (`on_unreachable`: the
+//!   `mirror_watch::BACKOFF` ladder), both reset by `on_proved`; and an address in the guard's ticketed
+//!   backoff (`address_backoff`). Task 21b calls `set_live`, `remember_other_address`, `on_unreachable`,
+//!   `on_silent` and `on_proved` as its sessions and dials end.
+//! - **Order.** Per IP: ticketed candidates first, by the freshest claim (roster, then verified listeners newest
+//!   first, then hints), then by first-seen order; bare candidates last.
 
 use super::directory::DirectoryRow;
 use super::guard::ProjectGuard;
@@ -49,8 +57,9 @@ const MAX_CLAIMS: usize = 4;
 /// A silent address (connected, no msg2) waits this long first, then doubles up to `SILENT_MAX`.
 const SILENT_FIRST: Duration = Duration::from_secs(5);
 const SILENT_MAX: Duration = Duration::from_secs(10 * 60);
-/// Silent records kept; over it the expired, then the soonest-expiring ones go.
-const SILENT_CAP: usize = 1024;
+/// Records kept in each of the two backoff maps (`silent`, `unreachable`); over it the expired, then the
+/// soonest-expiring ones go (`make_room`).
+const BACKOFF_RECORD_CAP: usize = 1024;
 
 /// Which sources name a candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -149,7 +158,8 @@ impl Slots {
     }
 }
 
-/// Holds the slots of one dial until dropped.
+/// Holds the slots of one dial until dropped. Dropping takes the slots lock, so never drop a `Dial` while
+/// holding the guard's lock (the order is slots, then guard; see `WatchTargets::next_dials`).
 struct SlotToken {
     slots: Arc<Mutex<Slots>>,
     addr: SocketAddrV4,
@@ -202,8 +212,9 @@ enum Verdict {
     Take(Dial),
 }
 
-/// Sort key of a candidate within its IP: ticketed first, then the fresher claim, then the older candidate.
-type DialKey = (Reverse<bool>, u32, u64, SocketAddrV4);
+/// Sort key of a candidate within its IP: the freshest claim of a ticketed claimant (`u32::MAX` for a bare
+/// candidate, so every ticketed candidate comes before every bare one), then the older candidate.
+type DialKey = (u32, u64, SocketAddrV4);
 
 /// What one `next_dials` call knows while it walks the candidates.
 struct Round<'a> {
@@ -329,6 +340,25 @@ pub struct WatchTargets {
 impl Default for WatchTargets {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Makes room in a backoff map before `addr` is inserted: at `BACKOFF_RECORD_CAP`, the expired records go,
+/// then the soonest-expiring one.
+fn make_room<T>(
+    map: &mut HashMap<SocketAddrV4, T>,
+    addr: SocketAddrV4,
+    now: Instant,
+    until: impl Fn(&T) -> Instant,
+) {
+    if map.len() < BACKOFF_RECORD_CAP || map.contains_key(&addr) {
+        return;
+    }
+    map.retain(|_, r| until(r) > now);
+    if map.len() >= BACKOFF_RECORD_CAP
+        && let Some(soonest) = map.iter().min_by_key(|(_, r)| until(r)).map(|(a, _)| *a)
+    {
+        map.remove(&soonest);
     }
 }
 
@@ -474,7 +504,11 @@ impl WatchTargets {
     }
 
     /// The dials to start now: see the module docs for the rules. `live_sessions` counts the mirror sessions
-    /// that are up; connecting dials are counted by this value itself.
+    /// that are up; the connecting dials are counted by `WatchTargets` itself (its live `Dial`s).
+    ///
+    /// Lock order: this holds the slots lock while it calls the guard (and refunds a lease under it), so the
+    /// order is slots, then guard. Never take the slots lock (drop a `Dial`, call `connecting`) while holding
+    /// the guard's lock.
     pub fn next_dials(
         &mut self,
         now: Instant,
@@ -515,7 +549,6 @@ impl WatchTargets {
                 }
             }
             by_ip.entry(*c.addr.ip()).or_default().push((
-                Reverse(best.is_some()),
                 best.unwrap_or(u32::MAX),
                 c.order,
                 c.addr,
@@ -534,7 +567,7 @@ impl WatchTargets {
             .into_iter()
             .map(|(ip, mut list)| {
                 list.sort_unstable();
-                (ip, list.into_iter().map(|k| k.3).collect())
+                (ip, list.into_iter().map(|k| k.2).collect())
             })
             .collect();
         let start = self
@@ -580,18 +613,7 @@ impl WatchTargets {
     /// `addr` connected but no msg2 came: it waits 5 s, doubling to 10 min with every repeat, before it is
     /// dialled again (an old address with a silent peer must not hold the connecting slots).
     pub fn on_silent(&mut self, addr: SocketAddrV4, now: Instant) {
-        if self.silent.len() >= SILENT_CAP && !self.silent.contains_key(&addr) {
-            self.silent.retain(|_, s| s.until > now);
-            if self.silent.len() >= SILENT_CAP
-                && let Some(soonest) = self
-                    .silent
-                    .iter()
-                    .min_by_key(|(_, s)| s.until)
-                    .map(|(a, _)| *a)
-            {
-                self.silent.remove(&soonest);
-            }
-        }
+        make_room(&mut self.silent, addr, now, |s| s.until);
         let delay = self
             .silent
             .get(&addr)
@@ -630,18 +652,7 @@ impl WatchTargets {
     /// (`mirror_watch::BACKOFF`: 5 s, 10 s, 20 s, then 60 s) before it is dialled again. Task 21b calls this
     /// for an `Io` end of a dial.
     pub fn on_unreachable(&mut self, addr: SocketAddrV4, now: Instant) {
-        if self.unreachable.len() >= SILENT_CAP && !self.unreachable.contains_key(&addr) {
-            self.unreachable.retain(|_, u| u.until > now);
-            if self.unreachable.len() >= SILENT_CAP
-                && let Some(soonest) = self
-                    .unreachable
-                    .iter()
-                    .min_by_key(|(_, u)| u.until)
-                    .map(|(a, _)| *a)
-            {
-                self.unreachable.remove(&soonest);
-            }
-        }
+        make_room(&mut self.unreachable, addr, now, |u| u.until);
         let failures = self.unreachable.get(&addr).map_or(0, |u| u.failures) + 1;
         let wait = BACKOFF[(failures - 1).min(BACKOFF.len() - 1)];
         self.unreachable.insert(

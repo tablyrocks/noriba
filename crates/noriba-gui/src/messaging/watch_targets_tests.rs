@@ -696,3 +696,22 @@ fn a_remembered_mdns_only_address_is_left_alone_while_its_instance_lives() {
         "dialled bare again after it ended"
     );
 }
+
+#[test]
+fn on_one_ip_the_freshest_claims_go_first_not_the_first_seen_candidates() {
+    let (g, clock) = guard();
+    let mut t = WatchTargets::new();
+    // First seen in the order 3, 2, 1; the claims get fresher in the order 3, 2, 1 as well (newest verified
+    // listener last recorded), so the first-seen order is the reverse of the freshness.
+    for n in [3u8, 2, 1] {
+        ticket(&g, n);
+        verified(&g, n, a(5, 4000 + u16::from(n)));
+        t.refresh(&[], &g, &[]);
+    }
+    let dials = dial_now(&mut t, &g, &clock, 0);
+    assert_eq!(
+        addrs(&dials),
+        vec![a(5, 4001), a(5, 4002)],
+        "two slots on the IP: the two freshest claims"
+    );
+}
