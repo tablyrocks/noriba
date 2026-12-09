@@ -11,8 +11,6 @@ use chacha20poly1305::{
     ChaCha20Poly1305, Nonce,
     aead::{Aead, KeyInit},
 };
-use hkdf::Hkdf;
-use sha2::Sha256;
 use std::io::{self, Read, Write};
 
 /// Length of the Poly1305 tag every ciphertext ends with; a shorter frame cannot be valid.
@@ -23,28 +21,6 @@ pub const MAX_MESSAGE_FRAME: usize = 256 * 1024;
 
 /// Largest ciphertext (plaintext plus the 16-byte tag) one frame may carry.
 pub const MAX_MIRROR_FRAME: usize = 4 * 1024 * 1024;
-
-const INFO_C2S: &[u8] = b"noriba-mirror-c2s";
-const INFO_S2C: &[u8] = b"noriba-mirror-s2c";
-
-/// Per-direction keys: `c2s` protects client-to-server frames, `s2c` the reverse.
-pub struct DirectionKeys {
-    pub c2s: [u8; 32],
-    pub s2c: [u8; 32],
-}
-
-/// Derives both direction keys from the handshake's session key (HKDF-SHA256, no salt).
-pub fn derive_direction_keys(session_key: &[u8; 32]) -> DirectionKeys {
-    let hk = Hkdf::<Sha256>::new(None, session_key);
-    let mut c2s = [0u8; 32];
-    let mut s2c = [0u8; 32];
-    // A 32-byte output is far below the HKDF-SHA256 limit, so expand cannot fail.
-    hk.expand(INFO_C2S, &mut c2s)
-        .expect("32 bytes is a valid HKDF output length");
-    hk.expand(INFO_S2C, &mut s2c)
-        .expect("32 bytes is a valid HKDF output length");
-    DirectionKeys { c2s, s2c }
-}
 
 fn nonce_for(counter: u64) -> [u8; 12] {
     let mut n = [0u8; 12];
@@ -201,16 +177,6 @@ mod tests {
     }
 
     #[test]
-    fn direction_keys_differ_and_are_deterministic() {
-        let a = derive_direction_keys(&key(7));
-        let b = derive_direction_keys(&key(7));
-        assert_eq!(a.c2s, b.c2s);
-        assert_eq!(a.s2c, b.s2c);
-        assert_ne!(a.c2s, a.s2c);
-        assert_ne!(a.c2s, derive_direction_keys(&key(8)).c2s);
-    }
-
-    #[test]
     fn a_hundred_frames_round_trip_in_order() {
         let k = key(1);
         let mut w = FrameWriter::new(&k);
@@ -254,12 +220,12 @@ mod tests {
 
     #[test]
     fn a_frame_written_c2s_cannot_be_read_as_s2c() {
-        let keys = derive_direction_keys(&key(4));
-        let bytes = encode(&keys.c2s, &[b"reflect me"]);
-        let mut r = FrameReader::new(&keys.s2c, MAX_MIRROR_FRAME);
+        let (c2s, s2c) = (key(4), key(14));
+        let bytes = encode(&c2s, &[b"reflect me"]);
+        let mut r = FrameReader::new(&s2c, MAX_MIRROR_FRAME);
         let err = r.read(&mut Cursor::new(bytes.clone())).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-        let mut ok = FrameReader::new(&keys.c2s, MAX_MIRROR_FRAME);
+        let mut ok = FrameReader::new(&c2s, MAX_MIRROR_FRAME);
         assert_eq!(ok.read(&mut Cursor::new(bytes)).unwrap(), b"reflect me");
     }
 

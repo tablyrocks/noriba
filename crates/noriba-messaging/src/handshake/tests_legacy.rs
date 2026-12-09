@@ -15,8 +15,8 @@ use std::io::{self, Write};
 use std::time::Duration;
 
 // ---------------------------------------------------------------------------------------------------------
-// Fake legacy peers (the old HMAC handshake opens with 32 random server-nonce bytes, `net.rs`
-// `server_handshake_inner` step 1; the old client waits for them and writes nothing first)
+// Fake legacy peers (the removed HMAC handshake opened with 32 random server-nonce bytes, written by the
+// server first; the old client waits for them and writes nothing first)
 // ---------------------------------------------------------------------------------------------------------
 
 /// 32 random bytes whose first `prefix.len()` bytes are forced; with no prefix the magic is made impossible.
