@@ -87,6 +87,19 @@ impl Tickets {
         self.ips.clear();
     }
 
+    /// Whether any mirror connection from `ip` is alive.
+    pub(super) fn ip_alive(&self, ip: Ipv4Addr) -> bool {
+        self.ips.contains_key(&ip)
+    }
+
+    /// The peer whose verified listener `addr` is, if any.
+    pub(super) fn verified_peer_at(&self, addr: SocketAddrV4) -> Option<InstanceId> {
+        self.verified
+            .iter()
+            .find(|v| v.addr == addr)
+            .map(|v| v.peer)
+    }
+
     /// A peer counts as live while a mirror connection with it is open.
     ///
     /// Interim reading of spec 5.2 "名簿で生きている相手" for the project-limit eviction: the roster
@@ -310,13 +323,19 @@ impl ProjectGuard {
             return;
         }
         let wall = self.clock.wall();
-        g.tickets.expire(wall); // an expired ticket is gone before a new mirror could restart its clock
-        g.tickets.mirror_alive(peer, ip, alive, wall);
+        let GuardState { tickets, hints, .. } = &mut *g;
+        tickets.expire(wall); // an expired ticket is gone before a new mirror could restart its clock
+        hints.expire(wall, tickets); // and so is an expired reserve hint (a mirror start never revives it)
+        let was_alive = tickets.ip_alive(ip);
+        tickets.mirror_alive(peer, ip, alive, wall);
+        if !alive && was_alive && !tickets.ip_alive(ip) {
+            hints.mirror_ended(ip, wall);
+        }
     }
 
-    /// Whether any mirror connection from `ip` is alive (read by the reserve hints of Task 15).
+    /// Whether any mirror connection from `ip` is alive (read by the reserve hints).
     pub fn mirror_alive_ip(&self, ip: Ipv4Addr) -> bool {
-        self.lock().tickets.ips.contains_key(&ip)
+        self.lock().tickets.ip_alive(ip)
     }
 
     /// At most 4 copies for one send / reconnect: the newest used ticket first, then the rest newest first.
@@ -340,6 +359,8 @@ impl ProjectGuard {
         let wall = self.clock.wall();
         g.tickets.expire(wall);
         g.tickets.record_verified(peer, addr);
+        // `peer` proved this `SocketAddr` by a full CPace: dial hints of other peers there are older claims.
+        g.hints.drop_dial_others(peer, addr);
     }
 
     /// Verified listener addresses, newest first (candidate source (2) of spec 5.4).
@@ -357,6 +378,8 @@ impl ProjectGuard {
         let mut g = self.lock();
         let wall = self.clock.wall();
         g.tickets.expire(wall);
+        let GuardState { tickets, hints, .. } = &mut *g;
+        hints.expire(wall, tickets);
     }
 
     /// Ids of the tickets held, oldest first.
