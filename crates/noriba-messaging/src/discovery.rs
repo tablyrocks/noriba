@@ -12,18 +12,19 @@ use std::time::{Duration, Instant, SystemTime};
 
 pub const SERVICE_TYPE: &str = "_noriba._tcp.local.";
 
-/// Hex characters of the project hash that form the DNS-SD subtype label
-/// (spec §3.1). A DNS label holds at most 63 bytes, so the full 64-hex hash
-/// does not fit behind the leading `_`; 32 hex (128 bits) still tells
-/// projects apart, and the TXT `project` carries the full hash.
+/// Hex characters of the project tag that form the DNS-SD subtype label
+/// (spec §3.1). A DNS label holds at most 63 bytes, so the full 64-hex tag
+/// (SHA-256, see `crypto::project_tag`) does not fit behind the leading `_`;
+/// 32 hex (128 bits) still tells projects apart, and the TXT `project`
+/// carries the full tag.
 pub const SUBTYPE_HASH_LEN: usize = 32;
 
-/// `_<project_hash[..32]>._sub._noriba._tcp.local.`: the subtype a terminal
+/// `_<project_tag[..32]>._sub._noriba._tcp.local.`: the subtype a terminal
 /// registers under (spec §3.1), so a generic DNS-SD browser can narrow to
 /// one project. noriba's own browse does NOT query it (see
 /// [`DiscoveryService::browse_peers_continuous`]) and relies on the TXT `project`.
-pub fn subtype_domain(project_hash: &str) -> String {
-    let short: String = project_hash.chars().take(SUBTYPE_HASH_LEN).collect();
+pub fn subtype_domain(project_tag: &str) -> String {
+    let short: String = project_tag.chars().take(SUBTYPE_HASH_LEN).collect();
     format!("_{short}._sub.{SERVICE_TYPE}")
 }
 
@@ -37,7 +38,7 @@ pub const DAEMON_REPLY_WAIT: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone, PartialEq)]
 pub struct DiscoveredPeer {
     pub instance_name: String,
-    pub project_hash: String,
+    pub project_tag: String,
     pub terminal_id: String,
     pub role: String,
     pub host: String,
@@ -51,7 +52,7 @@ pub struct DiscoveredPeer {
 pub const MAX_TXT_VALUE_CHARS: usize = 64;
 
 /// Clean one TXT value of a browsed record. Registering under a project
-/// needs only its broadcast hash, so every value is text from an
+/// needs only its broadcast tag, so every value is text from an
 /// unauthenticated LAN peer that `msg list` later writes into the
 /// operator's terminal: drop every control character (ESC and the other
 /// C0 controls, DEL, the C1 range incl. an 8-bit CSI) and cap the length.
@@ -111,7 +112,7 @@ fn new_host_label() -> String {
 /// project's subtype, the daemon's `host_label` as SRV host, TXT `project` /
 /// `id` / `role` / `host` / `desc`.
 fn terminal_service_info(
-    project_hash: &str,
+    project_tag: &str,
     terminal_id: &str,
     role: &str,
     host_name: &str,
@@ -120,7 +121,7 @@ fn terminal_service_info(
     port: u16,
 ) -> Result<ServiceInfo, Box<dyn std::error::Error>> {
     let mut properties = HashMap::new();
-    properties.insert("project".to_string(), project_hash.to_string());
+    properties.insert("project".to_string(), project_tag.to_string());
     properties.insert("id".to_string(), terminal_id.to_string());
     properties.insert("role".to_string(), role.to_string());
     properties.insert("host".to_string(), host_name.to_string());
@@ -128,7 +129,7 @@ fn terminal_service_info(
         properties.insert("desc".to_string(), d.to_string());
     }
     let mut info = ServiceInfo::new(
-        &subtype_domain(project_hash),
+        &subtype_domain(project_tag),
         &instance_name(terminal_id, port),
         host_label,
         "",
@@ -150,15 +151,15 @@ fn terminal_service_info(
 /// [`txt_value`].
 pub(crate) fn peer_from_resolved(
     info: &ResolvedService,
-    project_hash: &str,
+    project_tag: &str,
 ) -> Option<DiscoveredPeer> {
-    let hash = info.get_property_val_str("project")?;
-    if hash != project_hash {
+    let tag = info.get_property_val_str("project")?;
+    if tag != project_tag {
         return None;
     }
     Some(DiscoveredPeer {
         instance_name: info.get_fullname().to_string(),
-        project_hash: hash.to_string(),
+        project_tag: tag.to_string(),
         terminal_id: txt_value(info.get_property_val_str("id").unwrap_or("?")),
         role: txt_value(info.get_property_val_str("role").unwrap_or("?")),
         host: txt_value(info.get_property_val_str("host").unwrap_or("?")),
@@ -221,10 +222,10 @@ fn requery_reason(
 
 /// Applies one browse event to the table: a resolved record of this project is
 /// merged in, an evicted one removed, everything else is ignored.
-fn apply_event(event: ServiceEvent, project_hash: &str, table: &PeerTable) {
+fn apply_event(event: ServiceEvent, project_tag: &str, table: &PeerTable) {
     match event {
         ServiceEvent::ServiceResolved(info) => {
-            if let Some(peer) = peer_from_resolved(&info, project_hash) {
+            if let Some(peer) = peer_from_resolved(&info, project_tag) {
                 table.apply(PeerEvent::Resolved(peer));
             }
         }
@@ -238,11 +239,11 @@ fn apply_event(event: ServiceEvent, project_hash: &str, table: &PeerTable) {
 /// Applies every event `next` yields until it returns `None`.
 fn drain_events(
     mut next: impl FnMut() -> Option<ServiceEvent>,
-    project_hash: &str,
+    project_tag: &str,
     table: &PeerTable,
 ) {
     while let Some(event) = next() {
-        apply_event(event, project_hash, table);
+        apply_event(event, project_tag, table);
     }
 }
 
@@ -255,12 +256,12 @@ fn swap_browse(
     daemon: &ServiceDaemon,
     receiver: &mut mdns_sd::Receiver<ServiceEvent>,
     old: &mut Option<mdns_sd::Receiver<ServiceEvent>>,
-    project_hash: &str,
+    project_tag: &str,
     table: &PeerTable,
 ) -> mdns_sd::Result<()> {
     let next = daemon.browse(SERVICE_TYPE)?;
     if let Some(held) = old.take() {
-        drain_events(|| held.try_recv().ok(), project_hash, table);
+        drain_events(|| held.try_recv().ok(), project_tag, table);
     }
     *old = Some(std::mem::replace(receiver, next));
     Ok(())
@@ -337,7 +338,7 @@ impl DiscoveryService {
     /// Registers a terminal as an mDNS service on LAN.
     pub fn register_terminal(
         &self,
-        project_hash: &str,
+        project_tag: &str,
         terminal_id: &str,
         role: &str,
         host_name: &str,
@@ -349,7 +350,7 @@ impl DiscoveryService {
             return Ok(instance_name);
         };
         let service_info = terminal_service_info(
-            project_hash,
+            project_tag,
             terminal_id,
             role,
             host_name,
@@ -424,16 +425,16 @@ impl DiscoveryService {
     /// receiver, so the one-browse-per-daemon rule still holds.
     pub fn browse_peers_continuous(
         &self,
-        project_hash: &str,
+        project_tag: &str,
         table: Arc<PeerTable>,
     ) -> Result<BrowseHandle, Box<dyn std::error::Error>> {
-        self.browse_with(project_hash, table, BrowseTiming::default())
+        self.browse_with(project_tag, table, BrowseTiming::default())
     }
 
     /// [`Self::browse_peers_continuous`] with the re-issue timing injected.
     pub(crate) fn browse_with(
         &self,
-        project_hash: &str,
+        project_tag: &str,
         table: Arc<PeerTable>,
         timing: BrowseTiming,
     ) -> Result<BrowseHandle, Box<dyn std::error::Error>> {
@@ -448,7 +449,7 @@ impl DiscoveryService {
         };
         let mut receiver = daemon.browse(SERVICE_TYPE)?;
         let daemon = daemon.clone();
-        let project_hash = project_hash.to_string();
+        let project_tag = project_tag.to_string();
         let flag = Arc::clone(&stop);
         let counter = Arc::clone(&requeries);
         let thread = std::thread::Builder::new()
@@ -463,7 +464,7 @@ impl DiscoveryService {
                 let mut old: Option<mdns_sd::Receiver<ServiceEvent>> = None;
                 while !flag.load(Ordering::Relaxed) {
                     if let Some(retired) = &old {
-                        drain_events(|| retired.try_recv().ok(), &project_hash, &table);
+                        drain_events(|| retired.try_recv().ok(), &project_tag, &table);
                     }
                     let wall = (timing.now_wall)();
                     let step = wall.duration_since(prev_wall).ok();
@@ -473,7 +474,7 @@ impl DiscoveryService {
                         // type and restarts its query backoff; once the retired
                         // receiver is dropped its re-query chain ends. The cache
                         // is kept (no `stop_browse`).
-                        match swap_browse(&daemon, &mut receiver, &mut old, &project_hash, &table) {
+                        match swap_browse(&daemon, &mut receiver, &mut old, &project_tag, &table) {
                             Ok(()) => {
                                 tracing::debug!("mDNS browse re-issued ({reason})");
                                 last_browse = Instant::now();
@@ -500,7 +501,7 @@ impl DiscoveryService {
                             // peer event meant for it is already queued: drain
                             // it once more and drop it.
                             if let Some(retired) = old.take() {
-                                drain_events(|| retired.try_recv().ok(), &project_hash, &table);
+                                drain_events(|| retired.try_recv().ok(), &project_tag, &table);
                             }
                         }
                         Ok(ServiceEvent::SearchStopped(_)) => {
@@ -513,7 +514,7 @@ impl DiscoveryService {
                                 &daemon,
                                 &mut receiver,
                                 &mut old,
-                                &project_hash,
+                                &project_tag,
                                 &table,
                             ) {
                                 Ok(()) => last_browse = Instant::now(),
@@ -524,7 +525,7 @@ impl DiscoveryService {
                                 }
                             }
                         }
-                        Ok(event) => apply_event(event, &project_hash, &table),
+                        Ok(event) => apply_event(event, &project_tag, &table),
                         Err(mdns_sd::RecvTimeoutError::Timeout) => {}
                         Err(mdns_sd::RecvTimeoutError::Disconnected) => break,
                     }

@@ -6,7 +6,7 @@ use std::net::{IpAddr, Ipv4Addr};
 fn peer(name: &str, host: &str, port: u16, ip: [u8; 4]) -> DiscoveredPeer {
     DiscoveredPeer {
         instance_name: name.into(),
-        project_hash: "h".into(),
+        project_tag: "h".into(),
         terminal_id: "t".into(),
         role: "r".into(),
         host: host.into(),

@@ -3,13 +3,16 @@ title = "LAN terminal messaging (v0.5.4): mDNS discovery, CPace handshake, ChaCh
 
 [[item]]
 id = "MSG-001"
-title = "Cryptographic primitives: Argon2id master key is bound to project and passcode, the broadcast project hash is one-way, CPace key schedule, AEAD frame roundtrip, tamper rejection"
+title = "Cryptographic primitives: Argon2id master key is bound to project and passcode, the broadcast project tag is of the project name only, inputs are NFC-normalized, CPace key schedule, AEAD frame roundtrip, tamper rejection"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-messaging[lib]::crypto::tests::project_hash_is_deterministic_and_bound_to_project_and_passcode",
-  "noriba-messaging[lib]::crypto::tests::project_hash_is_not_the_master_key",
+  "noriba-messaging[lib]::crypto::tests::master_key_is_deterministic_and_bound_to_project_and_passcode",
+  "noriba-messaging[lib]::crypto::tests::project_tag_matches_independently_computed_vectors",
+  "noriba-messaging[lib]::crypto::tests::nfc_and_nfd_names_give_the_same_tag_and_the_same_master_key",
+  "noriba-messaging[lib]::crypto::tests::surrounding_whitespace_is_ignored_but_inner_whitespace_and_case_are_kept",
+  "noriba-messaging[lib]::crypto::tests::project_tag_is_not_the_master_key",
   "noriba-messaging[lib]::crypto::tests::derive_distinguishes_project_name_from_passcode",
   "noriba-messaging[lib]::crypto::tests::master_key_debug_output_redacts_the_key",
   "noriba-messaging[lib]::handshake::vectors::key_schedule_matches_the_independent_vectors",
@@ -269,7 +272,7 @@ introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-messaging[lib]::discovery::tests::the_subtype_label_is_a_short_hash_that_fits_a_dns_label",
+  "noriba-messaging[lib]::discovery::tests::the_subtype_label_is_a_short_tag_that_fits_a_dns_label",
   "noriba-messaging[lib]::discovery::tests::the_registered_service_carries_the_subtype_under_the_base_type",
   "noriba-messaging[test:discovery]::register_then_browse_finds_the_terminal_and_goodbye_removes_it",
   "noriba-messaging[test:discovery]::a_terminal_registered_by_another_daemon_is_browsed",
@@ -300,7 +303,7 @@ os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp",
-  "noriba-gui[test:messaging_loopback]::a_host_with_another_passcode_is_neither_listed_nor_delivered_to",
+  "noriba-gui[test:messaging_loopback]::a_host_with_another_passcode_is_never_delivered_to",
 ]
 
 [[item]]

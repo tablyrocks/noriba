@@ -61,7 +61,7 @@ fn respond_as(
 fn record(name: &str, host: &str, port: u16, ip: [u8; 4]) -> DiscoveredPeer {
     DiscoveredPeer {
         instance_name: name.into(),
-        project_hash: key().project_hash(),
+        project_tag: noriba_messaging::crypto::project_tag("noriba"),
         terminal_id: "t".into(),
         role: "dev".into(),
         host: host.into(),

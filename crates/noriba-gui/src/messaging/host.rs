@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use noriba_messaging::crypto::MasterKey;
+use noriba_messaging::crypto::{MasterKey, project_tag};
 use noriba_messaging::discovery::{BrowseHandle, DiscoveryService};
 use noriba_messaging::net::bind_dynamic_listener;
 use noriba_messaging::peers::PeerTable;
@@ -86,7 +86,7 @@ pub struct IncomingMessage {
 pub struct MessagingHost {
     project_name: String,
     passcode: String,
-    project_hash: String,
+    project_tag: String,
     discovery: Arc<DiscoveryService>,
     /// Every peer of the project, fed by a browse that runs as long as the host.
     peers: Arc<PeerTable>,
@@ -129,10 +129,10 @@ impl MessagingHost {
         discovery: DiscoveryService,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let master_key = MasterKey::derive(project_name, passcode);
-        let project_hash = master_key.project_hash();
+        let project_tag = project_tag(project_name);
         let discovery = Arc::new(discovery);
         let peers = PeerTable::new();
-        let browse = discovery.browse_peers_continuous(&project_hash, peers.clone())?;
+        let browse = discovery.browse_peers_continuous(&project_tag, peers.clone())?;
         let (listener, listener_port) = bind_dynamic_listener()?;
         listener.set_nonblocking(true)?;
 
@@ -232,7 +232,7 @@ impl MessagingHost {
         Ok(Self {
             project_name: project_name.to_string(),
             passcode: passcode.to_string(),
-            project_hash,
+            project_tag,
             discovery,
             peers,
             browse: Some(browse),
@@ -295,7 +295,7 @@ impl MessagingHost {
         let hostname = gethostname();
         let short_id = tid.into_uuid().to_string();
         let instance = self.discovery.register_terminal(
-            &self.project_hash,
+            &self.project_tag,
             &short_id,
             role,
             &hostname,

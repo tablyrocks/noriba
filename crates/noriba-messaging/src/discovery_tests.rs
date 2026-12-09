@@ -64,7 +64,7 @@ fn validate_role_accepts_plain_roles_and_the_64_character_limit() {
 }
 
 #[test]
-fn the_subtype_label_is_a_short_hash_that_fits_a_dns_label() {
+fn the_subtype_label_is_a_short_tag_that_fits_a_dns_label() {
     let domain = subtype_domain(HASH);
     assert_eq!(
         domain,
@@ -227,7 +227,7 @@ fn draining_a_retired_receiver_applies_its_queued_removal() {
     let fullname = "t_1._noriba._tcp.local.".to_string();
     table.apply(PeerEvent::Resolved(DiscoveredPeer {
         instance_name: fullname.clone(),
-        project_hash: HASH.into(),
+        project_tag: HASH.into(),
         terminal_id: "t".into(),
         role: "dev".into(),
         host: "host".into(),

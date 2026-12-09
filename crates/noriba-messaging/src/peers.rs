@@ -103,7 +103,7 @@ mod tests {
     fn peer(addr: &str) -> DiscoveredPeer {
         DiscoveredPeer {
             instance_name: "t_1._noriba._tcp.local.".into(),
-            project_hash: "h".into(),
+            project_tag: "h".into(),
             terminal_id: "t".into(),
             role: "dev".into(),
             host: "host".into(),

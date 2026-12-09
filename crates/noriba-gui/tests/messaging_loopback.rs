@@ -211,7 +211,7 @@ fn a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later
 }
 
 #[test]
-fn a_host_with_another_passcode_is_neither_listed_nor_delivered_to() {
+fn a_host_with_another_passcode_is_never_delivered_to() {
     const PROJECT: &str = "loopback-passcodes";
     let (mut other, other_wakes) = real_host(PROJECT, "a different passcode");
     let (sender, _) = real_host(PROJECT, PASSCODE);
@@ -221,7 +221,9 @@ fn a_host_with_another_passcode_is_neither_listed_nor_delivered_to() {
         .expect("join");
 
     // Even a direct, mis-keyed connection to its port is refused at the
-    // handshake; through discovery the terminal is simply not there.
+    // handshake. The mDNS tag is of the project NAME only (#357), so
+    // discovery can list the terminal; the handshake still refuses every
+    // delivery (the authenticated roster that hides it arrives with Task 17).
     let addr = format!("127.0.0.1:{}", other.listener_port())
         .parse()
         .unwrap();
@@ -253,7 +255,7 @@ fn a_host_with_another_passcode_is_neither_listed_nor_delivered_to() {
         resp.error
             .as_deref()
             .unwrap_or("")
-            .contains("no matching destination"),
+            .contains("failed to deliver"),
         "{:?}",
         resp.error
     );
@@ -285,15 +287,14 @@ fn a_send_to_a_peer_on_another_host_never_stops_browsing_before_it_has_an_ipv4_a
     const LOCAL_HOST: &str = "the-sending-host";
     const PEER_HOST: &str = "a-peer-elsewhere";
     let id = TerminalId::new().into_uuid().to_string();
-    let key = noriba_messaging::crypto::MasterKey::derive(PROJECT, PASSCODE);
-    let hash = key.project_hash();
+    let tag = noriba_messaging::crypto::project_tag(PROJECT);
 
     // The table's merge rule, deterministically: an address-less first record
     // is not deliverable, the same fullname with an IPv4 address is.
     let seeded = PeerTable::new();
     let mut first = noriba_messaging::discovery::DiscoveredPeer {
         instance_name: format!("{id}_40060._noriba._tcp.local."),
-        project_hash: hash.clone(),
+        project_tag: tag.clone(),
         terminal_id: id.clone(),
         role: "worker".into(),
         host: PEER_HOST.into(),
@@ -321,12 +322,12 @@ fn a_send_to_a_peer_on_another_host_never_stops_browsing_before_it_has_an_ipv4_a
     // it holds a candidate to try.
     let registrar = DiscoveryService::new().expect("mDNS daemon");
     let instance = registrar
-        .register_terminal(&hash, &id, "worker", PEER_HOST, None, 40060)
+        .register_terminal(&tag, &id, "worker", PEER_HOST, None, 40060)
         .expect("register");
     let browser = DiscoveryService::new().expect("mDNS daemon");
     let table = PeerTable::new();
     let mut browse = browser
-        .browse_peers_continuous(&hash, table.clone())
+        .browse_peers_continuous(&tag, table.clone())
         .expect("browse");
     let deadline = Instant::now() + Duration::from_secs(8);
     loop {

@@ -147,7 +147,7 @@ use std::net::IpAddr;
 fn peer(id: &str, role: &str, addrs: &[&str]) -> DiscoveredPeer {
     DiscoveredPeer {
         instance_name: format!("{id}_4000._noriba._tcp.local."),
-        project_hash: "h".into(),
+        project_tag: "h".into(),
         terminal_id: id.into(),
         role: role.into(),
         host: "HOST".into(),
