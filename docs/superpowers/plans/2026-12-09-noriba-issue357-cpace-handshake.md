@@ -496,9 +496,9 @@ pub struct ConnGate { /* Arc<Admission>, ProjectGuard, ip, epoch, slot state */ 
 impl ResponderGate for ConnGate { fn begin(&mut self, ticketed: bool) -> Result<Box<dyn ResponderLease>, ()>; }
 ```
 
-- [ ] **Step 1: Write failing tests**: 2 per IP and 24 total; the reserve only for reserve-hinted IPs, 1 per IP; during a stall / `Abandoned` / `BadTag` backoff the reserve only if `mirror_alive_ip`; a non-hinted IP in backoff closed; the swap never exceeds either limit (16 threads, small limits); 8 handshake slots only for ticketed; threads ≤ 64; a stream of invalid-proof offers stays inside the admission and handshake limits; every path returns its counts (drop tests, panic in the middle).
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests**: 2 per IP and 24 total; the reserve only for reserve-hinted IPs, 1 per IP; during a stall / `Abandoned` / `BadTag` backoff the reserve only if `mirror_alive_ip`; a non-hinted IP in backoff closed; the swap never exceeds either limit (16 threads, small limits); 8 handshake slots only for ticketed; threads ≤ 64; a stream of invalid-proof offers stays inside the admission and handshake limits; every path returns its counts (drop tests, panic in the middle).
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): admit inbound connections through per-IP and reserved pre-msg1 slots and two-tier handshake slots (#357)`
 
 ### Task 17: `directory.rs` — authenticated roster
