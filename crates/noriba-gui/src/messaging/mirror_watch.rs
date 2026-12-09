@@ -564,3 +564,9 @@ mod tests;
 #[cfg(test)]
 #[path = "mirror_watch_dial_tests.rs"]
 mod dial_tests;
+#[cfg(test)]
+#[path = "mirror_watch_fake.rs"]
+mod fake;
+#[cfg(test)]
+#[path = "mirror_watch_session_tests.rs"]
+mod session_tests;
