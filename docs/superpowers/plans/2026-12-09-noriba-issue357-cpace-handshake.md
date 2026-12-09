@@ -574,7 +574,7 @@ impl ProjectGuard { pub fn take_notice(&self) -> Option<MismatchNotice>; } // fe
 
 - [x] **Step 1: Write failing tests**: one bare `BadTag` (either side) → `Verified`; a **ticketed** `BadTag` is counted; an hourly-retry `BadTag` is not; a ticketed `Abandoned` is not; 2 `Abandoned` no, 3 yes → `Unverified`; at most once per 30 min, also across host rebuilds (same guard); keys of the new kinds never equal a terminal key and differ from each other (short prefixes `pm:<uuid>` / `pp:<uuid>`, ≤ 64 chars for the Windows toast `Tag`); a click on a project-scoped notification only brings the window forward on both OSes (`platform/windows/os_notify.rs` click handler, `platform/macos/os_notify.rs`), never looks up a terminal; texts go through `os_notify::text` sanitation and never contain the TXT `host`.
 - [x] **Step 2–4**: run → fail → implement → pass, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): count authentication failures per project and notify under project-scoped keys (#357)`
 
 ---
