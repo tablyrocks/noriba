@@ -374,6 +374,15 @@ impl ProjectGuard {
         }
     }
 
+    /// Whether a ticket of `peer` is held. Read-only for the caller: no counter is taken and nothing is
+    /// consumed (unlike `offer_plan`); expired tickets are removed first, as in the other readers.
+    pub fn has_tickets(&self, peer: &InstanceId) -> bool {
+        let mut g = self.lock();
+        let wall = self.clock.wall();
+        g.tickets.expire(wall);
+        g.tickets.list.iter().any(|t| t.peer == *peer)
+    }
+
     /// Verified listener addresses, newest first (candidate source (2) of spec 5.4).
     pub fn verified_listeners(&self) -> Vec<(InstanceId, SocketAddrV4)> {
         let mut g = self.lock();

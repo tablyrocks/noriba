@@ -729,3 +729,23 @@ fn when_every_listener_peer_is_live_the_cap_evicts_the_oldest() {
     assert!(!all.contains(&(peer(1), addr(8100))), "the oldest went");
     assert!(all.contains(&(peer(1), addr(8101))));
 }
+
+#[test]
+fn has_tickets_tells_a_held_peer_without_moving_any_counter() {
+    let (g, clock) = guard();
+    assert!(!g.has_tickets(&peer(1)));
+    install(&g, 1, 1);
+    assert!(g.has_tickets(&peer(1)));
+    assert!(!g.has_tickets(&peer(2)));
+    let before = g.offer_plan(&peer(1)).first().map(|(_, c)| *c);
+    for _ in 0..5 {
+        assert!(g.has_tickets(&peer(1)));
+    }
+    let after = g.offer_plan(&peer(1)).first().map(|(_, c)| *c);
+    assert_eq!(after, before.map(|c| c + 1), "has_tickets took no counter");
+    clock.advance(DAY + Duration::from_secs(1));
+    assert!(!g.has_tickets(&peer(1)), "an expired ticket is not held");
+    install(&g, 1, 2);
+    g.advance_epoch();
+    assert!(!g.has_tickets(&peer(1)), "a new epoch clears the tickets");
+}

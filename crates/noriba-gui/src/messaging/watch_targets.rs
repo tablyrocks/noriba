@@ -1,0 +1,594 @@
+//! Where the mirror watcher dials (spec 5.4 "`MirrorWatcher` のつなぎ方", 5.7 "送る側" and "枠").
+//!
+//! `WatchTargets` merges four sources of candidate addresses by `SocketAddrV4` (the roster's `addr`, the guard's
+//! verified listeners, the guard's dial hints, mDNS IPv4 records) and hands out `Dial`s within the connecting
+//! slots. It does no I/O and takes no guard counter that a dial does not own: the route / scope check is
+//! `dial_lan`'s job at connect time, and the offer plan of a ticketed dial is built by the dial task right
+//! before connecting (`ProjectGuard::offer_plan` consumes counters, so it is not called here).
+//!
+//! - **Candidate.** An address with the sources that name it, the instances that claim it (roster, verified
+//!   listener and dial hint give one; an mDNS record does not) and its first-seen order. A candidate is
+//!   *ticketed* while the guard holds a ticket of one of its claimants (`ProjectGuard::has_tickets`).
+//!   `refresh` rebuilds the sources and claims every time; an address no source names any more is dropped.
+//! - **Table cap.** 256 candidates. Over the cap the oldest candidate that is neither ticketed nor a roster
+//!   address goes; only when none is left the newest ones go. Silent-address records live in a separate map and
+//!   survive eviction and re-insertion; the attempt stops and address backoff live in the guard.
+//! - **Slots.** A `Dial` carries a `SlotToken`: while the `Dial` (or the token taken out of it) lives it holds a
+//!   connecting slot, a per-IP slot, the address and, for a ticketed dial, its instance. At most
+//!   `MAX_CONNECTING` connecting, of which `TICKETED_RESERVE` only for ticketed candidates; one per IP plus one
+//!   more for a ticketed candidate; one per ticketed instance (its newest verified address first); never two to
+//!   one `SocketAddrV4`. IPs are served round-robin across calls. Connecting plus live sessions never pass
+//!   `MAX_SESSIONS`.
+//! - **Bare dials.** They reserve the send budget at selection (the `Dial` carries the `SendLease`; dropping the
+//!   `Dial` refunds it). No budget: the candidate is skipped and takes no slot. A bare candidate at a stopped
+//!   address (`address_paused`) is dialled only when `take_hourly_retry` grants the shared right (the `Dial` is
+//!   then marked `hourly_retry`); a ticketed candidate is dialled at a stopped address. The ticketed address
+//!   backoff (`address_backoff`) and the local silent backoff skip an address for both kinds.
+
+use super::directory::DirectoryRow;
+use super::guard::ProjectGuard;
+use noriba_messaging::discovery::DiscoveredPeer;
+use noriba_messaging::handshake::{InstanceId, SendLease};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+/// Connecting dials at once (before the first hello); half are kept for ticketed candidates.
+pub const MAX_CONNECTING: usize = 16;
+/// The part of `MAX_CONNECTING` only a ticketed candidate may use.
+pub const TICKETED_RESERVE: usize = MAX_CONNECTING / 2;
+/// Live sessions plus connecting dials.
+pub const MAX_SESSIONS: usize = 32;
+/// Candidates kept.
+pub const MAX_CANDIDATES: usize = 256;
+/// Claimants kept per candidate address.
+const MAX_CLAIMS: usize = 4;
+/// A silent address (connected, no msg2) waits this long first, then doubles up to `SILENT_MAX`.
+const SILENT_FIRST: Duration = Duration::from_secs(5);
+const SILENT_MAX: Duration = Duration::from_secs(10 * 60);
+/// Silent records kept; over it the expired, then the soonest-expiring ones go.
+const SILENT_CAP: usize = 1024;
+
+/// Which sources name a candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Sources(u8);
+
+impl Sources {
+    pub const DIRECTORY: Sources = Sources(1);
+    pub const VERIFIED: Sources = Sources(2);
+    pub const HINT: Sources = Sources(4);
+    pub const MDNS: Sources = Sources(8);
+
+    pub fn contains(self, other: Sources) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    fn with(self, other: Sources) -> Sources {
+        Sources(self.0 | other.0)
+    }
+}
+
+/// An instance that claims a candidate address; the lower `prio`, the fresher the claim (roster first, then
+/// verified listeners newest first, then dial hints newest first).
+#[derive(Debug, Clone, Copy)]
+struct Claim {
+    instance: InstanceId,
+    prio: u32,
+}
+
+struct Candidate {
+    addr: SocketAddrV4,
+    /// First-seen order, kept across refreshes while the address stays a candidate.
+    order: u64,
+    sources: Sources,
+    claims: Vec<Claim>,
+}
+
+#[derive(Default)]
+struct IpSlots {
+    bare: usize,
+    total: usize,
+}
+
+/// The ledger of in-flight dials.
+#[derive(Default)]
+struct Slots {
+    connecting: usize,
+    bare: usize,
+    by_ip: HashMap<Ipv4Addr, IpSlots>,
+    addrs: HashSet<SocketAddrV4>,
+    instances: HashSet<InstanceId>,
+}
+
+impl Slots {
+    /// Whether a dial of this kind to `addr` fits the connecting, reserve and per-IP limits (the address and
+    /// the instance are checked by the caller).
+    fn can_take(&self, addr: SocketAddrV4, ticketed: bool) -> bool {
+        if self.connecting >= MAX_CONNECTING {
+            return false;
+        }
+        let ip = self.by_ip.get(addr.ip());
+        let (ip_bare, ip_total) = ip.map_or((0, 0), |s| (s.bare, s.total));
+        if ip_total >= 2 {
+            return false;
+        }
+        ticketed || (self.bare < MAX_CONNECTING - TICKETED_RESERVE && ip_bare == 0)
+    }
+
+    fn take(&mut self, addr: SocketAddrV4, instance: Option<InstanceId>) {
+        let bare = instance.is_none();
+        self.connecting += 1;
+        self.bare += usize::from(bare);
+        let ip = self.by_ip.entry(*addr.ip()).or_default();
+        ip.total += 1;
+        ip.bare += usize::from(bare);
+        self.addrs.insert(addr);
+        if let Some(i) = instance {
+            self.instances.insert(i);
+        }
+    }
+
+    fn release(&mut self, addr: SocketAddrV4, instance: Option<InstanceId>) {
+        let bare = instance.is_none();
+        self.connecting = self.connecting.saturating_sub(1);
+        self.bare = self.bare.saturating_sub(usize::from(bare));
+        if let Some(ip) = self.by_ip.get_mut(addr.ip()) {
+            ip.total = ip.total.saturating_sub(1);
+            ip.bare = ip.bare.saturating_sub(usize::from(bare));
+            if ip.total == 0 {
+                self.by_ip.remove(addr.ip());
+            }
+        }
+        self.addrs.remove(&addr);
+        if let Some(i) = instance {
+            self.instances.remove(&i);
+        }
+    }
+}
+
+/// Holds the slots of one dial until dropped.
+struct SlotToken {
+    slots: Arc<Mutex<Slots>>,
+    addr: SocketAddrV4,
+    instance: Option<InstanceId>,
+}
+
+impl Drop for SlotToken {
+    fn drop(&mut self) {
+        self.slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .release(self.addr, self.instance);
+    }
+}
+
+/// One dial `next_dials` chose. Dropping it frees its connecting, per-IP, address and instance slots and
+/// refunds a bare dial's send lease; the dial task keeps it until the connection has reached its hello (or
+/// failed).
+pub struct Dial {
+    pub addr: SocketAddrV4,
+    /// `Some` for a ticketed dial: the peer whose tickets the dial task offers (`offer_plan`), who is expected
+    /// at `addr`. `None` for a bare dial, which expects no instance.
+    pub instance: Option<InstanceId>,
+    /// The send-budget lease of a bare dial (taken at selection); a ticketed dial has none.
+    pub lease: Option<Box<dyn SendLease>>,
+    /// The dial uses the shared hourly retry of a stopped address; report it to `on_initiator_end`.
+    pub hourly_retry: bool,
+    _slot: SlotToken,
+}
+
+#[derive(Clone, Copy)]
+struct Silent {
+    delay: Duration,
+    until: Instant,
+}
+
+/// What `evaluate` decided about one candidate.
+enum Verdict {
+    /// Not dialled in this call, whatever the slots are.
+    Skip,
+    /// Would be dialled but the slots are full.
+    Blocked,
+    Take(Dial),
+}
+
+/// Sort key of a candidate within its IP: ticketed first, then the fresher claim, then the older candidate.
+type DialKey = (Reverse<bool>, u32, u64, SocketAddrV4);
+
+/// What one `next_dials` call knows while it walks the candidates.
+struct Round<'a> {
+    now: Instant,
+    guard: &'a ProjectGuard,
+    silent: &'a HashMap<SocketAddrV4, Silent>,
+    slots_arc: &'a Arc<Mutex<Slots>>,
+    /// Whether the guard holds a ticket of an instance, asked once per call.
+    held: HashMap<InstanceId, bool>,
+    /// The address each ticketed instance may be dialled at in this call.
+    chosen: HashMap<InstanceId, SocketAddrV4>,
+    /// The send budget ran out in this call: every later bare candidate is skipped.
+    budget_empty: bool,
+}
+
+impl Round<'_> {
+    fn has_tickets(&mut self, instance: &InstanceId) -> bool {
+        let guard = self.guard;
+        *self
+            .held
+            .entry(*instance)
+            .or_insert_with(|| guard.has_tickets(instance))
+    }
+
+    /// Not skipped outright: not in flight, not silent, not in the ticketed address backoff.
+    fn dialable(&self, addr: SocketAddrV4, slots: &Slots) -> bool {
+        !slots.addrs.contains(&addr)
+            && !self.silent.get(&addr).is_some_and(|s| s.until > self.now)
+            && self.guard.address_backoff(addr).is_none()
+    }
+
+    /// Decides one candidate; `slots` is the locked ledger of `slots_arc`.
+    fn evaluate(&mut self, c: &Candidate, slots: &mut Slots) -> Verdict {
+        let addr = c.addr;
+        if !self.dialable(addr, slots) {
+            return Verdict::Skip;
+        }
+        let mut ticketed_claims: Vec<Claim> = Vec::new();
+        for cl in &c.claims {
+            if self.has_tickets(&cl.instance) {
+                ticketed_claims.push(*cl);
+            }
+        }
+        ticketed_claims.sort_unstable_by_key(|cl| cl.prio);
+        let instance = if ticketed_claims.is_empty() {
+            None
+        } else {
+            // A ticketed address that is not its instance's chosen one is an older address of it: skipped.
+            match ticketed_claims
+                .iter()
+                .find(|cl| self.chosen.get(&cl.instance) == Some(&addr))
+            {
+                Some(cl) => Some(cl.instance),
+                None => return Verdict::Skip,
+            }
+        };
+        if !slots.can_take(addr, instance.is_some()) {
+            return Verdict::Blocked;
+        }
+        let mut lease = None;
+        let mut hourly_retry = false;
+        if instance.is_none() {
+            if self.budget_empty {
+                return Verdict::Skip;
+            }
+            let paused = self.guard.address_paused(addr).is_some();
+            let Some(l) = self.guard.try_send_lease() else {
+                self.budget_empty = true;
+                return Verdict::Skip;
+            };
+            if paused {
+                if !self.guard.take_hourly_retry(addr) {
+                    drop(l); // refunds the lease
+                    return Verdict::Skip;
+                }
+                hourly_retry = true;
+            }
+            lease = Some(l);
+        }
+        slots.take(addr, instance);
+        Verdict::Take(Dial {
+            addr,
+            instance,
+            lease,
+            hourly_retry,
+            _slot: SlotToken {
+                slots: Arc::clone(self.slots_arc),
+                addr,
+                instance,
+            },
+        })
+    }
+}
+
+pub struct WatchTargets {
+    candidates: HashMap<SocketAddrV4, Candidate>,
+    next_order: u64,
+    slots: Arc<Mutex<Slots>>,
+    silent: HashMap<SocketAddrV4, Silent>,
+    /// The IP of the last dial handed out: the next call starts after it.
+    cursor: Option<Ipv4Addr>,
+}
+
+impl Default for WatchTargets {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// An mDNS address that can never be a peer to dial.
+fn undialable(ip: Ipv4Addr) -> bool {
+    ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || ip.is_broadcast()
+}
+
+impl WatchTargets {
+    pub fn new() -> Self {
+        Self {
+            candidates: HashMap::new(),
+            next_order: 0,
+            slots: Arc::new(Mutex::new(Slots::default())),
+            silent: HashMap::new(),
+            cursor: None,
+        }
+    }
+
+    fn lock_slots(&self) -> std::sync::MutexGuard<'_, Slots> {
+        self.slots.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Rebuilds the candidates from the four sources: the roster's `addr`, the guard's verified listeners
+    /// (24 h with tickets), its dial hints and the IPv4 addresses of the mDNS records (without a port 0,
+    /// loopback, unspecified, multicast and broadcast ones). The scope check is made at dial time.
+    pub fn refresh(
+        &mut self,
+        directory: &[DirectoryRow],
+        guard: &ProjectGuard,
+        mdns: &[DiscoveredPeer],
+    ) {
+        let mut wanted: Vec<(SocketAddrV4, Sources, Vec<Claim>)> = Vec::new();
+        let mut index: HashMap<SocketAddrV4, usize> = HashMap::new();
+        let mut add = |addr: SocketAddrV4, source: Sources, instance: Option<(InstanceId, u32)>| {
+            let i = *index.entry(addr).or_insert_with(|| {
+                wanted.push((addr, Sources::default(), Vec::new()));
+                wanted.len() - 1
+            });
+            let entry = &mut wanted[i];
+            entry.1 = entry.1.with(source);
+            if let Some((instance, prio)) = instance
+                && entry.2.len() < MAX_CLAIMS
+                && !entry.2.iter().any(|c| c.instance == instance)
+            {
+                entry.2.push(Claim { instance, prio });
+            }
+        };
+        let mut prio = 0u32;
+        for row in directory {
+            add(row.addr, Sources::DIRECTORY, Some((row.instance, prio)));
+            prio += 1;
+        }
+        for (instance, addr) in guard.verified_listeners() {
+            add(addr, Sources::VERIFIED, Some((instance, prio)));
+            prio += 1;
+        }
+        for (instance, addr) in guard.dial_hints() {
+            add(addr, Sources::HINT, Some((instance, prio)));
+            prio += 1;
+        }
+        for peer in mdns {
+            if peer.port == 0 {
+                continue;
+            }
+            for ip in &peer.addresses {
+                if let IpAddr::V4(v4) = ip
+                    && !undialable(*v4)
+                {
+                    add(SocketAddrV4::new(*v4, peer.port), Sources::MDNS, None);
+                }
+            }
+        }
+
+        let keep: HashSet<SocketAddrV4> = wanted.iter().map(|w| w.0).collect();
+        self.candidates.retain(|addr, _| keep.contains(addr));
+        for (addr, sources, claims) in wanted {
+            match self.candidates.get_mut(&addr) {
+                Some(c) => {
+                    c.sources = sources;
+                    c.claims = claims;
+                }
+                None => {
+                    self.next_order += 1;
+                    let order = self.next_order;
+                    self.candidates.insert(
+                        addr,
+                        Candidate {
+                            addr,
+                            order,
+                            sources,
+                            claims,
+                        },
+                    );
+                }
+            }
+        }
+        self.enforce_cap(guard);
+    }
+
+    /// Drops the oldest unprotected candidates (neither ticketed nor a roster address) down to the cap; if only
+    /// protected ones are left over the cap, the newest of them go.
+    fn enforce_cap(&mut self, guard: &ProjectGuard) {
+        if self.candidates.len() <= MAX_CANDIDATES {
+            return;
+        }
+        let mut held: HashMap<InstanceId, bool> = HashMap::new();
+        let mut ticketed = |c: &Candidate| {
+            c.claims.iter().any(|cl| {
+                *held
+                    .entry(cl.instance)
+                    .or_insert_with(|| guard.has_tickets(&cl.instance))
+            })
+        };
+        let mut unprotected: Vec<(u64, SocketAddrV4)> = Vec::new();
+        let mut protected: Vec<(u64, SocketAddrV4)> = Vec::new();
+        for c in self.candidates.values() {
+            let keep = c.sources.contains(Sources::DIRECTORY) || ticketed(c);
+            if keep {
+                protected.push((c.order, c.addr));
+            } else {
+                unprotected.push((c.order, c.addr));
+            }
+        }
+        unprotected.sort_unstable();
+        protected.sort_unstable_by_key(|p| Reverse(p.0));
+        let excess = self.candidates.len() - MAX_CANDIDATES;
+        let victims = unprotected
+            .into_iter()
+            .map(|(_, a)| a)
+            .chain(protected.into_iter().map(|(_, a)| a))
+            .take(excess);
+        for addr in victims.collect::<Vec<_>>() {
+            self.candidates.remove(&addr);
+        }
+    }
+
+    /// The dials to start now: see the module docs for the rules. `live_sessions` counts the mirror sessions
+    /// that are up; connecting dials are counted by this value itself.
+    pub fn next_dials(
+        &mut self,
+        now: Instant,
+        guard: &ProjectGuard,
+        live_sessions: usize,
+    ) -> Vec<Dial> {
+        if live_sessions >= MAX_SESSIONS {
+            return Vec::new();
+        }
+        let slots_arc = Arc::clone(&self.slots);
+        let mut slots = slots_arc.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut round = Round {
+            now,
+            guard,
+            silent: &self.silent,
+            slots_arc: &slots_arc,
+            held: HashMap::new(),
+            chosen: HashMap::new(),
+            budget_empty: false,
+        };
+
+        // Per IP, the candidates in dial order: ticketed first, then the fresher claim, then the older one.
+        // Per ticketed instance, its best address (the freshest claim that is not skipped outright).
+        let mut by_ip: BTreeMap<Ipv4Addr, Vec<DialKey>> = BTreeMap::new();
+        let mut per_instance: HashMap<InstanceId, Vec<(u32, u64, SocketAddrV4)>> = HashMap::new();
+        for c in self.candidates.values() {
+            let mut best: Option<u32> = None;
+            for cl in &c.claims {
+                if round.has_tickets(&cl.instance) {
+                    best = Some(best.map_or(cl.prio, |b| b.min(cl.prio)));
+                    per_instance
+                        .entry(cl.instance)
+                        .or_default()
+                        .push((cl.prio, c.order, c.addr));
+                }
+            }
+            by_ip.entry(*c.addr.ip()).or_default().push((
+                Reverse(best.is_some()),
+                best.unwrap_or(u32::MAX),
+                c.order,
+                c.addr,
+            ));
+        }
+        for (instance, mut list) in per_instance {
+            list.sort_unstable();
+            if slots.instances.contains(&instance) {
+                continue;
+            }
+            if let Some((_, _, addr)) = list.into_iter().find(|l| round.dialable(l.2, &slots)) {
+                round.chosen.insert(instance, addr);
+            }
+        }
+        let mut queues: Vec<(Ipv4Addr, VecDeque<SocketAddrV4>)> = by_ip
+            .into_iter()
+            .map(|(ip, mut list)| {
+                list.sort_unstable();
+                (ip, list.into_iter().map(|k| k.3).collect())
+            })
+            .collect();
+        let start = self
+            .cursor
+            .and_then(|cur| queues.iter().position(|(ip, _)| *ip > cur))
+            .unwrap_or(0);
+        queues.rotate_left(start);
+
+        let mut out: Vec<Dial> = Vec::new();
+        loop {
+            let mut progress = false;
+            for (ip, queue) in &mut queues {
+                if live_sessions + slots.connecting >= MAX_SESSIONS {
+                    break;
+                }
+                while let Some(addr) = queue.front().copied() {
+                    let Some(c) = self.candidates.get(&addr) else {
+                        queue.pop_front();
+                        continue;
+                    };
+                    match round.evaluate(c, &mut slots) {
+                        Verdict::Skip => {
+                            queue.pop_front();
+                        }
+                        Verdict::Blocked => break,
+                        Verdict::Take(dial) => {
+                            queue.pop_front();
+                            self.cursor = Some(*ip);
+                            out.push(dial);
+                            progress = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if !progress {
+                break;
+            }
+        }
+        out
+    }
+
+    /// `addr` connected but no msg2 came: it waits 5 s, doubling to 10 min with every repeat, before it is
+    /// dialled again (an old address with a silent peer must not hold the connecting slots).
+    pub fn on_silent(&mut self, addr: SocketAddrV4, now: Instant) {
+        if self.silent.len() >= SILENT_CAP && !self.silent.contains_key(&addr) {
+            self.silent.retain(|_, s| s.until > now);
+            if self.silent.len() >= SILENT_CAP
+                && let Some(soonest) = self
+                    .silent
+                    .iter()
+                    .min_by_key(|(_, s)| s.until)
+                    .map(|(a, _)| *a)
+            {
+                self.silent.remove(&soonest);
+            }
+        }
+        let delay = self
+            .silent
+            .get(&addr)
+            .map_or(SILENT_FIRST, |s| (s.delay * 2).min(SILENT_MAX));
+        self.silent.insert(
+            addr,
+            Silent {
+                delay,
+                until: now + delay,
+            },
+        );
+    }
+
+    /// A CPace succeeded at `addr`: its silence is forgotten.
+    pub fn on_proved(&mut self, addr: SocketAddrV4) {
+        self.silent.remove(&addr);
+    }
+
+    /// Candidates in the table.
+    pub fn candidate_count(&self) -> usize {
+        self.candidates.len()
+    }
+
+    /// The sources that name `addr`, if it is a candidate.
+    pub fn sources_of(&self, addr: SocketAddrV4) -> Option<Sources> {
+        self.candidates.get(&addr).map(|c| c.sources)
+    }
+
+    /// Dials in flight (their `Dial` is alive).
+    pub fn connecting(&self) -> usize {
+        self.lock_slots().connecting
+    }
+}
+
+#[cfg(test)]
+#[path = "watch_targets_tests.rs"]
+mod tests;
