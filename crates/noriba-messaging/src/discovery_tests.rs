@@ -5,8 +5,8 @@ use std::time::Instant;
 
 const TAG: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-/// Gate 2 re-review C: anyone on the LAN who knows the broadcast hash
-/// can advertise a record, so its TXT values are untrusted text that
+/// Gate 2 re-review C: anyone on the LAN who knows the project tag
+/// (computable from the project name alone) can advertise a record, so its TXT values are untrusted text that
 /// `msg list` writes into the operator's terminal.
 #[test]
 fn txt_values_lose_control_characters_and_are_capped() {

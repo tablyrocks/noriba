@@ -249,6 +249,16 @@ fn a_host_with_another_passcode_is_never_delivered_to() {
         "the wrong project key does not pass the handshake"
     );
 
+    // The tag is of the project NAME only, so the other-passcode terminal is
+    // still listed here; the authenticated roster of Task 17 hides it, and
+    // that task flips this one assertion deliberately.
+    let rows = list_rows(&sender);
+    assert!(
+        rows.iter()
+            .any(|r| r.starts_with(&tid.into_uuid().to_string()) && r.contains("worker")),
+        "listed until the authenticated roster hides it: {rows:?}"
+    );
+
     let resp = send(&sender, send_to_role("worker", "echo nope", false));
     assert!(!resp.ok, "{resp:?}");
     assert!(

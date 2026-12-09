@@ -104,18 +104,16 @@ pub mod hex {
 mod tests {
     use super::*;
 
-    /// The advertised tag is of the project NAME only (spec 5.6): it is never
-    /// the master key, and it does not move when the passcode does.
+    /// The advertised tag is 64 hex and is never the hex of a master key of
+    /// that project, whichever passcode the key was derived with.
     #[test]
     fn project_tag_is_not_the_master_key() {
-        let key = MasterKey::derive("noriba", "secret123");
         let tag = project_tag("noriba");
         assert_eq!(tag.len(), 64);
-        assert_ne!(tag, hex::encode(key.as_bytes()));
-        assert_eq!(
-            MasterKey::derive("noriba", "secret456").as_bytes().len(),
-            32
-        );
+        for passcode in ["secret123", "secret456"] {
+            let key = MasterKey::derive("noriba", passcode);
+            assert_ne!(tag, hex::encode(key.as_bytes()));
+        }
     }
 
     /// Independent vectors, never computed by the Rust code:

@@ -17,14 +17,14 @@ pub const SERVICE_TYPE: &str = "_noriba._tcp.local.";
 /// (SHA-256, see `crypto::project_tag`) does not fit behind the leading `_`;
 /// 32 hex (128 bits) still tells projects apart, and the TXT `project`
 /// carries the full tag.
-pub const SUBTYPE_HASH_LEN: usize = 32;
+pub const SUBTYPE_TAG_LEN: usize = 32;
 
 /// `_<project_tag[..32]>._sub._noriba._tcp.local.`: the subtype a terminal
 /// registers under (spec §3.1), so a generic DNS-SD browser can narrow to
 /// one project. noriba's own browse does NOT query it (see
 /// [`DiscoveryService::browse_peers_continuous`]) and relies on the TXT `project`.
 pub fn subtype_domain(project_tag: &str) -> String {
-    let short: String = project_tag.chars().take(SUBTYPE_HASH_LEN).collect();
+    let short: String = project_tag.chars().take(SUBTYPE_TAG_LEN).collect();
     format!("_{short}._sub.{SERVICE_TYPE}")
 }
 

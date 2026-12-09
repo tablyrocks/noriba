@@ -513,7 +513,7 @@ Viewers: {}",
         // receiver trusts only the exact id of one of its own joined
         // terminals, so a message never lands in two terminals. A role in
         // the payload is the role the sender asked for: the advertised role
-        // is unauthenticated (anyone with the broadcast hash can publish a
+        // is unauthenticated (anyone with the project tag, computable from the project name alone, can publish a
         // record naming our id under any role), so it must be the role this
         // terminal really joined with.
         let mut deliveries: Vec<(TerminalId, bool, bool, IncomingMessage)> = Vec::new();
