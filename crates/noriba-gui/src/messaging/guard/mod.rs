@@ -149,6 +149,14 @@ impl ProjectGuard {
         (g.send.available(now), g.receive.available(now))
     }
 
+    /// ((available, held) of send, (available, held) of receive), after regeneration.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn budget_counts(&self) -> ((u32, u32), (u32, u32)) {
+        let now = self.clock.now();
+        let mut g = self.lock();
+        (g.send.counts(now), g.receive.counts(now))
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn drain_send_budget(&self) {
         let now = self.clock.now();

@@ -95,6 +95,13 @@ impl Budget {
         *self = Self::new(now);
     }
 
+    /// (available, held), after regeneration.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn counts(&mut self, now: Instant) -> (u32, u32) {
+        self.refresh(now);
+        (self.available, self.held)
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn drain(&mut self, now: Instant) {
         self.refresh(now);

@@ -18,92 +18,126 @@ fn both_budgets_start_full() {
     assert_eq!(BUDGET_CAP, 5);
 }
 
+/// (available, held) of the send budget and of the receive budget.
+fn counts(g: &ProjectGuard) -> ((u32, u32), (u32, u32)) {
+    g.budget_counts()
+}
+
+/// A second lease of the same budget stays outstanding in every settlement test below, so a lease that
+/// settled twice would take the other lease's held unit and show up in (available, held).
 #[test]
-fn a_send_lease_dropped_refunds() {
+fn a_send_lease_dropped_refunds_once() {
     let (g, _) = guard();
-    let lease = g.try_send_lease().expect("budget available");
-    assert_eq!(g.budgets().0, 4);
+    let other = g.try_send_lease().expect("budget");
+    let lease = g.try_send_lease().expect("budget");
+    assert_eq!(counts(&g).0, (3, 2));
     drop(lease);
-    assert_eq!(g.budgets().0, 5);
+    assert_eq!(counts(&g).0, (4, 1));
+    drop(other);
+    assert_eq!(counts(&g).0, (5, 0));
 }
 
 #[test]
-fn a_spent_send_lease_does_not_refund() {
+fn a_spent_send_lease_is_spent_once_and_not_refunded() {
     let (g, _) = guard();
-    g.try_send_lease().expect("budget available").spend();
-    assert_eq!(g.budgets().0, 4);
+    let other = g.try_send_lease().expect("budget");
+    g.try_send_lease().expect("budget").spend();
+    assert_eq!(counts(&g).0, (3, 1));
+    drop(other);
+    assert_eq!(counts(&g).0, (4, 0));
 }
 
 #[test]
-fn a_receive_hold_dropped_before_msg2_refunds() {
+fn a_receive_hold_dropped_before_msg2_refunds_once() {
     // The real (non-fake) responder lease of Tasks 9a / 9b: a drop before msg2 costs nothing.
     let (g, _) = guard();
-    let hold = g.hold_receive(g.epoch()).expect("budget available");
-    assert_eq!(g.budgets().1, 4);
+    let other = g.hold_receive(g.epoch()).expect("budget");
+    let hold = g.hold_receive(g.epoch()).expect("budget");
+    assert_eq!(counts(&g).1, (3, 2));
     drop(hold);
-    assert_eq!(g.budgets().1, 5);
+    assert_eq!(counts(&g).1, (4, 1));
+    drop(other);
+    assert_eq!(counts(&g).1, (5, 0));
 }
 
 #[test]
-fn a_receive_hold_dropped_after_msg2_started_spends() {
+fn a_receive_hold_dropped_after_msg2_started_spends_once() {
     let (g, _) = guard();
-    let mut hold = g.hold_receive(g.epoch()).expect("budget available");
+    let other = g.hold_receive(g.epoch()).expect("budget");
+    let mut hold = g.hold_receive(g.epoch()).expect("budget");
     hold.msg2_write_started();
     drop(hold);
-    assert_eq!(g.budgets().1, 4);
+    assert_eq!(counts(&g).1, (3, 1));
+    drop(other);
+    assert_eq!(counts(&g).1, (4, 0));
 }
 
 #[test]
-fn a_succeeded_receive_hold_refunds() {
+fn a_succeeded_receive_hold_refunds_once() {
     let (g, _) = guard();
+    let other = g.hold_receive(g.epoch()).expect("budget");
     let mut hold: Box<dyn ResponderLease> = Box::new(g.hold_receive(g.epoch()).expect("budget"));
     hold.msg2_write_started();
     hold.succeed();
-    assert_eq!(g.budgets().1, 5);
+    assert_eq!(counts(&g).1, (4, 1));
+    drop(other);
+    assert_eq!(counts(&g).1, (5, 0));
 }
 
 #[test]
 fn a_receive_hold_succeeded_without_msg2_started_refunds_once() {
     let (g, _) = guard();
-    let hold = g.hold_receive(g.epoch()).expect("budget available");
+    let other = g.hold_receive(g.epoch()).expect("budget");
+    let hold = g.hold_receive(g.epoch()).expect("budget");
     Box::new(hold).succeed();
-    assert_eq!(g.budgets().1, 5);
+    assert_eq!(counts(&g).1, (4, 1));
+    drop(other);
+    assert_eq!(counts(&g).1, (5, 0));
 }
 
 #[test]
 fn a_panic_drops_a_send_lease_and_refunds_once() {
     let (g, _) = guard();
-    let lease = g.try_send_lease().expect("budget available");
+    let other = g.try_send_lease().expect("budget");
+    let lease = g.try_send_lease().expect("budget");
     let r = catch_unwind(AssertUnwindSafe(move || {
         let _held = lease;
         panic!("cancelled mid-handshake");
     }));
     assert!(r.is_err());
-    assert_eq!(g.budgets().0, 5);
+    assert_eq!(counts(&g).0, (4, 1));
+    drop(other);
+    assert_eq!(counts(&g).0, (5, 0));
 }
 
 #[test]
 fn a_panic_after_msg2_started_spends_once() {
     let (g, _) = guard();
-    let mut hold = g.hold_receive(g.epoch()).expect("budget available");
+    let other = g.hold_receive(g.epoch()).expect("budget");
+    let mut hold = g.hold_receive(g.epoch()).expect("budget");
     let r = catch_unwind(AssertUnwindSafe(move || {
         hold.msg2_write_started();
         panic!("peer gone during msg2");
     }));
     assert!(r.is_err());
-    assert_eq!(g.budgets().1, 4);
+    assert_eq!(counts(&g).1, (3, 1));
+    drop(other);
+    assert_eq!(counts(&g).1, (4, 0));
 }
 
 #[test]
 fn a_panic_before_msg2_refunds_once() {
     let (g, _) = guard();
-    let hold = g.hold_receive(g.epoch()).expect("budget available");
+    let other = g.hold_receive(g.epoch()).expect("budget");
+    let hold = g.hold_receive(g.epoch()).expect("budget");
     let r = catch_unwind(AssertUnwindSafe(move || {
         let _held = hold;
         panic!("cancelled before msg2");
     }));
     assert!(r.is_err());
-    assert_eq!(g.budgets().1, 5);
+    assert_eq!(counts(&g).1, (4, 1));
+    drop(other);
+    assert_eq!(counts(&g).1, (5, 0));
 }
 
 #[test]
@@ -223,30 +257,37 @@ fn a_hold_of_a_stale_epoch_is_refused() {
 }
 
 #[test]
-fn eight_threads_never_hold_more_than_five() {
+fn eight_threads_taking_both_budgets_never_hold_more_than_five_of_either() {
     let (g, _) = guard();
-    let now = Arc::new(AtomicU32::new(0));
-    let max = Arc::new(AtomicU32::new(0));
+    let (send_now, send_max) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    let (recv_now, recv_max) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
     let handles: Vec<_> = (0..8)
-        .map(|t| {
-            let (g, now, max) = (g.clone(), now.clone(), max.clone());
+        .map(|_| {
+            let g = g.clone();
+            let (sn, sm, rn, rm) = (
+                send_now.clone(),
+                send_max.clone(),
+                recv_now.clone(),
+                recv_max.clone(),
+            );
             std::thread::spawn(move || {
                 for _ in 0..2000 {
-                    let send = t % 2 == 0;
-                    let lease: Option<Box<dyn std::any::Any + Send>> = if send {
-                        g.try_send_lease().map(|l| Box::new(l) as _)
-                    } else {
-                        g.hold_receive(g.epoch()).map(|l| Box::new(l) as _)
-                    };
-                    if let Some(l) = lease {
-                        if send {
-                            let c = now.fetch_add(1, Ordering::SeqCst) + 1;
-                            max.fetch_max(c, Ordering::SeqCst);
-                            std::thread::yield_now();
-                            now.fetch_sub(1, Ordering::SeqCst);
-                        }
-                        drop(l);
+                    let send = g.try_send_lease();
+                    let recv = g.hold_receive(g.epoch());
+                    if send.is_some() {
+                        sm.fetch_max(sn.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
                     }
+                    if recv.is_some() {
+                        rm.fetch_max(rn.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    }
+                    std::thread::yield_now();
+                    if send.is_some() {
+                        sn.fetch_sub(1, Ordering::SeqCst);
+                    }
+                    if recv.is_some() {
+                        rn.fetch_sub(1, Ordering::SeqCst);
+                    }
+                    drop((send, recv));
                 }
             })
         })
@@ -255,10 +296,18 @@ fn eight_threads_never_hold_more_than_five() {
         h.join().expect("worker");
     }
     assert!(
-        max.load(Ordering::SeqCst) <= 5,
+        send_max.load(Ordering::SeqCst) <= 5,
         "at most 5 send leases at once"
     );
-    assert_eq!(g.budgets(), (5, 5), "every lease settled exactly once");
+    assert!(
+        recv_max.load(Ordering::SeqCst) <= 5,
+        "at most 5 receive holds at once"
+    );
+    assert_eq!(
+        counts(&g),
+        ((5, 0), (5, 0)),
+        "every lease settled exactly once"
+    );
 }
 
 #[test]
