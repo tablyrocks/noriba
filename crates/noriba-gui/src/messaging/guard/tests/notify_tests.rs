@@ -5,7 +5,6 @@ use super::notify::{ABANDONED_NOTICE_COUNT, MismatchNotice, NOTICE_INTERVAL};
 use super::*;
 use noriba_messaging::handshake::HandshakeError;
 use std::net::Ipv4Addr;
-use std::time::Duration;
 
 const SRC: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 7);
 const OTHER: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 8);
@@ -238,14 +237,23 @@ fn an_end_reports_true_only_when_a_notice_becomes_ready() {
 }
 
 #[test]
-fn nothing_is_reported_while_the_interval_holds_a_notice_back() {
+fn a_notice_that_becomes_due_inside_the_interval_wakes_once_and_is_shown_after_it() {
     let (g, clock) = guard();
     assert!(g.on_responder_end(0, SRC, bare(HandshakeError::BadTag)));
+    let taken_at = clock.now();
     assert!(g.take_notice().is_some());
+    clock.advance(10 * SEC);
+    assert!(
+        g.on_responder_end(0, SRC, bare(HandshakeError::BadTag)),
+        "the first qualifying end inside the 30 minutes wakes the UI"
+    );
+    assert!(!g.has_notice(), "held back");
+    assert_eq!(g.notice_ready_at(), Some(taken_at + NOTICE_INTERVAL));
     assert!(
         !g.on_responder_end(0, SRC, bare(HandshakeError::BadTag)),
-        "held back: the UI is woken by the deadline, not by this end"
+        "already qualifying: no second wake"
     );
-    clock.advance(Duration::from_secs(1));
-    assert!(!g.has_notice());
+    assert_eq!(g.take_notice(), None);
+    clock.advance(NOTICE_INTERVAL);
+    assert_eq!(g.take_notice(), verified(2), "the held count is shown");
 }

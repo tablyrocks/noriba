@@ -104,12 +104,15 @@ impl Notify {
         self.qualifies() && self.held_until(now).is_none()
     }
 
-    /// Add one counted end from `ip` (`None`: not counted); `true` when a notice became ready by it.
+    /// Add one counted end from `ip` (`None`: not counted). `true` when the counts just became able to make a
+    /// notice (nothing qualified before, something does now), whether it can be shown at once or is held back by
+    /// the 30 minutes: the UI is woken then, takes it, or arms a deadline at `ready_at`. Further ends while a
+    /// notice already qualifies return `false`.
     pub(super) fn record(&mut self, now: Instant, ip: Ipv4Addr, counted: Option<Counted>) -> bool {
         let Some(counted) = counted else {
             return false;
         };
-        let was_ready = self.has_notice(now);
+        let was_qualifying = self.qualifies();
         if !self.qualifies()
             && self
                 .window_start
@@ -126,7 +129,7 @@ impl Notify {
             Counted::Abandoned => &mut self.abandoned,
         };
         *n = n.saturating_add(1);
-        !was_ready && self.has_notice(now)
+        !was_qualifying && self.qualifies()
     }
 
     fn take(&mut self, now: Instant) -> Option<MismatchNotice> {

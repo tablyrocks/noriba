@@ -566,10 +566,10 @@ impl WatchTargets {
 pub enum NotifyKey { Terminal(TerminalId), PasscodeMismatch(ProjectId), PasscodePolicy(ProjectId) } // OsNotifyCommand::Post { key: NotifyKey, .. }
 pub enum MismatchNotice { Verified { ip: Ipv4Addr, count: u32 }, Unverified { ip: Ipv4Addr, count: u32 } }
 impl ProjectGuard { pub fn take_notice(&self) -> Option<MismatchNotice>; } // fed by on_responder_end / on_initiator_end
-// As built (Task 19): on_responder_end / on_initiator_end now return bool = "a notice became ready" (the caller wakes the UI);
+// As built (Task 19): on_responder_end / on_initiator_end now return bool = "a notice became due" (nothing qualified before, something does now, shown at once or held back by the 30 min; the caller wakes the UI, which takes it or arms a deadline at notice_ready_at; no second wake while already qualifying);
 // ProjectGuard::{has_notice(), notice_ready_at() -> Option<Instant>} (Task 20b arms a frame deadline at it for a notice held back by the 30 min);
 // os_notify::{NotifyKey::{identifier(), parse(), click_action()}, ClickAction, mismatch::{mismatch_text(), mismatch_command()}};
-// App::on_os_notification_key_clicked(NotifyKey); PendingInput / DispatchOp::OsNotificationClicked carry a NotifyKey; texts are English.
+// App::on_os_notification_key_clicked(NotifyKey); PendingInput / DispatchOp / WindowHandler::on_os_notification_clicked carry a NotifyKey; pub consts NOTICE_INTERVAL, ABANDONED_NOTICE_COUNT, MISMATCH_TITLE; texts are English.
 ```
 
 - [x] **Step 1: Write failing tests**: one bare `BadTag` (either side) → `Verified`; a **ticketed** `BadTag` is counted; an hourly-retry `BadTag` is not; a ticketed `Abandoned` is not; 2 `Abandoned` no, 3 yes → `Unverified`; at most once per 30 min, also across host rebuilds (same guard); keys of the new kinds never equal a terminal key and differ from each other (short prefixes `pm:<uuid>` / `pp:<uuid>`, ≤ 64 chars for the Windows toast `Tag`); a click on a project-scoped notification only brings the window forward on both OSes (`platform/windows/os_notify.rs` click handler, `platform/macos/os_notify.rs`), never looks up a terminal; texts go through `os_notify::text` sanitation and never contain the TXT `host`.

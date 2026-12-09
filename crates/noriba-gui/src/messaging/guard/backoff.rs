@@ -285,9 +285,11 @@ impl ProjectGuard {
     /// A full CPace with `ip` (the `Ok`, or any end with `tags_verified`) clears its backoff and makes a
     /// reserve hint; a valid offer proof alone never clears. A stale epoch changes nothing.
     ///
-    /// Returns `true` when this end made a mismatch notice ready (`has_notice` went from false to true): the
-    /// caller wakes the UI thread, which takes it with `take_notice`. It is the only wake the notice needs
-    /// from a background thread; a notice held back by the 30 minutes is picked up through `notice_ready_at`.
+    /// Returns `true` when this end made a mismatch notice due: nothing qualified before and something does now
+    /// (`Notify::record`), whether it can be shown at once or is held back by the 30 minutes. The caller wakes the
+    /// UI thread, which takes it with `take_notice` or, when `has_notice` is false, arms a deadline at
+    /// `notice_ready_at`. This is the only wake the notice needs from a background thread; further ends while a
+    /// notice already qualifies return `false`.
     pub fn on_responder_end(
         &self,
         epoch: u64,
@@ -326,7 +328,7 @@ impl ProjectGuard {
     /// - `hourly_retry` marks the result of a `take_hourly_retry` try; its bare `BadTag` is counted in
     ///   `GuardStatus::hourly_retry_bad_tags` so the notifier can leave it out.
     ///
-    /// Returns `true` when this end made a mismatch notice ready, like `on_responder_end`.
+    /// Returns `true` when this end made a mismatch notice due, like `on_responder_end`.
     pub fn on_initiator_end(
         &self,
         epoch: u64,
