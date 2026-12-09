@@ -304,6 +304,11 @@ mod tests {
             let mut r = FrameReader::new(&key(5), MAX_MIRROR_FRAME);
             let err = r.read(&mut src).unwrap_err();
             assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            // The message proves the length check fired, not a later decrypt failure.
+            assert!(
+                err.to_string().contains("shorter than its tag"),
+                "len {len}: {err}"
+            );
             assert_eq!(src.pos, 4);
         }
     }
