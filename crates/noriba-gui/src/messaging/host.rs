@@ -22,6 +22,7 @@ use noriba_messaging::peers::PeerTable;
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::IpcResponse;
 
+use super::host_cleanup::{self, CleanupEvent, CleanupSeams};
 use super::mirror_publish::{MirrorGate, MirrorPublishers, hello_frame};
 use super::mirror_watch::MirrorWatcher;
 use crate::state::ids::{ProjectId, TerminalId};
@@ -148,6 +149,7 @@ impl MessagingHost {
             count: Arc::new(AtomicUsize::new(0)),
         });
 
+        let listener_stall = host_cleanup::seams().listener_stall;
         let watch_wake = wake.clone();
         let watch_key = master_key.clone();
         let listener_thread = {
@@ -195,6 +197,11 @@ impl MessagingHost {
                                 // WouldBlock or a transient accept failure: poll again.
                                 thread::sleep(Duration::from_millis(50));
                             }
+                        }
+                        // Test seam (zero outside tests): a slow accept turn, so a drop
+                        // proves its join is not on the dropping thread.
+                        if !listener_stall.is_zero() {
+                            thread::sleep(listener_stall);
                         }
                     }
                 })?
@@ -361,14 +368,17 @@ impl MessagingHost {
 
 impl Drop for MessagingHost {
     /// Runs on the UI thread (a project rename / passcode change / delete in
-    /// Phase A, or exit), so it waits only for what is bounded and short: the
-    /// Goodbye acknowledgement of each join (`DAEMON_REPLY_WAIT` apiece) and
-    /// the listener's next 50 ms poll. The worker is never joined: the
+    /// Phase A, or exit), so it keeps only bounded, short work here: the
+    /// farewell and the flags, closing the job queue and detaching the
+    /// worker, watcher and browse. The accept-thread join and the mDNS
+    /// unregisters (each waits for the daemon's confirmation, up to
+    /// `DAEMON_REPLY_WAIT`) plus the daemon's own shutdown wait run on a
+    /// cleanup thread (`host_cleanup`); if that thread cannot be spawned the
+    /// work is detached and logged, still without a wait. Only app exit waits
+    /// for cleanups, with a short bound. The worker is never joined: the
     /// shutdown flag cuts a send's wait for the table at its next poll, the closed
     /// queue ends the thread after that job, and the job's reply closure
-    /// still answers its caller from there. The daemon's own shutdown wait
-    /// happens on whichever thread drops the last `DiscoveryService`
-    /// reference, which is moved off this one.
+    /// still answers its caller from there.
     fn drop(&mut self) {
         // Subscribers hear an empty terminal list before their connection
         // ends, so a clean quit removes this host's rows at once (spec D11).
@@ -377,29 +387,72 @@ impl Drop for MessagingHost {
         if let Some(w) = self.watcher.as_mut() {
             w.stop();
         }
-        for (_, info) in self.terminals.drain() {
-            if let Some(inst) = &info.mdns_instance {
-                let _ = self.discovery.unregister(inst);
-            }
-        }
         // Closing the queue ends the worker after its current job.
         self.jobs.take();
-        if let Some(handle) = self.listener_thread.take() {
-            let _ = handle.join();
-        }
         // Detach the worker; it only holds the peer table now.
         self.worker_thread.take();
         // Raises the browse's stop flag and detaches it (never joins).
         self.browse.take();
-        // Shut the daemon down (Goodbye for anything left, `DaemonStatus::
-        // Shutdown` wait) away from this thread.
-        let discovery =
-            std::mem::replace(&mut self.discovery, Arc::new(DiscoveryService::disabled()));
-        let spawned = thread::Builder::new()
-            .name("noriba-messaging-shutdown".into())
-            .spawn(move || drop(discovery));
-        if let Err(e) = spawned {
-            tracing::warn!("messaging: daemon shutdown runs inline: {e}");
+        let work = CleanupWork {
+            listener: self.listener_thread.take(),
+            instances: self
+                .terminals
+                .drain()
+                .filter_map(|(_, info)| info.mdns_instance)
+                .collect(),
+            discovery: std::mem::replace(
+                &mut self.discovery,
+                Arc::new(DiscoveryService::disabled()),
+            ),
+            seams: host_cleanup::seams(),
+        };
+        host_cleanup::tracker().spawn(work, CleanupWork::run, CleanupWork::detach);
+    }
+}
+
+/// What a dropped host leaves for its cleanup thread: everything that waits.
+struct CleanupWork {
+    listener: Option<JoinHandle<()>>,
+    /// The mDNS instances of the joined terminals.
+    instances: Vec<String>,
+    /// The last reference normally; dropping it shuts the daemon down (with its wait).
+    discovery: Arc<DiscoveryService>,
+    seams: CleanupSeams,
+}
+
+impl CleanupWork {
+    /// On the cleanup thread: join the accept thread, say Goodbye for each terminal, then let the
+    /// daemon shut down.
+    fn run(self) {
+        let probe = |ev: CleanupEvent| {
+            if let Some(p) = &self.seams.probe {
+                let _ = p.send(ev);
+            }
+        };
+        if let Some(handle) = self.listener {
+            let _ = handle.join();
+            probe(CleanupEvent::Joined(thread::current().id()));
+        }
+        if !self.seams.unregister_stall.is_zero() {
+            thread::sleep(self.seams.unregister_stall);
+        }
+        for inst in &self.instances {
+            let _ = self.discovery.unregister(inst);
+        }
+        probe(CleanupEvent::Unregistered(thread::current().id()));
+        drop(self.discovery);
+    }
+
+    /// On the dropping thread, when no cleanup thread could be spawned: nothing here may wait.
+    /// The accept thread is detached (it ends at its next poll, the shutdown flag is up) and the
+    /// daemon is told to stop without waiting for its confirmation.
+    fn detach(self) {
+        drop(self.listener);
+        if let Ok(mut discovery) = Arc::try_unwrap(self.discovery) {
+            discovery.shutdown_without_wait();
+        }
+        if let Some(p) = &self.seams.probe {
+            let _ = p.send(CleanupEvent::Detached);
         }
     }
 }

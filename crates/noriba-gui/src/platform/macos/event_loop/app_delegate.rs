@@ -98,6 +98,11 @@ define_class!(
             // AppKit calls `exit()` next, so the App (and its IPC server) is
             // never dropped: remove the `noriba-cli` socket here.
             crate::viewer::ipc::remove_sockets_at_exit();
+            // The App is never dropped here, so no host is torn down by the exit itself; this
+            // only bounds a wait for a cleanup a rename / passcode change started a moment ago.
+            crate::messaging::host_cleanup::wait_for_cleanups(
+                crate::messaging::host_cleanup::EXIT_CLEANUP_WAIT,
+            );
         }
 
         /// v0.5.2: noriba became active: re-read the notification

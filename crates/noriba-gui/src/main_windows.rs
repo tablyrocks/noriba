@@ -295,5 +295,10 @@ pub(crate) fn main() -> anyhow::Result<()> {
     noriba_gui::window::shutdown_os_notifications();
     noriba_gui::window::shutdown_status_item();
     drop(runner);
+    // Dropping the runner dropped the App and its messaging hosts, whose accept-thread joins and
+    // mDNS unregisters run on cleanup threads: give them a short, bounded chance to say Goodbye.
+    noriba_gui::messaging::host_cleanup::wait_for_cleanups(
+        noriba_gui::messaging::host_cleanup::EXIT_CLEANUP_WAIT,
+    );
     Ok(())
 }

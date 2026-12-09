@@ -397,6 +397,17 @@ impl DiscoveryService {
         }
     }
 
+    /// `shutdown` for a thread that must not wait (a host dropped on the UI thread whose cleanup
+    /// thread could not be spawned): asks the daemon to stop and returns at once, so the Goodbye for
+    /// every registered service still goes out on the daemon's own thread. Afterwards the service
+    /// behaves like `disabled()`.
+    pub fn shutdown_without_wait(&mut self) {
+        if let Some(daemon) = self.daemon.take() {
+            // The confirmation receiver is dropped unread; the daemon ignores a closed reply.
+            let _ = daemon.shutdown();
+        }
+    }
+
     /// Browses this project's peers for as long as the handle lives, feeding
     /// `table`: a resolved record is applied (addresses merge per fullname)
     /// and an evicted one removed.
