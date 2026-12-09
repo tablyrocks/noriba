@@ -770,6 +770,23 @@ fn a_hello_naming_another_instance_than_the_handshake_is_not_shown() {
         &b.peers(),
         record("liar", "peer-liar", fake.port, [127, 0, 0, 1]),
     );
+    // Positive control: the watcher completed the handshake and spoke (its own Hello reached the fake
+    // publisher), so the absence below is the identity check, not a connection that never happened.
+    let mut saw_own_hello = false;
+    let end = Instant::now() + Duration::from_secs(3);
+    while let Ok((_, f)) = fake
+        .frames
+        .recv_timeout(end.saturating_duration_since(Instant::now()))
+    {
+        if matches!(f, MirrorFrame::Hello { .. }) {
+            saw_own_hello = true;
+            break;
+        }
+    }
+    assert!(
+        saw_own_hello,
+        "the watcher never reached the fake publisher"
+    );
     std::thread::sleep(Duration::from_millis(1500));
     with_inbox(&b.remote_inbox(), |i| {
         assert!(

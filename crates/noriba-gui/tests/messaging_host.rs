@@ -14,7 +14,7 @@ use noriba_gui::messaging::{MessagingHost, NetJob, SendEnv, discovery_wait, send
 use noriba_gui::viewer::ipc::REPLY_TIMEOUT;
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::DiscoveryService;
-use noriba_messaging::net::SendOutcome;
+use noriba_messaging::net::{NotSentReason, SendOutcome};
 use noriba_messaging::protocol::MessagePayload;
 use noriba_pty::WakeFn;
 
@@ -94,7 +94,7 @@ fn a_peer_with_the_wrong_key_queues_nothing_and_does_not_wake() {
     let payload = MessagePayload::new("EVIL", None, Some("dev".into()), "rm -rf ~");
     assert!(matches!(
         send(addr, &wrong, &payload),
-        SendOutcome::NotSent(_)
+        SendOutcome::NotSent(NotSentReason::Handshake(_))
     ));
 
     std::thread::sleep(Duration::from_millis(200));

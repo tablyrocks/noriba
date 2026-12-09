@@ -240,7 +240,9 @@ fn a_host_with_another_passcode_is_neither_listed_nor_delivered_to() {
     assert!(
         matches!(
             noriba_gui::messaging::send_to(addr, &env, &payload, Duration::from_secs(3)),
-            noriba_messaging::net::SendOutcome::NotSent(_)
+            noriba_messaging::net::SendOutcome::NotSent(
+                noriba_messaging::net::NotSentReason::Handshake(_)
+            )
         ),
         "the wrong project key does not pass the handshake"
     );

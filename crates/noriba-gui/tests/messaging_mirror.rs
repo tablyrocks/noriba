@@ -716,6 +716,8 @@ fn a_hello_naming_another_instance_than_the_handshake_is_refused() {
         "test",
     );
     std::thread::sleep(Duration::from_millis(500));
+    // `viewers() == 0` is the real assertion. The no-terminal-list check below can hold vacuously (a
+    // publisher answers a Hello only once it is registered), so it is kept as a secondary guard only.
     assert_eq!(host.viewers(), 0, "the mismatching peer is not registered");
     assert!(
         c.wait_for(Duration::from_secs(2), |f| matches!(
