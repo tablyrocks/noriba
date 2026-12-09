@@ -7,6 +7,9 @@
 //!   `Abandoned`, `BadTag`) it does so only while a mirror connection with that IP is alive
 //!   (`mirror_alive_ip`); an IP in a `Refused` backoff (<= 1 s) needs no mirror. An IP that is in backoff
 //!   and has no hint is closed.
+//!   A connection without a ticket is closed at msg1 (`begin(false)` is an `Err`) while its IP is in
+//!   backoff, in either tier, also when the backoff began after `admit`: the reserve exists for ticketed
+//!   connections, and a bare CPace guess must not get past the backoff.
 //! - Handshake slots: `handshake` (32) in all; `handshake_ticketed` (8) of them are never given to a bare
 //!   connection, so a ticketed peer can always get in. A bare connection also takes its receive-budget hold,
 //!   in the same critical section as the slot.
@@ -250,6 +253,9 @@ impl ResponderGate for ConnGate {
     /// hold of the epoch the connection was admitted in; then give back the pre-msg1 slot. If either is
     /// missing nothing is taken and the pre-msg1 slot stays with the gate (it goes back when the gate drops).
     /// The sum of the tiers never changes in the swap, and no tier is above its limit at any instant.
+    /// A bare `begin` (no ticket, so a CPace guess) is also refused while the source IP is in a receiver
+    /// backoff, whatever tier the gate holds (a reserve connection that proves no ticket gets the normal
+    /// treatment: closed during the backoff); a ticketed `begin` is not affected.
     /// A gate that has begun has no pre-msg1 slot left to swap, so a second `begin` is an `Err`.
     fn begin(&mut self, ticketed: bool) -> Result<Box<dyn ResponderLease>, ()> {
         let tier = self.slot.ok_or(())?;
@@ -261,6 +267,9 @@ impl ResponderGate for ConnGate {
         };
         let mut c = self.admission.lock();
         if c.handshake >= cap {
+            return Err(());
+        }
+        if !ticketed && self.guard.source_backoff(self.ip).is_some() {
             return Err(());
         }
         let hold = if ticketed {

@@ -520,3 +520,52 @@ fn sixteen_threads_never_see_a_tier_above_its_limit() {
     assert_eq!((c.normal, c.reserve, c.handshake, c.threads), (0, 0, 0, 0));
     assert_eq!(g.budget_counts().1, (5, 0), "every hold was refunded");
 }
+
+#[test]
+fn a_reserve_gate_in_a_refused_backoff_cannot_begin_bare() {
+    let (g, _) = guard();
+    let a = Admission::new(limits());
+    hint(&g, ip(50));
+    hint(&g, ip(51));
+    refuse(&g, ip(50));
+    refuse(&g, ip(51));
+    let mut bare = a.admit(ip(50), &g).expect("reserve");
+    let mut ticketed = a.admit(ip(51), &g).expect("reserve");
+    let before = (now(&a), g.budget_counts());
+    assert!(bare.begin(false).is_err());
+    assert_eq!((now(&a), g.budget_counts()), before, "nothing changed");
+    assert_eq!(now(&a), (0, 2, 0, 2));
+    assert!(ticketed.begin(true).is_ok(), "the reserve is for tickets");
+}
+
+#[test]
+fn a_reserve_gate_in_a_stall_backoff_with_a_live_mirror_cannot_begin_bare() {
+    let (g, _) = guard();
+    let a = Admission::new(limits());
+    hint(&g, ip(50));
+    hint(&g, ip(51));
+    for n in [50, 51] {
+        stall(&g, ip(n));
+        mirror(&g, ip(n));
+    }
+    let mut bare = a.admit(ip(50), &g).expect("reserve");
+    let mut ticketed = a.admit(ip(51), &g).expect("reserve");
+    let before = (now(&a), g.budget_counts());
+    assert!(bare.begin(false).is_err());
+    assert_eq!((now(&a), g.budget_counts()), before);
+    assert!(ticketed.begin(true).is_ok());
+}
+
+#[test]
+fn a_normal_gate_whose_ip_entered_backoff_after_admit_cannot_begin_bare() {
+    let (g, clock) = guard();
+    let a = Admission::new(limits());
+    let mut gate = a.admit(ip(1), &g).expect("normal");
+    stall(&g, ip(1));
+    let before = (now(&a), g.budget_counts());
+    assert!(gate.begin(false).is_err());
+    assert_eq!((now(&a), g.budget_counts()), before);
+    assert_eq!(now(&a), (1, 0, 0, 1));
+    clock.advance(2 * SEC);
+    assert!(gate.begin(false).is_ok(), "the backoff is over");
+}
