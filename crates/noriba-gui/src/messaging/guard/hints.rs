@@ -188,7 +188,7 @@ impl ProjectGuard {
         if g.epoch != epoch {
             return;
         }
-        if g.tickets.verified_peer_at(addr).is_some_and(|p| p != peer) {
+        if g.tickets.held_by_others(peer, addr) {
             return;
         }
         g.hints.add_dial(peer, addr);

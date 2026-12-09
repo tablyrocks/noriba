@@ -382,7 +382,7 @@ impl ProjectGuard {
             backoff, tickets, ..
         } = &mut *g;
         backoff.addrs.retain(|addr, a| {
-            if a.stop.is_some() && tickets.verified_peer_at(*addr) == Some(peer) {
+            if a.stop.is_some() && tickets.is_verified(peer, *addr) {
                 a.stop = None;
             }
             a.stop.is_some() || a.until.is_some()

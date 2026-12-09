@@ -92,12 +92,17 @@ impl Tickets {
         self.ips.contains_key(&ip)
     }
 
-    /// The peer whose verified listener `addr` is, if any.
-    pub(super) fn verified_peer_at(&self, addr: SocketAddrV4) -> Option<InstanceId> {
+    /// Whether `addr` is a verified listener of `peer`. Several peers can be listed at one address (a new
+    /// instance claiming it), so this checks the pair, never "the" peer at the address.
+    pub(super) fn is_verified(&self, peer: InstanceId, addr: SocketAddrV4) -> bool {
         self.verified
             .iter()
-            .find(|v| v.addr == addr)
-            .map(|v| v.peer)
+            .any(|v| v.peer == peer && v.addr == addr)
+    }
+
+    /// Whether some peer other than `peer` is listed at `addr` while `peer` is not.
+    pub(super) fn held_by_others(&self, peer: InstanceId, addr: SocketAddrV4) -> bool {
+        !self.is_verified(peer, addr) && self.verified.iter().any(|v| v.addr == addr)
     }
 
     /// A peer counts as live while a mirror connection with it is open.
@@ -364,7 +369,7 @@ impl ProjectGuard {
         g.hints.drop_dial_others(peer, addr);
         // A record that was kept is the ground spec 5.4 / 5.7 name for lifting the attempt stop on the address,
         // whatever order the wiring reports the CPace in.
-        if g.tickets.verified_peer_at(addr) == Some(peer) {
+        if g.tickets.is_verified(peer, addr) {
             g.backoff.lift_stop(addr);
         }
     }

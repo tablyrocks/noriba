@@ -310,6 +310,25 @@ fn a_dial_hint_never_overwrites_another_peers_verified_listener() {
 }
 
 #[test]
+fn a_peer_verified_at_an_address_may_hint_it_although_an_older_peer_is_listed_first() {
+    let (g, _clock) = guard();
+    let x = SocketAddrV4::new(IP, 5000);
+    install(&g, 2);
+    install(&g, 3);
+    install(&g, 4);
+    g.record_verified_listener(g.epoch(), peer(2), x);
+    g.record_verified_listener(g.epoch(), peer(3), x);
+    g.add_dial_hint(g.epoch(), peer(3), IP, 5000, &ifaces());
+    assert_eq!(
+        g.dial_hints(),
+        vec![(peer(3), x)],
+        "peer 3 is itself listed at x"
+    );
+    g.add_dial_hint(g.epoch(), peer(4), IP, 5000, &ifaces());
+    assert_eq!(g.dial_hints().len(), 1, "peer 4 is not, and others are");
+}
+
+#[test]
 fn a_new_instance_proving_an_address_drops_older_hints_there() {
     let (g, _clock) = guard();
     let x = SocketAddrV4::new(IP, 5000);

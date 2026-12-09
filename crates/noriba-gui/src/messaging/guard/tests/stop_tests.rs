@@ -310,3 +310,30 @@ fn a_successful_hourly_retry_lifts_the_stop_through_the_listener_record() {
     assert_eq!(g.address_paused(x), None);
     assert!(!g.take_hourly_retry(x));
 }
+
+// ---------- several peers listed at one address (Q3) ----------
+
+#[test]
+fn a_new_instance_recorded_at_an_address_another_peer_is_listed_at_lifts_the_stop() {
+    // (P, X) is listed first; Q, a new instance, proves X later. Spec 5.7: a full CPace with a peer whose
+    // verified listener the address is lifts the stop, and Q is one.
+    let x = addr(5000);
+    let (g, _clock) = stopped_listener(x);
+    g.record_verified_listener(g.epoch(), Q, x);
+    assert!(
+        g.verified_listeners().contains(&(Q, x)),
+        "Q's record is kept"
+    );
+    assert_eq!(g.address_paused(x), None);
+}
+
+#[test]
+fn a_proof_by_the_second_peer_listed_at_an_address_lifts_the_stop() {
+    let x = addr(5000);
+    let (g, _clock) = stopped_listener(x);
+    g.record_verified_listener(g.epoch(), Q, x); // lifts the first stop
+    g.on_initiator_end(g.epoch(), x, bare(HandshakeError::BadTag), false); // a fresh stop
+    assert!(g.address_paused(x).is_some(), "set-up: stopped again");
+    g.on_peer_proved(g.epoch(), Q);
+    assert_eq!(g.address_paused(x), None);
+}
