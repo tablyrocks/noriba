@@ -51,3 +51,22 @@ fn names_collide_agrees_with_the_lowercased_normalization() {
         assert_eq!(names_collide(a, b), expected, "{a:?} vs {b:?}");
     }
 }
+
+#[test]
+fn a_japanese_nfd_pair_collides_and_a_different_kana_does_not() {
+    // フ + U+3099 composes to ブ (not プ), so this pair names different projects.
+    let (a, b) = ("プロジェクト", "フ\u{3099}ロジェクト");
+    assert!(!names_collide(a, b));
+    assert_ne!(key_form(a), key_form(b));
+    assert_ne!(normalize_secret_input(a), normalize_secret_input(b));
+
+    // ジ = シ + U+3099 and プ = フ + U+309A: the same names in NFD.
+    for nfd in ["プロシ\u{3099}ェクト", "フ\u{309A}ロジェクト"] {
+        assert!(names_collide("プロジェクト", nfd), "{nfd:?}");
+        assert_eq!(key_form("プロジェクト"), key_form(nfd));
+        assert_eq!(
+            normalize_secret_input("プロジェクト"),
+            normalize_secret_input(nfd)
+        );
+    }
+}
