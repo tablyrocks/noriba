@@ -543,9 +543,13 @@ impl WatchTargets {
     pub fn refresh(&mut self, directory: &[DirectoryRow], guard: &ProjectGuard, mdns: &[DiscoveredPeer]);
     /// ≤ MAX_CONNECTING; ≤ 1 per IP (+1 ticketed); round-robin over IPs; ≤ 1 per ticketed instance; never two dials to one SocketAddr; a candidate with no ticket and no send budget is skipped without taking a slot; stops at MAX_SESSIONS live sessions.
     pub fn next_dials(&mut self, now: Instant, guard: &ProjectGuard, live_sessions: usize) -> Vec<Dial>;
-    pub fn on_silent(&mut self, addr: SocketAddrV4);   // connected, no msg2: 5 s doubling to 10 min
+    pub fn on_silent(&mut self, addr: SocketAddrV4, now: Instant);   // connected, no msg2: 5 s doubling to 10 min
+    pub fn on_unreachable(&mut self, addr: SocketAddrV4, now: Instant); // Io: mirror_watch::BACKOFF ladder
+    pub fn on_proved(&mut self, addr: SocketAddrV4);                  // resets the silent / unreachable records
+    pub fn set_live(&mut self, instance: InstanceId, live: bool);    // a live instance is never dialled
+    pub fn remember_other_address(&mut self, addr: SocketAddrV4, instance: InstanceId); // skipped while that instance lives
 }
-// peers.rs: ≤ 1024 records, ≤ 16 per IP, ≤ 4 addresses per record; eviction spares records pointing at protected addresses (a predicate passed in)
+// peers.rs: ≤ 1024 records, ≤ 16 per IP, ≤ 4 addresses per record; eviction spares records pointing at protected addresses (`PeerTable::set_protected(ProtectFn)`, installed by the host)
 ```
 
 - [x] **Step 1: Write failing tests**: the four sources merged by `SocketAddr`; eviction keeps ticketed and directory addresses; silent addresses do not fill the connecting slots; `NoBudget` candidates take no slot; `MAX_SESSIONS`; many fake records on one IP stay within 16 and do not push out the directory's addresses.
