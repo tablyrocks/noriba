@@ -137,6 +137,7 @@ fn run<S: Read + Write>(
     // 5. Only now the peer's instance.
     let mut peer = [0u8; 16];
     peer.copy_from_slice(&ad_b[1..]);
+    // SelfPeer before WrongPeer is deliberate: with peer == own the address is this instance, whatever was expected.
     if peer == own {
         return Err(failure(HandshakeError::SelfPeer, true));
     }

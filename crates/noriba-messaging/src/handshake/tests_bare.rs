@@ -224,9 +224,13 @@ fn ends() -> Endpoints {
 }
 
 fn other_ends() -> Endpoints {
+    ends_of([192, 168, 1, 10], 50001, [192, 168, 1, 20], 47321)
+}
+
+fn ends_of(ip_i: [u8; 4], port_i: u16, ip_r: [u8; 4], port_r: u16) -> Endpoints {
     Endpoints::explicit(
-        SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 10), 50001),
-        SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 20), 47321),
+        SocketAddrV4::new(Ipv4Addr::from(ip_i), port_i),
+        SocketAddrV4::new(Ipv4Addr::from(ip_r), port_r),
     )
 }
 
@@ -544,13 +548,21 @@ fn different_passcode_is_bad_tag_for_the_initiator_and_abandoned_for_the_respond
 
 #[test]
 fn endpoints_that_differ_on_either_end_make_the_tags_disagree() {
-    for (ends_i, ends_r) in [(ends(), other_ends()), (other_ends(), ends())] {
-        let mut c = Cfg::new();
-        c.ends_i = ends_i;
-        c.ends_r = ends_r;
-        let o = run(c);
-        assert_eq!(err_of(&o.init), HandshakeError::BadTag);
-        assert_eq!(err_of(&o.resp), HandshakeError::Abandoned);
+    // The responder's address is the end a relay always changes: IP and port, IP only and port only, each in
+    // both directions (which side holds the real view), besides the initiator's source port.
+    let relay_both = ends_of([192, 168, 1, 10], 50000, [192, 168, 1, 99], 40000);
+    let relay_ip = ends_of([192, 168, 1, 10], 50000, [192, 168, 1, 99], 47321);
+    let relay_port = ends_of([192, 168, 1, 10], 50000, [192, 168, 1, 20], 40000);
+    for other in [other_ends(), relay_both, relay_ip, relay_port] {
+        for (ends_i, ends_r) in [(ends(), other), (other, ends())] {
+            let mut c = Cfg::new();
+            c.ends_i = ends_i;
+            c.ends_r = ends_r;
+            let o = run(c);
+            assert_eq!(err_of(&o.init), HandshakeError::BadTag);
+            assert_eq!(err_of(&o.resp), HandshakeError::Abandoned);
+            assert_eq!(o.send, ["spend"]);
+        }
     }
 }
 
@@ -642,6 +654,61 @@ fn a_forged_msg2_echoing_the_initiators_own_instance_is_bad_tag() {
     assert_eq!(f.error, HandshakeError::BadTag);
     assert!(!f.tags_verified);
     assert_eq!(events(&send), ["spend"]);
+    assert!(drain(&mut peer).is_empty(), "no Ta before a valid Tb");
+}
+
+#[test]
+fn an_invalid_yb_is_protocol_and_no_ta_follows() {
+    for (name, yb) in [("identity", [0u8; 32]), ("non-canonical", [0xff; 32])] {
+        let (mut peer, h, send) = spawn_init(Cfg::new(), Duration::from_secs(5));
+        let msg1 = read_n(&mut peer, MSG1_LEN);
+        let (mut msg2, _) = raw_msg2(&msg1, 1, ad(1, B), 1, ends());
+        msg2[22..54].copy_from_slice(&yb);
+        peer.write_all(&msg2).unwrap();
+        let f = fail(&h.join().unwrap());
+        assert_eq!(f.error, HandshakeError::Protocol, "{name}");
+        assert!(!f.tags_verified, "{name}");
+        assert_eq!(events(&send), ["refund"], "{name}");
+        assert!(drain(&mut peer).is_empty(), "{name}: nothing after msg1");
+    }
+}
+
+#[test]
+fn the_session_carries_the_epoch_read_at_the_start() {
+    // A policy whose epoch changes on every call: reading it again later would show.
+    struct Ticking(std::sync::atomic::AtomicU64);
+    impl TicketPolicy for Ticking {
+        fn epoch(&self) -> u64 {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        }
+        fn ticket_for_offer(&self, _: &[u8; 16], _: &InstanceId) -> Option<(TicketCopy, u64)> {
+            None
+        }
+        fn accept_offer(&self, _: &[u8; 16], _: u64, _: u64) -> bool {
+            false
+        }
+        fn mark_used(&self, _: &[u8; 16], _: u64) {}
+    }
+    let (mut a, mut b) = pipe();
+    let c = Cfg::new();
+    let ti = thread::spawn(move || {
+        let plan = OfferPlan::Bare(Box::new(FakeSend {
+            log: log(),
+            spent: false,
+        }));
+        let p = Ticking(100.into());
+        let r = initiate(&mut a, c.ends_i, &key(1), CI_LAN, c.kind, A, None, plan, &p);
+        (r, a)
+    });
+    let mut g = FakeGate {
+        log: log(),
+        refuse: false,
+    };
+    let p = Ticking(200.into());
+    let sr = respond(&mut b, c.ends_r, &key(1), CI_LAN, c.accept, B, &p, &mut g);
+    let (si, _a) = ti.join().unwrap();
+    assert_eq!(si.expect("initiator").epoch, 100);
+    assert_eq!(sr.expect("responder").epoch, 200);
 }
 
 #[test]

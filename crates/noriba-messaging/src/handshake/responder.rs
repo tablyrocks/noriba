@@ -83,6 +83,8 @@ pub fn respond<S: Read + Write>(
     msg2.extend_from_slice(&ad_b);
     msg2.extend_from_slice(&yb);
     msg2.extend_from_slice(&tag_r(&keys.kc_r, &t));
+    // No fallible step may go between `gate.begin` and `msg2_write_started`: a failure there would drop an
+    // unstarted lease (a refund) and needs its own settlement test.
     lease.msg2_write_started();
     stream
         .write_all(&msg2)
