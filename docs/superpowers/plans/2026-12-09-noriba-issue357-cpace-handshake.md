@@ -41,11 +41,15 @@
 7. **Two hint tables.** The reserve hint (spec 5.7: IP of any full CPace in either direction and kind; lives while a mirror with that IP is alive, else 24 h after the last mirror or the last CPace) and the dial hint (spec 5.4: inbound mirror IP + `Hello.listen_port`, in dial scope, ≤ 4 per peer) are separate tables in `guard/`. Verified listener addresses (cap 128, kept while the peer's tickets live) are also per-project `guard/` state, so `msg send` and the watcher share them.
 8. **Interim states on the branch.** Between Task 9b and Task 23b, `msg send` dials mDNS candidates with `expect = None` (no directory yet); between Task 9b and Task 20b the hosts use an `OpenPolicy` with no tickets and open gates. Neither state is ever released (the release gate runs on the finished branch). Because `OpenPolicy` has no guessing limits, **branch builds between Task 9b and Task 20b must run only with a throwaway passcode** (stated in the PR body too).
 9. **`passcode_policy::check` returns `Result<PolicyVerdict, PolicyError>`** (`NoPasscode` / `Ok`) instead of `Result<(), PolicyError>`, so the empty case is not a separate API.
-10. **Legacy nonce wording.** Spec §6 says an old version's nonce never gives `Rejected`; spec 5.2 allows it with probability 2^-40 (`NRB2 0x03`), then `Io`. The plan follows 5.2 and tests that this path is harmless (no count, no notification, no stop).
+10. **Legacy nonce wording.** Spec §6 says an old version's nonce never gives `Rejected`; spec 5.2 allows it with probability 2^-40 (`NRB2 0x03`) and says the bare try then ends in `Io`. A legacy server writes a fresh random nonce on every connection, so the bare try ends in `Protocol` (`Io` only on the 2^-32 `NRB2 0x01` accident). The plan tests that this path is harmless (no `BadTag`, no count, no notification, no stop).
 11. **Frame constructors stay `pub`** (the test peer in `mirror_test_client.rs` and integration tests build frames directly); `DirectionKeys` / `derive_direction_keys` are removed as the spec says.
 12. **`offer_plan` takes its (up to 4) counters at once** under the lock; an unused counter leaves a harmless gap in the receiver's window.
 13. **`msg send` is composed in `noriba-gui`.** `noriba-messaging` offers `dial_lan`, `initiate` and `send_over`; `net_jobs.rs` runs `dial_lan` → `Registry::register` → `initiate` → epoch check → `send_over`, so every transport of every kind is registered before its first I/O and checks the epoch before each body / input / seen write (spec 5.7 "書き込みの区切り"; plan review B1).
 14. **Every transport registers.** Inbound host connections (Task 20b), watcher streams (Task 21b), subscriber streams (Task 22) and `msg send` streams (Task 23b) register with the project's `Registry` before the first read or write and check `current(mark)` before every write.
+15. **`sid` is 16 bytes.** Spec 5.1 fixes `sid` at 16 random bytes, so the length sweep of spec §6 ("いろいろな長さの prs / ci / sid / AD") covers prs, ci and AD only (Task 3).
+16. **The responder reports its own refusal as `Rejected`.** Spec 5.2 lists `Rejected` for the initiator only; the responder returns `HandshakeError::Rejected` (ticketed) when it refuses an offer, because `Refused` would add backoff and a refusal must add nothing. The variant's doc and its side-neutral `Display` ("ticket offer refused") say so (Tasks 8, 9a, 15).
+17. **A well-formed message target** is a 36-character hyphenated UUID `target_id` and a `target_role` that is absent or passes `discovery::validate_role` (invariants "Role Shape & Validation"); `receive_message` drops anything else before it is queued (Task 9a).
+18. **`Unknown` and the next peer.** From Task 9b until Task 23c a role send without `--all` can still move on to the next peer and the #40 retry after an uncertain send; Task 23c stops it (spec §4 item 11). Listed with the other interim states in the PR body.
 
 ---
 
@@ -61,11 +65,11 @@
 
 **Interfaces:** none change (pure moves; visibility widened only to `pub(super)` / `pub(crate)` where a moved item is used across the new files).
 
-- [ ] **Step 1: Baseline**: `cargo test -p noriba-messaging -p noriba-gui -q 2>&1 | awk '/^test result:/'` and keep the counts.
-- [ ] **Step 2: Move code** exactly (no edits beyond `use` lines and visibility). Keep doc comments with their items.
-- [ ] **Step 3: Check** every file is ≤ ~700 lines after the move (`wc -l`) so later tasks have room.
-- [ ] **Step 4: Run** the same tests (counts identical), `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit and create the Draft PR**
+- [x] **Step 1: Baseline**: `cargo test -p noriba-messaging -p noriba-gui -q 2>&1 | awk '/^test result:/'` and keep the counts.
+- [x] **Step 2: Move code** exactly (no edits beyond `use` lines and visibility). Keep doc comments with their items.
+- [x] **Step 3: Check** every file is ≤ ~700 lines after the move (`wc -l`) so later tasks have room.
+- [x] **Step 4: Run** the same tests (counts identical), `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit and create the Draft PR**
   Commit: `refactor(messaging): split host, mirror watch, mirror publish and discovery before the CPace change (#357)`
   Push: `git push -u origin feature/issue-357-relay`
   Draft PR: `gh pr create --draft --title "Messaging: CPace handshake, tickets and an authenticated peer list (#357 foundation)" --body "Part of #357. ..."` (body: spec link, plan link, task checklist, the refinements above, "Security Review: Required").
@@ -103,11 +107,11 @@ impl Responder {
 // #[cfg(test)] fn start_with_scalar / respond_with_scalar for the vectors only
 ```
 
-- [ ] **Step 1: Write failing tests** in `cpace/tests.rs`: a scalar source that yields zero first is retried (test seam on `sample_scalar`); draft-21 Appendix B.3 vectors (generator, Ya, Yb, K, ISK_IR) through the `#[cfg(test)]` scalar entry points; B.3.10 / B.3.11 invalid and non-canonical points → `InvalidPoint`; identity point → `InvalidPoint`; a forced identity generator → `IdentityGenerator`; a 31- and 33-byte point → `InvalidPoint`; `prepend_len` for 0, 127, 128, 16383, 16384; `len_zpad` for prs lengths around the 128-byte block.
-- [ ] **Step 2: Run** `cargo test -p noriba-messaging cpace` → fails to compile.
-- [ ] **Step 3: Implement** per spec 5.1: inputs streamed into `Sha512` part by part (no buffer), `RistrettoPoint::from_uniform_bytes`, `is_identity()` checks (never compare compressed bytes), `CompressedRistretto::decompress`, constant-time scalar multiplication, ISK = `SHA-512(lv_cat(DSI_ISK, sid, K) || lv_cat(Ya, ADa) || lv_cat(Yb, ADb))` with the received bytes as they are; scalar, `g`, K in `Zeroizing`.
-- [ ] **Step 4: Run** the tests, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push, post a security review verdict to the PR**
+- [x] **Step 1: Write failing tests** in `cpace/tests.rs`: a scalar source that yields zero first is retried (test seam on `sample_scalar`); draft-21 Appendix B.3 vectors (generator, Ya, Yb, K, ISK_IR) through the `#[cfg(test)]` scalar entry points; B.3.10 / B.3.11 invalid and non-canonical points → `InvalidPoint`; identity point → `InvalidPoint`; a forced identity generator → `IdentityGenerator`; a 31- and 33-byte point → `InvalidPoint`; `prepend_len` for 0, 127, 128, 16383, 16384; `len_zpad` for prs lengths around the 128-byte block.
+- [x] **Step 2: Run** `cargo test -p noriba-messaging cpace` → fails to compile.
+- [x] **Step 3: Implement** per spec 5.1: inputs streamed into `Sha512` part by part (no buffer), `RistrettoPoint::from_uniform_bytes`, `is_identity()` checks (never compare compressed bytes), `CompressedRistretto::decompress`, constant-time scalar multiplication, ISK = `SHA-512(lv_cat(DSI_ISK, sid, K) || lv_cat(Ya, ADa) || lv_cat(Yb, ADb))` with the received bytes as they are; scalar, `g`, K in `Zeroizing`.
+- [x] **Step 4: Run** the tests, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push, post a security review verdict to the PR**
   Commit: `feat(messaging): add an own CPace implementation checked against the draft-21 vectors (#357)`
 
 ### Task 3: CPace differential tests against `pakery-cpace`
@@ -115,11 +119,11 @@ impl Responder {
 **Files:**
 - Modify: `crates/noriba-messaging/Cargo.toml` (`[dev-dependencies] pakery-cpace = "=0.6.2"`, `pakery-crypto = "=0.6.2"`, `pakery-core = "=0.6.2"`), `src/cpace/tests.rs`
 
-- [ ] **Step 1: Write failing tests**: with a fixed RNG seed and prs / ci / sid / AD lengths 0, 1, 127, 128, 200 (block boundaries), own and `pakery-cpace` give the same Ya, Yb and ISK in both role pairings (own initiator × pakery responder and the reverse). Re-use the API shape found in the spike (`docs/superpowers/spikes/2026-12-09-relay-cpace-spike.md`).
-- [ ] **Step 2: Run** `cargo test -p noriba-messaging cpace::tests::diff` → fail (dep missing).
-- [ ] **Step 3: Add** the dev-deps and adapt calls; fix any encoding mismatch in `cpace.rs` (not in the test).
-- [ ] **Step 4: Run** tests; `cargo tree -p noriba-messaging -e normal | grep -c pakery` prints 0 (dev-only).
-- [ ] **Step 5: Commit, push, post review**
+- [x] **Step 1: Write failing tests**: with a fixed RNG seed and prs / ci / sid / AD lengths 0, 1, 127, 128, 200 (block boundaries), own and `pakery-cpace` give the same Ya, Yb and ISK in both role pairings (own initiator × pakery responder and the reverse). Re-use the API shape found in the spike (`docs/superpowers/spikes/2026-12-09-relay-cpace-spike.md`).
+- [x] **Step 2: Run** `cargo test -p noriba-messaging cpace::tests::diff` → fail (dep missing).
+- [x] **Step 3: Add** the dev-deps and adapt calls; fix any encoding mismatch in `cpace.rs` (not in the test).
+- [x] **Step 4: Run** tests; `cargo tree -p noriba-messaging -e normal | grep -c pakery` prints 0 (dev-only).
+- [x] **Step 5: Commit, push, post review**
   Commit: `test(messaging): cross-check CPace against pakery-cpace in tests only (#357)`
 
 
@@ -166,11 +170,11 @@ pub fn ack_proof(secret: &[u8; 32], ci: &[u8], offer_ext: &[u8], sid: &[u8; 16],
 impl ReplayWindow { pub fn check(&self, n: u64) -> bool; pub fn accept(&mut self, n: u64) -> bool; }
 ```
 
-- [ ] **Step 1: Write failing tests** (`handshake/vectors.rs`): from a fixed 64-byte ISK and fixed transcript fields, pin the hex of `kc_i`, `kc_r`, `i2r`, `r2i`, ticket id and secret, `Tb` / `Ta` for a type 0x01 transcript and for a type 0x02 transcript (with `offer_ext` and `ack_proof`), `offer_proof`, `ack_proof`. The expected hex comes from an independent script (Python `hmac` / `hashlib` / HKDF), pasted into the test with its inputs as a comment — never from running the code under test. `verify_tag` rejects 31 / 33 bytes. `Endpoints::encode` gives `addr4 || port BE`. `OfferExt` round-trips with a big-endian counter. `ReplayWindow`: 0 rejected; 1..=64 in any order accepted once; a duplicate rejected; after 200, 136 rejected and 137 accepted; a jump of ≥ 64 clears every mark; `check` never mutates. `HandshakeError`'s `Display` has no hex or byte content.
-- [ ] **Step 2: Run** `cargo test -p noriba-messaging handshake ticket` → fail.
-- [ ] **Step 3: Implement**; `lv` = the LEB128 length prefix of `cpace`.
-- [ ] **Step 4: Run** tests, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests** (`handshake/vectors.rs`): from a fixed 64-byte ISK and fixed transcript fields, pin the hex of `kc_i`, `kc_r`, `i2r`, `r2i`, ticket id and secret, `Tb` / `Ta` for a type 0x01 transcript and for a type 0x02 transcript (with `offer_ext` and `ack_proof`), `offer_proof`, `ack_proof`. The expected hex comes from an independent script (Python `hmac` / `hashlib` / HKDF), pasted into the test with its inputs as a comment — never from running the code under test. `verify_tag` rejects 31 / 33 bytes. `Endpoints::encode` gives `addr4 || port BE`. `OfferExt` round-trips with a big-endian counter. `ReplayWindow`: 0 rejected; 1..=64 in any order accepted once; a duplicate rejected; after 200, 136 rejected and 137 accepted; a jump of ≥ 64 clears every mark; `check` never mutates. `HandshakeError`'s `Display` has no hex or byte content.
+- [x] **Step 2: Run** `cargo test -p noriba-messaging handshake ticket` → fail.
+- [x] **Step 3: Implement**; `lv` = the LEB128 length prefix of `cpace`.
+- [x] **Step 4: Run** tests, check-win / check-mac.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(messaging): add the CPace key schedule, transcript tags and ticket proofs with fixed vectors (#357)`
 
 ### Task 5: Frames move to `frame.rs` with length caps
@@ -189,11 +193,11 @@ pub struct FrameWriter; impl FrameWriter { pub fn new(key: &[u8; 32]) -> Self; p
 pub struct FrameReader; impl FrameReader { pub fn new(key: &[u8; 32], max_len: usize) -> Self; pub fn read<R: Read>(&mut self, r: &mut R) -> io::Result<Vec<u8>>; }
 ```
 
-- [ ] **Step 1: Write failing tests**: a length < 16 rejected before allocation or decryption; a length > `max_len` rejected before allocating (a reader that panics if more than the 4-byte header is read); replay, reflection (frame of the other direction key) and reordering fail; a mirror reader still reads a 1 MiB frame.
-- [ ] **Step 2: Run** → fail.
-- [ ] **Step 3: Move and implement**; update the callers listed above.
-- [ ] **Step 4: Run** `cargo test -p noriba-messaging -p noriba-gui -q`, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post review**
+- [x] **Step 1: Write failing tests**: a length < 16 rejected before allocation or decryption; a length > `max_len` rejected before allocating (a reader that panics if more than the 4-byte header is read); replay, reflection (frame of the other direction key) and reordering fail; a mirror reader still reads a 1 MiB frame.
+- [x] **Step 2: Run** → fail.
+- [x] **Step 3: Move and implement**; update the callers listed above.
+- [x] **Step 4: Run** `cargo test -p noriba-messaging -p noriba-gui -q`, check-win / check-mac.
+- [x] **Step 5: Commit, push, post review**
   Commit: `refactor(messaging): move the AEAD frames to frame.rs and cap frame lengths before allocation (#357)`
 
 ### Task 6: Address scope, longest-prefix route check and LAN dialling
@@ -223,11 +227,11 @@ pub fn check_route(target: DialTarget, ifaces: &[IfaceV4], view: &dyn NetView) -
 pub fn dial_lan(candidate: SocketAddrV4, own_listen_port: u16, view: &dyn NetView, deadline: Instant) -> Result<(TcpStream, DialTarget), DialError>;
 ```
 
-- [ ] **Step 1: Write failing tests** with a `FakeNetView` (table, source map, an "unavailable" switch, a connect counter seam): multicast, broadcast (subnet and 255.255.255.255), `0.0.0.0` → `NotUnicast`; an address outside every own subnet → `OutsideOwnSubnets`; own IP and `127.x` → `OwnPc(127.0.0.1:port)`; own IP with the own listener port → `OwnListener`; Wi-Fi + Ethernet on one /24 → accepted with either source (tie); VPN adapter `10.8.0.5/16` with LAN `10.8.1.0/24`, destination `10.8.1.20`, source = VPN IP → `LeavesLan`; source on an interface without the destination's subnet → `LeavesLan`; link-local with a link-local interface → accepted; a VPN /24 equal to the LAN → accepted (documented out-of-scope case, N1); `interfaces()` error → `InterfacesUnavailable`; no refusal opens TCP (connect counter 0). A real `dial_lan` to a `127.0.0.1` listener with `SystemNetView` succeeds (both OSes).
-- [ ] **Step 2: Run** → fail.
-- [ ] **Step 3: Implement**. `SystemNetView::interfaces` maps IPv4 entries of `if_addrs::get_if_addrs()` to `IfaceV4` (prefix from the netmask). The source-changed path sets `socket2::SockRef::from(&stream).set_linger(Some(Duration::ZERO))` before dropping (N3; `std`'s `set_linger` is unstable).
-- [ ] **Step 4: Run** tests, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests** with a `FakeNetView` (table, source map, an "unavailable" switch, a connect counter seam): multicast, broadcast (subnet and 255.255.255.255), `0.0.0.0` → `NotUnicast`; an address outside every own subnet → `OutsideOwnSubnets`; own IP and `127.x` → `OwnPc(127.0.0.1:port)`; own IP with the own listener port → `OwnListener`; Wi-Fi + Ethernet on one /24 → accepted with either source (tie); VPN adapter `10.8.0.5/16` with LAN `10.8.1.0/24`, destination `10.8.1.20`, source = VPN IP → `LeavesLan`; source on an interface without the destination's subnet → `LeavesLan`; link-local with a link-local interface → accepted; a VPN /24 equal to the LAN → accepted (documented out-of-scope case, N1); `interfaces()` error → `InterfacesUnavailable`; no refusal opens TCP (connect counter 0). A real `dial_lan` to a `127.0.0.1` listener with `SystemNetView` succeeds (both OSes).
+- [x] **Step 2: Run** → fail.
+- [x] **Step 3: Implement**. `SystemNetView::interfaces` maps IPv4 entries of `if_addrs::get_if_addrs()` to `IfaceV4` (prefix from the netmask). The source-changed path sets `socket2::SockRef::from(&stream).set_linger(Some(Duration::ZERO))` before dropping (N3; `std`'s `set_linger` is unstable).
+- [x] **Step 4: Run** tests, check-win / check-mac.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(messaging): add LAN address scope and a longest-prefix route check before dialling (#357)`
 
 ### Task 7: Handshake, bare path (no tickets)
@@ -262,22 +266,22 @@ pub fn initiate<S: Read + Write>(stream: &mut S, ends: Endpoints, key: &MasterKe
 pub fn respond<S: Read + Write>(stream: &mut S, ends: Endpoints, key: &MasterKey, ci: &[u8], accept: &[Kind], own: InstanceId, tickets: &dyn TicketPolicy, gate: &mut dyn ResponderGate) -> Result<Session, HandshakeFailure>;
 ```
 
-- [ ] **Step 1: Write failing tests** (`tests_bare.rs`, in-memory duplex pipe, `Endpoints::explicit`, fake policy and gate recording lease events): same passcode → paired `Session`s whose writer / reader interoperate both ways; different passcode → initiator `BadTag`, responder `Abandoned` (both `ticketed: false`); endpoints differing on either end → initiator `BadTag` (relay model); flipping any byte of sid / ADa / Ya / ADb / Yb / Tb / Ta / `offer` / type → failure, never success; msg2 bad magic → `Protocol` without reading type; `offer = 0` with type 0x02 / 0x03 / unknown → `Protocol`; ADb kind ≠ requested kind → initiator `Protocol`; EOF / timeout / partial write after msg2 → responder `Abandoned`; wrong AD length, unknown kind, kind not accepted, `offer = 2` → `Protocol`; **stage**: responder EOF before any msg1 byte → `Stage::BeforeMsg1Byte` (N3), EOF inside msg1 → `PartialMsg1`; self (same instance) → initiator sends Ta then `SelfPeer` with `tags_verified: true`, responder `SelfPeer`, lease `succeed`; `expect` differs → `WrongPeer` after Ta, `tags_verified: true`; a forged msg2 echoing the initiator's own instance → `BadTag`; settlement: initiator `Bare` lease spent only on `BadTag`, refunded on every other end; responder lease refunded before msg2, spent after `msg2_write_started` without valid Ta (also when 0 bytes were written), refunded on valid Ta; `gate.begin` failure → `Refused`, nothing written; the responder writes no encrypted frame before a valid Ta; `Session.epoch == tickets.epoch()` at start.
-- [ ] **Step 2: Run** → fail.
-- [ ] **Step 3: Implement** the responder order 1–8 and initiator order 0–5 of spec 5.2 (bare branch; `Ticketed` → `Protocol` until Task 8). Lengths come from `type` only. Keys: the initiator writes with `i2r` and reads with `r2i`; reader caps `MAX_MESSAGE_FRAME` (Message) / `MAX_MIRROR_FRAME` (Mirror). `PendingTicket` only for `Kind::Mirror`, after `SelfPeer` / `WrongPeer` checks.
-- [ ] **Step 4: Run** tests, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests** (`tests_bare.rs`, in-memory duplex pipe, `Endpoints::explicit`, fake policy and gate recording lease events): same passcode → paired `Session`s whose writer / reader interoperate both ways; different passcode → initiator `BadTag`, responder `Abandoned` (both `ticketed: false`); endpoints differing on either end → initiator `BadTag` (relay model); flipping any byte of sid / ADa / Ya / ADb / Yb / Tb / Ta / `offer` / type → failure, never success; msg2 bad magic → `Protocol` without reading type; `offer = 0` with type 0x02 / 0x03 / unknown → `Protocol`; ADb kind ≠ requested kind → initiator `Protocol`; EOF / timeout / partial write after msg2 → responder `Abandoned`; wrong AD length, unknown kind, kind not accepted, `offer = 2` → `Protocol`; **stage**: responder EOF before any msg1 byte → `Stage::BeforeMsg1Byte` (N3), EOF inside msg1 → `PartialMsg1`; self (same instance) → initiator sends Ta then `SelfPeer` with `tags_verified: true`, responder `SelfPeer`, lease `succeed`; `expect` differs → `WrongPeer` after Ta, `tags_verified: true`; a forged msg2 echoing the initiator's own instance → `BadTag`; settlement: initiator `Bare` lease spent only on `BadTag`, refunded on every other end; responder lease refunded before msg2, spent after `msg2_write_started` without valid Ta (also when 0 bytes were written), refunded on valid Ta; `gate.begin` failure → `Refused`, nothing written; the responder writes no encrypted frame before a valid Ta; `Session.epoch == tickets.epoch()` at start.
+- [x] **Step 2: Run** → fail.
+- [x] **Step 3: Implement** the responder order 1–8 and initiator order 0–5 of spec 5.2 (bare branch; `Ticketed` → `Protocol` until Task 8). Lengths come from `type` only. Keys: the initiator writes with `i2r` and reads with `r2i`; reader caps `MAX_MESSAGE_FRAME` (Message) / `MAX_MIRROR_FRAME` (Mirror). `PendingTicket` only for `Kind::Mirror`, after `SelfPeer` / `WrongPeer` checks.
+- [x] **Step 4: Run** tests, check-win / check-mac.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(messaging): add the NRB2 CPace handshake with key confirmation and endpoint binding (#357)`
 
 ### Task 8: Handshake, ticket path (offer, 0x02, 0x03)
 
 **Files:** Modify `crates/noriba-messaging/src/handshake.rs`; create `crates/noriba-messaging/src/handshake/tests_ticket.rs`
 
-- [ ] **Step 1: Write failing tests** with a fake `TicketPolicy` holding tickets + windows: a valid offer → type 0x02, valid `ack_proof`, `Session.ticketed`, the gate called with `ticketed = true` (no budget hold), initiator `mark_used` before Tb, responder `accept_offer` before msg2; unknown id, expired (`None`), other instance, tampered proof, counter 0, below the window, replayed (two concurrent connections with the same counter: exactly one 0x02), an old counter after a 64+ jump → type 0x03, 5 bytes, then close, no Yb / Tb, no gate call, ticket not removed, a tampered proof does not move the window; `ticket_id` / `counter` changed on the wire → 0x03 (not `BadTag`). Initiator: bad `ack_proof` → `Protocol` without checking Tb; offer sent but type 0x01 → `Protocol` without Ta; type 0x03 → `Rejected`; failures report `ticketed: true`.
-- [ ] **Step 2: Run** → fail.
-- [ ] **Step 3: Implement** the offer branch: `offer_proof` checked outside any lock, then `accept_offer` under the policy lock; `Rejected` changes nothing.
-- [ ] **Step 4: Run** tests, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests** with a fake `TicketPolicy` holding tickets + windows: a valid offer → type 0x02, valid `ack_proof`, `Session.ticketed`, the gate called with `ticketed = true` (no budget hold), initiator `mark_used` before Tb, responder `accept_offer` before msg2; unknown id, expired (`None`), other instance, tampered proof, counter 0, below the window, replayed (two concurrent connections with the same counter: exactly one 0x02), an old counter after a 64+ jump → type 0x03, 5 bytes, then close, no Yb / Tb, no gate call, ticket not removed, a tampered proof does not move the window; `ticket_id` / `counter` changed on the wire → 0x03 (not `BadTag`). Initiator: bad `ack_proof` → `Protocol` without checking Tb; offer sent but type 0x01 → `Protocol` without Ta; type 0x03 → `Rejected`; failures report `ticketed: true`.
+- [x] **Step 2: Run** → fail.
+- [x] **Step 3: Implement** the offer branch: `offer_proof` checked outside any lock, then `accept_offer` under the policy lock; `Rejected` changes nothing.
+- [x] **Step 4: Run** tests, check-win / check-mac.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(messaging): offer tickets in msg1 and answer with an ack proof or a refusal (#357)`
 
 ### Task 9a: Message payloads over `Session`; legacy interop (`noriba-messaging` only)
@@ -295,9 +299,9 @@ pub fn receive_message(session: &mut Session, stream: &mut impl Read) -> Result<
 ```
 (No all-in-one send function: `noriba-gui` composes `dial_lan` → register → `initiate` → epoch check → `send_over`, refinement 13. The old `send_message` is deleted in Task 9c.)
 
-- [ ] **Step 1: Write failing tests**: a fake legacy server writing 32 random bytes first → `Protocol` or `Io`, never `BadTag`, no lease spent; first 5 bytes forced to `NRB2 0x03` → `Rejected` then the bare try ends in `Io` (no count, no stop — refinement 10); a fake legacy client waiting for a nonce → the responder times out with no lease spent; `send_over` returns `Written` after the frame; `Unknown` when the writer fails after the first payload byte (a writer that fails after N bytes); `NotSent` mapping helpers for each pre-frame failure (`NotSentReason::from(DialError)`, `from(HandshakeFailure)`); the receiver drops unsupported `v` and malformed targets.
-- [ ] **Step 2–4**: run → fail → implement → pass, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests**: a fake legacy server writing 32 random bytes first → `Protocol` or `Io`, never `BadTag`, no lease spent; first 5 bytes forced to `NRB2 0x03` → `Rejected` then the bare try ends in `Io` (no count, no stop — refinement 10); a fake legacy client waiting for a nonce → the responder times out with no lease spent; `send_over` returns `Written` after the frame; `Unknown` when the writer fails after the first payload byte (a writer that fails after N bytes); `NotSent` mapping helpers for each pre-frame failure (`NotSentReason::from(DialError)`, `from(HandshakeFailure)`); the receiver drops unsupported `v` and malformed targets.
+- [x] **Step 2–4**: run → fail → implement → pass, check-win / check-mac.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(messaging): write message payloads over a CPace session and report not-sent, unknown or written (#357)`
 
 ### Task 9b: Switch noriba-gui and every test to the new handshake (interim open policy)
@@ -307,20 +311,20 @@ pub fn receive_message(session: &mut Session, stream: &mut impl Read) -> Result<
 - Modify: `messaging/host.rs` / `host_serve.rs` (`respond`), `net_jobs.rs` (`dial_lan` → `initiate` → `send_over`, `expect = None` — refinement 8; the registry step joins in Task 23b), `mirror_watch_client.rs` / `mirror_publish_serve.rs` (`initiate` / `respond`; `Hello.instance != Session.peer_instance` → close), `messaging/mirror_test_client.rs` (`client_handshake_kind` / `derive_direction_keys` → `initiate`)
 - Modify tests: `crates/noriba-gui/tests/messaging_host.rs` (`send_message` at :51 / :78 / :686), `tests/messaging_loopback.rs`, `tests/messaging_watch.rs`, `tests/messaging_mirror.rs`, `crates/noriba-gui/src/app/tests/messaging_inject.rs:90` (find every caller with `grep -rn "client_handshake\|server_handshake\|send_message\|derive_direction_keys\|derive_session_key" crates/noriba-gui`)
 
-- [ ] **Step 1: Update tests first** to the new API (they fail to compile).
-- [ ] **Step 2: Run** → fail.
-- [ ] **Step 3: Implement** the switch.
-- [ ] **Step 4: Run** `cargo test --workspace -q 2>&1 | awk '/^test result:/'` (all green), check-win / check-mac.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Update tests first** to the new API (they fail to compile).
+- [x] **Step 2: Run** → fail.
+- [x] **Step 3: Implement** the switch.
+- [x] **Step 4: Run** `cargo test --workspace -q 2>&1 | awk '/^test result:/'` (all green), check-win / check-mac.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): use the CPace handshake for messages and mirrors (#357)`
 
 ### Task 9c: Delete the HMAC handshake
 
-**Files:** `crates/noriba-messaging/src/net.rs` (delete `server_handshake*`, `client_handshake*`, labels, `HandshakeKind`, old `send_message`), `src/protocol.rs` (delete `write_encrypted_frame` / `read_encrypted_frame`), `src/crypto.rs` (delete `compute_proof`, `verify_proof`, `generate_nonce`, `derive_session_key`), `src/mirror/frame.rs` (drop `DirectionKeys` / `derive_direction_keys`)
+**Files:** `crates/noriba-messaging/src/net.rs` (delete `server_handshake*`, `client_handshake*`, labels, `HandshakeKind`, old `send_message`), `src/protocol.rs` (delete `write_encrypted_frame` / `read_encrypted_frame`), `src/crypto.rs` (delete `compute_proof`, `verify_proof`, `generate_nonce`, `derive_session_key`), `src/frame.rs` (drop `DirectionKeys` / `derive_direction_keys`; Task 5 moved them there)
 
-- [ ] **Step 1: Delete**; **Step 2: Run** `grep -rn "compute_proof\|client_handshake\|server_handshake\|write_encrypted_frame\|derive_direction_keys" crates/` → nothing.
-- [ ] **Step 3: Run** workspace tests, check-win / check-mac, `wc -l crates/noriba-messaging/src/net.rs` (≈ 250).
-- [ ] **Step 4: Commit, push, post security review**
+- [x] **Step 1: Delete**; **Step 2: Run** `grep -rn "compute_proof\|client_handshake\|server_handshake\|write_encrypted_frame\|derive_direction_keys" crates/` → nothing.
+- [x] **Step 3: Run** workspace tests, check-win / check-mac, `wc -l crates/noriba-messaging/src/net.rs` (≈ 250).
+- [x] **Step 4: Commit, push, post security review**
   Commit: `refactor(messaging): remove the HMAC handshake and the old message frames (#357)`
 
 ### Task 10: `project_tag` and NFC for TXT / subtype / key derivation
