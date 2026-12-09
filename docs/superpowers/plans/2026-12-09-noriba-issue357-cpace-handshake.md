@@ -451,7 +451,11 @@ impl ProjectGuard {
     /// Responder end, from HandshakeFailure (or Ok): ticketed Abandoned/BadTag and 0x03 add nothing; BeforeMsg1Byte is free for 4 per IP in 10 s, then a stall (N3, counter kept here); Refused → max(cur, now+1 s); stall / Abandoned / BadTag doubling 1 s..10 min.
     pub fn on_responder_end(&self, epoch: u64, ip: Ipv4Addr, end: Result<(), HandshakeFailure>);
     /// Initiator end. Ok or tags_verified clears the receiver source backoff for that IP and records a reserve hint.
-    pub fn on_initiator_end(&self, epoch: u64, addr: SocketAddrV4, end: Result<(), HandshakeFailure>, hourly_retry: bool, verified_listener: bool);
+    pub fn on_initiator_end(&self, epoch: u64, addr: SocketAddrV4, end: Result<(), HandshakeFailure>, hourly_retry: bool);
+    /// A full CPace with `peer` (either direction): lifts the attempt stop on every address `peer` is verified at.
+    pub fn on_peer_proved(&self, epoch: u64, peer: InstanceId);
+    /// (Task 14 method) also lifts the attempt stop on `addr` when the record is kept.
+    // pub fn record_verified_listener(&self, epoch: u64, peer: InstanceId, addr: SocketAddrV4);
     pub fn source_backoff(&self, ip: Ipv4Addr) -> Option<Instant>;
     pub fn address_paused(&self, addr: SocketAddrV4) -> Option<SystemTime>;   // bare tries only; resume time for the CLI
     pub fn address_backoff(&self, addr: SocketAddrV4) -> Option<Instant>;     // ticketed BadTag / bad ack 5 s..10 min; Io uses BACKOFF
@@ -469,9 +473,9 @@ impl ProjectGuard {
 }
 ```
 
-- [ ] **Step 1: Write failing tests**: every responder rule above; the receiver backoff is cleared only by a full CPace with that IP (responder `Ok` or initiator `Ok` / `tags_verified`), not by a valid offer proof alone; bare `BadTag` pauses the address for bare tries only; ticketed `BadTag` / bad ack → 5 s doubling to 10 min; pause lifted by epoch, by a verified-listener success, or once per hour (one shared retry right), never by an mDNS change; hourly-retry results are flagged for the notifier; caps (receiver 256, sender 256, verified 128, reserve hints 128) never drop an entry in backoff, and when a table is full of entries in backoff a new source is not inserted and is handled by the budgets only (ticketed connections unaffected); empty closes before any msg1 byte: 4 per IP in 10 s free, the 5th is a stall (N3); a 5th empty close inside 10 s starts the stall backoff; reserve hints live while a mirror with that IP is alive, else 24 h after the last mirror or last CPace; dial hints: port 0 and out-of-scope IPs ignored, ≤ 4 per peer, a new instance proving a `SocketAddr` drops older hints there; stale-epoch updates ignored.
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests**: every responder rule above; the receiver backoff is cleared only by a full CPace with that IP (responder `Ok` or initiator `Ok` / `tags_verified`), not by a valid offer proof alone; bare `BadTag` pauses the address for bare tries only; ticketed `BadTag` / bad ack → 5 s doubling to 10 min; pause lifted by epoch, by a verified-listener success, or once per hour (one shared retry right), never by an mDNS change; hourly-retry results are flagged for the notifier; caps (receiver 256, sender 256, verified 128, reserve hints 128) never drop an entry in backoff, and when a table is full of entries in backoff a new source is not inserted and is handled by the budgets only (ticketed connections unaffected); empty closes before any msg1 byte: 4 per IP in 10 s free, the 5th is a stall (N3); a 5th empty close inside 10 s starts the stall backoff; reserve hints live while a mirror with that IP is alive, else 24 h after the last mirror or last CPace; dial hints: port 0 and out-of-scope IPs ignored, ≤ 4 per peer, a new instance proving a `SocketAddr` drops older hints there; stale-epoch updates ignored.
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): add source and address backoff, the one-strike attempt stop and authenticated address hints (#357)`
 
 ### Task 16: `admission.rs` — pre-msg1 slots, reserve, two-tier handshake slots
