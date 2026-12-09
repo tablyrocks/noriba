@@ -240,7 +240,7 @@ tests = [
 
 [[item]]
 id = "MSG-014"
-title = "Bounded transport: a peer's handshake and frame are cut at an absolute deadline even while it trickles bytes, a stalled peer never delays another sender, peers beyond MAX_INFLIGHT_PEERS are closed at accept, and the sender's connect + handshake + frame share one absolute deadline too"
+title = "Bounded transport: a peer's handshake and frame are cut at an absolute deadline even while it trickles bytes, a stalled peer never delays another sender, msg1 has 1 s and the whole handshake 3 s from the accept, a connection the admission refuses is closed at accept without a thread, and the sender's connect + handshake + frame share one absolute deadline too"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -249,8 +249,19 @@ tests = [
   "noriba-messaging[lib]::handshake::tests_bare::a_silent_peer_times_out_before_the_first_byte",
   "noriba-gui[test:messaging_host_deadlines]::a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles",
   "noriba-gui[test:messaging_host_deadlines]::a_trickling_peer_does_not_delay_a_legitimate_message",
-  "noriba-gui[test:messaging_host_deadlines]::a_trickling_peer_is_cut_at_the_absolute_deadline",
-  "noriba-gui[test:messaging_host_deadlines]::peers_beyond_the_inflight_cap_are_refused_at_once",
+  "noriba-messaging[lib]::net::tests::deadline_stream_uses_the_deadline_it_was_moved_to",
+  "noriba-gui[test:messaging_host_deadlines]::a_trickling_peer_is_cut_at_the_msg1_deadline_counted_from_the_accept",
+  "noriba-gui[test:messaging_host_deadlines]::a_third_stalled_connection_of_one_ip_is_refused_at_once",
+  "noriba-gui[test:messaging_host_admission]::a_flood_and_stalled_connections_start_no_extra_threads_and_a_known_peer_still_passes",
+  "noriba-gui[test:messaging_host_admission]::a_same_pc_peer_on_loopback_is_an_ordinary_peer_under_the_per_ip_limit",
+  "noriba-gui[test:messaging_host_admission]::msg1_must_be_complete_within_one_second_of_the_accept_and_the_source_is_backed_off",
+  "noriba-gui[test:messaging_host_admission]::a_peer_closing_before_any_byte_is_free_four_times_in_ten_seconds_then_a_stall",
+  "noriba-gui[test:messaging_host_admission]::the_whole_handshake_deadline_counts_from_the_accept",
+  "noriba-gui[test:messaging_host_admission]::every_accepted_connection_registers_before_its_first_read_and_a_cutover_closes_it",
+  "noriba-gui[test:messaging_host_admission]::a_responder_end_that_makes_a_notice_due_wakes_the_ui",
+  "noriba-gui[test:messaging_host_admission]::a_handshake_end_settles_under_the_epoch_of_the_accept",
+  "noriba-gui[test:messaging_host_admission]::a_full_cpace_with_a_known_peer_lifts_the_attempt_stops_on_its_verified_listeners",
+  "noriba-gui[test:messaging_host_admission]::a_rebuilt_host_keeps_the_guard_of_its_project",
 ]
 
 [[item]]

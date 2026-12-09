@@ -10,9 +10,10 @@ use backoff::Backoff;
 use budget::{Budget, ReceiveHold, SendHold};
 pub use hints::GuardStatus;
 use hints::Hints;
-use noriba_messaging::handshake::{
-    InstanceId, ResponderGate, ResponderLease, SendLease, TicketCopy, TicketPolicy,
-};
+use noriba_messaging::handshake::{InstanceId, SendLease, TicketCopy, TicketPolicy};
+// The guard's tests (sibling files that `use super::*`) drive the leases through these traits.
+#[cfg(test)]
+use noriba_messaging::handshake::ResponderLease;
 use notify::Notify;
 pub use notify::{ABANDONED_NOTICE_COUNT, MismatchNotice, NOTICE_INTERVAL};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -110,12 +111,22 @@ pub struct ProjectGuard {
 
 impl ProjectGuard {
     pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self::build(clock, budget::BUDGET_CAP)
+    }
+
+    /// A guard whose two budgets hold `cap` guesses instead of 5, for tests that open many bare sessions at once.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_budget_cap(clock: Arc<dyn Clock>, cap: u32) -> Self {
+        Self::build(clock, cap)
+    }
+
+    fn build(clock: Arc<dyn Clock>, cap: u32) -> Self {
         let now = clock.now();
         Self {
             inner: Arc::new(Mutex::new(GuardState {
                 epoch: 0,
-                send: Budget::new(now),
-                receive: Budget::new(now),
+                send: Budget::with_cap(now, cap),
+                receive: Budget::with_cap(now, cap),
                 tickets: Tickets::default(),
                 backoff: Backoff::default(),
                 hints: Hints::default(),
@@ -194,54 +205,6 @@ impl ProjectGuard {
     }
 }
 
-/// Interim until Task 20b; never released; branch builds use a throwaway passcode.
-///
-/// It keeps no tickets, opens every gate and holds no budget, so it limits no guessing at all: the
-/// real policy (tickets, receive and send budgets, backoff) replaces it before the branch is finished.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct OpenPolicy;
-
-impl OpenPolicy {
-    /// The lease of an `OfferPlan::Bare` attempt: it holds nothing, so spending or refunding it is a no-op.
-    pub fn send_lease(&self) -> Box<dyn SendLease> {
-        Box::new(OpenLease)
-    }
-}
-
-/// Holds nothing; every settlement is a no-op.
-struct OpenLease;
-
-impl SendLease for OpenLease {
-    fn spend(self: Box<Self>) {}
-}
-
-impl ResponderLease for OpenLease {
-    fn msg2_write_started(&mut self) {}
-    fn succeed(self: Box<Self>) {}
-}
-
-impl TicketPolicy for OpenPolicy {
-    fn epoch(&self) -> u64 {
-        0
-    }
-
-    fn ticket_for_offer(&self, _id: &[u8; 16], _peer: &InstanceId) -> Option<(TicketCopy, u64)> {
-        None
-    }
-
-    fn accept_offer(&self, _id: &[u8; 16], _epoch: u64, _counter: u64) -> bool {
-        false
-    }
-
-    fn mark_used(&self, _id: &[u8; 16], _epoch: u64) {}
-}
-
-impl ResponderGate for OpenPolicy {
-    fn begin(&mut self, _ticketed: bool) -> Result<Box<dyn ResponderLease>, ()> {
-        Ok(Box::new(OpenLease))
-    }
-}
-
 #[cfg(test)]
 #[path = "tests/backoff_tests.rs"]
 mod backoff_tests;
@@ -261,21 +224,3 @@ mod stop_tests;
 #[cfg(test)]
 #[path = "tests/ticket_tests.rs"]
 mod ticket_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_open_policy_holds_no_tickets_and_always_opens() {
-        let mut p = OpenPolicy;
-        assert_eq!(p.epoch(), 0);
-        assert!(p.ticket_for_offer(&[1; 16], &[2; 16]).is_none());
-        assert!(!p.accept_offer(&[1; 16], 0, 1));
-        let mut lease = p.begin(false).expect("a bare attempt opens");
-        lease.msg2_write_started();
-        lease.succeed();
-        assert!(p.begin(true).is_ok());
-        p.send_lease().spend();
-    }
-}

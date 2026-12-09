@@ -17,7 +17,6 @@ use noriba_messaging::mirror::{
 use noriba_messaging::net::DeadlineStream;
 use noriba_terminal::Row;
 
-use crate::messaging::guard::OpenPolicy;
 use crate::messaging::mirror_outbox::{Conn, QueuedInput};
 use crate::messaging::mirror_publish::{MIRROR_HEARTBEAT, MIRROR_STALE, hello_frame};
 
@@ -37,8 +36,11 @@ pub(super) fn run_client(ctx: ClientCtx) -> ClientEnd {
         return ClientEnd::Unreachable;
     };
     let mut deadline = DeadlineStream::new(stream, Instant::now() + HANDSHAKE_BUDGET);
-    // Interim open policy (Task 20b replaces it); no expected peer, the `Hello` is checked below.
-    let open = OpenPolicy;
+    // A bare try on the guard's send budget (tickets first arrive with Task 21b); no expected peer, the
+    // `Hello` is checked below. With no budget no connection is made, and the address waits its backoff.
+    let Some(lease) = ctx.guard.try_send_lease() else {
+        return ClientEnd::Unreachable;
+    };
     let session = match initiate(
         &mut deadline,
         ends,
@@ -47,8 +49,8 @@ pub(super) fn run_client(ctx: ClientCtx) -> ClientEnd {
         Kind::Mirror,
         ctx.own_instance,
         None,
-        OfferPlan::Bare(open.send_lease()),
-        &open,
+        OfferPlan::Bare(lease),
+        &ctx.guard,
     ) {
         Ok(s) => s,
         Err(f) => {

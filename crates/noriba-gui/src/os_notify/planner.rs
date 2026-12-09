@@ -123,8 +123,7 @@ impl OsNotifyPlanner {
         new_waits.sort();
         self.seen = now_seen;
 
-        let can_post =
-            input.enabled && !matches!(input.availability, OsNotifyAvailability::Unavailable(_));
+        let can_post = super::can_post(input.enabled, input.availability);
         let eligible = |tid: TerminalId| {
             can_post && (!input.window_active || input.active_terminal != Some(tid))
         };

@@ -432,7 +432,7 @@ fn deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all() {
     ];
 
     assert_eq!(
-        deliver_plan(&plan, &env(&key), Duration::from_secs(5), false),
+        deliver_plan(&plan, &env(&kit(), &key), Duration::from_secs(5), false),
         1
     );
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -450,7 +450,7 @@ fn deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all() {
 
     // `--all` delivers to everyone reachable and counts them.
     assert_eq!(
-        deliver_plan(&plan, &env(&key), Duration::from_secs(5), true),
+        deliver_plan(&plan, &env(&kit(), &key), Duration::from_secs(5), true),
         2
     );
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -488,7 +488,7 @@ fn delivery_falls_through_a_refused_candidate_to_the_next_one() {
     };
     let reached = deliver_first_reachable(
         &[closed, open],
-        &env(&key),
+        &env(&kit(), &key),
         &payload,
         Duration::from_secs(3),
     );
@@ -500,7 +500,12 @@ fn delivery_falls_through_a_refused_candidate_to_the_next_one() {
     }
     assert_eq!(wake_count.load(Ordering::SeqCst), 1);
     assert_eq!(
-        deliver_first_reachable(&[closed], &env(&key), &payload, Duration::from_secs(3)),
+        deliver_first_reachable(
+            &[closed],
+            &env(&kit(), &key),
+            &payload,
+            Duration::from_secs(3)
+        ),
         None,
         "no reachable candidate is a failed delivery"
     );
@@ -514,7 +519,7 @@ fn delivery_falls_through_a_refused_candidate_to_the_next_one() {
 fn dropping_a_host_with_a_job_in_flight_returns_at_once_and_the_job_still_answers() {
     let (wake, _) = counting_wake();
     let discovery = DiscoveryService::new().expect("mDNS daemon");
-    let host = MessagingHost::new_with_discovery("drop-latency-project", PASSCODE, wake, discovery)
+    let host = MessagingHost::new_for_test("drop-latency-project", PASSCODE, wake, discovery)
         .expect("messaging host");
     let (tx, rx) = mpsc::channel();
     host.submit(

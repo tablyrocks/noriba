@@ -106,6 +106,12 @@ pub enum OsNotifyAvailability {
     Unavailable(UnavailableReason),
 }
 
+/// Whether a notification may be posted now: the setting is on and the OS will show it (a macOS permission
+/// that is still to be asked for does not stop the post; it is what asks).
+pub fn can_post(enabled: bool, availability: OsNotifyAvailability) -> bool {
+    enabled && !matches!(availability, OsNotifyAvailability::Unavailable(_))
+}
+
 /// Notification text sent by the agent (OSC 9 / 777 / 99), both optional.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NotificationText {

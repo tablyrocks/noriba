@@ -50,6 +50,7 @@ fn dropping_the_watcher_stops_its_thread() {
         "h".into(),
         Arc::new(|| {}),
         Arc::new(AtomicBool::new(false)),
+        ProjectGuard::new(Arc::new(crate::messaging::guard::SystemClock)),
     );
     let exited = watcher.exited.clone();
     assert!(!exited.load(Ordering::Acquire));
@@ -73,6 +74,7 @@ fn forgotten_peers_free_their_wants_entry_so_new_peers_always_get_one() {
         "h".into(),
         Arc::new(|| {}),
         Arc::new(AtomicBool::new(false)),
+        ProjectGuard::new(Arc::new(crate::messaging::guard::SystemClock)),
     );
     for n in 0..300u16 {
         let mut instance = [0u8; 16];

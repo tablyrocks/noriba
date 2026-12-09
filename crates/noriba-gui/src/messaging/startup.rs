@@ -7,8 +7,9 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use noriba_pty::WakeFn;
+use zeroize::Zeroizing;
 
-use super::MessagingHost;
+use super::{HostParts, MessagingHost};
 
 /// The reply a `noriba-cli msg` request gets while its project's host is
 /// still being built (the CLI retries on exactly this text).
@@ -28,6 +29,7 @@ pub(crate) fn spawn_host_builder(
     passcode: String,
     wake: WakeFn,
     mdns: bool,
+    parts: HostParts,
 ) -> HostBuilder {
     let (tx, rx) = channel();
     let (n, p) = (name.clone(), passcode.clone());
@@ -36,7 +38,7 @@ pub(crate) fn spawn_host_builder(
         .spawn({
             let tx = tx.clone();
             move || {
-                let built = build_host(&n, &p, wake.clone(), mdns);
+                let built = build_host(&n, Zeroizing::new(p), wake.clone(), mdns, parts);
                 let _ = tx.send(built);
                 wake();
             }
@@ -50,16 +52,18 @@ pub(crate) fn spawn_host_builder(
 /// The blocking build, shared with the synchronous (test) path.
 pub(crate) fn build_host(
     name: &str,
-    passcode: &str,
+    passcode: Zeroizing<String>,
     wake: WakeFn,
     mdns: bool,
+    parts: HostParts,
 ) -> Result<MessagingHost, String> {
     let discovery = if mdns {
         noriba_messaging::discovery::DiscoveryService::new().map_err(|e| format!("mDNS: {e}"))?
     } else {
         noriba_messaging::discovery::DiscoveryService::disabled()
     };
-    MessagingHost::new_with_discovery(name, passcode, wake, discovery).map_err(|e| e.to_string())
+    MessagingHost::new_with_discovery(name, passcode, wake, discovery, parts)
+        .map_err(|e| e.to_string())
 }
 
 impl HostBuilder {

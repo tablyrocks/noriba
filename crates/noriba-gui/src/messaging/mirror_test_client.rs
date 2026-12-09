@@ -13,7 +13,7 @@ use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::handshake::{Endpoints, Kind, OfferPlan, initiate};
 use noriba_messaging::mirror::{FrameReader, FrameWriter, HostOs, MIRROR_VERSION, MirrorFrame};
 
-use crate::messaging::guard::OpenPolicy;
+use crate::messaging::guard::{ProjectGuard, SystemClock};
 
 pub struct TestMirrorClient {
     stream: TcpStream,
@@ -63,7 +63,11 @@ impl TestMirrorClient {
             .set_read_timeout(Some(Duration::from_secs(10)))
             .expect("handshake timeout");
         let ends = Endpoints::of_initiator(&stream).expect("endpoints of the dialled socket");
-        let open = OpenPolicy;
+        // Each test client is a peer of its own: a guard of its own, whose send budget it never exhausts.
+        let guard = ProjectGuard::new(Arc::new(SystemClock));
+        let lease = guard
+            .try_send_lease()
+            .expect("a fresh guard has a send budget");
         let session = initiate(
             &mut stream,
             ends,
@@ -72,8 +76,8 @@ impl TestMirrorClient {
             Kind::Mirror,
             session_instance,
             None,
-            OfferPlan::Bare(open.send_lease()),
-            &open,
+            OfferPlan::Bare(lease),
+            &guard,
         )
         .expect("mirror handshake");
         stream.set_read_timeout(None).expect("clear timeout");

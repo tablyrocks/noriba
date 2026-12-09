@@ -233,6 +233,11 @@ pub struct ConnGate {
 }
 
 impl ConnGate {
+    /// The guard's epoch when the connection was admitted: the end of its handshake settles under this one.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
     /// When the connection was accepted.
     pub fn accepted(&self) -> Instant {
         self.accepted

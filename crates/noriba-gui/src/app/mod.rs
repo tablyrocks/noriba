@@ -115,6 +115,10 @@ pub struct App {
     /// reconciled with the project list in Phase A (`sync_messaging_hosts`).
     messaging:
         std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::MessagingHost>,
+    /// #357: the state of each project's messaging that outlives a host rebuild (guard, admission, directory),
+    /// created when the project's first host starts and removed with the project (spec 5.7).
+    messaging_nets:
+        std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::ProjectNet>,
     /// Whether new hosts announce on mDNS; test apps keep it off so nothing
     /// leaves the machine.
     messaging_mdns: bool,
@@ -438,6 +442,7 @@ mod links;
 mod list_ipc;
 mod list_ops;
 mod messaging;
+mod messaging_notice;
 mod passcodes;
 mod shell_probe;
 mod terminal_ipc;

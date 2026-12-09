@@ -24,6 +24,8 @@ pub enum Side {
 /// one from held, and regeneration only fills the room below the cap.
 #[derive(Debug)]
 pub struct Budget {
+    /// `BUDGET_CAP`; only a test builds a guard with another one (`ProjectGuard::with_budget_cap`).
+    cap: u32,
     available: u32,
     held: u32,
     /// The instant the next regeneration interval is measured from; reset whenever the budget is full.
@@ -32,8 +34,13 @@ pub struct Budget {
 
 impl Budget {
     pub fn new(now: Instant) -> Self {
+        Self::with_cap(now, BUDGET_CAP)
+    }
+
+    pub(super) fn with_cap(now: Instant, cap: u32) -> Self {
         Self {
-            available: BUDGET_CAP,
+            cap,
+            available: cap,
             held: 0,
             anchor: now,
         }
@@ -42,19 +49,19 @@ impl Budget {
     /// Add what the elapsed intervals earned, never past the cap. Time spent at the cap is not banked.
     fn refresh(&mut self, now: Instant) {
         let total = self.available + self.held;
-        if total >= BUDGET_CAP {
+        if total >= self.cap {
             self.anchor = now;
             return;
         }
         let elapsed = now.saturating_duration_since(self.anchor);
         let intervals =
-            (elapsed.as_secs() / REGEN_INTERVAL.as_secs()).min(u64::from(BUDGET_CAP)) as u32;
+            (elapsed.as_secs() / REGEN_INTERVAL.as_secs()).min(u64::from(self.cap)) as u32;
         if intervals == 0 {
             return;
         }
-        let add = intervals.min(BUDGET_CAP - total);
+        let add = intervals.min(self.cap - total);
         self.available += add;
-        if total + add >= BUDGET_CAP {
+        if total + add >= self.cap {
             self.anchor = now;
         } else {
             self.anchor += REGEN_INTERVAL * intervals;
@@ -92,7 +99,7 @@ impl Budget {
 
     /// Reset to a full budget with nothing held (a new credential epoch).
     pub fn refill(&mut self, now: Instant) {
-        *self = Self::new(now);
+        *self = Self::with_cap(now, self.cap);
     }
 
     /// (available, held), after regeneration.

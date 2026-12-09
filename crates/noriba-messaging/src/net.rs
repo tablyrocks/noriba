@@ -27,6 +27,12 @@ impl DeadlineStream {
         Self { inner, deadline }
     }
 
+    /// Moves the absolute deadline (later reads and writes use it). A server gives a connection a short
+    /// deadline for its first message and a longer one for the rest once that message is complete.
+    pub fn set_deadline(&mut self, deadline: Instant) {
+        self.deadline = deadline;
+    }
+
     /// Gives the socket back (its timeouts are whatever the last read or write armed).
     pub fn into_inner(self) -> TcpStream {
         self.inner
@@ -244,5 +250,29 @@ mod tests {
         );
         drop(stream);
         trickler.join().unwrap();
+    }
+
+    #[test]
+    fn deadline_stream_uses_the_deadline_it_was_moved_to() {
+        let (listener, port) = bind_dynamic_listener().expect("bind listener");
+        let peer = thread::spawn(move || {
+            let (mut peer, _) = listener.accept().expect("accept");
+            thread::sleep(Duration::from_millis(200));
+            let _ = peer.write_all(&[7u8]);
+            thread::sleep(Duration::from_millis(300));
+        });
+        let raw = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        let mut stream = DeadlineStream::new(raw, Instant::now() + Duration::from_millis(50));
+        let mut b = [0u8; 1];
+        let err = stream
+            .read_exact(&mut b)
+            .expect_err("the first deadline passes");
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut, "{err:?}");
+        stream.set_deadline(Instant::now() + Duration::from_secs(2));
+        stream
+            .read_exact(&mut b)
+            .expect("the moved deadline lets the byte in");
+        assert_eq!(b[0], 7);
+        peer.join().unwrap();
     }
 }

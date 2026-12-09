@@ -305,6 +305,65 @@ fn deleting_a_project_drops_its_host() {
     assert!(!f.app.messaging_hosts().contains_key(&f.beta));
 }
 
+/// #357 (spec 5.7): the guard, the admission counts and the directory of a project are made with its first host,
+/// stay when the host is rebuilt (the old host's registry is cut over, the new host has its own), and go with the
+/// project.
+#[test]
+fn a_projects_guard_is_made_with_its_first_host_survives_a_rebuild_and_goes_with_the_project() {
+    let mut f = fixture();
+    assert!(f.app.messaging_nets.is_empty(), "nothing before a host");
+    assert!(join(&mut f.app, f.beta_term).ok);
+    assert!(f.app.messaging_nets.contains_key(&f.beta));
+    assert!(
+        !f.app.messaging_nets.contains_key(&f.alpha),
+        "Alpha has no host yet, so no state"
+    );
+
+    // Something recognisable in the guard, and a transport registered with the first host's epoch.
+    let guard = f.app.messaging_nets[&f.beta].guard.clone();
+    guard.drain_send_budget();
+    assert_eq!(guard.budgets().0, 0);
+    let old_registry = f.app.messaging_hosts()[&f.beta].registry().clone();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let stream = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+    let registration = old_registry.register(&stream).expect("registered");
+    assert!(old_registry.current(registration.mark()));
+
+    f.app
+        .state_mut()
+        .rename_project(f.beta, "Beta2".into())
+        .unwrap();
+    f.app.sync_messaging_hosts();
+
+    let host = &f.app.messaging_hosts()[&f.beta];
+    assert_eq!(host.project_name(), "Beta2");
+    assert_eq!(
+        host.guard().budgets().0,
+        0,
+        "the budgets are the project's, not the host's"
+    );
+    assert!(
+        !old_registry.current(registration.mark()),
+        "the replaced host's transports are cut over"
+    );
+    assert!(
+        !std::sync::Arc::ptr_eq(host.registry(), &old_registry),
+        "a rebuilt host has a registry of its own"
+    );
+    assert!(
+        host.registry()
+            .current(host.registry().register(&stream).unwrap().mark())
+    );
+
+    f.app.state_mut().delete_project_cascade(f.beta);
+    f.app.sync_messaging_hosts();
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+    assert!(
+        !f.app.messaging_nets.contains_key(&f.beta),
+        "the project's state goes with the project"
+    );
+}
+
 #[test]
 fn closing_a_joined_terminal_leaves_its_host() {
     let mut f = fixture();

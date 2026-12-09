@@ -21,13 +21,21 @@ use noriba_messaging::peers::PeerTable;
 
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::IpcResponse;
+use zeroize::Zeroizing;
 
+use super::admission::Admission;
+use super::directory::Directory;
+use super::guard::ProjectGuard;
 use super::host_cleanup::{self, CleanupEvent, CleanupSeams};
+use super::host_parts::HostParts;
 use super::mirror_publish::{MirrorGate, MirrorPublishers, hello_frame};
 use super::mirror_watch::MirrorWatcher;
+use super::registry::Registry;
 use crate::state::ids::{ProjectId, TerminalId};
-use host_serve::{InflightSlot, serve_peer};
+use host_serve::{ServeCtx, accept_loop};
 use net_jobs::NetContext;
+#[cfg(any(test, feature = "test-support"))]
+pub use net_jobs::SendKit;
 pub use net_jobs::{
     ID_PREFIX_MIN, NetJob, NetReply, SendEnv, Sender, candidate_addrs, deliver_first_reachable,
     deliver_plan, format_peer_table, plan_deliveries, select_targets, send_can_stop, send_to,
@@ -41,11 +49,8 @@ pub const DEFAULT_DISCOVERY_WAIT: Duration = Duration::from_secs(2);
 pub const MAX_DISCOVERY_WAIT: Duration = Duration::from_secs(3);
 /// Jobs queued beyond this are refused at once instead of piling up.
 const JOB_QUEUE_DEPTH: usize = 16;
-/// Peers served at the same time; one more is closed at accept so a flood of
-/// half-open connections can hold at most this many threads.
-pub const MAX_INFLIGHT_PEERS: usize = 32;
-/// Absolute budget for one peer's handshake plus its single frame: a peer
-/// that trickles bytes is cut here, not renewed per read.
+/// Absolute budget for one peer's handshake plus its single frame, counted from the accept: a peer
+/// that trickles bytes is cut here, not renewed per read. (Its msg1 has the admission's shorter limit.)
 pub const PEER_DEADLINE: Duration = Duration::from_secs(3);
 
 /// Discovery wait for `msg send`: the CLI's `--wait` clamped into the IPC budget.
@@ -86,7 +91,8 @@ pub struct IncomingMessage {
 
 pub struct MessagingHost {
     project_name: String,
-    passcode: String,
+    /// Wiped when the host drops (spec 4 item 13).
+    passcode: Zeroizing<String>,
     project_tag: String,
     discovery: Arc<DiscoveryService>,
     /// Every peer of the project, fed by a browse that runs as long as the host.
@@ -104,6 +110,11 @@ pub struct MessagingHost {
     instance: [u8; 16],
     publishers: Arc<MirrorPublishers>,
     mirror_gate: Arc<MirrorGate>,
+    /// The project's guard, admission and authenticated directory (they outlive this host) and the registry of
+    /// this host's credential epoch.
+    parts: HostParts,
+    /// Peer threads the accept loop has started (`peer_threads_spawned`).
+    peer_threads: Arc<AtomicUsize>,
     /// Connects to the other noriba processes in `peers` (`None` only for a host built without one).
     watcher: Option<MirrorWatcher>,
     pub(crate) terminals: HashMap<TerminalId, TerminalMessagingInfo>,
@@ -115,21 +126,29 @@ impl MessagingHost {
     /// message is queued, exactly like the PTY reader's `WakeFn`.
     pub fn new(
         project_name: &str,
-        passcode: &str,
+        passcode: Zeroizing<String>,
         wake: WakeFn,
+        parts: HostParts,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::new_with_discovery(project_name, passcode, wake, DiscoveryService::new()?)
+        Self::new_with_discovery(
+            project_name,
+            passcode,
+            wake,
+            DiscoveryService::new()?,
+            parts,
+        )
     }
 
     /// `new` with the mDNS service supplied, so a test or a host that must
     /// stay off the LAN can pass `DiscoveryService::disabled()`.
     pub fn new_with_discovery(
         project_name: &str,
-        passcode: &str,
+        passcode: Zeroizing<String>,
         wake: WakeFn,
         discovery: DiscoveryService,
+        parts: HostParts,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let master_key = MasterKey::derive(project_name, passcode);
+        let master_key = MasterKey::derive(project_name, &passcode);
         let project_tag = project_tag(project_name);
         let discovery = Arc::new(discovery);
         let peers = PeerTable::new();
@@ -149,63 +168,25 @@ impl MessagingHost {
             count: Arc::new(AtomicUsize::new(0)),
         });
 
-        let listener_stall = host_cleanup::seams().listener_stall;
         let watch_wake = wake.clone();
         let watch_key = master_key.clone();
-        let listener_thread = {
-            let shutdown = shutdown.clone();
-            let queue = incoming_queue.clone();
-            let master_key = master_key.clone();
-            let gate = gate.clone();
-            let inflight = Arc::new(AtomicUsize::new(0));
-            thread::Builder::new()
-                .name("noriba-messaging-listener".into())
-                .spawn(move || {
-                    while !shutdown.load(Ordering::Relaxed) {
-                        match listener.accept() {
-                            Ok((stream, _)) => {
-                                if inflight.load(Ordering::Acquire) >= MAX_INFLIGHT_PEERS {
-                                    tracing::debug!(
-                                        "messaging: peer refused, {MAX_INFLIGHT_PEERS} already in flight"
-                                    );
-                                    drop(stream);
-                                    continue;
-                                }
-                                let slot = InflightSlot::take(&inflight);
-                                let queue = queue.clone();
-                                let master_key = master_key.clone();
-                                let wake = wake.clone();
-                                let gate = gate.clone();
-                                let spawned = thread::Builder::new()
-                                    .name("noriba-messaging-peer".into())
-                                    .spawn(move || {
-                                        serve_peer(
-                                            stream,
-                                            &master_key,
-                                            instance,
-                                            &queue,
-                                            &wake,
-                                            &gate,
-                                            slot,
-                                        );
-                                    });
-                                if let Err(e) = spawned {
-                                    tracing::warn!("messaging: cannot serve a peer: {e}");
-                                }
-                            }
-                            Err(_) => {
-                                // WouldBlock or a transient accept failure: poll again.
-                                thread::sleep(Duration::from_millis(50));
-                            }
-                        }
-                        // Test seam (zero outside tests): a slow accept turn, so a drop
-                        // proves its join is not on the dropping thread.
-                        if !listener_stall.is_zero() {
-                            thread::sleep(listener_stall);
-                        }
-                    }
-                })?
-        };
+        let peer_threads = Arc::new(AtomicUsize::new(0));
+        let serve = Arc::new(ServeCtx {
+            shutdown: shutdown.clone(),
+            queue: incoming_queue.clone(),
+            key: master_key.clone(),
+            own: instance,
+            wake: wake.clone(),
+            mirror_gate: gate.clone(),
+            guard: parts.guard.clone(),
+            admission: parts.admission.clone(),
+            registry: parts.registry.clone(),
+            stall: host_cleanup::seams().listener_stall,
+            spawned: peer_threads.clone(),
+        });
+        let listener_thread = thread::Builder::new()
+            .name("noriba-messaging-listener".into())
+            .spawn(move || accept_loop(listener, serve))?;
 
         let (jobs, job_rx) = mpsc::sync_channel::<(NetJob, NetReply)>(JOB_QUEUE_DEPTH);
         let worker_thread = {
@@ -216,6 +197,8 @@ impl MessagingHost {
                 listener_port,
                 hostname: gethostname(),
                 shutdown: shutdown.clone(),
+                guard: parts.guard.clone(),
+                net: parts.net.clone(),
             };
             thread::Builder::new()
                 .name("noriba-messaging-net".into())
@@ -234,11 +217,12 @@ impl MessagingHost {
             gethostname(),
             watch_wake,
             shutdown.clone(),
+            parts.guard.clone(),
         );
 
         Ok(Self {
             project_name: project_name.to_string(),
-            passcode: passcode.to_string(),
+            passcode,
             project_tag,
             discovery,
             peers,
@@ -252,9 +236,28 @@ impl MessagingHost {
             instance,
             publishers,
             mirror_gate: gate,
+            parts,
+            peer_threads,
             watcher: Some(watcher),
             terminals: HashMap::new(),
         })
+    }
+
+    /// `new_with_discovery` with a plain `&str` passcode and the default standalone parts (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn new_for_test(
+        project_name: &str,
+        passcode: &str,
+        wake: WakeFn,
+        discovery: DiscoveryService,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::new_with_discovery(
+            project_name,
+            Zeroizing::new(passcode.to_string()),
+            wake,
+            discovery,
+            HostParts::standalone(),
+        )
     }
 
     pub fn project_name(&self) -> &str {
@@ -263,6 +266,30 @@ impl MessagingHost {
 
     pub fn passcode(&self) -> &str {
         &self.passcode
+    }
+
+    /// How many peer threads the accept loop has started: one per admitted connection, none for a refused one.
+    pub fn peer_threads_spawned(&self) -> usize {
+        self.peer_threads.load(Ordering::Relaxed)
+    }
+
+    /// The project's guard (the same state every host of the project shares).
+    pub fn guard(&self) -> &ProjectGuard {
+        &self.parts.guard
+    }
+
+    pub fn admission(&self) -> &Arc<Admission> {
+        &self.parts.admission
+    }
+
+    /// The project's authenticated roster.
+    pub fn directory(&self) -> &Arc<Directory> {
+        &self.parts.directory
+    }
+
+    /// The registry of this host's credential epoch; `cutover` ends the epoch's transports.
+    pub fn registry(&self) -> &Arc<Registry> {
+        &self.parts.registry
     }
 
     /// The project's peers as the continuous browse last saw them.

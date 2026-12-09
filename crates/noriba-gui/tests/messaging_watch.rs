@@ -8,7 +8,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use noriba_gui::messaging::guard::OpenPolicy;
+use noriba_gui::messaging::HostParts;
+use noriba_gui::messaging::admission::{Admission, AdmissionLimits};
+use noriba_gui::messaging::guard::{ProjectGuard, SystemClock};
 use noriba_gui::messaging::mirror_publish::ScreenSnapshot;
 use noriba_gui::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox};
 use noriba_gui::messaging::{MessagingHost, gethostname};
@@ -30,32 +32,36 @@ const PASSCODE: &str = "correct horse battery staple";
 
 fn host() -> MessagingHost {
     let wake: WakeFn = Arc::new(|| {});
-    MessagingHost::new_with_discovery(PROJECT, PASSCODE, wake, DiscoveryService::disabled())
-        .expect("messaging host")
+    MessagingHost::new_with_discovery(
+        PROJECT,
+        zeroize::Zeroizing::new(PASSCODE.to_string()),
+        wake,
+        DiscoveryService::disabled(),
+        // Several bare sessions at once from one IP: more budget and room than a project starts with (tickets
+        // only arrive with the mirror sessions of Tasks 21b - 23b).
+        HostParts::many_sessions(),
+    )
+    .expect("messaging host")
 }
 
 fn key() -> MasterKey {
     MasterKey::derive(PROJECT, PASSCODE)
 }
 
-/// The responder side of the handshake on an accepted socket, as a fake peer plays it: the open policy, the
-/// endpoints of this very socket and `own` as the announced instance.
+/// The responder side of the handshake on an accepted socket, as a fake peer plays it: a guard and an admission
+/// of its own (so it holds the budget it needs), the endpoints of this very socket and `own` as the announced
+/// instance.
 fn respond_as(
     s: &mut TcpStream,
     accept: &[Kind],
     own: [u8; 16],
 ) -> Result<Session, HandshakeFailure> {
     let ends = Endpoints::of_responder(s).expect("endpoints of the accepted socket");
-    respond(
-        s,
-        ends,
-        &key(),
-        CI_LAN,
-        accept,
-        own,
-        &OpenPolicy,
-        &mut OpenPolicy,
-    )
+    let guard = ProjectGuard::new(Arc::new(SystemClock));
+    let mut gate = Admission::new(AdmissionLimits::default())
+        .admit(Ipv4Addr::LOCALHOST, &guard)
+        .expect("a slot for the fake peer");
+    respond(s, ends, &key(), CI_LAN, accept, own, &guard, &mut gate)
 }
 
 fn record(name: &str, host: &str, port: u16, ip: [u8; 4]) -> DiscoveredPeer {

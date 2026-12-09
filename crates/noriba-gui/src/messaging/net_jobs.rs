@@ -14,11 +14,11 @@ use noriba_messaging::handshake::{Endpoints, InstanceId, Kind, OfferPlan, initia
 use noriba_messaging::net::{DeadlineStream, NotSentReason, SendOutcome, send_over};
 use noriba_messaging::peers::PeerTable;
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION};
-use noriba_messaging::route::{SystemNetView, dial_lan};
+use noriba_messaging::route::{NetView, dial_lan};
 use noriba_viewer::protocol::IpcResponse;
 
 use super::{LIST_DISCOVERY_WAIT, discovery_wait};
-use crate::messaging::guard::OpenPolicy;
+use crate::messaging::guard::ProjectGuard;
 use crate::viewer::ipc::REPLY_TIMEOUT;
 
 /// Per-peer connect / handshake / write timeout.
@@ -58,6 +58,10 @@ pub(super) struct NetContext {
     /// Set by the host's `Drop`: a send waiting for the table ends at its
     /// next poll and the worker answers at once.
     pub(super) shutdown: Arc<AtomicBool>,
+    /// The project's guard: the send budget a bare try takes, and the tickets (none are used before Task 23b).
+    pub(super) guard: ProjectGuard,
+    /// The interface table the dial scope reads.
+    pub(super) net: Arc<dyn NetView>,
 }
 
 impl NetContext {
@@ -187,6 +191,8 @@ impl NetContext {
                     key: &self.master_key,
                     instance: self.instance,
                     listener_port: self.listener_port,
+                    guard: &self.guard,
+                    net: self.net.as_ref(),
                 },
                 JOB_BUDGET.saturating_sub(started.elapsed()),
                 all,
@@ -429,10 +435,63 @@ pub struct SendEnv<'a> {
     pub key: &'a MasterKey,
     pub instance: InstanceId,
     pub listener_port: u16,
+    /// The project's guard: a bare try takes a send-budget lease from it (none left: `NoBudget`).
+    pub guard: &'a ProjectGuard,
+    pub net: &'a dyn NetView,
+}
+
+/// A sender of its own for tests: a project guard nobody else uses (the default budgets, the real clock) and the
+/// real interface table, so a test that plays a peer needs no host.
+#[cfg(any(test, feature = "test-support"))]
+pub struct SendKit {
+    guard: ProjectGuard,
+    net: noriba_messaging::route::SystemNetView,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl SendKit {
+    pub fn new() -> Self {
+        Self::with_guard(ProjectGuard::new(std::sync::Arc::new(
+            crate::messaging::guard::SystemClock,
+        )))
+    }
+
+    pub fn with_guard(guard: ProjectGuard) -> Self {
+        Self {
+            guard,
+            net: noriba_messaging::route::SystemNetView,
+        }
+    }
+
+    pub fn guard(&self) -> &ProjectGuard {
+        &self.guard
+    }
+
+    pub fn env<'a>(
+        &'a self,
+        key: &'a MasterKey,
+        instance: InstanceId,
+        listener_port: u16,
+    ) -> SendEnv<'a> {
+        SendEnv {
+            key,
+            instance,
+            listener_port,
+            guard: &self.guard,
+            net: &self.net,
+        }
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Default for SendKit {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// One attempt on one address within `timeout` (connect, handshake and frame together): `dial_lan`, then
-/// `initiate` (no expected peer until the directory exists, Task 23b; the open policy's lease), then
+/// `initiate` (no expected peer until the directory exists, Task 23b; a bare try on the guard's send budget), then
 /// `send_over`. The endpoints come from the dialled socket itself. After `SendOutcome::Unknown` the
 /// connection is dropped here and never written to again, because its writer is poisoned.
 #[doc(hidden)]
@@ -445,8 +504,12 @@ pub fn send_to(
     let SocketAddr::V4(v4) = addr else {
         return SendOutcome::NotSent(NotSentReason::Connect);
     };
+    // The lease first: with no send budget no connection is made at all.
+    let Some(lease) = env.guard.try_send_lease() else {
+        return SendOutcome::NotSent(NotSentReason::NoBudget);
+    };
     let deadline = Instant::now() + timeout;
-    let stream = match dial_lan(v4, env.listener_port, &SystemNetView, deadline) {
+    let stream = match dial_lan(v4, env.listener_port, env.net, deadline) {
         Ok((stream, _)) => stream,
         Err(e) => return SendOutcome::NotSent(e.into()),
     };
@@ -455,7 +518,6 @@ pub fn send_to(
         Err(e) => return SendOutcome::NotSent(NotSentReason::Handshake(e)),
     };
     let mut stream = DeadlineStream::new(stream, deadline);
-    let open = OpenPolicy;
     let mut session = match initiate(
         &mut stream,
         ends,
@@ -464,8 +526,8 @@ pub fn send_to(
         Kind::Message,
         env.instance,
         None,
-        OfferPlan::Bare(open.send_lease()),
-        &open,
+        OfferPlan::Bare(lease),
+        env.guard,
     ) {
         Ok(s) => s,
         Err(f) => return SendOutcome::NotSent(f.into()),

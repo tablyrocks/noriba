@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use noriba_gui::messaging::{IncomingMessage, MessagingHost, NetJob};
+use noriba_gui::messaging::{HostParts, IncomingMessage, MessagingHost, NetJob, SendKit};
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::viewer::ipc::REPLY_TIMEOUT;
 use noriba_messaging::discovery::DiscoveryService;
@@ -30,8 +30,14 @@ fn real_host(project: &str, passcode: &str) -> (MessagingHost, Arc<AtomicUsize>)
         w.fetch_add(1, Ordering::SeqCst);
     });
     let discovery = DiscoveryService::new().expect("mDNS daemon");
-    let host = MessagingHost::new_with_discovery(project, passcode, wake, discovery)
-        .expect("messaging host");
+    let host = MessagingHost::new_with_discovery(
+        project,
+        zeroize::Zeroizing::new(passcode.to_string()),
+        wake,
+        discovery,
+        HostParts::standalone(),
+    )
+    .expect("messaging host");
     (host, wakes)
 }
 
@@ -234,11 +240,8 @@ fn a_host_with_another_passcode_is_never_delivered_to() {
         None,
         "x",
     );
-    let env = noriba_gui::messaging::SendEnv {
-        key: &key,
-        instance: [0xAB; 16],
-        listener_port: 0,
-    };
+    let kit = SendKit::new();
+    let env = kit.env(&key, [0xAB; 16], 0);
     assert!(
         matches!(
             noriba_gui::messaging::send_to(addr, &env, &payload, Duration::from_secs(3)),

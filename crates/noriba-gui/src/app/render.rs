@@ -413,6 +413,7 @@ impl App {
         self.sync_shell_probe();
         self.flush_pending_notices();
         self.sync_messaging_hosts();
+        self.sync_messaging_notices(Instant::now());
         self.sync_viewer_requests();
         self.sync_messaging_incoming();
         self.sync_remote_input();

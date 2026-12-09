@@ -18,7 +18,7 @@ use noriba_pty::FakePty;
 use noriba_viewer::protocol::IpcRequest;
 
 use crate::app::{App, DeadlineKind};
-use crate::messaging::{SendEnv, send_to};
+use crate::messaging::{SendKit, send_to};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::TerminalStatus;
 use crate::state::shell_choice::available_picker_shells;
@@ -88,11 +88,8 @@ impl Fixture {
             .parse()
             .unwrap();
         let key = MasterKey::derive(host.project_name(), PASSCODE);
-        let env = SendEnv {
-            key: &key,
-            instance: [0xAB; 16],
-            listener_port: 0,
-        };
+        let kit = SendKit::new();
+        let env = kit.env(&key, [0xAB; 16], 0);
         assert_eq!(
             send_to(addr, &env, &payload, Duration::from_secs(3)),
             SendOutcome::Written

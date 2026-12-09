@@ -7,6 +7,8 @@
 
 use std::time::Instant;
 
+use zeroize::Zeroizing;
+
 use noriba_messaging::discovery::validate_role;
 use noriba_viewer::protocol::{
     IpcRequest, IpcResponse, MSG_PASSCODE_LOADING, MSG_PASSCODE_UNREADABLE,
@@ -359,8 +361,13 @@ Viewers: {}",
             .as_ref()
             .and_then(|(_, p)| p.clone())
             .filter(|p| !p.trim().is_empty());
+        let project_gone = project.is_none();
         let (Some((project_name, _)), Some(passcode)) = (project, passcode) else {
             self.drop_messaging_host(pid);
+            if project_gone {
+                // The project's guard, admission and directory go with it.
+                self.messaging_nets.remove(&pid);
+            }
             self.messaging_starting.remove(&pid);
             self.messaging_failed.remove(&pid);
             return Err(self.no_host_reason(pid).into());
@@ -396,12 +403,22 @@ Viewers: {}",
             self.drop_messaging_host(pid);
             return Err(reason);
         }
+        // The project's state is made with its first host and kept across rebuilds; the registry is the new
+        // host's own (a credential epoch has one).
+        let parts = self.messaging_nets.entry(pid).or_default().host_parts();
         if !self.messaging_sync_start {
-            let builder = spawn_host_builder(project_name, passcode, wake, self.messaging_mdns);
+            let builder =
+                spawn_host_builder(project_name, passcode, wake, self.messaging_mdns, parts);
             self.messaging_starting.insert(pid, builder);
             return Err(STARTING.into());
         }
-        match build_host(&project_name, &passcode, wake, self.messaging_mdns) {
+        match build_host(
+            &project_name,
+            Zeroizing::new(passcode),
+            wake,
+            self.messaging_mdns,
+            parts,
+        ) {
             Ok(host) => {
                 self.install_messaging_host(pid, host);
                 Ok(())
@@ -417,7 +434,10 @@ Viewers: {}",
     /// Take `pid`'s host out of service; the remote terminals its watcher
     /// found go with it (#87).
     fn drop_messaging_host(&mut self, pid: ProjectId) {
-        if self.messaging.remove(&pid).is_some() {
+        if let Some(host) = self.messaging.remove(&pid) {
+            // The host's credential epoch is over: its live connections are shut down now, not when the
+            // host's threads notice.
+            host.registry().cutover();
             self.forget_remote_project(pid);
         }
     }
@@ -428,6 +448,9 @@ Viewers: {}",
     fn install_messaging_host(&mut self, pid: ProjectId, mut host: MessagingHost) {
         if let Some(old) = self.messaging.remove(&pid) {
             let joins: Vec<_> = old.joined().map(|(t, i)| (t, i.clone())).collect();
+            // The replaced host's transports end with its epoch; the guard (budgets, backoff, notice counts)
+            // stays with the project. Advancing the guard's epoch for a changed passcode is Task 26.
+            old.registry().cutover();
             drop(old);
             self.forget_remote_project(pid);
             for (tid, info) in joins {

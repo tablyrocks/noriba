@@ -307,6 +307,7 @@ impl App {
                 noriba_viewer::protocol::PAGE_REPLY_SECS,
             ),
             messaging: std::collections::HashMap::new(),
+            messaging_nets: std::collections::HashMap::new(),
             messaging_mdns: true,
             messaging_test_failure: None,
             passcode_store: passcode_worker,

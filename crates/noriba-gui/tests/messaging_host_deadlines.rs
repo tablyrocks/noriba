@@ -1,13 +1,14 @@
 //! Bounded listener and bounded sender of the messaging host (receive DoS, Gate 2): a stalled or trickling
-//! peer never delays another sender, is cut at the absolute deadline, and peers beyond the in-flight cap
-//! are refused at accept; the sender's own budget holds while the listener trickles. Split out of
+//! peer never delays another sender, is cut at the msg1 deadline (1 s from accept) and the absolute handshake
+//! deadline (3 s from accept), and a third stalled connection of one IP is refused at accept; the sender's own
+//! budget holds while the listener trickles. Split out of
 //! `messaging_host.rs` (Directive 4); every host binds its own port-0 listener with discovery disabled.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
-use noriba_gui::messaging::{MAX_INFLIGHT_PEERS, MessagingHost, PEER_DEADLINE, send_to};
+use noriba_gui::messaging::{MessagingHost, PEER_DEADLINE, send_to};
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::handshake::HandshakeError;
 use noriba_messaging::net::{NotSentReason, SendOutcome};
@@ -82,7 +83,7 @@ fn a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles() {
     let started = Instant::now();
     let outcome = send_to(
         addr,
-        &env(&key),
+        &env(&kit(), &key),
         &MessagePayload::new("PEER", Some(A.into()), None, "ls"),
         budget,
     );
@@ -106,7 +107,7 @@ fn a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles() {
 }
 
 #[test]
-fn a_trickling_peer_is_cut_at_the_absolute_deadline() {
+fn a_trickling_peer_is_cut_at_the_msg1_deadline_counted_from_the_accept() {
     let (host, _) = host();
     let mut s = TcpStream::connect(("127.0.0.1", host.listener_port())).expect("connect");
     s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
@@ -136,24 +137,28 @@ fn a_trickling_peer_is_cut_at_the_absolute_deadline() {
         }
         std::thread::sleep(Duration::from_millis(200));
     };
+    // 1 s from the accept (not from the first byte, and not the 3 s of the whole handshake).
     assert!(
-        closed_after >= PEER_DEADLINE - Duration::from_millis(500),
+        closed_after >= Duration::from_millis(800),
         "cut too early: {closed_after:?}"
+    );
+    assert!(
+        closed_after < Duration::from_millis(2000),
+        "msg1 must be complete within 1 s of the accept, cut after {closed_after:?}"
     );
 }
 
 #[test]
-fn peers_beyond_the_inflight_cap_are_refused_at_once() {
+fn a_third_stalled_connection_of_one_ip_is_refused_at_once() {
     let (host, _) = host();
-    let _stalled: Vec<TcpStream> = (0..MAX_INFLIGHT_PEERS)
-        .map(|_| stalled_connection(&host))
-        .collect();
-    // Let the listener accept and park every one of them.
-    std::thread::sleep(Duration::from_millis(500));
+    // Two pre-msg1 slots per IP: both are taken by connections that never complete.
+    let _stalled: Vec<TcpStream> = (0..2).map(|_| stalled_connection(&host)).collect();
+    // Let the listener accept and park both.
+    std::thread::sleep(Duration::from_millis(200));
 
     let mut extra = TcpStream::connect(("127.0.0.1", host.listener_port())).expect("connect");
     extra
-        .set_read_timeout(Some(Duration::from_secs(1)))
+        .set_read_timeout(Some(Duration::from_millis(600)))
         .unwrap();
     let mut buf = [0u8; 32];
     let started = Instant::now();
@@ -168,7 +173,7 @@ fn peers_beyond_the_inflight_cap_are_refused_at_once() {
     };
     assert!(
         refused,
-        "the 33rd peer must be closed at once, got {outcome:?} after {:?}",
+        "the third peer of one IP must be closed at once, got {outcome:?} after {:?}",
         started.elapsed()
     );
 }

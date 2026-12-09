@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use noriba_gui::messaging::{MessagingHost, SendEnv, send_to};
+use noriba_gui::messaging::{HostParts, MessagingHost, SendKit, send_to};
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::DiscoveryService;
 use noriba_messaging::net::SendOutcome;
@@ -23,9 +23,16 @@ fn host() -> (MessagingHost, Arc<AtomicUsize>) {
     let wake: WakeFn = Arc::new(move || {
         c.fetch_add(1, Ordering::SeqCst);
     });
-    let host =
-        MessagingHost::new_with_discovery(PROJECT, PASSCODE, wake, DiscoveryService::disabled())
-            .expect("messaging host");
+    let host = MessagingHost::new_with_discovery(
+        PROJECT,
+        zeroize::Zeroizing::new(PASSCODE.to_string()),
+        wake,
+        DiscoveryService::disabled(),
+        // Several bare sessions at once from one IP: more budget and room than a project starts with
+        // (tickets only arrive with the mirror sessions of Tasks 21b - 23b).
+        HostParts::many_sessions(),
+    )
+    .expect("messaging host");
     (host, count)
 }
 
@@ -298,11 +305,8 @@ fn the_ninth_mirror_peer_is_refused_and_message_peers_are_unaffected() {
         "still works",
     );
     let key = key();
-    let env = SendEnv {
-        key: &key,
-        instance: [0xAB; 16],
-        listener_port: 0,
-    };
+    let kit = SendKit::new();
+    let env = kit.env(&key, [0xAB; 16], 0);
     assert_eq!(
         send_to(addr, &env, &payload, Duration::from_secs(3)),
         SendOutcome::Written

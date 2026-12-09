@@ -27,6 +27,7 @@ use noriba_messaging::peers::PeerTable;
 use noriba_pty::WakeFn;
 use noriba_terminal::Row;
 
+use super::guard::ProjectGuard;
 use super::host::candidate_addrs;
 use super::mirror_outbox::{Conn, Outbox, QueuedInput};
 
@@ -233,6 +234,7 @@ fn retry_delay(end: ClientEnd, failures: usize) -> Duration {
 
 struct ClientCtx {
     shared: Arc<Shared>,
+    guard: ProjectGuard,
     key: MasterKey,
     own_instance: [u8; 16],
     hostname: String,
@@ -380,6 +382,7 @@ struct Endpoint {
 
 struct WatchCtx {
     peers: Arc<PeerTable>,
+    guard: ProjectGuard,
     key: MasterKey,
     own_instance: [u8; 16],
     hostname: String,
@@ -399,6 +402,7 @@ impl WatchCtx {
         let seen = Arc::new(Mutex::new(None));
         let ctx = ClientCtx {
             shared: self.shared.clone(),
+            guard: self.guard.clone(),
             key: self.key.clone(),
             own_instance: self.own_instance,
             hostname: self.hostname.clone(),
@@ -509,6 +513,7 @@ impl MirrorWatcher {
         hostname: String,
         wake: WakeFn,
         shutdown: Arc<AtomicBool>,
+        guard: ProjectGuard,
     ) -> Self {
         let shared = Arc::new(Shared {
             inbox: Arc::new(Mutex::new(RemoteInbox::default())),
@@ -521,6 +526,7 @@ impl MirrorWatcher {
         let exited = Arc::new(AtomicBool::new(false));
         let ctx = WatchCtx {
             peers,
+            guard,
             key,
             own_instance,
             hostname,

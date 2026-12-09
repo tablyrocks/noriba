@@ -27,7 +27,7 @@ fn seamed_host(
         ..seams
     });
     let wake: noriba_pty::WakeFn = Arc::new(|| {});
-    let mut host = noriba_gui::messaging::MessagingHost::new_with_discovery(
+    let mut host = noriba_gui::messaging::MessagingHost::new_for_test(
         PROJECT,
         PASSCODE,
         wake,

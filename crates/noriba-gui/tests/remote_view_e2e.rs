@@ -41,13 +41,9 @@ struct Publisher {
 impl Publisher {
     fn new(project: &str) -> Self {
         let wake: WakeFn = Arc::new(|| {});
-        let mut host = MessagingHost::new_with_discovery(
-            project,
-            PASSCODE,
-            wake,
-            DiscoveryService::disabled(),
-        )
-        .expect("publisher host");
+        let mut host =
+            MessagingHost::new_for_test(project, PASSCODE, wake, DiscoveryService::disabled())
+                .expect("publisher host");
         let tid = TerminalId::new();
         host.join(tid, "mac", None, true, false, true)
             .expect("join");
