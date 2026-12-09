@@ -62,7 +62,7 @@ const MAX_CLIENTS: usize = 16;
 /// Screens kept per peer; a frame for a further terminal is ignored.
 const MAX_SCREENS_PER_PEER: usize = 64;
 /// Terminals taken from one peer's list.
-const MAX_TERMINALS_PER_PEER: usize = 256;
+pub(crate) const MAX_TERMINALS_PER_PEER: usize = 256;
 /// Events held for the UI thread; beyond it the oldest is dropped.
 const MAX_INBOX_EVENTS: usize = 1024;
 /// Peers the UI may name in `set_wants`.

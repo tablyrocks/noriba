@@ -30,7 +30,7 @@
 //! before it can panic), as in `guard` and `admission`.
 
 use super::guard::Clock;
-use super::mirror_watch::clean_host;
+use super::mirror_watch::{MAX_TERMINALS_PER_PEER, clean_host};
 use noriba_messaging::discovery::{txt_value, validate_role};
 use noriba_messaging::handshake::InstanceId;
 use noriba_messaging::mirror::wire::TerminalUuid;
@@ -39,8 +39,8 @@ use std::net::SocketAddrV4;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Terminals kept per entry (the remote view's own cap, `MAX_TERMINALS_PER_PEER`).
-pub const MAX_TERMINALS_PER_ENTRY: usize = 256;
+/// Terminals kept per entry: the remote view's own cap, `MAX_TERMINALS_PER_PEER`.
+pub const MAX_TERMINALS_PER_ENTRY: usize = MAX_TERMINALS_PER_PEER;
 /// `Stale` entries are removed after this long.
 pub const STALE_TTL: Duration = Duration::from_secs(150);
 /// `Connecting` and `Stale` entries kept together; `Usable` entries do not count.
@@ -203,7 +203,9 @@ impl Directory {
     ///
     /// Returns `false` when `session` is no longer current (the entry is gone, for instance dropped by the
     /// `sweep` cap, or belongs to another session, or is `Stale`); nothing is written then. Task 21b closes
-    /// the connection on `false`, as it does for the 10 s first-list deadline.
+    /// the connection on `false`, as it does for the 10 s first-list deadline; it is the only enforcement of
+    /// the `sweep` cap against a live `Connecting` session.
+    #[must_use = "a false result means the connection must be closed"]
     pub fn set_terminals(
         &self,
         peer: InstanceId,
@@ -373,7 +375,8 @@ impl Directory {
         }
     }
 
-    /// The rows: `Usable` and `Stale` entries (never a `Connecting` one without older data).
+    /// The rows, in no particular order (sort before printing): `Usable` and `Stale` entries, never a
+    /// `Connecting` one without older data.
     pub fn snapshot(&self) -> Vec<DirectoryRow> {
         let s = self.lock();
         s.entries
