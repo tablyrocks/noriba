@@ -736,7 +736,9 @@ fn a_trickling_peer_does_not_delay_a_legitimate_message() {
 }
 
 /// The sender's side: connect, handshake and frame share one absolute budget, so a listener that answers a
-/// byte at a time cannot hold `send_to` past it (Gate 2 re-review B).
+/// byte at a time cannot hold `send_to` past it (Gate 2 re-review B). The listener answers a valid-looking
+/// msg2 head (`NRB2`, type 1), which the initiator accepts, and only then trickles: a wrong first byte would
+/// end the send at once whatever the deadline, and 40 bytes never complete the 81-byte msg2 body.
 #[test]
 fn a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles() {
     use std::io::Write;
@@ -744,8 +746,10 @@ fn a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles() {
     let addr = listener.local_addr().unwrap();
     let trickler = std::thread::spawn(move || {
         let (mut peer, _) = listener.accept().expect("accept");
-        for _ in 0..40 {
-            if peer.write_all(&[7u8]).is_err() {
+        let mut script = b"NRB2\x01".to_vec();
+        script.resize(40, 7u8);
+        for b in script {
+            if peer.write_all(&[b]).is_err() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(100));
