@@ -23,6 +23,9 @@ subtle = "2"
 curve25519-dalek = { version = "4.1", features = ["zeroize", "rand_core"] }
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 noriba-terminal = { path = "../noriba-terminal" }
+# LAN dialling (route.rs): the interface table, and SO_LINGER 0 on a socket that std cannot configure.
+if-addrs = "0.15"
+socket2 = "0.6"
 
 [dev-dependencies]
 # Differential tests only (cpace/tests/diff.rs); never part of the shipped binary. rand_core 0.10 is the

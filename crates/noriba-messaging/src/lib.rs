@@ -9,6 +9,7 @@ pub mod mirror;
 pub mod net;
 pub mod peers;
 pub mod protocol;
+pub mod route;
 pub mod ticket;
 
 pub use crypto::*;
