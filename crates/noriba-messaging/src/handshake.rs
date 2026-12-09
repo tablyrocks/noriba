@@ -1,18 +1,27 @@
 //! Handshake wire types, the CPace key schedule, the transcript tags (spec 5.2).
 //!
-//! Everything here is pure: no I/O besides reading the two socket addresses. `initiate` / `respond` come
-//! later and will narrow the key-schedule items to `pub(crate)`.
+//! The key schedule and the transcript tags are pure; `initiate` / `respond` (child modules) run the
+//! handshake over a stream and hand back a `Session` whose keys never leave it.
 
 use crate::cpace::{Isk, prepend_len};
+use crate::frame::{FrameReader, FrameWriter, MAX_MESSAGE_FRAME, MAX_MIRROR_FRAME};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use sha2::Sha512;
+use std::io::Read;
 use std::net::{SocketAddr, SocketAddrV4, TcpStream};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
+mod initiator;
+mod responder;
+#[cfg(test)]
+mod tests_bare;
 #[cfg(test)]
 mod vectors;
+
+pub use initiator::initiate;
+pub use responder::respond;
 
 /// Magic that opens msg1 and msg2.
 pub const MAGIC: &[u8; 4] = b"NRB2";
@@ -131,7 +140,7 @@ impl Endpoints {
 }
 
 /// Keys derived from one ISK, each under its own label. No `Debug`: every field but the id is secret.
-pub struct Keys {
+pub(crate) struct Keys {
     pub kc_i: Zeroizing<[u8; 64]>,
     pub kc_r: Zeroizing<[u8; 64]>,
     pub i2r: Zeroizing<[u8; 32]>,
@@ -141,7 +150,7 @@ pub struct Keys {
 }
 
 /// HKDF-SHA512 (no salt) over the ISK, one `expand` per label.
-pub fn derive_keys(isk: &Isk) -> Keys {
+pub(crate) fn derive_keys(isk: &Isk) -> Keys {
     let hk = Hkdf::<Sha512>::new(None, isk.as_bytes());
     fn out<const N: usize>(hk: &Hkdf<Sha512>, info: &[u8]) -> Zeroizing<[u8; N]> {
         let mut b = Zeroizing::new([0u8; N]);
@@ -171,7 +180,7 @@ pub(crate) fn mac_lv(m: &mut HmacSha512, part: &[u8]) {
 
 /// The handshake record both confirmation tags cover (spec 5.2): offer flag, msg2 type, both TCP
 /// endpoints, both shares with their AD, and the ticket exchange itself.
-pub struct Transcript<'a> {
+pub(crate) struct Transcript<'a> {
     pub offer: u8,
     pub msg2_type: u8,
     pub ends: Endpoints,
@@ -208,16 +217,150 @@ fn tag(kc: &[u8; 64], label: &[u8; 1], t: &Transcript) -> [u8; 32] {
 }
 
 /// The responder's tag `Tb`.
-pub fn tag_r(kc_r: &[u8; 64], t: &Transcript) -> [u8; 32] {
+pub(crate) fn tag_r(kc_r: &[u8; 64], t: &Transcript) -> [u8; 32] {
     tag(kc_r, b"R", t)
 }
 
 /// The initiator's tag `Ta`.
-pub fn tag_i(kc_i: &[u8; 64], t: &Transcript) -> [u8; 32] {
+pub(crate) fn tag_i(kc_i: &[u8; 64], t: &Transcript) -> [u8; 32] {
     tag(kc_i, b"I", t)
 }
 
 /// True only for exactly 32 bytes equal to `expected`, compared in constant time.
-pub fn verify_tag(expected: &[u8; 32], got: &[u8]) -> bool {
+pub(crate) fn verify_tag(expected: &[u8; 32], got: &[u8]) -> bool {
     got.len() == 32 && bool::from(expected[..].ct_eq(got))
+}
+
+/// Hold on the send budget for a bare (ticketless) attempt: dropping it refunds, `spend` only on `BadTag`.
+pub trait SendLease: Send {
+    fn spend(self: Box<Self>);
+}
+
+/// A copy of a ticket, taken before connecting so the attempt survives the ticket's expiry or eviction.
+pub struct TicketCopy {
+    pub id: [u8; 16],
+    pub secret: Zeroizing<[u8; 32]>,
+    pub peer: InstanceId,
+}
+
+/// Decided before connecting and never changed afterwards (spec 5.2 "つなぐ前に決める").
+pub enum OfferPlan {
+    Ticketed { ticket: TicketCopy, counter: u64 },
+    Bare(Box<dyn SendLease>),
+}
+
+/// A ticket the connection can create once the caller sees the peer finish CPace (mirror connections only).
+pub struct PendingTicket {
+    pub id: [u8; 16],
+    pub secret: Zeroizing<[u8; 32]>,
+    pub peer: InstanceId,
+    pub epoch: u64,
+}
+
+/// An authenticated connection: the two frame halves, who the peer is and what it may add to the ticket table.
+pub struct Session {
+    pub send: FrameWriter,
+    pub recv: FrameReader,
+    pub peer_instance: InstanceId,
+    pub kind: Kind,
+    pub ticketed: bool,
+    pub epoch: u64,
+    pub ticket: Option<PendingTicket>,
+}
+
+/// Per project (implemented by noriba-gui's `ProjectGuard`; tests: a fake).
+pub trait TicketPolicy: Send + Sync {
+    fn epoch(&self) -> u64;
+    /// Copy of a live ticket for `id` bound to `peer`, with the epoch it was read in.
+    fn ticket_for_offer(&self, id: &[u8; 16], peer: &InstanceId) -> Option<(TicketCopy, u64)>;
+    /// Under the lock: ticket still there, same epoch, window accepts `counter` → mark window and "used".
+    fn accept_offer(&self, id: &[u8; 16], epoch: u64, counter: u64) -> bool;
+    /// Initiator saw a valid ack_proof for `id`.
+    fn mark_used(&self, id: &[u8; 16], epoch: u64);
+}
+
+/// Responder-side hold: drop after `msg2_write_started` without `succeed` = spend; before = refund.
+pub trait ResponderLease: Send {
+    fn msg2_write_started(&mut self);
+    fn succeed(self: Box<Self>);
+}
+
+/// Per connection (owns its pre-msg1 slot): step 4 swaps it for a handshake slot (+ receive-budget hold unless
+/// ticketed) under one lock.
+pub trait ResponderGate {
+    // The plan's Interfaces block fixes `Err(())`: a refusal carries no detail, the caller only needs the fact.
+    #[allow(clippy::result_unit_err)]
+    fn begin(&mut self, ticketed: bool) -> Result<Box<dyn ResponderLease>, ()>;
+}
+
+/// Length of AD (`kind || instance`) and of a CPace share on the wire.
+pub(crate) const AD_LEN: usize = 17;
+pub(crate) const SHARE_LEN: usize = 32;
+/// msg1 without a ticket: magic, sid, AD length byte, ADa, Ya, offer.
+pub(crate) const MSG1_LEN: usize = 4 + 16 + 1 + AD_LEN + SHARE_LEN + 1;
+
+/// The reader cap of a kind (spec 5.3): message frames are small, mirror frames carry screens.
+pub(crate) fn frame_cap(kind: Kind) -> usize {
+    match kind {
+        Kind::Message => MAX_MESSAGE_FRAME,
+        Kind::Mirror => MAX_MIRROR_FRAME,
+    }
+}
+
+pub(crate) fn kind_from(b: u8) -> Option<Kind> {
+    match b {
+        1 => Some(Kind::Message),
+        2 => Some(Kind::Mirror),
+        _ => None,
+    }
+}
+
+/// `read_exact` that keeps count of the bytes taken, so a failure says how far the peer got.
+pub(crate) fn read_counted<R: Read>(
+    r: &mut R,
+    buf: &mut [u8],
+    count: &mut usize,
+) -> Result<(), HandshakeError> {
+    let mut at = 0;
+    while at < buf.len() {
+        match r.read(&mut buf[at..]) {
+            Ok(0) => return Err(HandshakeError::Io(std::io::ErrorKind::UnexpectedEof)),
+            Ok(n) => {
+                at += n;
+                *count += n;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(io_kind(e)),
+        }
+    }
+    Ok(())
+}
+
+/// The session both sides build once the tags are verified. A ticket is created for mirror connections only.
+pub(crate) fn make_session(
+    keys: &Keys,
+    initiator: bool,
+    kind: Kind,
+    peer: InstanceId,
+    epoch: u64,
+) -> Session {
+    let (w, r) = if initiator {
+        (&keys.i2r, &keys.r2i)
+    } else {
+        (&keys.r2i, &keys.i2r)
+    };
+    Session {
+        send: FrameWriter::new(w),
+        recv: FrameReader::new(r, frame_cap(kind)),
+        peer_instance: peer,
+        kind,
+        ticketed: false,
+        epoch,
+        ticket: (kind == Kind::Mirror).then(|| PendingTicket {
+            id: keys.ticket_id,
+            secret: keys.ticket_secret.clone(),
+            peer,
+            epoch,
+        }),
+    }
 }
