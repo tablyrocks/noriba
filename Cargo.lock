@@ -959,6 +959,7 @@ dependencies = [
  "windows",
  "windows-core",
  "winres",
+ "zeroize",
 ]
 
 [[package]]

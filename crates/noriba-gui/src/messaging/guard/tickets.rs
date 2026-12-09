@@ -1,0 +1,422 @@
+//! In-memory tickets, replay windows, mirror-bound expiry and verified listeners (spec 5.2 "合い鍵", 5.7).
+//!
+//! Everything lives in `GuardState` behind the guard's one lock, so "ticket still there, same epoch,
+//! window accepts the counter, mark used" (`accept_offer`) and "take the next counter of every copy of an
+//! offer plan" (`offer_plan`) are each a single critical section. Nothing here is written to disk.
+
+use super::*;
+use noriba_messaging::handshake::PendingTicket;
+use noriba_messaging::ticket::ReplayWindow;
+use std::collections::HashMap;
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::time::Duration;
+use zeroize::Zeroizing;
+
+/// Tickets kept per peer (spec 5.2 "数").
+const PER_PEER: usize = 4;
+/// Tickets kept per project: 32 peers x 4.
+const PER_PROJECT: usize = 128;
+/// Verified listener addresses kept per project (spec 5.7 table caps).
+const VERIFIED_CAP: usize = 128;
+/// A ticket outlives the peer's last mirror connection by this long, on the wall clock.
+const IDLE_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
+
+struct Ticket {
+    id: [u8; 16],
+    secret: Zeroizing<[u8; 32]>,
+    peer: InstanceId,
+    /// Creation order, never reused: the "oldest" / "newest" of every rule below.
+    order: u64,
+    /// Set once either side has seen the other prove it holds this ticket.
+    used: bool,
+    /// The counter the next offer of this ticket carries; starts at 1 and never reaches `u64::MAX`.
+    next_counter: u64,
+    /// Counters received on this ticket.
+    window: ReplayWindow,
+    /// `None` while a mirror connection with the peer is alive; otherwise the wall-clock deadline.
+    expires_at: Option<SystemTime>,
+}
+
+struct Verified {
+    peer: InstanceId,
+    addr: SocketAddrV4,
+    order: u64,
+}
+
+/// The ticket side of `GuardState`.
+#[derive(Default)]
+pub(super) struct Tickets {
+    /// This host's own instance: a ticket belongs to (own, peer), so a change of it ends every ticket.
+    own: Option<InstanceId>,
+    next_order: u64,
+    list: Vec<Ticket>,
+    /// Live mirror connections per peer (either direction) and per IP.
+    mirrors: HashMap<InstanceId, u32>,
+    ips: HashMap<Ipv4Addr, u32>,
+    verified: Vec<Verified>,
+}
+
+impl Tickets {
+    /// A credential epoch ends: tickets, verified listeners and the mirror counts (the old epoch's
+    /// connections are closed and their "ended" reports are ignored as stale). The owner stays.
+    pub(super) fn clear(&mut self) {
+        self.list.clear();
+        self.verified.clear();
+        self.mirrors.clear();
+        self.ips.clear();
+    }
+
+    /// A peer counts as live while a mirror connection with it is open.
+    ///
+    /// Interim reading of spec 5.2 "名簿で生きている相手" for the project-limit eviction: the roster
+    /// arrives in Task 17, which may replace this with the roster's liveness.
+    fn live(&self, peer: &InstanceId) -> bool {
+        self.mirrors.get(peer).is_some_and(|n| *n > 0)
+    }
+
+    fn next_order(&mut self) -> u64 {
+        self.next_order += 1;
+        self.next_order
+    }
+
+    /// Removes every expired ticket at once; a removed ticket is never brought back.
+    fn expire(&mut self, wall: SystemTime) {
+        let before = self.list.len();
+        self.list
+            .retain(|t| t.expires_at.is_none_or(|deadline| wall < deadline));
+        if self.list.len() != before {
+            self.prune_verified();
+        }
+    }
+
+    /// Verified listeners live only while their peer holds a ticket.
+    fn prune_verified(&mut self) {
+        let list = &self.list;
+        self.verified
+            .retain(|v| list.iter().any(|t| t.peer == v.peer));
+    }
+
+    /// Order of each peer's newest used ticket: the one no eviction may take.
+    fn newest_used(&self) -> HashMap<InstanceId, u64> {
+        let mut newest: HashMap<InstanceId, u64> = HashMap::new();
+        for t in self.list.iter().filter(|t| t.used) {
+            let slot = newest.entry(t.peer).or_insert(t.order);
+            *slot = (*slot).max(t.order);
+        }
+        newest
+    }
+
+    fn remove(&mut self, order: u64) {
+        self.list.retain(|t| t.order != order);
+    }
+
+    /// Adds a ticket, evicting by the spec 5.2 "数" rules; the new ticket is dropped (and nothing is
+    /// evicted) when the project is full and nothing may be evicted.
+    fn install(&mut self, t: PendingTicket, wall: SystemTime) {
+        if self.list.iter().any(|x| x.id == t.id) {
+            return;
+        }
+        let newest = self.newest_used();
+        let protected = |x: &Ticket| newest.get(&x.peer) == Some(&x.order);
+
+        // Per peer: the oldest without a used mark, else the oldest, never the newest used one.
+        let peer_victim = (self.list.iter().filter(|x| x.peer == t.peer).count() >= PER_PEER)
+            .then(|| {
+                self.list
+                    .iter()
+                    .filter(|x| x.peer == t.peer && !protected(x))
+                    .min_by_key(|x| (x.used, x.order))
+                    .map(|x| x.order)
+            })
+            .flatten();
+
+        // Per project: (1) the oldest of a peer that is not live, (2) the oldest unused one of a live
+        // peer; never any peer's newest used ticket. Needed only if the peer eviction left it full.
+        let mut project_victim = None;
+        if self.list.len() - usize::from(peer_victim.is_some()) >= PER_PROJECT {
+            let candidates = || {
+                self.list
+                    .iter()
+                    .filter(|x| !protected(x) && Some(x.order) != peer_victim)
+            };
+            project_victim = candidates()
+                .filter(|x| !self.live(&x.peer))
+                .min_by_key(|x| x.order)
+                .or_else(|| candidates().filter(|x| !x.used).min_by_key(|x| x.order))
+                .map(|x| x.order);
+            if project_victim.is_none() {
+                // Cannot happen with at most 32 live peers x 4 tickets; if it does, keep what is held.
+                return;
+            }
+        }
+
+        for order in peer_victim.into_iter().chain(project_victim) {
+            self.remove(order);
+        }
+        let order = self.next_order();
+        let expires_at = (!self.live(&t.peer)).then(|| wall + IDLE_LIFETIME);
+        self.list.push(Ticket {
+            id: t.id,
+            secret: t.secret,
+            peer: t.peer,
+            order,
+            used: false,
+            next_counter: 1,
+            window: ReplayWindow::default(),
+            expires_at,
+        });
+        self.prune_verified();
+    }
+
+    fn mirror_alive(&mut self, peer: InstanceId, ip: Ipv4Addr, alive: bool, wall: SystemTime) {
+        if alive {
+            *self.mirrors.entry(peer).or_insert(0) += 1;
+            *self.ips.entry(ip).or_insert(0) += 1;
+            for t in self.list.iter_mut().filter(|t| t.peer == peer) {
+                t.expires_at = None;
+            }
+            return;
+        }
+        // An end that matches no start (already cleared by an epoch change) is not counted.
+        let Some(n) = self.mirrors.get_mut(&peer) else {
+            return;
+        };
+        *n -= 1;
+        let last = *n == 0;
+        if last {
+            self.mirrors.remove(&peer);
+        }
+        if let Some(c) = self.ips.get_mut(&ip) {
+            *c -= 1;
+            if *c == 0 {
+                self.ips.remove(&ip);
+            }
+        }
+        if last {
+            for t in self.list.iter_mut().filter(|t| t.peer == peer) {
+                t.expires_at = Some(wall + IDLE_LIFETIME);
+            }
+        }
+    }
+
+    fn offer_plan(&mut self, peer: &InstanceId) -> Vec<(TicketCopy, u64)> {
+        let newest_used = self
+            .list
+            .iter()
+            .filter(|t| t.peer == *peer && t.used)
+            .map(|t| t.order)
+            .max();
+        let mut chosen: Vec<&mut Ticket> =
+            self.list.iter_mut().filter(|t| t.peer == *peer).collect();
+        // Newest used first, then the rest newest first.
+        chosen.sort_by_key(|t| (Some(t.order) != newest_used, std::cmp::Reverse(t.order)));
+        chosen
+            .into_iter()
+            .take(PER_PEER)
+            .filter_map(|t| {
+                if t.next_counter == u64::MAX {
+                    return None; // never wraps
+                }
+                let counter = t.next_counter;
+                t.next_counter += 1;
+                let copy = TicketCopy {
+                    id: t.id,
+                    secret: Zeroizing::new(*t.secret),
+                    peer: t.peer,
+                };
+                Some((copy, counter))
+            })
+            .collect()
+    }
+
+    fn record_verified(&mut self, peer: InstanceId, addr: SocketAddrV4) {
+        if !self.list.iter().any(|t| t.peer == peer) {
+            return;
+        }
+        let order = self.next_order();
+        if let Some(v) = self
+            .verified
+            .iter_mut()
+            .find(|v| v.peer == peer && v.addr == addr)
+        {
+            v.order = order;
+            return;
+        }
+        if self.verified.len() >= VERIFIED_CAP {
+            // Entries of peers without a live mirror go first, then the oldest of all.
+            let victim = self
+                .verified
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, v)| (self.live(&v.peer), v.order))
+                .map(|(i, _)| i);
+            if let Some(i) = victim {
+                self.verified.remove(i);
+            }
+        }
+        self.verified.push(Verified { peer, addr, order });
+    }
+}
+
+impl ProjectGuard {
+    /// Sets this host's own instance. A different value drops every ticket and verified listener (the
+    /// peers bound theirs to the old one, so they are unusable); the same value changes nothing.
+    pub fn set_own_instance(&self, own: InstanceId) {
+        let mut g = self.lock();
+        if g.tickets.own == Some(own) {
+            return;
+        }
+        g.tickets.own = Some(own);
+        g.tickets.list.clear();
+        g.tickets.verified.clear();
+    }
+
+    /// Adds the ticket a mirror connection made. Dropped unless it was made in the current epoch and an
+    /// own instance is set.
+    pub fn install_ticket(&self, t: PendingTicket) {
+        let mut g = self.lock();
+        if t.epoch != g.epoch || g.tickets.own.is_none() {
+            return;
+        }
+        let wall = self.clock.wall();
+        g.tickets.expire(wall);
+        g.tickets.install(t, wall);
+    }
+
+    /// A mirror connection with `peer` (reached or reached from `ip`) started (`alive`) or ended. A ticket
+    /// cannot expire while its peer has a live connection; 24 h after the last one ends it does.
+    /// A report of a stale epoch changes nothing.
+    pub fn mirror_alive(&self, epoch: u64, peer: InstanceId, ip: Ipv4Addr, alive: bool) {
+        let mut g = self.lock();
+        if g.epoch != epoch {
+            return;
+        }
+        let wall = self.clock.wall();
+        g.tickets.mirror_alive(peer, ip, alive, wall);
+    }
+
+    /// Whether any mirror connection from `ip` is alive (read by the reserve hints of Task 15).
+    pub fn mirror_alive_ip(&self, ip: Ipv4Addr) -> bool {
+        self.lock().tickets.ips.contains_key(&ip)
+    }
+
+    /// At most 4 copies for one send / reconnect: the newest used ticket first, then the rest newest first.
+    /// Each copy carries its counter, taken here under the guard's lock (two concurrent plans never share
+    /// one); a ticket whose counter reached `u64::MAX` is skipped.
+    pub fn offer_plan(&self, peer: &InstanceId) -> Vec<(TicketCopy, u64)> {
+        let mut g = self.lock();
+        let wall = self.clock.wall();
+        g.tickets.expire(wall);
+        g.tickets.offer_plan(peer)
+    }
+
+    /// Remembers an address `peer` proved by completing a CPace as a mirror listener. Callers install the
+    /// ticket first: without a ticket of that peer the address is not kept. A stale epoch is ignored.
+    /// Roster and directory removals do not remove it; the peer's last ticket going does.
+    pub fn record_verified_listener(&self, epoch: u64, peer: InstanceId, addr: SocketAddrV4) {
+        let mut g = self.lock();
+        if g.epoch != epoch {
+            return;
+        }
+        let wall = self.clock.wall();
+        g.tickets.expire(wall);
+        g.tickets.record_verified(peer, addr);
+    }
+
+    /// Verified listener addresses, newest first (candidate source (2) of spec 5.4).
+    pub fn verified_listeners(&self) -> Vec<(InstanceId, SocketAddrV4)> {
+        let mut g = self.lock();
+        let wall = self.clock.wall();
+        g.tickets.expire(wall);
+        let mut all: Vec<&Verified> = g.tickets.verified.iter().collect();
+        all.sort_by_key(|v| std::cmp::Reverse(v.order));
+        all.into_iter().map(|v| (v.peer, v.addr)).collect()
+    }
+
+    /// The once-a-minute sweep: removes every expired ticket (and the listeners that depended on it).
+    pub fn sweep(&self) {
+        let mut g = self.lock();
+        let wall = self.clock.wall();
+        g.tickets.expire(wall);
+    }
+
+    /// Ids of the tickets held, oldest first.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn ticket_ids(&self) -> Vec<[u8; 16]> {
+        let g = self.lock();
+        let mut all: Vec<&Ticket> = g.tickets.list.iter().collect();
+        all.sort_by_key(|t| t.order);
+        all.into_iter().map(|t| t.id).collect()
+    }
+
+    /// Whether the ticket `id` carries a used mark; `None` when it is not held.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn ticket_used(&self, id: &[u8; 16]) -> Option<bool> {
+        self.lock()
+            .tickets
+            .list
+            .iter()
+            .find(|t| t.id == *id)
+            .map(|t| t.used)
+    }
+
+    /// Sets the counter the next offer of ticket `id` takes.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_send_counter(&self, id: &[u8; 16], next: u64) {
+        if let Some(t) = self.lock().tickets.list.iter_mut().find(|t| t.id == *id) {
+            t.next_counter = next;
+        }
+    }
+}
+
+impl TicketPolicy for ProjectGuard {
+    fn epoch(&self) -> u64 {
+        self.lock().epoch
+    }
+
+    fn ticket_for_offer(&self, id: &[u8; 16], peer: &InstanceId) -> Option<(TicketCopy, u64)> {
+        let mut g = self.lock();
+        let wall = self.clock.wall();
+        g.tickets.expire(wall);
+        g.tickets.own?;
+        let epoch = g.epoch;
+        let t = g
+            .tickets
+            .list
+            .iter()
+            .find(|t| t.id == *id && t.peer == *peer)?;
+        let copy = TicketCopy {
+            id: t.id,
+            secret: Zeroizing::new(*t.secret),
+            peer: t.peer,
+        };
+        Some((copy, epoch))
+    }
+
+    fn accept_offer(&self, id: &[u8; 16], epoch: u64, counter: u64) -> bool {
+        let mut g = self.lock();
+        if g.epoch != epoch {
+            return false;
+        }
+        let wall = self.clock.wall();
+        g.tickets.expire(wall);
+        let Some(t) = g.tickets.list.iter_mut().find(|t| t.id == *id) else {
+            return false;
+        };
+        if !t.window.accept(counter) {
+            return false;
+        }
+        t.used = true;
+        true
+    }
+
+    fn mark_used(&self, id: &[u8; 16], epoch: u64) {
+        let mut g = self.lock();
+        if g.epoch != epoch {
+            return;
+        }
+        if let Some(t) = g.tickets.list.iter_mut().find(|t| t.id == *id) {
+            t.used = true;
+        }
+    }
+}

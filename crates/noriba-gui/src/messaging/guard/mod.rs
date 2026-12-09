@@ -1,6 +1,7 @@
 //! The per-project handshake policy of a messaging host.
 
 pub mod budget;
+mod tickets;
 
 use budget::{Budget, ReceiveHold, SendHold};
 use noriba_messaging::handshake::{
@@ -8,6 +9,7 @@ use noriba_messaging::handshake::{
 };
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime};
+use tickets::Tickets;
 
 /// Time source of the guard. `now` (monotonic) measures budget regeneration: after a sleep it only runs
 /// slower, never faster (spec 5.7). `wall` is for values shown or compared across restarts.
@@ -50,6 +52,12 @@ impl FakeClock {
         at.0 += by;
         at.1 += by;
     }
+
+    /// Move only the wall clock back (a user or NTP stepping the clock); the monotonic reading stays.
+    pub fn rewind_wall(&self, by: std::time::Duration) {
+        let mut at = self.at.lock().unwrap_or_else(PoisonError::into_inner);
+        at.1 -= by;
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -72,12 +80,13 @@ impl Clock for FakeClock {
 
 /// Everything one project's guard keeps; `epoch` is the credential generation (spec 5.7 "資格の世代").
 ///
-/// Later tasks add tickets (14), backoff and stops (15), hints and verified listeners (17) and
-/// notification counts (19); each of them joins the clear in `ProjectGuard::advance_epoch`.
+/// Tickets, their mirror counts and the verified listeners are cleared by `ProjectGuard::advance_epoch`; later
+/// tasks add backoff and stops (15), hints (17) and notification counts (19), each joining that clear.
 struct GuardState {
     epoch: u64,
     send: Budget,
     receive: Budget,
+    tickets: Tickets,
 }
 
 /// Per-project, app-lifetime state (spec 5.7). Clone = same state; the state is freed with the last clone.
@@ -95,6 +104,7 @@ impl ProjectGuard {
                 epoch: 0,
                 send: Budget::new(now),
                 receive: Budget::new(now),
+                tickets: Tickets::default(),
             })),
             clock,
         }
@@ -109,14 +119,15 @@ impl ProjectGuard {
         self.lock().epoch
     }
 
-    /// Bump the epoch, refill both budgets, and (as later tasks add them) clear tickets, backoff, stops,
-    /// hints, verified listeners and notification counts. Leases of the old epoch settle into nothing.
+    /// Bump the epoch, refill both budgets, clear the tickets, mirror counts and verified listeners (and, as later tasks add
+    /// them, backoff, stops, hints and notification counts). Leases of the old epoch settle into nothing.
     pub fn advance_epoch(&self) -> u64 {
         let now = self.clock.now();
         let mut g = self.lock();
         g.epoch += 1;
         g.send.refill(now);
         g.receive.refill(now);
+        g.tickets.clear();
         g.epoch
     }
 
@@ -215,6 +226,10 @@ impl ResponderGate for OpenPolicy {
 #[cfg(test)]
 #[path = "tests/budget_tests.rs"]
 mod budget_tests;
+
+#[cfg(test)]
+#[path = "tests/ticket_tests.rs"]
+mod ticket_tests;
 
 #[cfg(test)]
 mod tests {
