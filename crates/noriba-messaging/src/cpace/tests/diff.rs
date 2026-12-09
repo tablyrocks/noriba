@@ -79,19 +79,19 @@ fn isk_of(s: &SharedSecret) -> Vec<u8> {
 
 const LENS: [usize; 5] = [0, 1, 127, 128, 200];
 
-/// Calls `f(prs, ci, sid, ad_a, ad_b, seed)` over every length in `LENS` for each of the five inputs,
-/// varying one at a time plus an all-equal row, so every block boundary is hit for every input.
+/// Calls `f(prs, ci, sid, ad_a, ad_b, seed)` over every length in `LENS` for each of four inputs (prs, ci,
+/// ADa, ADb), varying one at a time while the others stay short, plus an all-equal row, so every block
+/// boundary is hit for every one of them. The sid never varies: the API fixes it at 16 bytes (spec 5.1).
 fn for_each_case(mut f: impl FnMut(&[u8], &[u8], [u8; 16], &[u8], &[u8], u64)) {
     let mut seed = 1u64;
     for &len in &LENS {
-        for which in 0..6 {
+        for which in [0, 1, 3, 4, 5] {
             let n = |w: usize| if which == w || which == 5 { len } else { 9 };
             let prs = bytes(n(0), 1);
             let ci = bytes(n(1), 2);
             let ad_a = bytes(n(3), 4);
             let ad_b = bytes(n(4), 5);
-            // `sid` is exactly 16 bytes in this implementation; pakery accepts any length, so the length
-            // sweep over sid is covered by `sid_is_sixteen_bytes_in_both` below.
+            // The sid is fixed at 16 bytes by the API (spec 5.1), so the length sweep does not apply to it.
             let sid: [u8; 16] = bytes(16, 3).try_into().unwrap();
             f(&prs, &ci, sid, &ad_a, &ad_b, seed);
             seed += 1;
@@ -180,9 +180,8 @@ fn diff_same_scalars_give_the_same_ya_and_yb_and_isk() {
 }
 
 #[test]
-fn diff_sid_is_sixteen_bytes_in_both() {
-    // The production sid is the initiator's 16 random bytes; pakery takes any length, so it is checked
-    // here that the two agree for the one length this crate uses and differ for another.
+fn diff_sixteen_byte_sid_agrees() {
+    // The sid is fixed at 16 bytes by the API (spec 5.1), so only that length is compared here.
     let sid = [7u8; 16];
     let (own_ya, _) = start_with(b"pw", CI_LAN, &sid, b"", own_scalar(5)).unwrap();
     let (their_ya, _) = CpaceInitiator::<CpaceRistretto255>::start(
@@ -194,13 +193,4 @@ fn diff_sid_is_sixteen_bytes_in_both() {
     )
     .unwrap();
     assert_eq!(own_ya.to_vec(), their_ya);
-    let (other, _) = CpaceInitiator::<CpaceRistretto255>::start(
-        b"pw",
-        CI_LAN,
-        &[7u8; 17],
-        b"",
-        &mut StreamRng::new(5),
-    )
-    .unwrap();
-    assert_ne!(own_ya.to_vec(), other);
 }

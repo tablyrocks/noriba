@@ -194,6 +194,8 @@ fn start_with(
     scalar: Zeroizing<Scalar>,
 ) -> Result<([u8; 32], Initiator), CpaceError> {
     let g = generator(prs, ci, sid)?;
+    // Explicit trait call: both operands by reference, so no unzeroized copy of the secret scalar or generator
+    // is made; `&a * &b` trips clippy `op_ref`, and `*g * *scalar` would bring the by-value copies back.
     let ya = Mul::mul(&*g, &*scalar).compress().to_bytes();
     Ok((
         ya,
@@ -239,6 +241,8 @@ fn respond_with(
 ) -> Result<([u8; 32], Isk), CpaceError> {
     let ya_point = decode_point(ya)?;
     let g = generator(prs, ci, sid)?;
+    // Explicit trait call: both operands by reference, so no unzeroized copy of the secret scalar or generator
+    // is made; `&a * &b` trips clippy `op_ref`, and `*g * *scalar` would bring the by-value copies back.
     let yb = Mul::mul(&*g, &*scalar).compress().to_bytes();
     let k = shared_k(&scalar, &ya_point)?;
     let isk = derive_isk(sid, &k, ya, ad_a, &yb, ad_b);
