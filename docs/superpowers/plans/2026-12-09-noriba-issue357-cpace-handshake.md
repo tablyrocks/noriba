@@ -436,9 +436,9 @@ impl ProjectGuard {
 impl TicketPolicy for ProjectGuard { /* ... */ }
 ```
 
-- [ ] **Step 1: Write failing tests**: per-peer limit 4 (unused oldest first, never the newest used); project limit 128 (non-live peers first, then unused of live peers, never any peer's newest used); no expiry while a mirror is alive, 24 h after the last ends (wall clock), going back in time does not revive; own-instance change and epoch change drop all; `install_ticket` of an old epoch ignored; `accept_offer` checks presence + epoch + window; `mark_used` from both sides; a ticket at `u64::MAX` is not offered; 16 concurrent `offer_plan` calls never share a counter; a removed ticket's copy still completes; unauthenticated outcomes never remove tickets; verified listeners survive directory removal for the tickets' lifetime.
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests**: per-peer limit 4 (unused oldest first, never the newest used); project limit 128 (non-live peers first, then unused of live peers, never any peer's newest used); no expiry while a mirror is alive, 24 h after the last ends (wall clock), going back in time does not revive; own-instance change and epoch change drop all; `install_ticket` of an old epoch ignored; `accept_offer` checks presence + epoch + window; `mark_used` from both sides; a ticket at `u64::MAX` is not offered; 16 concurrent `offer_plan` calls never share a counter; a removed ticket's copy still completes; unauthenticated outcomes never remove tickets; verified listeners survive directory removal for the tickets' lifetime.
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): keep in-memory tickets per peer with replay windows, used marks and mirror-bound expiry (#357)`
 
 ### Task 15: `guard/backoff.rs` — backoff, attempt stop, hourly retry, reserve hints, dial hints
