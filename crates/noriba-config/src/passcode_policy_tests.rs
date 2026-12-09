@@ -116,7 +116,7 @@ fn the_blocklist_is_well_formed() {
         .expect("header carries the kept count")
         .parse()
         .unwrap();
-    let entries: Vec<&str> = text.lines().filter(|l| !l.starts_with("# ")).collect();
+    let entries: Vec<&str> = text.lines().filter(|l| !l.starts_with('#')).collect();
     assert_eq!(entries.len(), header_kept);
     let mut seen = std::collections::HashSet::new();
     for e in &entries {
@@ -124,6 +124,17 @@ fn the_blocklist_is_well_formed() {
         assert!(e.chars().count() >= 10, "short entry {e:?}");
         assert_eq!(comparison_form(e), *e, "entry not in comparison form {e:?}");
         assert!(seen.insert(*e), "duplicate {e:?}");
+        assert!(!e.starts_with('#'), "header-like entry {e:?}");
+        assert!(
+            !e.chars().any(|c| c.is_control() || is_format_char(c)),
+            "control or format char in {e:?}"
+        );
     }
     assert_eq!(blocklist().len(), header_kept);
+}
+
+/// The Unicode general category Cf characters a pasted list is most likely to
+/// carry (zero-width, bidi controls, word joiners, BOM, soft hyphen).
+fn is_format_char(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{feff}')
 }

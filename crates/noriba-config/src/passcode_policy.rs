@@ -63,14 +63,15 @@ pub fn comparison_form(s: &str) -> String {
     key_form(s).to_lowercase()
 }
 
-/// The embedded blocklist: lines starting with `# ` are header comments, every
+/// The embedded blocklist: lines starting with `#` are header comments (no entry
+/// starts with `#`, the build script and a test enforce it), every
 /// other line is one entry already in comparison form.
 fn blocklist() -> &'static HashSet<&'static str> {
     static LIST: OnceLock<HashSet<&'static str>> = OnceLock::new();
     LIST.get_or_init(|| {
         include_str!("passcode_blocklist.txt")
             .lines()
-            .filter(|l| !l.is_empty() && !l.starts_with("# "))
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
             .collect()
     })
 }
@@ -78,8 +79,8 @@ fn blocklist() -> &'static HashSet<&'static str> {
 /// Decide whether `passcode` may protect the project named `project_name`.
 pub fn check(passcode: &str, project_name: &str) -> Result<PolicyVerdict, PolicyError> {
     // Every String holding the passcode is wiped on drop (spec 4 item 12);
-    // the intermediate NFC iterator buffers inside `key_form` are not
-    // (accepted, same as `MasterKey::derive`).
+    // the intermediate NFC iterator buffers inside `key_form` and any regrowth
+    // of those Strings are not wiped (accepted, same as `MasterKey::derive`).
     let key = Zeroizing::new(key_form(passcode));
     if key.is_empty() {
         return Ok(PolicyVerdict::NoPasscode);
