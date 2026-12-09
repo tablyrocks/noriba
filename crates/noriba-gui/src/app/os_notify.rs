@@ -2,7 +2,8 @@
 
 use super::App;
 use crate::os_notify::{
-    CRASH_REPORT_TID, FrameInput, Label, NotificationText, OsNotifyAvailability, hint_for,
+    CRASH_REPORT_TID, ClickAction, FrameInput, Label, NotificationText, NotifyKey,
+    OsNotifyAvailability, hint_for,
 };
 use crate::state::ids::TerminalId;
 use crate::state::modal::ModalForm;
@@ -71,6 +72,16 @@ impl App {
         }
         if changed {
             self.invalidate();
+        }
+    }
+
+    /// A click on one of our OS notifications, by key (#357): a terminal's goes to
+    /// `on_os_notification_clicked`; a project-scoped one only brings noriba forward and never looks a
+    /// terminal up (its id is a project id).
+    pub fn on_os_notification_key_clicked(&mut self, key: NotifyKey) {
+        match key.click_action() {
+            ClickAction::OpenTerminal(tid) => self.on_os_notification_clicked(tid),
+            ClickAction::BringForward => self.window().bring_to_front(),
         }
     }
 

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 use super::App;
-use crate::os_notify::{OsNotifyAvailability, OsNotifyCommand, PASSCODE_STORE_TID};
+use crate::os_notify::{NotifyKey, OsNotifyAvailability, OsNotifyCommand, PASSCODE_STORE_TID};
 use crate::passcode_store::{FakeStore, StoreError, StoreJob, StoreOutcome, StoreWorker};
 use crate::state::ids::ProjectId;
 use crate::state::project::{PasscodeHome, ProjectPasscode};
@@ -271,7 +271,7 @@ impl App {
         }
         self.window()
             .apply_os_notifications(vec![OsNotifyCommand::Post {
-                tid: PASSCODE_STORE_TID,
+                key: NotifyKey::Terminal(PASSCODE_STORE_TID),
                 title: "noriba".to_owned(),
                 body: body.to_owned(),
                 group: "passcode_store".to_owned(),

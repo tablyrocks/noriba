@@ -2,6 +2,7 @@
 //! What to show and when is decided here only (`planner`); the platform
 //! layer shows, removes and reports clicks.
 
+pub mod mismatch;
 pub mod planner;
 pub mod text;
 
@@ -9,14 +10,72 @@ pub use planner::{
     BROWSER_DATA_TID, CRASH_REPORT_TID, FrameInput, OsNotifyPlanner, PASSCODE_STORE_TID,
 };
 
-use crate::state::ids::TerminalId;
+use crate::state::ids::{ProjectId, TerminalId};
+
+/// What one notification replaces and what its click does (#357). A terminal's key is its bare id, as it
+/// always was, so the notifications shown and the clicks routed before keep working; the project-scoped kinds
+/// carry a short prefix that no terminal identifier can have, so no two kinds ever share an identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NotifyKey {
+    Terminal(TerminalId),
+    /// Failed authentications seen by a project's messaging host (`messaging::guard::MismatchNotice`).
+    PasscodeMismatch(ProjectId),
+    /// A stored passcode that does not meet the passcode policy.
+    PasscodePolicy(ProjectId),
+}
+
+/// Identifier prefixes of the project-scoped kinds. A UUID never contains a colon.
+const MISMATCH_PREFIX: &str = "pm:";
+const POLICY_PREFIX: &str = "pp:";
+
+/// What a click on a notification does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClickAction {
+    /// Bring noriba forward and show this terminal.
+    OpenTerminal(TerminalId),
+    /// Bring noriba forward and nothing else: the notification names a project, not a terminal.
+    BringForward,
+}
+
+impl NotifyKey {
+    /// The identifier the platform layers use: the Windows toast `Tag` and launch argument (a `Tag` holds at most
+    /// 64 characters; the longest here is 39) and, after the instance prefix, the macOS request identifier and
+    /// `userInfo`.
+    pub fn identifier(&self) -> String {
+        match self {
+            Self::Terminal(tid) => tid.into_uuid().to_string(),
+            Self::PasscodeMismatch(pid) => format!("{MISMATCH_PREFIX}{}", pid.into_uuid()),
+            Self::PasscodePolicy(pid) => format!("{POLICY_PREFIX}{}", pid.into_uuid()),
+        }
+    }
+
+    /// The key an identifier of `identifier()` names; `None` for anything else.
+    pub fn parse(identifier: &str) -> Option<Self> {
+        let uuid = |s: &str| uuid::Uuid::parse_str(s).ok();
+        if let Some(rest) = identifier.strip_prefix(MISMATCH_PREFIX) {
+            return uuid(rest).map(|u| Self::PasscodeMismatch(ProjectId::from_uuid(u)));
+        }
+        if let Some(rest) = identifier.strip_prefix(POLICY_PREFIX) {
+            return uuid(rest).map(|u| Self::PasscodePolicy(ProjectId::from_uuid(u)));
+        }
+        uuid(identifier).map(|u| Self::Terminal(TerminalId::from_uuid(u)))
+    }
+
+    /// What a click on this notification does. Only a terminal key may look a terminal up.
+    pub fn click_action(&self) -> ClickAction {
+        match self {
+            Self::Terminal(tid) => ClickAction::OpenTerminal(*tid),
+            Self::PasscodeMismatch(_) | Self::PasscodePolicy(_) => ClickAction::BringForward,
+        }
+    }
+}
 
 /// What the planner asks the platform layer to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OsNotifyCommand {
-    /// Show (or replace) the notification of one terminal.
+    /// Show (or replace) the notification under `key`.
     Post {
-        tid: TerminalId,
+        key: NotifyKey,
         title: String,
         body: String,
         group: String,
@@ -95,6 +154,60 @@ pub fn hint_for(availability: OsNotifyAvailability) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_keys_never_equal_a_terminal_key_nor_each_other() {
+        let u = uuid::Uuid::new_v4();
+        let all = [
+            NotifyKey::Terminal(TerminalId::from_uuid(u)),
+            NotifyKey::PasscodeMismatch(ProjectId::from_uuid(u)),
+            NotifyKey::PasscodePolicy(ProjectId::from_uuid(u)),
+        ];
+        let ids: Vec<String> = all.iter().map(NotifyKey::identifier).collect();
+        // Even one UUID under the three kinds gives three identifiers.
+        let distinct: std::collections::HashSet<&String> = ids.iter().collect();
+        assert_eq!(distinct.len(), 3);
+        for (key, id) in all.iter().zip(&ids) {
+            assert!(
+                id.len() <= 64,
+                "a Windows toast Tag holds 64 characters: {id}"
+            );
+            assert_eq!(NotifyKey::parse(id), Some(*key), "{id} round trips");
+        }
+    }
+
+    #[test]
+    fn a_terminal_key_keeps_its_bare_uuid_identifier() {
+        let t = TerminalId::new();
+        assert_eq!(
+            NotifyKey::Terminal(t).identifier(),
+            t.into_uuid().to_string()
+        );
+    }
+
+    #[test]
+    fn parse_refuses_what_is_not_an_identifier() {
+        let u = uuid::Uuid::new_v4();
+        for bad in ["", "garbage", "pm:", "pm:garbage", "xx:garbage"] {
+            assert_eq!(NotifyKey::parse(bad), None, "{bad:?}");
+        }
+        assert_eq!(NotifyKey::parse(&format!("pm {u}")), None);
+    }
+
+    #[test]
+    fn a_click_on_a_project_key_only_brings_the_window_forward() {
+        let t = TerminalId::new();
+        assert_eq!(
+            NotifyKey::Terminal(t).click_action(),
+            ClickAction::OpenTerminal(t)
+        );
+        let p = ProjectId::new();
+        for key in [NotifyKey::PasscodeMismatch(p), NotifyKey::PasscodePolicy(p)] {
+            // The same click as it reaches a platform layer: identifier first.
+            let parsed = NotifyKey::parse(&key.identifier()).unwrap();
+            assert_eq!(parsed.click_action(), ClickAction::BringForward);
+        }
+    }
 
     #[test]
     fn hints_only_when_unavailable() {

@@ -12,7 +12,7 @@ use objc2::{msg_send, sel};
 use objc2_app_kit::NSApplicationDidBecomeActiveNotification;
 use objc2_foundation::{NSNotification, NSObjectProtocol};
 
-use noriba_gui::os_notify::{OsNotifyAvailability, OsNotifyCommand, UnavailableReason};
+use noriba_gui::os_notify::{NotifyKey, OsNotifyAvailability, OsNotifyCommand, UnavailableReason};
 use noriba_gui::platform::macos::event_loop::PendingInput;
 use noriba_gui::platform::macos::os_notify::test_host_summary;
 use noriba_gui::platform::macos::os_state;
@@ -53,7 +53,7 @@ pub fn mev041_an_unbundled_window_is_not_bundled_and_drops_every_command() {
     let tid = TerminalId::new();
     window.apply_os_notifications(vec![
         OsNotifyCommand::Post {
-            tid,
+            key: NotifyKey::Terminal(tid),
             title: "p / t".into(),
             body: "Waiting for input".into(),
             group: "g".into(),

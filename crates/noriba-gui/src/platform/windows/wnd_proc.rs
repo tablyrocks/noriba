@@ -229,13 +229,11 @@ pub(super) unsafe extern "system" fn wnd_proc(
             }
             m if m == WM_NORIBA_OS_NOTIFY => {
                 for id in super::os_notify::take_clicked() {
-                    match uuid::Uuid::parse_str(&id) {
-                        Ok(u) => {
-                            call_handler(DispatchOp::OsNotificationClicked(
-                                crate::state::ids::TerminalId::from_uuid(u),
-                            ));
+                    match crate::os_notify::NotifyKey::parse(&id) {
+                        Some(key) => {
+                            call_handler(DispatchOp::OsNotificationClicked(key));
                         }
-                        Err(_) => tracing::debug!(%id, "OS notification click with a bad id"),
+                        None => tracing::debug!(%id, "OS notification click with a bad id"),
                     }
                 }
                 LRESULT(0)

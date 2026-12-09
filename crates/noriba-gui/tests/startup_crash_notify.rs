@@ -5,7 +5,7 @@ fn previous_crashes_post_one_os_notification() {
     use noriba_config::settings::SettingsState;
     use noriba_gui::app::App;
     use noriba_gui::crash::PreviousCrash;
-    use noriba_gui::os_notify::{CRASH_REPORT_TID, OsNotifyCommand};
+    use noriba_gui::os_notify::{CRASH_REPORT_TID, NotifyKey, OsNotifyCommand};
     use noriba_gui::window::Window;
 
     let crashes = (0..5)
@@ -24,7 +24,7 @@ fn previous_crashes_post_one_os_notification() {
         .window()
         .test_os_notify_commands()
         .into_iter()
-        .filter(|c| matches!(c, OsNotifyCommand::Post { tid, .. } if *tid == CRASH_REPORT_TID))
+        .filter(|c| matches!(c, OsNotifyCommand::Post { key, .. } if *key == NotifyKey::Terminal(CRASH_REPORT_TID)))
         .collect();
     assert_eq!(posts.len(), 1, "exactly one crash notification");
 

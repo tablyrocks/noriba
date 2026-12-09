@@ -169,7 +169,7 @@ pub(super) enum DispatchOp {
         crate::browser::event::BrowserEvent,
     ),
     /// v0.5.2: a toast of this terminal was clicked.
-    OsNotificationClicked(crate::state::ids::TerminalId),
+    OsNotificationClicked(crate::os_notify::NotifyKey),
     /// #144: the tray icon or its popup reported an input.
     StatusItem(crate::status_item::StatusItemInput),
     /// #144: `WM_PAINT` on the tray popup window.
@@ -375,8 +375,8 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_browser_event(tid, generation, ev);
                 None
             }
-            DispatchOp::OsNotificationClicked(tid) => {
-                h.on_os_notification_clicked(tid);
+            DispatchOp::OsNotificationClicked(key) => {
+                h.on_os_notification_clicked(key);
                 None
             }
             DispatchOp::StatusItem(input) => {

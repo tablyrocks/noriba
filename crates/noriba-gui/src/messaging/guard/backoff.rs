@@ -284,23 +284,35 @@ impl ProjectGuard {
     /// Responder end, from `HandshakeFailure` (or `Ok`). See `classify_responder` for what adds what.
     /// A full CPace with `ip` (the `Ok`, or any end with `tags_verified`) clears its backoff and makes a
     /// reserve hint; a valid offer proof alone never clears. A stale epoch changes nothing.
-    pub fn on_responder_end(&self, epoch: u64, ip: Ipv4Addr, end: Result<(), HandshakeFailure>) {
+    ///
+    /// Returns `true` when this end made a mismatch notice ready (`has_notice` went from false to true): the
+    /// caller wakes the UI thread, which takes it with `take_notice`. It is the only wake the notice needs
+    /// from a background thread; a notice held back by the 30 minutes is picked up through `notice_ready_at`.
+    pub fn on_responder_end(
+        &self,
+        epoch: u64,
+        ip: Ipv4Addr,
+        end: Result<(), HandshakeFailure>,
+    ) -> bool {
         let (now, wall) = (self.clock.now(), self.clock.wall());
         let mut g = self.lock();
         if g.epoch != epoch {
-            return;
+            return false;
         }
+        let counted = end.as_ref().err().and_then(notify::counted_by_responder);
         let effect = classify_responder(end);
         let GuardState {
             backoff,
             hints,
             tickets,
+            notify,
             ..
         } = &mut *g;
         backoff.apply(effect, ip, now);
         if effect == Effect::FullCpace {
             hints.record_cpace(ip, wall, tickets);
         }
+        notify.record(now, ip, counted)
     }
 
     /// Initiator end for the address `addr` was dialled at.
@@ -313,24 +325,32 @@ impl ProjectGuard {
     ///   just dialled) and `on_peer_proved` (the peer's other verified listeners), which need the peer instance.
     /// - `hourly_retry` marks the result of a `take_hourly_retry` try; its bare `BadTag` is counted in
     ///   `GuardStatus::hourly_retry_bad_tags` so the notifier can leave it out.
+    ///
+    /// Returns `true` when this end made a mismatch notice ready, like `on_responder_end`.
     pub fn on_initiator_end(
         &self,
         epoch: u64,
         addr: SocketAddrV4,
         end: Result<(), HandshakeFailure>,
         hourly_retry: bool,
-    ) {
+    ) -> bool {
         let (now, wall) = (self.clock.now(), self.clock.wall());
         let mut g = self.lock();
         if g.epoch != epoch {
-            return;
+            return false;
         }
+        let counted = end
+            .as_ref()
+            .err()
+            .and_then(|f| notify::counted_by_initiator(f, hourly_retry));
         let GuardState {
             backoff,
             hints,
             tickets,
+            notify,
             ..
         } = &mut *g;
+        let ready = notify.record(now, *addr.ip(), counted);
         let full = match end {
             Ok(()) => true,
             Err(f) => f.tags_verified,
@@ -345,9 +365,9 @@ impl ProjectGuard {
                 }
             }
             hints.record_cpace(*addr.ip(), wall, tickets);
-            return;
+            return ready;
         }
-        let Err(f) = end else { return };
+        let Err(f) = end else { return ready };
         match (f.error, f.ticketed) {
             (HandshakeError::BadTag, false) => {
                 if hourly_retry {
@@ -368,6 +388,7 @@ impl ProjectGuard {
             }
             _ => {}
         }
+        ready
     }
 
     /// A full CPace with `peer` ran to the end in either direction (a valid Ta, or a verified Tb): every

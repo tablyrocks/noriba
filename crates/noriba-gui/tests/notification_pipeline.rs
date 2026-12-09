@@ -191,8 +191,8 @@ fn a_long_command_in_the_background_posts_an_os_notification() {
     app.set_window_active_for_test(true);
     let cmds = finish_and_collect(&mut app, tids[1], 20_000);
     match cmds.as_slice() {
-        [C::Post { tid, body, .. }] => {
-            assert_eq!(*tid, tids[1]);
+        [C::Post { key, body, .. }] => {
+            assert_eq!(*key, noriba_gui::os_notify::NotifyKey::Terminal(tids[1]));
             assert_eq!(body, "sleep 10 finished (0) in 20s");
         }
         other => panic!("{other:?}"),

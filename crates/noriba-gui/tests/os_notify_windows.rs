@@ -21,6 +21,18 @@ fn wm_noriba_os_notify_activates_the_clicked_terminal() {
     assert_eq!(h.handler().app().state().active_terminal, Some(bg));
     assert_eq!(h.handler().app().window().test_bring_to_front_requests(), 1);
 
+    // #357: a project-scoped identifier brings the window forward and never activates a terminal, even when
+    // its UUID is a live terminal's.
+    let (other, _fake2) = h.handler_mut().app_mut().test_seed_fake_session_inactive();
+    let before = h.handler().app().window().test_bring_to_front_requests();
+    test_push_os_notify_click(&format!("pm:{}", other.into_uuid()));
+    h.send(WM_NORIBA_OS_NOTIFY, 0, 0);
+    assert_eq!(h.handler().app().state().active_terminal, Some(bg));
+    assert_eq!(
+        h.handler().app().window().test_bring_to_front_requests(),
+        before + 1
+    );
+
     test_push_os_notify_click("not-a-uuid");
     h.send(WM_NORIBA_OS_NOTIFY, 0, 0);
     assert_eq!(
@@ -30,7 +42,7 @@ fn wm_noriba_os_notify_activates_the_clicked_terminal() {
     );
     assert_eq!(
         h.handler().app().window().test_bring_to_front_requests(),
-        1,
+        before + 1,
         "a bad id never brings noriba forward"
     );
 }

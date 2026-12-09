@@ -3,6 +3,7 @@
 mod backoff;
 pub mod budget;
 mod hints;
+mod notify;
 mod tickets;
 
 use backoff::Backoff;
@@ -12,6 +13,8 @@ use hints::Hints;
 use noriba_messaging::handshake::{
     InstanceId, ResponderGate, ResponderLease, SendLease, TicketCopy, TicketPolicy,
 };
+use notify::Notify;
+pub use notify::{ABANDONED_NOTICE_COUNT, MismatchNotice, NOTICE_INTERVAL};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime};
 use tickets::Tickets;
@@ -86,8 +89,8 @@ impl Clock for FakeClock {
 /// Everything one project's guard keeps; `epoch` is the credential generation (spec 5.7 "資格の世代").
 ///
 /// Tickets, their mirror counts, the verified listeners, the receiver and sender backoff, the attempt stops, the
-/// reserve and dial hints and the route refusals are cleared by `ProjectGuard::advance_epoch`; the notification
-/// counts join that clear when they exist.
+/// reserve and dial hints and the route refusals are cleared by `ProjectGuard::advance_epoch`, and so are the
+/// notification counts (the time of the last notice stays, so repeated epoch changes cannot make a notice storm).
 struct GuardState {
     epoch: u64,
     send: Budget,
@@ -95,6 +98,7 @@ struct GuardState {
     tickets: Tickets,
     backoff: Backoff,
     hints: Hints,
+    notify: Notify,
 }
 
 /// Per-project, app-lifetime state (spec 5.7). Clone = same state; the state is freed with the last clone.
@@ -115,6 +119,7 @@ impl ProjectGuard {
                 tickets: Tickets::default(),
                 backoff: Backoff::default(),
                 hints: Hints::default(),
+                notify: Notify::default(),
             })),
             clock,
         }
@@ -130,8 +135,8 @@ impl ProjectGuard {
     }
 
     /// Bump the epoch, refill both budgets, clear the tickets, mirror counts and verified listeners, the receiver
-    /// and sender backoff, the attempt stops, the reserve and dial hints and the route refusals (the notification
-    /// counts join them when they exist). Leases of the old epoch settle into nothing.
+    /// and sender backoff, the attempt stops, the reserve and dial hints, the route refusals and the notification
+    /// counts. Leases of the old epoch settle into nothing.
     pub fn advance_epoch(&self) -> u64 {
         let now = self.clock.now();
         let mut g = self.lock();
@@ -141,6 +146,7 @@ impl ProjectGuard {
         g.tickets.clear();
         g.backoff.clear();
         g.hints.clear();
+        g.notify.clear();
         g.epoch
     }
 

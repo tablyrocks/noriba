@@ -18,8 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::{HSTRING, IInspectable, Interface, Ref};
 
 use super::Window;
-use crate::os_notify::{OsNotifyAvailability, OsNotifyCommand, UnavailableReason};
-use crate::state::ids::TerminalId;
+use crate::os_notify::{NotifyKey, OsNotifyAvailability, OsNotifyCommand, UnavailableReason};
 
 /// Commands and availability of `Window::create_test*` windows.
 mod recorder {
@@ -123,14 +122,14 @@ struct Host {
     group: String,
     registered: bool,
     setting: Option<(Instant, bool)>,
-    toasts: HashMap<TerminalId, ToastNotification>,
+    toasts: HashMap<NotifyKey, ToastNotification>,
 }
 
 thread_local! {
     static HOST: RefCell<Option<Host>> = const { RefCell::new(None) };
 }
 
-/// Terminal ids from `Activated` (WinRT worker threads), drained on the UI
+/// Notification identifiers from `Activated` (WinRT worker threads), drained on the UI
 /// thread by `WM_NORIBA_OS_NOTIFY`.
 static CLICKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -344,13 +343,13 @@ fn wake_reader() {
 fn apply_one(host: &mut Host, hwnd: HWND, cmd: OsNotifyCommand) {
     let r = match cmd {
         OsNotifyCommand::Post {
-            tid, title, body, ..
-        } => show(host, hwnd, tid, &title, &body),
+            key, title, body, ..
+        } => show(host, hwnd, key, &title, &body),
         OsNotifyCommand::Remove { tid } => {
-            host.toasts.remove(&tid);
+            host.toasts.remove(&NotifyKey::Terminal(tid));
             ToastNotificationManager::History().and_then(|hist| {
                 hist.RemoveGroupedTagWithId(
-                    &HSTRING::from(tid.into_uuid().to_string()),
+                    &HSTRING::from(NotifyKey::Terminal(tid).identifier()),
                     &HSTRING::from(host.group.as_str()),
                     &HSTRING::from(AUMID),
                 )
@@ -370,11 +369,11 @@ fn apply_one(host: &mut Host, hwnd: HWND, cmd: OsNotifyCommand) {
 fn show(
     host: &mut Host,
     hwnd: HWND,
-    tid: TerminalId,
+    key: NotifyKey,
     title: &str,
     body: &str,
 ) -> windows::core::Result<()> {
-    let id = tid.into_uuid().to_string();
+    let id = key.identifier();
     let doc = XmlDocument::new()?;
     doc.LoadXml(&HSTRING::from(toast_xml(title, body, &id)))?;
     let toast = ToastNotification::CreateToastNotification(&doc)?;
@@ -406,11 +405,11 @@ fn show(
         },
     ))?;
     ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))?.Show(&toast)?;
-    host.toasts.insert(tid, toast);
+    host.toasts.insert(key, toast);
     Ok(())
 }
 
-/// Terminal ids of clicked toasts since the last call.
+/// Identifiers (`NotifyKey::identifier`) of clicked toasts since the last call.
 pub(super) fn take_clicked() -> Vec<String> {
     std::mem::take(&mut *CLICKED.lock().unwrap_or_else(PoisonError::into_inner))
 }
