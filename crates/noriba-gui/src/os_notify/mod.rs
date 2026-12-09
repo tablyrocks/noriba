@@ -159,19 +159,19 @@ pub fn hint_for(availability: OsNotifyAvailability) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn a_notification_is_possible_when_the_setting_is_on_and_the_os_does_not_refuse() {
-        use super::OsNotifyAvailability::*;
-        assert!(super::can_post(true, Available));
-        assert!(super::can_post(true, NotDetermined), "the first post asks");
-        assert!(!super::can_post(
+        use OsNotifyAvailability::*;
+        assert!(can_post(true, Available));
+        assert!(can_post(true, NotDetermined), "the first post asks");
+        assert!(!can_post(
             true,
-            Unavailable(super::UnavailableReason::DeniedBySystem)
+            Unavailable(UnavailableReason::DeniedBySystem)
         ));
-        assert!(!super::can_post(false, Available));
+        assert!(!can_post(false, Available));
     }
-
-    use super::*;
 
     #[test]
     fn project_keys_never_equal_a_terminal_key_nor_each_other() {

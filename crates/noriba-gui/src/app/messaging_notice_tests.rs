@@ -203,7 +203,10 @@ fn phase_a_drops_the_notice_while_notifications_are_off_and_disarms_with_no_proj
 }
 
 /// The post decision the App makes from the setting and the OS availability (not just the pure helper).
-fn posted_by_phase_a(setting: bool, availability: OsNotifyAvailability) -> Vec<OsNotifyCommand> {
+fn posted_by_phase_a(
+    setting: bool,
+    availability: OsNotifyAvailability,
+) -> (ProjectId, Vec<OsNotifyCommand>) {
     let (mut app, pid, _) = app_with_fake_clock();
     app.settings.notification.os_notifications = setting;
     app.window().test_set_os_notify_availability(availability);
@@ -214,35 +217,28 @@ fn posted_by_phase_a(setting: bool, availability: OsNotifyAvailability) -> Vec<O
             .on_responder_end(0, SRC, bad_tag())
     );
     app.sync_messaging_notices(Instant::now());
-    app.window().test_os_notify_commands()
+    (pid, app.window().test_os_notify_commands())
 }
 
 #[test]
 fn phase_a_posts_nothing_while_the_setting_is_off() {
-    assert!(posted_by_phase_a(false, OsNotifyAvailability::Available).is_empty());
+    assert!(
+        posted_by_phase_a(false, OsNotifyAvailability::Available)
+            .1
+            .is_empty()
+    );
 }
 
 #[test]
 fn phase_a_posts_one_mismatch_notice_when_the_setting_is_on_and_the_os_allows_it() {
-    let (mut app, pid, _) = app_with_fake_clock();
-    app.settings.notification.os_notifications = true;
-    app.window()
-        .test_set_os_notify_availability(OsNotifyAvailability::Available);
-    let _ = app.window().test_os_notify_commands();
-    assert!(
-        app.messaging_nets[&pid]
-            .guard
-            .on_responder_end(0, SRC, bad_tag())
-    );
-    app.sync_messaging_notices(Instant::now());
-    let cmds = app.window().test_os_notify_commands();
+    let (pid, cmds) = posted_by_phase_a(true, OsNotifyAvailability::Available);
     assert_eq!(cmds.len(), 1, "{cmds:?}");
     assert_eq!(posted_key(&cmds[0]), NotifyKey::PasscodeMismatch(pid));
 }
 
 #[test]
 fn phase_a_posts_nothing_when_the_os_refuses_notifications() {
-    let cmds = posted_by_phase_a(
+    let (_, cmds) = posted_by_phase_a(
         true,
         OsNotifyAvailability::Unavailable(UnavailableReason::DeniedBySystem),
     );

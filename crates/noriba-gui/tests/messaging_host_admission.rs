@@ -12,7 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use noriba_gui::messaging::admission::AdmissionLimits;
-use noriba_gui::messaging::guard::{ProjectGuard, SystemClock};
+use noriba_gui::messaging::guard::{FakeClock, ProjectGuard, SystemClock};
 use noriba_gui::messaging::{HostParts, MessagingHost, SendKit, send_to};
 use noriba_messaging::cpace::CI_LAN;
 use noriba_messaging::crypto::MasterKey;
@@ -307,7 +307,7 @@ fn msg1_must_be_complete_within_one_second_of_the_accept_and_the_source_is_backe
         AdmissionLimits::default(),
     ));
     // A real msg1 that starts only after 4 s: the host cut the connection at 1 s, whatever came later. The
-    // margins are wide (a loaded machine delays a cut by a few hundred ms, never by a second).
+    // margins are wide (a loaded machine rarely delays a cut by more than a few hundred ms).
     let late = faulty_peer(&host, SENDER, Fault::LateMsg1(Duration::from_secs(4)));
     let after = late.closed_after(&host, Duration::from_secs(6));
     assert!(
@@ -326,10 +326,15 @@ fn msg1_must_be_complete_within_one_second_of_the_accept_and_the_source_is_backe
 
 #[test]
 fn a_peer_closing_before_any_byte_is_free_four_times_in_ten_seconds_then_a_stall() {
-    let guard = ProjectGuard::new(Arc::new(SystemClock));
+    // A frozen clock: the five closes are inside the ten seconds however loaded the machine is.
+    let guard = ProjectGuard::new(Arc::new(FakeClock::new()));
     let (host, _) = host_on(HostParts::for_tests(
         guard.clone(),
-        AdmissionLimits::default(),
+        // Served late on a loaded machine, a close must still read as an EOF, not as a silent peer.
+        AdmissionLimits {
+            msg1_deadline: Duration::from_secs(30),
+            ..AdmissionLimits::default()
+        },
     ));
     for n in 1..=4 {
         drop(connect(&host));
@@ -350,12 +355,12 @@ fn a_peer_closing_before_any_byte_is_free_four_times_in_ten_seconds_then_a_stall
 fn the_whole_handshake_deadline_counts_from_the_accept() {
     let guard = ProjectGuard::new(Arc::new(SystemClock));
     let limits = AdmissionLimits {
-        msg1_deadline: Duration::from_secs(4),
+        msg1_deadline: Duration::from_secs(6),
         ..AdmissionLimits::default()
     };
     let (host, _) = host_on(HostParts::for_tests(guard.clone(), limits));
-    // msg1 arrives at 2.5 s (well inside its 4 s), Ta never does: cut 3 s after the accept, not 3 s after msg1
-    // (5.5 s).
+    // msg1 arrives at 2.5 s (well inside its 6 s), Ta never does: cut 3 s after the accept, not 3 s after msg1
+    // (5.5 s) and not at the msg1 deadline (6 s, what a deadline that is never moved would give).
     let peer = faulty_peer(&host, SENDER, Fault::NoTa(Duration::from_millis(2500)));
     let after = peer.closed_after(&host, Duration::from_secs(8));
     assert!(
@@ -370,7 +375,15 @@ fn the_whole_handshake_deadline_counts_from_the_accept() {
 
 #[test]
 fn every_accepted_connection_registers_before_its_first_read_and_a_cutover_closes_it() {
-    let (host, _) = host_on(HostParts::standalone());
+    // A long msg1 deadline: the silent connection must still be there when a loaded machine looks.
+    let limits = AdmissionLimits {
+        msg1_deadline: Duration::from_secs(30),
+        ..AdmissionLimits::default()
+    };
+    let (host, _) = host_on(HostParts::for_tests(
+        ProjectGuard::new(Arc::new(SystemClock)),
+        limits,
+    ));
     let mut first = connect(&host);
     wait_until("the registration", Duration::from_secs(8), || {
         host.registry().registered() == 1
@@ -496,8 +509,15 @@ fn a_full_cpace_with_a_known_peer_lifts_the_attempt_stops_on_its_verified_listen
 
 #[test]
 fn a_rebuilt_host_keeps_the_guard_of_its_project() {
-    let net = noriba_gui::messaging::ProjectNet::new();
-    let (first, _) = host_on(net.host_parts());
+    // A frozen clock: the stall backoff of the failed handshake cannot expire while the test runs.
+    let net = noriba_gui::messaging::ProjectNet::with_clock(Arc::new(FakeClock::new()));
+    let (first, _) = host_on(HostParts {
+        admission: noriba_gui::messaging::admission::Admission::new(AdmissionLimits {
+            msg1_deadline: Duration::from_secs(4),
+            ..AdmissionLimits::default()
+        }),
+        ..net.host_parts()
+    });
     // A failed handshake from 127.0.0.1 counts in the project's guard.
     let peer = faulty_peer(&first, SENDER, Fault::BadTa);
     wait_until("the notice", Duration::from_secs(8), || {
