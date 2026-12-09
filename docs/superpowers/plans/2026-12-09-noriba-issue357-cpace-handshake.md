@@ -367,10 +367,10 @@ pub fn names_collide(a: &str, b: &str) -> bool;
 pub const POLICY_CLI_ERROR: &str = "the project passcode does not meet the requirements (10+ characters, not a common password, not the project name); change it in the project settings";
 ```
 
-- [ ] **Step 1: Build the list**: SecLists `Passwords/Common-Credentials/10-million-password-list-top-1000000.txt` (or its current equivalent), keep entries with ≥ 10 Unicode scalar values after `comparison_form`, dedupe, cap ~10,000 by rank; embed with `include_str!` + `OnceLock<HashSet<&str>>`.
-- [ ] **Step 2: Write failing tests**: empty / spaces → `NoPasscode`; 9 chars → `TooShort`; 10 → `Ok`; a listed word in other case → `Common`; contains a ≥ 4-char project name → `ContainsProjectName`; a 3-char name may be contained; trimming before counting; NFD counted as NFC; `names_collide("Café", " CAFÉ ")` with mixed NFD / NFC is true.
-- [ ] **Step 3–4**: implement → pass, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Build the list**: SecLists `Passwords/Common-Credentials/10-million-password-list-top-1000000.txt` (or its current equivalent), keep entries with ≥ 10 Unicode scalar values after `comparison_form`, dedupe, cap ~10,000 by rank; embed with `include_str!` + `OnceLock<HashSet<&str>>`.
+- [x] **Step 2: Write failing tests**: empty / spaces → `NoPasscode`; 9 chars → `TooShort`; 10 → `Ok`; a listed word in other case → `Common`; contains a ≥ 4-char project name → `ContainsProjectName`; a 3-char name may be contained; trimming before counting; NFD counted as NFC; `names_collide("Café", " CAFÉ ")` with mixed NFD / NFC is true.
+- [x] **Step 3–4**: implement → pass, check-win / check-mac.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(config): add a passcode policy with a length floor, a common-password blocklist and a project-name check (#357)`
 
 ### Task 12: Random passcode generator + cross-crate normalization test
