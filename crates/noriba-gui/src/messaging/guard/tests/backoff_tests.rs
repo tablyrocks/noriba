@@ -770,3 +770,23 @@ fn a_poisoned_lock_does_not_stop_the_backoff() {
     stall_once(&g);
     assert!(g.source_backoff(SRC).is_some());
 }
+
+#[test]
+fn a_stall_backoff_is_told_from_a_refused_one() {
+    let (g, clock) = guard();
+    assert!(!g.source_backoff_is_stall(SRC), "no entry, no stall");
+    g.on_responder_end(g.epoch(), SRC, bare(HandshakeError::Refused));
+    assert!(g.source_backoff(SRC).is_some());
+    assert!(
+        !g.source_backoff_is_stall(SRC),
+        "a refused connection is not a stall"
+    );
+    g.on_responder_end(g.epoch(), SRC, bare(HandshakeError::Abandoned));
+    assert!(g.source_backoff_is_stall(SRC));
+    clock.advance(10 * SEC);
+    assert!(!g.source_backoff_is_stall(SRC), "over with the backoff");
+    // A refusal after an old stall must not look like a stall again.
+    g.on_responder_end(g.epoch(), SRC, bare(HandshakeError::Refused));
+    assert!(g.source_backoff(SRC).is_some());
+    assert!(!g.source_backoff_is_stall(SRC));
+}

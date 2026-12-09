@@ -154,7 +154,7 @@ impl ProjectGuard {
         Some(Box::new(SendHold::new(&self.inner, &self.clock, g.epoch)))
     }
 
-    /// Only for `ConnGate` (Task 16): a hold taken outside the two-tier slot swap would bypass the handshake-slot limit.
+    /// Only for `admission::ConnGate`: a hold taken outside the two-tier slot swap would bypass the handshake-slot limit.
     /// `None` when the receive budget is empty or `epoch` is not the current one.
     pub fn hold_receive(&self, epoch: u64) -> Option<ReceiveHold> {
         let now = self.clock.now();

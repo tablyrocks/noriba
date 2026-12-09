@@ -89,6 +89,9 @@ struct Source {
     /// The last doubling step applied; zero before the first stall.
     delay: Duration,
     until: Option<Instant>,
+    /// The end of the stall-type part of `until` (a stall, `Abandoned`, `BadTag`, the 5th empty close); a
+    /// `Refused` raise leaves it alone, so the admission can tell the two kinds of backoff apart.
+    stall_until: Option<Instant>,
     /// Times of the free empty closes still inside `FREE_WINDOW`.
     closes: VecDeque<Instant>,
 }
@@ -209,7 +212,9 @@ impl Backoff {
     fn stall(&mut self, ip: Ipv4Addr, now: Instant) {
         if let Some(s) = self.source(ip, now) {
             s.delay = doubled(s.delay, STALL_FIRST);
-            s.raise(now + s.delay);
+            let to = now + s.delay;
+            s.raise(to);
+            s.stall_until = Some(s.stall_until.map_or(to, |u| u.max(to)));
         }
     }
 
@@ -407,6 +412,18 @@ impl ProjectGuard {
             .stop
             .as_ref()
             .map(|r| Backoff::resume(r, wall))
+    }
+
+    /// Whether the receiver backoff of `ip` running now was raised by a stall-type end (a stall, `Abandoned`,
+    /// `BadTag`, the 5th empty close), not only by a `Refused` connection. Epoch-free, like `source_backoff`.
+    pub fn source_backoff_is_stall(&self, ip: Ipv4Addr) -> bool {
+        let now = self.clock.now();
+        let g = self.lock();
+        g.backoff
+            .sources
+            .get(&ip)
+            .and_then(|s| s.stall_until)
+            .is_some_and(|u| u > now)
     }
 
     /// Until when the ticketed-failure backoff of `addr` lasts; `None` when it is not in backoff.
