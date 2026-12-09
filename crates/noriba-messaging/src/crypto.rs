@@ -3,7 +3,7 @@
 use argon2::{Algorithm, Argon2, Params, Version};
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Argon2id memory cost in KiB (64 MiB).
 const KDF_MEMORY_KIB: u32 = 64 * 1024;
@@ -38,7 +38,9 @@ impl MasterKey {
     /// connection.
     pub fn derive(project_name: &str, passcode: &str) -> Self {
         let project_name = normalize_secret_input(project_name);
-        let passcode = normalize_secret_input(passcode);
+        // The normalized copy is wiped on drop; the intermediate NFC buffers
+        // are not (accepted, spec 4 item 12).
+        let passcode = Zeroizing::new(normalize_secret_input(passcode));
         let params = Params::new(KDF_MEMORY_KIB, KDF_PASSES, KDF_LANES, Some(32))
             .expect("Argon2 parameters are compile-time constants");
         let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
@@ -64,7 +66,9 @@ impl MasterKey {
 /// (incl. U+3000) at both ends, then NFC. Case is kept and inner whitespace
 /// is kept (spec 5.8).
 pub fn normalize_secret_input(input: &str) -> String {
-    input.trim_matches(char::is_whitespace).nfc().collect()
+    let mut out = String::with_capacity(input.len());
+    out.extend(input.trim_matches(char::is_whitespace).nfc());
+    out
 }
 
 /// Project identifier advertised in the mDNS TXT `project` and the subtype:

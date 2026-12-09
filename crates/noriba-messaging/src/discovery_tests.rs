@@ -3,7 +3,7 @@
 use super::*;
 use std::time::Instant;
 
-const HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const TAG: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 /// Gate 2 re-review C: anyone on the LAN who knows the broadcast hash
 /// can advertise a record, so its TXT values are untrusted text that
@@ -65,7 +65,7 @@ fn validate_role_accepts_plain_roles_and_the_64_character_limit() {
 
 #[test]
 fn the_subtype_label_is_a_short_tag_that_fits_a_dns_label() {
-    let domain = subtype_domain(HASH);
+    let domain = subtype_domain(TAG);
     assert_eq!(
         domain,
         "_0123456789abcdef0123456789abcdef._sub._noriba._tcp.local."
@@ -78,7 +78,7 @@ fn the_subtype_label_is_a_short_tag_that_fits_a_dns_label() {
 #[test]
 fn the_registered_service_carries_the_subtype_under_the_base_type() {
     let info = terminal_service_info(
-        HASH,
+        TAG,
         "term-1",
         "dev",
         "my host",
@@ -90,11 +90,11 @@ fn the_registered_service_carries_the_subtype_under_the_base_type() {
     assert_eq!(info.get_type(), SERVICE_TYPE);
     assert_eq!(
         info.get_subtype().as_deref(),
-        Some(subtype_domain(HASH).as_str())
+        Some(subtype_domain(TAG).as_str())
     );
     assert_eq!(info.get_fullname(), "term-1_4000._noriba._tcp.local.");
     assert_eq!(info.get_hostname(), "noriba-0000abcd.local.");
-    assert_eq!(info.get_property_val_str("project"), Some(HASH));
+    assert_eq!(info.get_property_val_str("project"), Some(TAG));
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn the_registered_service_skips_probing_and_uses_a_noriba_host_label() {
             .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)),
         "{label}"
     );
-    let info = terminal_service_info(HASH, "term-1", "dev", "my host", &label, None, 4000)
+    let info = terminal_service_info(TAG, "term-1", "dev", "my host", &label, None, 4000)
         .expect("service info");
     assert!(!info.requires_probe());
     assert_eq!(info.get_hostname(), label);
@@ -227,7 +227,7 @@ fn draining_a_retired_receiver_applies_its_queued_removal() {
     let fullname = "t_1._noriba._tcp.local.".to_string();
     table.apply(PeerEvent::Resolved(DiscoveredPeer {
         instance_name: fullname.clone(),
-        project_tag: HASH.into(),
+        project_tag: TAG.into(),
         terminal_id: "t".into(),
         role: "dev".into(),
         host: "host".into(),
@@ -241,7 +241,7 @@ fn draining_a_retired_receiver_applies_its_queued_removal() {
         fullname,
     )]
     .into_iter();
-    drain_events(|| queued.next(), HASH, &table);
+    drain_events(|| queued.next(), TAG, &table);
     assert!(table.snapshot().is_empty(), "{:?}", table.snapshot());
 }
 
