@@ -1,5 +1,6 @@
 //! noriba-messaging: Cross-machine terminal messaging protocol, crypto, and transport.
 
+pub mod cpace;
 pub mod crypto;
 pub mod discovery;
 pub mod mirror;
