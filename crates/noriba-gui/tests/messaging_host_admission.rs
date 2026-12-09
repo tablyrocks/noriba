@@ -518,3 +518,44 @@ fn a_rebuilt_host_keeps_the_guard_of_its_project() {
     );
     assert_eq!(second.registry().registered(), 0, "a registry of its own");
 }
+
+fn ticket(guard: &ProjectGuard, id: u8) -> PendingTicket {
+    PendingTicket {
+        id: [id; 16],
+        secret: Zeroizing::new([2; 32]),
+        peer: [7; 16],
+        epoch: guard.epoch(),
+    }
+}
+
+#[test]
+fn a_new_host_gives_the_guard_its_instance_so_an_installed_ticket_is_kept() {
+    let guard = ProjectGuard::new(Arc::new(SystemClock));
+    let (host, _) = host_on(HostParts::for_tests(
+        guard.clone(),
+        AdmissionLimits::default(),
+    ));
+    guard.install_ticket(ticket(&guard, 1));
+    assert_eq!(
+        guard.ticket_ids(),
+        vec![[1; 16]],
+        "without an own instance the guard drops every ticket"
+    );
+    drop(host);
+}
+
+#[test]
+fn a_rebuilt_host_replaces_the_instance_and_the_old_tickets_end() {
+    let net = noriba_gui::messaging::ProjectNet::new();
+    let (first, _) = host_on(net.host_parts());
+    net.guard.install_ticket(ticket(&net.guard, 1));
+    assert_eq!(net.guard.ticket_ids().len(), 1);
+    first.registry().cutover();
+    drop(first);
+    // The new host has an instance of its own: the peers bound their tickets to the old one (spec 5.2).
+    let (second, _) = host_on(net.host_parts());
+    assert!(net.guard.ticket_ids().is_empty(), "the old tickets ended");
+    net.guard.install_ticket(ticket(&net.guard, 2));
+    assert_eq!(net.guard.ticket_ids(), vec![[2; 16]]);
+    drop(second);
+}

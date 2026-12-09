@@ -364,6 +364,27 @@ fn a_projects_guard_is_made_with_its_first_host_survives_a_rebuild_and_goes_with
     );
 }
 
+/// #357 review F1: a project whose passcode was cleared has no host, but its guard stays (the project still
+/// exists); deleting it then must still drop that state.
+#[test]
+fn deleting_a_project_with_no_host_drops_its_messaging_state() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+    assert!(f.app.messaging_nets.contains_key(&f.beta));
+
+    set_passcode(&mut f.app, f.beta, None);
+    f.app.sync_messaging_hosts();
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+    assert!(
+        f.app.messaging_nets.contains_key(&f.beta),
+        "the project still exists: its guard stays"
+    );
+
+    f.app.state_mut().delete_project_cascade(f.beta);
+    f.app.sync_messaging_hosts();
+    assert!(!f.app.messaging_nets.contains_key(&f.beta));
+}
+
 #[test]
 fn closing_a_joined_terminal_leaves_its_host() {
     let mut f = fixture();

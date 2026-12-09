@@ -498,6 +498,7 @@ Viewers: {}",
             .keys()
             .chain(self.messaging_starting.keys())
             .chain(self.messaging_failed.keys())
+            .chain(self.messaging_nets.keys())
             .filter(|pid| !pids.contains(pid))
             .copied()
             .collect();

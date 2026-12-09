@@ -159,6 +159,8 @@ impl MessagingHost {
         let shutdown = Arc::new(AtomicBool::new(false));
         let incoming_queue = Arc::new(Mutex::new(Vec::new()));
         let instance = *uuid::Uuid::new_v4().as_bytes();
+        // The guard learns each new host's instance: tickets are bound to it, so a rebuilt host ends the old ones.
+        parts.guard.set_own_instance(instance);
         let publishers = Arc::new(MirrorPublishers::new(wake.clone()));
         let gate = Arc::new(MirrorGate {
             publishers: publishers.clone(),
