@@ -60,7 +60,8 @@ pub enum HandshakeError {
     Io(std::io::ErrorKind),
 }
 
-/// How far the peer got before a failure (backoff and notification accounting, spec 5.7).
+/// How far the peer got before a failure (backoff and notification accounting, spec 5.7). Meaningful on the
+/// responder side only: initiator failures always report `AfterMsg1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
     BeforeMsg1Byte,

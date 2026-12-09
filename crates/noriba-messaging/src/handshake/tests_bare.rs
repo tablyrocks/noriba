@@ -250,6 +250,7 @@ struct Cfg {
     refuse: bool,
     flip_r_read: Option<usize>,
     flip_i_read: Option<usize>,
+    write_budget_i: Option<usize>,
 }
 
 impl Cfg {
@@ -267,6 +268,7 @@ impl Cfg {
             refuse: false,
             flip_r_read: None,
             flip_i_read: None,
+            write_budget_i: None,
         }
     }
 }
@@ -289,6 +291,7 @@ fn run(c: Cfg) -> Out {
     let (mut a, mut b) = pipe();
     b.flip_read = c.flip_r_read;
     a.flip_read = c.flip_i_read;
+    a.write_budget = c.write_budget_i;
     let (send, gate) = (log(), log());
     let (sl, gl) = (send.clone(), gate.clone());
     let ti = thread::spawn(move || {
@@ -624,6 +627,19 @@ fn adb_kind_other_than_the_requested_one_is_protocol() {
     let (msg2, _) = raw_msg2(&msg1, 1, ad(Kind::Mirror as u8, B), 1, ends());
     peer.write_all(&msg2).unwrap();
     assert_eq!(err_of(&h.join().unwrap()), HandshakeError::Protocol);
+}
+
+#[test]
+fn a_failed_ta_write_after_a_valid_tb_is_io_with_verified_tags_and_refunds() {
+    let mut c = Cfg::new();
+    c.write_budget_i = Some(MSG1_LEN); // msg1 goes out whole, the Ta write gets BrokenPipe
+    let o = run(c);
+    let f = fail(&o.init);
+    assert_eq!(f.error, HandshakeError::Io(io::ErrorKind::BrokenPipe));
+    assert!(f.tags_verified && !f.ticketed);
+    assert_eq!(o.send, ["refund"]);
+    assert_eq!(err_of(&o.resp), HandshakeError::Abandoned);
+    assert_eq!(o.gate, ["begin(false)", "started", "spend"]);
 }
 
 #[test]
