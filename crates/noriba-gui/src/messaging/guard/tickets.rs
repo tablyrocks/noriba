@@ -333,7 +333,7 @@ impl ProjectGuard {
         }
     }
 
-    /// Whether any mirror connection from `ip` is alive (read by the reserve hints).
+    /// Whether any mirror connection from `ip` is alive (read by the admission's reserve).
     pub fn mirror_alive_ip(&self, ip: Ipv4Addr) -> bool {
         self.lock().tickets.ip_alive(ip)
     }
@@ -350,7 +350,8 @@ impl ProjectGuard {
 
     /// Remembers an address `peer` proved by completing a CPace as a mirror listener. Callers install the
     /// ticket first: without a ticket of that peer the address is not kept. A stale epoch is ignored.
-    /// Roster and directory removals do not remove it; the peer's last ticket going does.
+    /// Roster and directory removals do not remove it; the peer's last ticket going does. A kept record also
+    /// lifts the attempt stop on `addr` (the ticketed address backoff stays).
     pub fn record_verified_listener(&self, epoch: u64, peer: InstanceId, addr: SocketAddrV4) {
         let mut g = self.lock();
         if g.epoch != epoch {
@@ -361,6 +362,11 @@ impl ProjectGuard {
         g.tickets.record_verified(peer, addr);
         // `peer` proved this `SocketAddr` by a full CPace: dial hints of other peers there are older claims.
         g.hints.drop_dial_others(peer, addr);
+        // A record that was kept is the ground spec 5.4 / 5.7 name for lifting the attempt stop on the address,
+        // whatever order the wiring reports the CPace in.
+        if g.tickets.verified_peer_at(addr) == Some(peer) {
+            g.backoff.lift_stop(addr);
+        }
     }
 
     /// Verified listener addresses, newest first (candidate source (2) of spec 5.4).

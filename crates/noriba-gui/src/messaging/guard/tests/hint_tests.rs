@@ -1,5 +1,6 @@
 //! Reserve hints, dial hints, route refusals and the status view (spec 5.4, 5.7).
 
+use super::backoff_tests::{HOUR, SEC, ip_n};
 use super::*;
 use noriba_messaging::handshake::{HandshakeError, HandshakeFailure, PendingTicket, Stage};
 use noriba_messaging::route::{IfaceV4, RouteError};
@@ -8,8 +9,6 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 const OWN: InstanceId = [0x0F; 16];
-const SEC: Duration = Duration::from_secs(1);
-const HOUR: Duration = Duration::from_secs(60 * 60);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const IP: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 20);
 
@@ -37,10 +36,6 @@ fn cpace(g: &ProjectGuard, ip: Ipv4Addr) {
 
 fn mirror(g: &ProjectGuard, p: u8, ip: Ipv4Addr, alive: bool) {
     g.mirror_alive(g.epoch(), peer(p), ip, alive);
-}
-
-fn ip_n(n: u32) -> Ipv4Addr {
-    Ipv4Addr::from(0x0a00_0000 + n)
 }
 
 // ---------- reserve hints ----------
@@ -420,29 +415,16 @@ fn the_status_shows_counts_and_paused_addresses_with_their_resume_times() {
     };
     let b = SocketAddrV4::new(IP, 5001);
     let a = SocketAddrV4::new(IP, 5000);
-    g.on_initiator_end(
-        g.epoch(),
-        b,
-        fail(HandshakeError::BadTag, false),
-        false,
-        false,
-    );
+    g.on_initiator_end(g.epoch(), b, fail(HandshakeError::BadTag, false), false);
     clock.advance(10 * SEC);
     g.on_responder_end(g.epoch(), ip_n(1), fail(HandshakeError::BadTag, false));
     g.on_responder_end(g.epoch(), ip_n(2), fail(HandshakeError::Abandoned, false));
     g.on_responder_end(g.epoch(), ip_n(3), Ok(()));
-    g.on_initiator_end(
-        g.epoch(),
-        a,
-        fail(HandshakeError::BadTag, false),
-        false,
-        false,
-    );
+    g.on_initiator_end(g.epoch(), a, fail(HandshakeError::BadTag, false), false);
     g.on_initiator_end(
         g.epoch(),
         SocketAddrV4::new(IP, 5002),
         fail(HandshakeError::BadTag, true),
-        false,
         false,
     );
     g.add_dial_hint(g.epoch(), peer(2), IP, 5000, &ifaces());

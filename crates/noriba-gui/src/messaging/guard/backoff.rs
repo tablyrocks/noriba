@@ -24,7 +24,7 @@ const BACKOFF_MAX: Duration = Duration::from_secs(10 * 60);
 /// A refused connection pushes the source's backoff to at least this far from now.
 const REFUSED_MIN: Duration = Duration::from_secs(1);
 /// Closes before any msg1 byte are free up to `FREE_CLOSES` inside this window (N3).
-const FREE_WINDOW: Duration = Duration::from_secs(10);
+pub(super) const FREE_WINDOW: Duration = Duration::from_secs(10);
 const FREE_CLOSES: usize = 4;
 /// A stopped address is tried again once per this long, on the wall clock.
 const STOP_RETRY: Duration = Duration::from_secs(60 * 60);
@@ -155,6 +155,16 @@ pub(super) struct Backoff {
 }
 
 impl Backoff {
+    /// Lifts the attempt stop on `addr`; a running ticketed backoff stays.
+    pub(super) fn lift_stop(&mut self, addr: SocketAddrV4) {
+        if let Some(a) = self.addrs.get_mut(&addr) {
+            a.stop = None;
+            if a.until.is_none() {
+                self.addrs.remove(&addr);
+            }
+        }
+    }
+
     pub(super) fn clear(&mut self) {
         self.sources.clear();
         self.addrs.clear();
@@ -294,8 +304,8 @@ impl ProjectGuard {
     /// - Ticketed `BadTag`, or a ticketed try whose ack is missing or wrong (`Protocol`): the address
     ///   backoff, 5 s doubling to 10 min. `Io` and everything else add nothing here (`mirror_watch::BACKOFF`).
     /// - `Ok` or `tags_verified`: a full CPace. It clears the source backoff of the IP and the address
-    ///   backoff, records a reserve hint, and, when `verified_listener` (the address is the peer's verified
-    ///   listener), lifts the stop.
+    ///   backoff and records a reserve hint. It lifts no stop: that is `record_verified_listener` (the address
+    ///   just dialled) and `on_peer_proved` (the peer's other verified listeners), which need the peer instance.
     /// - `hourly_retry` marks the result of a `take_hourly_retry` try; its bare `BadTag` is counted in
     ///   `GuardStatus::hourly_retry_bad_tags` so the notifier can leave it out.
     pub fn on_initiator_end(
@@ -304,7 +314,6 @@ impl ProjectGuard {
         addr: SocketAddrV4,
         end: Result<(), HandshakeFailure>,
         hourly_retry: bool,
-        verified_listener: bool,
     ) {
         let (now, wall) = (self.clock.now(), self.clock.wall());
         let mut g = self.lock();
@@ -326,9 +335,6 @@ impl ProjectGuard {
             if let Some(a) = backoff.addrs.get_mut(&addr) {
                 a.until = None;
                 a.delay = Duration::ZERO;
-                if verified_listener {
-                    a.stop = None;
-                }
                 if a.stop.is_none() {
                     backoff.addrs.remove(&addr);
                 }
@@ -364,7 +370,9 @@ impl ProjectGuard {
     /// The wiring calls it after any full CPace whose peer instance is known: the responder once
     /// `Session.peer_instance` is known after a valid Ta (also for a message connection), the initiator after
     /// any `Ok` / `tags_verified` with a known instance. A valid offer proof alone is not a full CPace. A stale
-    /// epoch changes nothing; stops at other addresses stay.
+    /// epoch changes nothing; stops at other addresses stay. An address that only becomes `peer`'s verified
+    /// listener through this very connection is covered by `record_verified_listener`, which lifts its stop
+    /// when it keeps the record, so the call order of the two does not matter.
     pub fn on_peer_proved(&self, epoch: u64, peer: InstanceId) {
         let mut g = self.lock();
         if g.epoch != epoch {

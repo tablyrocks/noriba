@@ -60,7 +60,7 @@ impl Hints {
             .retain(|ip, last| tickets.ip_alive(*ip) || wall < *last + HINT_IDLE_LIFETIME);
     }
 
-    /// A full CPace with `ip` (the caller has expired the table first).
+    /// A full CPace with `ip`. Expires the table first, so an expired hint is replaced, never extended.
     pub(super) fn record_cpace(&mut self, ip: Ipv4Addr, wall: SystemTime, tickets: &Tickets) {
         self.expire(wall, tickets);
         if !self.reserve.contains_key(&ip) && self.reserve.len() >= RESERVE_CAP {

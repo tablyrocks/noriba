@@ -1,5 +1,6 @@
 //! Receiver source backoff, sender address backoff, the attempt stop and the hourly retry (spec 5.7).
 
+use super::backoff::FREE_WINDOW;
 use super::*;
 use noriba_messaging::handshake::{HandshakeError, HandshakeFailure, Stage};
 use noriba_messaging::route::RouteError;
@@ -356,13 +357,7 @@ fn a_valid_offer_proof_alone_never_clears_the_backoff() {
 fn a_bare_bad_tag_stops_that_address_only() {
     let (g, clock) = guard();
     let wall = clock.wall();
-    g.on_initiator_end(
-        g.epoch(),
-        addr(5000),
-        bare(HandshakeError::BadTag),
-        false,
-        false,
-    );
+    g.on_initiator_end(g.epoch(), addr(5000), bare(HandshakeError::BadTag), false);
     assert_eq!(g.address_paused(addr(5000)), Some(wall + HOUR));
     assert_eq!(
         g.address_paused(addr(5001)),
@@ -381,21 +376,9 @@ fn a_stop_keeps_its_resume_time_when_another_bad_tag_arrives() {
     // A msg send that ignores the stop for a live roster entry can fail again; that must not push the retry.
     let (g, clock) = guard();
     let wall = clock.wall();
-    g.on_initiator_end(
-        g.epoch(),
-        addr(5000),
-        bare(HandshakeError::BadTag),
-        false,
-        false,
-    );
+    g.on_initiator_end(g.epoch(), addr(5000), bare(HandshakeError::BadTag), false);
     clock.advance(HOUR / 2);
-    g.on_initiator_end(
-        g.epoch(),
-        addr(5000),
-        bare(HandshakeError::BadTag),
-        false,
-        false,
-    );
+    g.on_initiator_end(g.epoch(), addr(5000), bare(HandshakeError::BadTag), false);
     assert_eq!(g.address_paused(addr(5000)), Some(wall + HOUR));
 }
 
@@ -407,7 +390,7 @@ fn a_ticketed_bad_tag_is_an_address_backoff_of_five_seconds_doubling_to_ten_minu
         .into_iter()
         .enumerate()
     {
-        g.on_initiator_end(g.epoch(), a, ticketed(HandshakeError::BadTag), false, false);
+        g.on_initiator_end(g.epoch(), a, ticketed(HandshakeError::BadTag), false);
         assert_eq!(
             addr_left(&g, &clock, a),
             Some(Duration::from_secs(want)),
@@ -430,7 +413,6 @@ fn a_bad_ack_on_a_ticketed_try_is_an_address_backoff() {
         addr(5000),
         ticketed(HandshakeError::Protocol),
         false,
-        false,
     );
     assert_eq!(addr_left(&g, &clock, addr(5000)), Some(5 * SEC));
     assert_eq!(g.address_paused(addr(5000)), None);
@@ -440,7 +422,7 @@ fn a_bad_ack_on_a_ticketed_try_is_an_address_backoff() {
 fn a_bare_protocol_error_io_and_other_failures_add_nothing_on_the_initiator() {
     let (g, _clock) = guard();
     let a = addr(5000);
-    g.on_initiator_end(g.epoch(), a, bare(HandshakeError::Protocol), false, false);
+    g.on_initiator_end(g.epoch(), a, bare(HandshakeError::Protocol), false);
     for error in [
         HandshakeError::Io(ErrorKind::ConnectionRefused),
         HandshakeError::WrongPeer,
@@ -449,14 +431,13 @@ fn a_bare_protocol_error_io_and_other_failures_add_nothing_on_the_initiator() {
         HandshakeError::Refused,
         HandshakeError::NoBudget,
     ] {
-        g.on_initiator_end(g.epoch(), a, bare(error), false, false);
-        g.on_initiator_end(g.epoch(), a, ticketed(error), false, false);
+        g.on_initiator_end(g.epoch(), a, bare(error), false);
+        g.on_initiator_end(g.epoch(), a, ticketed(error), false);
     }
     g.on_initiator_end(
         g.epoch(),
         a,
         ticketed(HandshakeError::Io(ErrorKind::TimedOut)),
-        false,
         false,
     );
     assert_eq!(g.address_backoff(a), None);
@@ -472,7 +453,6 @@ fn an_address_backoff_ends_by_itself() {
         addr(5000),
         ticketed(HandshakeError::BadTag),
         false,
-        false,
     );
     clock.advance(5 * SEC);
     assert_eq!(g.address_backoff(addr(5000)), None);
@@ -484,7 +464,7 @@ fn an_initiator_ok_clears_the_source_backoff_and_makes_a_reserve_hint() {
     let a = addr(5000);
     g.on_responder_end(g.epoch(), *a.ip(), bare(HandshakeError::BadTag));
     assert!(g.source_backoff(*a.ip()).is_some());
-    g.on_initiator_end(g.epoch(), a, Ok(()), false, false);
+    g.on_initiator_end(g.epoch(), a, Ok(()), false);
     assert_eq!(g.source_backoff(*a.ip()), None);
     assert!(g.is_reserve_hinted(*a.ip()));
 }
@@ -504,7 +484,6 @@ fn tags_verified_on_an_initiator_failure_is_a_full_cpace() {
             true,
         ),
         false,
-        false,
     );
     assert_eq!(g.source_backoff(*a.ip()), None);
     assert!(g.is_reserve_hinted(*a.ip()));
@@ -516,18 +495,11 @@ fn an_initiator_failure_without_verified_tags_clears_nothing() {
     let a = addr(5000);
     g.on_responder_end(g.epoch(), *a.ip(), bare(HandshakeError::BadTag));
     let until = g.source_backoff(*a.ip());
-    g.on_initiator_end(
-        g.epoch(),
-        a,
-        ticketed(HandshakeError::Abandoned),
-        false,
-        false,
-    );
+    g.on_initiator_end(g.epoch(), a, ticketed(HandshakeError::Abandoned), false);
     g.on_initiator_end(
         g.epoch(),
         a,
         bare(HandshakeError::Io(ErrorKind::UnexpectedEof)),
-        false,
         false,
     );
     assert_eq!(g.source_backoff(*a.ip()), until);
@@ -535,135 +507,12 @@ fn an_initiator_failure_without_verified_tags_clears_nothing() {
 }
 
 #[test]
-fn a_full_cpace_lifts_the_stop_only_for_a_verified_listener() {
-    let (g, _clock) = guard();
-    let a = addr(5000);
-    g.on_initiator_end(g.epoch(), a, bare(HandshakeError::BadTag), false, false);
-    // The same IP reached on some other address, or a success that is not the peer's verified listener.
-    g.on_initiator_end(g.epoch(), a, Ok(()), false, false);
-    assert!(
-        g.address_paused(a).is_some(),
-        "not a verified listener: the stop stays"
-    );
-    g.on_initiator_end(g.epoch(), a, Ok(()), false, true);
-    assert_eq!(
-        g.address_paused(a),
-        None,
-        "a verified listener's success lifts it"
-    );
-}
-
-#[test]
 fn a_full_cpace_also_ends_the_address_backoff() {
     let (g, _clock) = guard();
     let a = addr(5000);
-    g.on_initiator_end(g.epoch(), a, ticketed(HandshakeError::BadTag), false, false);
-    g.on_initiator_end(g.epoch(), a, Ok(()), false, false);
+    g.on_initiator_end(g.epoch(), a, ticketed(HandshakeError::BadTag), false);
+    g.on_initiator_end(g.epoch(), a, Ok(()), false);
     assert_eq!(g.address_backoff(a), None);
-}
-
-#[test]
-fn the_hourly_retry_is_one_shared_right_per_address_per_hour() {
-    let (g, clock) = guard();
-    let a = addr(5000);
-    assert!(
-        !g.take_hourly_retry(a),
-        "an address that is not stopped has nothing to retry"
-    );
-    g.on_initiator_end(g.epoch(), a, bare(HandshakeError::BadTag), false, false);
-    assert!(!g.take_hourly_retry(a), "not before the hour is over");
-    clock.advance(HOUR - SEC);
-    assert!(!g.take_hourly_retry(a));
-    clock.advance(SEC);
-    // MirrorWatcher and msg send ask inside the same hour: only the first gets it.
-    assert!(g.take_hourly_retry(a));
-    assert!(!g.take_hourly_retry(a));
-    assert!(!g.take_hourly_retry(a));
-    // The stop is still there; the next right comes an hour after the last grant.
-    assert!(g.address_paused(a).is_some());
-    clock.advance(HOUR);
-    assert!(g.take_hourly_retry(a));
-    assert!(!g.take_hourly_retry(a));
-}
-
-#[test]
-fn the_hourly_retry_right_is_per_address() {
-    let (g, clock) = guard();
-    g.on_initiator_end(
-        g.epoch(),
-        addr(5000),
-        bare(HandshakeError::BadTag),
-        false,
-        false,
-    );
-    g.on_initiator_end(
-        g.epoch(),
-        addr(5001),
-        bare(HandshakeError::BadTag),
-        false,
-        false,
-    );
-    clock.advance(HOUR);
-    assert!(g.take_hourly_retry(addr(5000)));
-    assert!(g.take_hourly_retry(addr(5001)));
-}
-
-#[test]
-fn a_set_back_wall_clock_does_not_push_the_retry_out() {
-    let (g, clock) = guard();
-    let a = addr(5000);
-    g.on_initiator_end(g.epoch(), a, bare(HandshakeError::BadTag), false, false);
-    clock.rewind_wall(10 * HOUR);
-    let shown = g.address_paused(a).expect("stopped");
-    assert!(
-        shown <= clock.wall() + HOUR,
-        "shown resume time is at most one hour away"
-    );
-    clock.advance(HOUR);
-    assert!(g.take_hourly_retry(a));
-}
-
-#[test]
-fn a_failed_hourly_retry_renews_the_stop_and_is_flagged() {
-    let (g, clock) = guard();
-    let a = addr(5000);
-    g.on_initiator_end(g.epoch(), a, bare(HandshakeError::BadTag), false, false);
-    assert_eq!(
-        g.status().hourly_retry_bad_tags,
-        0,
-        "the first strike is counted by the notifier"
-    );
-    clock.advance(HOUR);
-    assert!(g.take_hourly_retry(a));
-    g.on_initiator_end(g.epoch(), a, bare(HandshakeError::BadTag), true, false);
-    assert_eq!(g.status().hourly_retry_bad_tags, 1);
-    assert_eq!(
-        g.address_paused(a),
-        Some(clock.wall() + HOUR),
-        "stopped for another hour"
-    );
-    // A retry that fails differently, or a ticketed BadTag, is not that flag.
-    g.on_initiator_end(g.epoch(), a, ticketed(HandshakeError::BadTag), true, false);
-    g.on_initiator_end(
-        g.epoch(),
-        a,
-        bare(HandshakeError::Io(ErrorKind::TimedOut)),
-        true,
-        false,
-    );
-    assert_eq!(g.status().hourly_retry_bad_tags, 1);
-}
-
-#[test]
-fn a_successful_hourly_retry_at_a_verified_listener_lifts_the_stop() {
-    let (g, clock) = guard();
-    let a = addr(5000);
-    g.on_initiator_end(g.epoch(), a, bare(HandshakeError::BadTag), false, false);
-    clock.advance(HOUR);
-    assert!(g.take_hourly_retry(a));
-    g.on_initiator_end(g.epoch(), a, Ok(()), true, true);
-    assert_eq!(g.address_paused(a), None);
-    assert!(!g.take_hourly_retry(a));
 }
 
 // ---------- epoch ----------
@@ -673,12 +522,11 @@ fn an_epoch_advance_clears_every_backoff_and_stop() {
     let (g, _clock) = guard();
     let a = addr(5000);
     stall_once(&g);
-    g.on_initiator_end(g.epoch(), a, bare(HandshakeError::BadTag), false, false);
+    g.on_initiator_end(g.epoch(), a, bare(HandshakeError::BadTag), false);
     g.on_initiator_end(
         g.epoch(),
         addr(5001),
         ticketed(HandshakeError::BadTag),
-        false,
         false,
     );
     g.on_responder_end(g.epoch(), Ipv4Addr::new(192, 168, 1, 50), Ok(()));
@@ -714,9 +562,9 @@ fn reports_of_a_stale_epoch_change_nothing() {
     let a = addr(5000);
     g.on_responder_end(old, SRC, bare(HandshakeError::BadTag));
     g.on_responder_end(old, SRC, Ok(()));
-    g.on_initiator_end(old, a, bare(HandshakeError::BadTag), false, false);
-    g.on_initiator_end(old, a, ticketed(HandshakeError::BadTag), false, false);
-    g.on_initiator_end(old, a, Ok(()), false, true);
+    g.on_initiator_end(old, a, bare(HandshakeError::BadTag), false);
+    g.on_initiator_end(old, a, ticketed(HandshakeError::BadTag), false);
+    g.on_initiator_end(old, a, Ok(()), false);
     g.record_route_refusal(old, a, RouteError::LeavesLan);
     assert_eq!(g.source_backoff(SRC), None);
     assert!(!g.is_reserve_hinted(SRC));
@@ -733,7 +581,7 @@ fn a_stale_full_cpace_does_not_clear_a_current_backoff() {
     g.advance_epoch();
     stall_once(&g);
     g.on_responder_end(old, SRC, Ok(()));
-    g.on_initiator_end(old, SocketAddrV4::new(SRC, 5000), Ok(()), false, true);
+    g.on_initiator_end(old, SocketAddrV4::new(SRC, 5000), Ok(()), false);
     assert!(g.source_backoff(SRC).is_some());
 }
 
@@ -785,8 +633,11 @@ fn a_full_source_table_still_lets_a_full_cpace_clear_and_a_free_close_pass() {
     // That freed a place for a new source.
     g.on_responder_end(g.epoch(), ip_n(2000), bare(HandshakeError::BadTag));
     assert!(g.source_backoff(ip_n(2000)).is_some());
-    // The table is full again; an empty close of a new IP passes without an entry.
-    g.on_responder_end(g.epoch(), ip_n(2001), empty_close());
+    // The table is full again; empty closes of a new IP get no entry, so no N3 count: five of them in a
+    // row stay free (with an entry, the fifth would be a stall).
+    for _ in 0..5 {
+        g.on_responder_end(g.epoch(), ip_n(2001), empty_close());
+    }
     assert_eq!(g.source_backoff(ip_n(2001)), None);
     assert_eq!(g.status().source_backoffs, 256);
 }
@@ -799,29 +650,11 @@ fn a_full_address_table_never_drops_an_entry_in_backoff() {
     for n in 0..256u16 {
         let times = if n < 128 { 2 } else { 1 };
         for _ in 0..times {
-            g.on_initiator_end(
-                g.epoch(),
-                a(n),
-                ticketed(HandshakeError::BadTag),
-                false,
-                false,
-            );
+            g.on_initiator_end(g.epoch(), a(n), ticketed(HandshakeError::BadTag), false);
         }
     }
-    g.on_initiator_end(
-        g.epoch(),
-        a(1000),
-        ticketed(HandshakeError::BadTag),
-        false,
-        false,
-    );
-    g.on_initiator_end(
-        g.epoch(),
-        a(1001),
-        bare(HandshakeError::BadTag),
-        false,
-        false,
-    );
+    g.on_initiator_end(g.epoch(), a(1000), ticketed(HandshakeError::BadTag), false);
+    g.on_initiator_end(g.epoch(), a(1001), bare(HandshakeError::BadTag), false);
     assert_eq!(g.address_backoff(a(1000)), None);
     assert_eq!(
         g.address_paused(a(1001)),
@@ -833,13 +666,7 @@ fn a_full_address_table_never_drops_an_entry_in_backoff() {
         "nothing was dropped"
     );
     clock.advance(5 * SEC);
-    g.on_initiator_end(
-        g.epoch(),
-        a(1001),
-        bare(HandshakeError::BadTag),
-        false,
-        false,
-    );
+    g.on_initiator_end(g.epoch(), a(1001), bare(HandshakeError::BadTag), false);
     assert!(g.address_paused(a(1001)).is_some());
     assert!(
         (0..128).all(|n| g.address_backoff(a(n)).is_some()),
@@ -852,16 +679,10 @@ fn a_stopped_address_counts_as_in_backoff_for_the_cap() {
     let (g, clock) = guard();
     let a = |n: u16| addr(20_000 + n);
     for n in 0..256 {
-        g.on_initiator_end(g.epoch(), a(n), bare(HandshakeError::BadTag), false, false);
+        g.on_initiator_end(g.epoch(), a(n), bare(HandshakeError::BadTag), false);
     }
     clock.advance(HOUR / 2);
-    g.on_initiator_end(
-        g.epoch(),
-        a(1000),
-        bare(HandshakeError::BadTag),
-        false,
-        false,
-    );
+    g.on_initiator_end(g.epoch(), a(1000), bare(HandshakeError::BadTag), false);
     assert_eq!(g.address_paused(a(1000)), None);
     assert_eq!(g.status().paused.len(), 256);
 }
@@ -884,6 +705,55 @@ fn a_full_backoff_table_leaves_tickets_alone() {
         1,
         "a ticketed connection does not use these tables"
     );
+}
+
+#[test]
+fn a_full_source_table_drops_expired_entries_before_one_with_a_running_n3_window() {
+    let (g, clock) = guard();
+    // 254 sources in backoff, B with an N3 window that has run out, A with 3 free closes now.
+    for n in 0..254 {
+        g.on_responder_end(g.epoch(), ip_n(n), bare(HandshakeError::BadTag));
+    }
+    let (a, b) = (ip_n(5000), ip_n(5001));
+    g.on_responder_end(g.epoch(), b, empty_close());
+    clock.advance(FREE_WINDOW + SEC); // B's window and the 1 s backoffs run out ...
+    for n in 0..254 {
+        g.on_responder_end(g.epoch(), ip_n(n), bare(HandshakeError::BadTag)); // ... and are renewed
+    }
+    for _ in 0..3 {
+        g.on_responder_end(g.epoch(), a, empty_close());
+    }
+    // The table is full (254 + A + B). A new source takes B's place, not A's.
+    g.on_responder_end(g.epoch(), ip_n(6000), bare(HandshakeError::BadTag));
+    assert!(g.source_backoff(ip_n(6000)).is_some());
+    // A kept its 3 closes: the 4th is free, the 5th is a stall.
+    g.on_responder_end(g.epoch(), a, empty_close());
+    assert_eq!(g.source_backoff(a), None);
+    g.on_responder_end(g.epoch(), a, empty_close());
+    assert!(g.source_backoff(a).is_some(), "A's N3 count was not reset");
+}
+
+#[test]
+fn a_full_source_table_with_only_windows_left_drops_the_oldest_window() {
+    let (g, clock) = guard();
+    for n in 0..254 {
+        g.on_responder_end(g.epoch(), ip_n(n), bare(HandshakeError::BadTag));
+    }
+    let (a, b) = (ip_n(5000), ip_n(5001));
+    for _ in 0..3 {
+        g.on_responder_end(g.epoch(), a, empty_close());
+    }
+    clock.advance(SEC / 2);
+    for _ in 0..3 {
+        g.on_responder_end(g.epoch(), b, empty_close());
+    }
+    // 254 + A + B fill the table; every entry is running. The oldest window (A) makes room.
+    g.on_responder_end(g.epoch(), ip_n(6000), bare(HandshakeError::BadTag));
+    assert!(g.source_backoff(ip_n(6000)).is_some());
+    g.on_responder_end(g.epoch(), b, empty_close());
+    assert_eq!(g.source_backoff(b), None);
+    g.on_responder_end(g.epoch(), b, empty_close());
+    assert!(g.source_backoff(b).is_some(), "B's window survived");
 }
 
 // ---------- the guard keeps working after a panic elsewhere ----------
