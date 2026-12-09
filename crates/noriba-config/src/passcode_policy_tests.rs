@@ -138,3 +138,50 @@ fn the_blocklist_is_well_formed() {
 fn is_format_char(c: char) -> bool {
     matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{feff}')
 }
+
+#[test]
+fn the_alphabet_has_32_distinct_symbols_without_confusable_ones() {
+    assert_eq!(PASSCODE_ALPHABET.len(), 32);
+    let distinct: HashSet<u8> = PASSCODE_ALPHABET.iter().copied().collect();
+    assert_eq!(distinct.len(), 32);
+    for c in *b"0o1l" {
+        assert!(!PASSCODE_ALPHABET.contains(&c));
+    }
+    assert!(
+        PASSCODE_ALPHABET
+            .iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+    );
+}
+
+#[test]
+fn a_generated_passcode_is_four_hyphenated_groups_of_five() {
+    let p = generate_passcode();
+    assert_eq!(p.len(), 23);
+    for (i, b) in p.bytes().enumerate() {
+        if i == 5 || i == 11 || i == 17 {
+            assert_eq!(b, b'-', "index {i}");
+        } else {
+            assert!(PASSCODE_ALPHABET.contains(&b), "index {i}: {}", b as char);
+        }
+    }
+}
+
+#[test]
+fn generated_passcodes_pass_the_policy_differ_and_cover_the_alphabet() {
+    let mut seen = HashSet::new();
+    let mut codes = HashSet::new();
+    for _ in 0..1000 {
+        let p = generate_passcode();
+        assert_eq!(check(&p, ""), Ok(PolicyVerdict::Ok), "{}", p.as_str());
+        seen.extend(p.bytes().filter(|b| *b != b'-'));
+        codes.insert(p.to_string());
+    }
+    assert_eq!(codes.len(), 1000);
+    assert_eq!(seen.len(), 32);
+}
+
+#[test]
+fn two_generated_passcodes_differ() {
+    assert_ne!(*generate_passcode(), *generate_passcode());
+}

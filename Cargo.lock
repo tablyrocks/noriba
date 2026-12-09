@@ -886,6 +886,7 @@ version = "0.0.1"
 dependencies = [
  "dirs",
  "noriba-terminal",
+ "rand",
  "serde",
  "serde_json",
  "tempfile",

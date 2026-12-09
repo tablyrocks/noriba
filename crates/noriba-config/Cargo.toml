@@ -15,6 +15,7 @@ noriba-terminal = { path = "../noriba-terminal" }
 dirs = { workspace = true }
 unicode-normalization = "0.1"
 zeroize = "1"
+rand = "0.8"
 
 [dev-dependencies]
 tempfile = "3"

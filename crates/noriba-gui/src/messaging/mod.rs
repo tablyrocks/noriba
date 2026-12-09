@@ -20,3 +20,5 @@ pub use sender_header::*;
 pub(crate) use startup::{HostBuilder, STARTING, build_host, spawn_host_builder};
 #[cfg(test)]
 mod mirror_publish_wake_tests;
+#[cfg(test)]
+mod normalize_tests;

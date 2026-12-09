@@ -105,6 +105,50 @@ pub fn names_collide(a: &str, b: &str) -> bool {
     comparison_form(a) == comparison_form(b)
 }
 
+/// The 32 symbols of a generated passcode: lowercase letters and digits minus
+/// `0`, `o`, `1` and `l` (36 - 4 = 32). Those four are dropped because they
+/// are easily misread when a passcode is read aloud or copied by hand
+/// (`0`/`o`, `1`/`l`).
+const PASSCODE_ALPHABET: [u8; 32] = *b"abcdefghijkmnpqrstuvwxyz23456789";
+
+/// Symbols per group and number of groups of a generated passcode.
+const GROUP_LEN: usize = 5;
+const GROUPS: usize = 4;
+
+/// A random passcode for the project dialog's generate button (spec 5.8):
+/// 20 symbols of [`PASSCODE_ALPHABET`] from the OS random source, in 4 groups
+/// of 5 joined by `-` (23 characters; the hyphens are part of the passcode).
+///
+/// It is regenerated until [`check`] accepts it. The generator does not know
+/// the project, so it checks with an empty project name; the dialog re-checks
+/// with the real name and regenerates in the rare case a 4+ character name
+/// happens to occur inside the random string.
+pub fn generate_passcode() -> Zeroizing<String> {
+    use rand::RngCore;
+    use rand::rngs::OsRng;
+
+    loop {
+        // Capacity is exact, so the buffer never regrows (a regrow would leave
+        // an unwiped copy behind).
+        let mut p = Zeroizing::new(String::with_capacity(GROUP_LEN * GROUPS + GROUPS - 1));
+        let mut bytes = Zeroizing::new([0u8; GROUP_LEN * GROUPS]);
+        OsRng.fill_bytes(&mut bytes[..]);
+        for (i, b) in bytes.iter().enumerate() {
+            if i != 0 && i % GROUP_LEN == 0 {
+                p.push('-');
+            }
+            // 32 divides 256, so `& 31` maps a uniform byte to a uniform
+            // symbol: no modulo bias.
+            p.push(PASSCODE_ALPHABET[(b & 31) as usize] as char);
+        }
+        // Terminates: a random 23-character string of this shape is a blocklist
+        // entry with negligible probability, so the loop runs once in practice.
+        if check(&p, "") == Ok(PolicyVerdict::Ok) {
+            return p;
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "passcode_policy_tests.rs"]
 mod tests;
