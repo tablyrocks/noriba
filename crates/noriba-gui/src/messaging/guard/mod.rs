@@ -1,8 +1,160 @@
 //! The per-project handshake policy of a messaging host.
 
+pub mod budget;
+
+use budget::{Budget, ReceiveHold, SendHold};
 use noriba_messaging::handshake::{
     InstanceId, ResponderGate, ResponderLease, SendLease, TicketCopy, TicketPolicy,
 };
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Instant, SystemTime};
+
+/// Time source of the guard. `now` (monotonic) measures budget regeneration: after a sleep it only runs
+/// slower, never faster (spec 5.7). `wall` is for values shown or compared across restarts.
+pub trait Clock: Send + Sync {
+    fn now(&self) -> Instant;
+    fn wall(&self) -> SystemTime;
+}
+
+/// The real clock.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn wall(&self) -> SystemTime {
+        SystemTime::now()
+    }
+}
+
+/// A clock that moves only when told to; `advance` moves both readings.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug)]
+pub struct FakeClock {
+    at: Mutex<(Instant, SystemTime)>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl FakeClock {
+    pub fn new() -> Self {
+        Self {
+            at: Mutex::new((Instant::now(), SystemTime::now())),
+        }
+    }
+
+    pub fn advance(&self, by: std::time::Duration) {
+        let mut at = self.at.lock().unwrap_or_else(PoisonError::into_inner);
+        at.0 += by;
+        at.1 += by;
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Default for FakeClock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Clock for FakeClock {
+    fn now(&self) -> Instant {
+        self.at.lock().unwrap_or_else(PoisonError::into_inner).0
+    }
+
+    fn wall(&self) -> SystemTime {
+        self.at.lock().unwrap_or_else(PoisonError::into_inner).1
+    }
+}
+
+/// Everything one project's guard keeps; `epoch` is the credential generation (spec 5.7 "資格の世代").
+///
+/// Later tasks add tickets (14), backoff and stops (15), hints and verified listeners (17) and
+/// notification counts (19); each of them joins the clear in `ProjectGuard::advance_epoch`.
+struct GuardState {
+    epoch: u64,
+    send: Budget,
+    receive: Budget,
+}
+
+/// Per-project, app-lifetime state (spec 5.7). Clone = same state; the state is freed with the last clone.
+#[derive(Clone)]
+pub struct ProjectGuard {
+    inner: Arc<Mutex<GuardState>>,
+    clock: Arc<dyn Clock>,
+}
+
+impl ProjectGuard {
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
+        let now = clock.now();
+        Self {
+            inner: Arc::new(Mutex::new(GuardState {
+                epoch: 0,
+                send: Budget::new(now),
+                receive: Budget::new(now),
+            })),
+            clock,
+        }
+    }
+
+    /// Poison is recovered, not propagated: every update leaves the state consistent before it can panic.
+    fn lock(&self) -> MutexGuard<'_, GuardState> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.lock().epoch
+    }
+
+    /// Bump the epoch, refill both budgets, and (as later tasks add them) clear tickets, backoff, stops,
+    /// hints, verified listeners and notification counts. Leases of the old epoch settle into nothing.
+    pub fn advance_epoch(&self) -> u64 {
+        let now = self.clock.now();
+        let mut g = self.lock();
+        g.epoch += 1;
+        g.send.refill(now);
+        g.receive.refill(now);
+        g.epoch
+    }
+
+    /// A lease on one bare send attempt; `None` when the send budget is empty.
+    pub fn try_send_lease(&self) -> Option<Box<dyn SendLease>> {
+        let now = self.clock.now();
+        let mut g = self.lock();
+        if !g.send.take(now) {
+            return None;
+        }
+        Some(Box::new(SendHold::new(&self.inner, &self.clock, g.epoch)))
+    }
+
+    /// Only for `ConnGate` (Task 16): a hold taken outside the two-tier slot swap would bypass the handshake-slot limit.
+    /// `None` when the receive budget is empty or `epoch` is not the current one.
+    pub fn hold_receive(&self, epoch: u64) -> Option<ReceiveHold> {
+        let now = self.clock.now();
+        let mut g = self.lock();
+        if g.epoch != epoch || !g.receive.take(now) {
+            return None;
+        }
+        Some(ReceiveHold::new(&self.inner, &self.clock, epoch))
+    }
+
+    /// Available (send, receive) guesses, after regeneration.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn budgets(&self) -> (u32, u32) {
+        let now = self.clock.now();
+        let mut g = self.lock();
+        (g.send.available(now), g.receive.available(now))
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn drain_send_budget(&self) {
+        let now = self.clock.now();
+        self.lock().send.drain(now);
+    }
+}
 
 /// Interim until Task 20b; never released; branch builds use a throwaway passcode.
 ///
@@ -51,6 +203,10 @@ impl ResponderGate for OpenPolicy {
         Ok(Box::new(OpenLease))
     }
 }
+
+#[cfg(test)]
+#[path = "tests/budget_tests.rs"]
+mod budget_tests;
 
 #[cfg(test)]
 mod tests {

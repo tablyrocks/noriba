@@ -123,8 +123,13 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
     "UNNotificationTrigger",
 ] }
 
+# Task 13: the guard's `FakeClock` and budget probes are reachable from integration tests too.
+[features]
+test-support = []
+
 [dev-dependencies]
 tempfile = "3"
+noriba-gui = { path = ".", features = ["test-support"] }
 
 # The `#[implement]` macro of the fake WebView2 args in the browser event
 # tests expands to `::windows_core` paths (same version `windows` already uses).

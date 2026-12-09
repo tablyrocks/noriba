@@ -928,6 +928,7 @@ dependencies = [
  "libc",
  "noriba-config",
  "noriba-gallery",
+ "noriba-gui",
  "noriba-input",
  "noriba-messaging",
  "noriba-pty",
