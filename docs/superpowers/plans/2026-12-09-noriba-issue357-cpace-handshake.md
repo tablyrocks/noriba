@@ -412,9 +412,9 @@ impl ProjectGuard {
 
 - Every item Tasks 13–19 add and a later task first uses is `pub` (the `messaging` module is `pub` in `lib.rs`), never `pub(crate)`, so `clippy -D warnings` passes at each task.
 
-- [ ] **Step 1: Write failing tests** for every row of the spec 5.7 settlement lists (initiator: `BadTag` spends, every other end refunds; responder: before msg2 refund, after `msg2_write_started` without succeed spend — also with 0 bytes written — succeed refunds), each exactly once including drop on panic / cancel; 8 threads never exceed 5; +1 per 10 min with `FakeClock`, cap 5; `advance_epoch` refills, stale leases refund into nothing; dropping the last `ProjectGuard` clone frees the state (project deletion: a `Weak` check).
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests** for every row of the spec 5.7 settlement lists (initiator: `BadTag` spends, every other end refunds; responder: before msg2 refund, after `msg2_write_started` without succeed spend — also with 0 bytes written — succeed refunds), each exactly once including drop on panic / cancel; 8 threads never exceed 5; +1 per 10 min with `FakeClock`, cap 5; `advance_epoch` refills, stale leases refund into nothing; dropping the last `ProjectGuard` clone frees the state (project deletion: a `Weak` check).
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): add per-project guess budgets with exactly-once settlement and credential epochs (#357)`
 
 ### Task 14: `guard/tickets.rs` — tickets, windows, verified listeners; `impl TicketPolicy`
