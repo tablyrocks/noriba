@@ -11,6 +11,7 @@ use rand::RngCore;
 use rand::rngs::OsRng;
 use sha2::digest::generic_array::GenericArray;
 use sha2::{Digest, Sha512};
+use std::ops::Mul;
 use zeroize::Zeroizing;
 
 /// Domain separation identifier of the generator derivation (draft §B.3).
@@ -27,6 +28,7 @@ const BLOCK: usize = 128;
 pub struct Isk(Zeroizing<[u8; 64]>);
 
 impl Isk {
+    /// The 64 ISK bytes; secret, never to be logged or printed.
     pub fn as_bytes(&self) -> &[u8; 64] {
         &self.0
     }
@@ -38,6 +40,7 @@ impl std::fmt::Debug for Isk {
     }
 }
 
+/// Why a CPace step aborted; carries no secret.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum CpaceError {
     #[error("invalid point")]
@@ -81,7 +84,7 @@ fn feed_lv_zeros(h: &mut Sha512, count: usize) {
 }
 
 /// `len_zpad = max(0, 128 - 1 - len(prepend_len(prs)) - len(prepend_len(DSI)))` where `prepend_len(x)`
-/// includes `x` itself (draft §5.1).
+/// includes `x` itself (draft section 8.1, code in A.2).
 fn len_zpad(prs_len: usize) -> usize {
     let lv_len = |len: usize| prepend_len(len).1 + len;
     (BLOCK - 1)
@@ -191,7 +194,7 @@ fn start_with(
     scalar: Zeroizing<Scalar>,
 ) -> Result<([u8; 32], Initiator), CpaceError> {
     let g = generator(prs, ci, sid)?;
-    let ya = (*g * *scalar).compress().to_bytes();
+    let ya = Mul::mul(&*g, &*scalar).compress().to_bytes();
     Ok((
         ya,
         Initiator {
@@ -204,6 +207,7 @@ fn start_with(
 }
 
 impl Initiator {
+    /// Derives the generator and returns the message Ya to send plus the state for `finish`.
     pub fn start(
         prs: &[u8],
         ci: &[u8],
@@ -213,6 +217,7 @@ impl Initiator {
         start_with(prs, ci, sid, ad_a, sample_scalar())
     }
 
+    /// Completes the run with the responder's Yb and ADb and returns the ISK.
     pub fn finish(self, yb: &[u8], ad_b: &[u8]) -> Result<Isk, CpaceError> {
         let yb_point = decode_point(yb)?;
         let k = shared_k(&self.scalar, &yb_point)?;
@@ -220,6 +225,7 @@ impl Initiator {
     }
 }
 
+/// The responder side of CPace; stateless, one `respond` call does the whole run.
 pub struct Responder;
 
 fn respond_with(
@@ -233,13 +239,14 @@ fn respond_with(
 ) -> Result<([u8; 32], Isk), CpaceError> {
     let ya_point = decode_point(ya)?;
     let g = generator(prs, ci, sid)?;
-    let yb = (*g * *scalar).compress().to_bytes();
+    let yb = Mul::mul(&*g, &*scalar).compress().to_bytes();
     let k = shared_k(&scalar, &ya_point)?;
     let isk = derive_isk(sid, &k, ya, ad_a, &yb, ad_b);
     Ok((yb, isk))
 }
 
 impl Responder {
+    /// Answers the initiator's Ya: returns the message Yb to send and the ISK.
     pub fn respond(
         ya: &[u8],
         prs: &[u8],

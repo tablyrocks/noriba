@@ -168,7 +168,7 @@ fn invalid_points_from_draft_b311_are_rejected() {
 }
 
 #[test]
-fn non_canonical_encoding_is_rejected_even_if_it_decompresses_elsewhere() {
+fn non_canonical_field_encoding_is_rejected() {
     // Field element p (2^255 - 19) encoded little-endian is non-canonical.
     let mut p = [0xffu8; 32];
     p[0] = 0xed;
@@ -266,3 +266,5 @@ fn isk_debug_does_not_print_bytes() {
     .unwrap();
     assert_eq!(format!("{isk:?}"), "Isk(..)");
 }
+
+mod diff;

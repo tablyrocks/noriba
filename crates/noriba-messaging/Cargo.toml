@@ -21,3 +21,11 @@ zeroize = "1"
 curve25519-dalek = { version = "4.1", features = ["zeroize", "rand_core"] }
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 noriba-terminal = { path = "../noriba-terminal" }
+
+[dev-dependencies]
+# Differential tests only (cpace/tests/diff.rs); never part of the shipped binary. rand_core 0.10 is the
+# generation pakery-cpace's RNG bound comes from, so the test RNG can implement it.
+pakery-core = "=0.6.2"
+pakery-cpace = "=0.6.2"
+pakery-crypto = { version = "=0.6.2", features = ["cpace", "ristretto255"] }
+rand_core = "0.10"
