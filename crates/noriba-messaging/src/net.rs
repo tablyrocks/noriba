@@ -1,6 +1,7 @@
 //! TCP networking, connection pooling, and mutual authentication handshake.
 
 use crate::crypto::{self, MasterKey, derive_session_key, generate_nonce};
+use crate::discovery::validate_role;
 use crate::frame::{MAX_MESSAGE_FRAME, TAG_LEN};
 use crate::handshake::{HandshakeError, HandshakeFailure, Session};
 use crate::protocol::{MessagePayload, WIRE_VERSION, write_encrypted_frame};
@@ -303,20 +304,34 @@ pub enum ReceiveError {
     Malformed,
     #[error("unsupported wire version {0}")]
     UnsupportedVersion(u32),
+    /// `target_id` is missing or not a hyphenated UUID, or `target_role` fails `validate_role`.
     #[error("malformed target")]
     BadTarget,
 }
 
-/// Longest `target_id` / `target_role` accepted (a UUID is 36 bytes).
-const MAX_TARGET_LEN: usize = 128;
-
-/// A target is a non-empty string of at most `MAX_TARGET_LEN` bytes with no control character.
-fn target_is_well_formed(t: &str) -> bool {
-    !t.is_empty() && t.len() <= MAX_TARGET_LEN && !t.chars().any(char::is_control)
+/// A 36-character hyphenated UUID (8-4-4-4-12 ASCII hex, either case): the only form the receiving App
+/// matches (`tid.into_uuid().to_string().eq_ignore_ascii_case(target)`, app/messaging.rs). Braced, simple,
+/// URN and prefix forms can never be delivered, so they are dropped here.
+fn is_hyphenated_uuid(s: &str) -> bool {
+    s.len() == 36
+        && s.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
 }
 
-/// Reads one frame and returns its payload, after dropping an unsupported `v` or a malformed target: such a
-/// payload never reaches the caller's queue.
+/// A received payload is addressed to one exact peer: `target_id` is required (the sender always sets it,
+/// invariants "Message Routing & Injection") and is a hyphenated UUID; `target_role`, when present, passes
+/// `discovery::validate_role`, the single source of role validation (#44).
+fn target_is_well_formed(p: &MessagePayload) -> bool {
+    p.target_id.as_deref().is_some_and(is_hyphenated_uuid)
+        && p.target_role
+            .as_deref()
+            .is_none_or(|r| validate_role(r).is_ok())
+}
+
+/// Reads one frame and returns its payload, after dropping an unsupported `v` or a malformed target (see
+/// `target_is_well_formed`): such a payload never reaches the caller's queue.
 pub fn receive_message(
     session: &mut Session,
     stream: &mut impl Read,
@@ -330,12 +345,7 @@ pub fn receive_message(
     if payload.v != WIRE_VERSION {
         return Err(ReceiveError::UnsupportedVersion(payload.v));
     }
-    let targets = [payload.target_id.as_deref(), payload.target_role.as_deref()];
-    if targets
-        .into_iter()
-        .flatten()
-        .any(|t| !target_is_well_formed(t))
-    {
+    if !target_is_well_formed(&payload) {
         return Err(ReceiveError::BadTarget);
     }
     Ok(payload)

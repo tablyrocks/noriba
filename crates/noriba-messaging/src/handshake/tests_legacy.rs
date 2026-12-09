@@ -133,7 +133,7 @@ fn pair() -> (Session, End, Session, End) {
 }
 
 fn payload(content: &str) -> MessagePayload {
-    let mut p = MessagePayload::new("HOST", Some("term-1".into()), None, content);
+    let mut p = MessagePayload::new("HOST", Some(UUID.into()), None, content);
     p.sender_role = Some("builder".into());
     p
 }
@@ -235,41 +235,80 @@ fn receive_message_drops_an_unsupported_version_before_returning() {
     }
 }
 
+const UUID: &str = "35b404f4-b951-425d-9ccf-9c5edd03a6d7";
+
+/// Sends `p` as a raw frame (no sender-side checks) and returns what the receiver makes of it.
+fn receive_raw(p: &MessagePayload) -> Result<MessagePayload, ReceiveError> {
+    let (mut si, mut a, mut sr, mut b) = pair();
+    si.send
+        .write(&mut a, &serde_json::to_vec(p).unwrap())
+        .unwrap();
+    receive_message(&mut sr, &mut b)
+}
+
+fn addressed(id: Option<&str>, role: Option<&str>) -> MessagePayload {
+    let mut p = payload("hi");
+    p.target_id = id.map(str::to_string);
+    p.target_role = role.map(str::to_string);
+    p
+}
+
 #[test]
 fn receive_message_drops_a_malformed_target_before_returning() {
-    let long = "x".repeat(300);
-    let bad: [(Option<&str>, Option<&str>); 6] = [
+    let long_id = "x".repeat(300);
+    let long_role = "r".repeat(300);
+    let role65 = "r".repeat(65);
+    let no_hyphens = UUID.replace('-', "");
+    let braced = format!("{{{UUID}}}");
+    let urn = format!("urn:uuid:{UUID}");
+    let non_hex = UUID.replacen('b', "g", 1);
+    let ids: [(Option<&str>, Option<&str>); 17] = [
+        // target_id is required and a hyphenated UUID
+        (None, None),
+        (None, Some("builder")),
         (Some(""), None),
+        (Some("term-1"), None),
         (Some("term\n1"), None),
-        (Some(&long), None),
-        (None, Some("")),
-        (None, Some("bui\u{1b}lder")),
-        (None, Some(&long)),
+        (Some(&UUID[..8]), None),
+        (Some(&no_hyphens), None),
+        (Some(&braced), None),
+        (Some(&urn), None),
+        (Some(&non_hex), None),
+        (Some(&long_id), None),
+        // target_role passes validate_role when present
+        (Some(UUID), Some("")),
+        (Some(UUID), Some("bui lder")),
+        (Some(UUID), Some("bui@lder")),
+        (Some(UUID), Some("bui[lder")),
+        (Some(UUID), Some("bui\u{1b}lder")),
+        (Some(UUID), Some(&role65)),
     ];
-    for (id, role) in bad {
-        let (mut si, mut a, mut sr, mut b) = pair();
-        let mut p = payload("hi");
-        p.target_id = id.map(str::to_string);
-        p.target_role = role.map(str::to_string);
-        si.send
-            .write(&mut a, &serde_json::to_vec(&p).unwrap())
-            .unwrap();
+    for (id, role) in ids {
         assert_eq!(
-            receive_message(&mut sr, &mut b).err(),
+            receive_raw(&addressed(id, role)).err(),
             Some(ReceiveError::BadTarget),
             "{id:?} / {role:?}"
         );
     }
+    assert_eq!(
+        receive_raw(&addressed(Some(UUID), Some(&long_role))).err(),
+        Some(ReceiveError::BadTarget)
+    );
 }
 
 #[test]
-fn receive_message_accepts_a_uuid_id_a_role_and_no_target_and_rejects_garbage() {
-    let uuid = "35b404f4-b951-425d-9ccf-9c5edd03a6d7";
-    for (id, role) in [(Some(uuid), None), (None, Some("builder")), (None, None)] {
+fn receive_message_accepts_a_uuid_in_either_case_with_or_without_a_valid_role_and_rejects_garbage()
+{
+    let upper = UUID.to_uppercase();
+    let role64 = "r".repeat(64);
+    for (id, role) in [
+        (UUID, None),
+        (upper.as_str(), None),
+        (UUID, Some("builder")),
+        (UUID, Some(role64.as_str())),
+    ] {
         let (mut si, mut a, mut sr, mut b) = pair();
-        let mut p = payload("hi");
-        p.target_id = id.map(str::to_string);
-        p.target_role = role.map(str::to_string);
+        let p = addressed(Some(id), role);
         assert_eq!(send_over(&mut si, &mut a, &p), SendOutcome::Written);
         assert_eq!(receive_message(&mut sr, &mut b).ok(), Some(p));
     }
