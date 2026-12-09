@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use noriba_gui::messaging::{MAX_INFLIGHT_PEERS, MessagingHost, PEER_DEADLINE, send_to};
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::net::SendOutcome;
+use noriba_messaging::handshake::HandshakeError;
+use noriba_messaging::net::{NotSentReason, SendOutcome};
 use noriba_messaging::protocol::MessagePayload;
 
 #[path = "support/messaging_host_common.rs"]
@@ -55,20 +56,22 @@ fn a_trickling_peer_does_not_delay_a_legitimate_message() {
 }
 
 /// The sender's side: connect, handshake and frame share one absolute budget, so a listener that answers a
-/// byte at a time cannot hold `send_to` past it (Gate 2 re-review B). The listener answers a valid-looking
-/// msg2 head (`NRB2`, type 1), which the initiator accepts, and only then trickles: a wrong first byte would
-/// end the send at once whatever the deadline, and 40 bytes never complete the 81-byte msg2 body.
+/// byte at a time cannot hold `send_to` past it (Gate 2 re-review B). The listener writes a valid msg2 head
+/// (`NRB2`, type 1) in one go, which the initiator accepts, and only then trickles the body: a wrong head
+/// would end the send at once whatever the deadline, and 35 body bytes never complete the 81-byte body. The
+/// outcome is pinned to the timeout the deadline produces, with a lower bound, so an early refusal of any
+/// other kind cannot satisfy it.
 #[test]
 fn a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles() {
-    use std::io::Write;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let trickler = std::thread::spawn(move || {
         let (mut peer, _) = listener.accept().expect("accept");
-        let mut script = b"NRB2\x01".to_vec();
-        script.resize(40, 7u8);
-        for b in script {
-            if peer.write_all(&[b]).is_err() {
+        if peer.write_all(b"NRB2\x01").is_err() {
+            return;
+        }
+        for _ in 0..35 {
+            if peer.write_all(&[7u8]).is_err() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -84,7 +87,17 @@ fn a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles() {
         budget,
     );
     let took = started.elapsed();
-    assert!(matches!(outcome, SendOutcome::NotSent(_)), "{outcome:?}");
+    assert_eq!(
+        outcome,
+        SendOutcome::NotSent(NotSentReason::Handshake(HandshakeError::Io(
+            std::io::ErrorKind::TimedOut
+        ))),
+        "after {took:?}"
+    );
+    assert!(
+        took >= budget - Duration::from_millis(100),
+        "cut before the budget: {took:?}"
+    );
     assert!(
         took < budget + Duration::from_millis(700),
         "held past the budget: {took:?}"

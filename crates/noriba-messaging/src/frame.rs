@@ -234,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_written_c2s_cannot_be_read_as_s2c() {
+    fn a_frame_cannot_be_read_under_another_key() {
         let (c2s, s2c) = (key(4), key(14));
         let bytes = encode(&c2s, &[b"reflect me"]);
         let mut r = FrameReader::new(&s2c, MAX_MIRROR_FRAME);

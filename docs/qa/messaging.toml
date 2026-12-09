@@ -391,7 +391,7 @@ tests = [
   "noriba-messaging[lib]::frame::tests::a_hundred_frames_round_trip_in_order",
   "noriba-messaging[lib]::frame::tests::a_replayed_frame_fails_to_decrypt",
   "noriba-messaging[lib]::frame::tests::swapped_frames_fail_to_decrypt",
-  "noriba-messaging[lib]::frame::tests::a_frame_written_c2s_cannot_be_read_as_s2c",
+  "noriba-messaging[lib]::frame::tests::a_frame_cannot_be_read_under_another_key",
   "noriba-messaging[lib]::handshake::tests_bare::a_frame_reflected_back_to_its_writer_fails_to_decrypt",
   "noriba-messaging[lib]::frame::tests::a_failed_write_never_reuses_its_nonce",
   "noriba-messaging[lib]::frame::tests::a_poisoned_stream_refuses_further_frames",

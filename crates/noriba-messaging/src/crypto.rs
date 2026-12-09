@@ -23,8 +23,8 @@ const PROJECT_HASH_INFO: &[u8] = b"noriba-project-hash/v1";
 /// The shared secret of one project: everything in the handshake derives from it.
 ///
 /// It is derived from the project name and passcode with Argon2id (a stretched
-/// KDF, so a sniffed proof or the broadcast project hash is an expensive
-/// offline oracle), and the only value ever put on the wire unauthenticated —
+/// KDF, so the broadcast project hash is an expensive offline
+/// oracle), and the only value ever put on the wire unauthenticated —
 /// [`MasterKey::project_hash`] — is a one-way HMAC of the key, never the key
 /// itself. The newtype keeps the two inputs from being swapped at a call site
 /// and zeroizes the key on drop.
@@ -84,22 +84,6 @@ pub mod hex {
     pub fn encode(data: impl AsRef<[u8]>) -> String {
         data.as_ref().iter().map(|b| format!("{:02x}", b)).collect()
     }
-
-    /// Decodes lowercase or uppercase hex; `None` for an odd length or a non-hex digit.
-    pub fn decode(text: &str) -> Option<Vec<u8>> {
-        let bytes = text.as_bytes();
-        if !bytes.len().is_multiple_of(2) {
-            return None;
-        }
-        bytes
-            .chunks(2)
-            .map(|pair| {
-                let hi = (pair[0] as char).to_digit(16)?;
-                let lo = (pair[1] as char).to_digit(16)?;
-                Some((hi * 16 + lo) as u8)
-            })
-            .collect()
-    }
 }
 
 #[cfg(test)]
@@ -114,7 +98,6 @@ mod tests {
         let hash = key.project_hash();
         assert_eq!(hash.len(), 64);
         assert_ne!(hash, hex::encode(key.as_bytes()));
-        assert_ne!(hex::decode(&hash).expect("hex"), key.as_bytes().to_vec());
     }
 
     #[test]
@@ -148,12 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn hex_round_trip() {
-        let bytes = [0u8, 1, 0xab, 0xff];
-        let text = hex::encode(bytes);
-        assert_eq!(text, "0001abff");
-        assert_eq!(hex::decode(&text).expect("decode"), bytes.to_vec());
-        assert!(hex::decode("abc").is_none());
-        assert!(hex::decode("zz").is_none());
+    fn hex_encode_is_lowercase_two_digits_per_byte() {
+        assert_eq!(hex::encode([0u8, 1, 0xab, 0xff]), "0001abff");
     }
 }
