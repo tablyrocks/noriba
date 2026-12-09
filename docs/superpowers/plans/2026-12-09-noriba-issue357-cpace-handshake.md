@@ -548,9 +548,9 @@ impl WatchTargets {
 // peers.rs: ≤ 1024 records, ≤ 16 per IP, ≤ 4 addresses per record; eviction spares records pointing at protected addresses (a predicate passed in)
 ```
 
-- [ ] **Step 1: Write failing tests**: the four sources merged by `SocketAddr`; eviction keeps ticketed and directory addresses; silent addresses do not fill the connecting slots; `NoBudget` candidates take no slot; `MAX_SESSIONS`; many fake records on one IP stay within 16 and do not push out the directory's addresses.
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests**: the four sources merged by `SocketAddr`; eviction keeps ticketed and directory addresses; silent addresses do not fill the connecting slots; `NoBudget` candidates take no slot; `MAX_SESSIONS`; many fake records on one IP stay within 16 and do not push out the directory's addresses.
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): choose mirror dial candidates from the directory, tickets, hints and mDNS (#357)`
 
 ### Task 19: `guard/notify.rs` + project-scoped notification keys
