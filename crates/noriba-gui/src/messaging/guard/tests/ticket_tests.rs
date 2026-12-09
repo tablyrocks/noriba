@@ -354,6 +354,37 @@ fn mirror_counts_per_ip_are_kept_and_stale_epochs_ignored() {
     );
 }
 
+#[test]
+fn a_mirror_that_starts_after_the_deadline_does_not_revive_an_unswept_ticket() {
+    let (g, clock) = guard();
+    install(&g, 1, 1);
+    clock.advance(DAY); // expired, but no lookup or sweep has removed it
+    live(&g, 1, true);
+    assert!(g.ticket_ids().is_empty(), "removed at once, not revived");
+    assert!(g.offer_plan(&peer(1)).is_empty());
+    clock.advance(DAY * 5);
+    g.sweep();
+    assert!(g.ticket_ids().is_empty());
+}
+
+#[test]
+fn a_ticket_made_on_a_live_mirror_does_not_expire_until_24_hours_after_that_mirror_ends() {
+    let (g, clock) = guard();
+    live(&g, 1, true);
+    install(&g, 1, 1); // the usual path: a mirror connection makes the ticket
+    clock.advance(DAY * 3);
+    g.sweep();
+    assert!(has(&g, 1, 1));
+    assert_eq!(g.offer_plan(&peer(1)).len(), 1);
+    live(&g, 1, false);
+    clock.advance(DAY - Duration::from_secs(1));
+    assert!(g.ticket_for_offer(&tid(1, 1), &peer(1)).is_some());
+    clock.advance(Duration::from_secs(1));
+    assert!(g.ticket_for_offer(&tid(1, 1), &peer(1)).is_none());
+    g.sweep();
+    assert!(g.ticket_ids().is_empty());
+}
+
 // ---- owner and epoch ----
 
 #[test]
@@ -541,19 +572,6 @@ fn an_offer_plan_copy_carries_the_tickets_secret() {
 }
 
 #[test]
-fn a_mirror_that_starts_after_the_deadline_does_not_revive_an_unswept_ticket() {
-    let (g, clock) = guard();
-    install(&g, 1, 1);
-    clock.advance(DAY); // expired, but no lookup or sweep has removed it
-    live(&g, 1, true);
-    assert!(g.ticket_ids().is_empty(), "removed at once, not revived");
-    assert!(g.offer_plan(&peer(1)).is_empty());
-    clock.advance(DAY * 5);
-    g.sweep();
-    assert!(g.ticket_ids().is_empty());
-}
-
-#[test]
 fn each_plan_takes_the_next_counter_of_every_ticket_starting_at_one() {
     let (g, _) = guard();
     install(&g, 1, 1);
@@ -638,7 +656,7 @@ fn verified_listeners_live_as_long_as_the_peers_tickets_not_the_directory_or_mir
     install(&g, 1, 2);
     live(&g, 1, true);
     g.record_verified_listener(g.epoch(), peer(1), addr(7000));
-    live(&g, 1, false); // the directory / roster entry is gone: the listener stays
+    live(&g, 1, false); // the last mirror ends: the listener stays (roster / directory removal has no path here)
     assert_eq!(g.verified_listeners().len(), 1);
     clock.advance(DAY - Duration::from_secs(1));
     assert_eq!(g.verified_listeners().len(), 1);

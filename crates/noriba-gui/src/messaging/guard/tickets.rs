@@ -23,7 +23,9 @@ const IDLE_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
 struct Ticket {
     id: [u8; 16],
-    secret: Zeroizing<[u8; 32]>,
+    /// Boxed so a `Vec` move or `retain` shift moves only the pointer and leaves no unwiped copy of the secret;
+    /// dropping the ticket wipes the secret where it lives.
+    secret: Box<Zeroizing<[u8; 32]>>,
     peer: InstanceId,
     /// Creation order, never reused: the "oldest" / "newest" of every rule below.
     order: u64,
@@ -41,7 +43,7 @@ impl Ticket {
     /// A copy of the secret built in place, so no unwiped by-value temporary is left behind.
     fn secret_copy(&self) -> Zeroizing<[u8; 32]> {
         let mut copy = Zeroizing::new([0u8; 32]);
-        copy.copy_from_slice(&*self.secret);
+        copy.copy_from_slice(&**self.secret);
         copy
     }
 }
@@ -66,6 +68,16 @@ pub(super) struct Tickets {
 }
 
 impl Tickets {
+    /// Sets the owner. A different one ends every ticket and the listeners that depended on them.
+    fn set_own(&mut self, own: InstanceId) {
+        if self.own == Some(own) {
+            return;
+        }
+        self.own = Some(own);
+        self.list.clear();
+        self.verified.clear();
+    }
+
     /// A credential epoch ends: tickets, verified listeners and the mirror counts (the old epoch's
     /// connections are closed and their "ended" reports are ignored as stale). The owner stays.
     pub(super) fn clear(&mut self) {
@@ -162,11 +174,13 @@ impl Tickets {
         for order in peer_victim.into_iter().chain(project_victim) {
             self.remove(order);
         }
+        let mut secret = Box::new(Zeroizing::new([0u8; 32]));
+        secret.copy_from_slice(&*t.secret);
         let order = self.next_order();
         let expires_at = (!self.live(&t.peer)).then(|| wall + IDLE_LIFETIME);
         self.list.push(Ticket {
             id: t.id,
-            secret: t.secret,
+            secret,
             peer: t.peer,
             order,
             used: false,
@@ -272,12 +286,7 @@ impl ProjectGuard {
     /// peers bound theirs to the old one, so they are unusable); the same value changes nothing.
     pub fn set_own_instance(&self, own: InstanceId) {
         let mut g = self.lock();
-        if g.tickets.own == Some(own) {
-            return;
-        }
-        g.tickets.own = Some(own);
-        g.tickets.list.clear();
-        g.tickets.verified.clear();
+        g.tickets.set_own(own);
     }
 
     /// Adds the ticket a mirror connection made. Dropped unless it was made in the current epoch and an

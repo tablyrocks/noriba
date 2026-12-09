@@ -119,8 +119,9 @@ impl ProjectGuard {
         self.lock().epoch
     }
 
-    /// Bump the epoch, refill both budgets, clear the tickets, mirror counts and verified listeners (and, as later tasks add
-    /// them, backoff, stops, hints and notification counts). Leases of the old epoch settle into nothing.
+    /// Bump the epoch, refill both budgets, clear the tickets, mirror counts and verified listeners (and, as
+    /// later tasks add them, backoff, stops, hints and notification counts). Leases of the old epoch settle
+    /// into nothing.
     pub fn advance_epoch(&self) -> u64 {
         let now = self.clock.now();
         let mut g = self.lock();
