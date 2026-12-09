@@ -268,36 +268,6 @@ fn an_unexpected_peer_is_wrong_peer_after_ta() {
     assert!(run(c).init.is_ok());
 }
 
-#[test]
-fn a_ticketed_plan_is_protocol_until_the_ticket_path_exists() {
-    let (mut a, mut peer) = pipe();
-    let plan = OfferPlan::Ticketed {
-        ticket: TicketCopy {
-            id: [1; 16],
-            secret: Zeroizing::new([2; 32]),
-            peer: B,
-        },
-        counter: 1,
-    };
-    let c = Cfg::new();
-    let r = initiate(
-        &mut a,
-        c.ends_i,
-        &key(1),
-        CI_LAN,
-        c.kind,
-        A,
-        None,
-        plan,
-        &FakePolicy,
-    );
-    let f = fail(&r);
-    assert_eq!(f.error, HandshakeError::Protocol);
-    assert!(f.ticketed);
-    drop(a);
-    assert!(drain(&mut peer).is_empty(), "nothing is written");
-}
-
 // ---------------------------------------------------------------------------------------------------------
 // Responder against a raw initiator
 // ---------------------------------------------------------------------------------------------------------
@@ -322,10 +292,6 @@ fn msg1_that_breaks_a_rule_is_protocol_with_no_gate_call_and_nothing_written() {
         m[70] = o;
         cases.push(("offer", m));
     }
-    // Offer 1 needs the ticket path (Task 8): until then it is refused as a protocol error.
-    let mut m = good.clone();
-    m[70] = 1;
-    cases.push(("offer without the ticket path", m));
     let mut m = good.clone();
     m[38..70].fill(0); // the identity point
     cases.push(("identity Ya", m));

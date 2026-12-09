@@ -20,6 +20,8 @@ mod test_support;
 #[cfg(test)]
 mod tests_bare;
 #[cfg(test)]
+mod tests_ticket;
+#[cfg(test)]
 mod vectors;
 
 pub use initiator::initiate;
