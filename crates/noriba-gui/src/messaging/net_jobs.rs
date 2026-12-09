@@ -7,14 +7,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use noriba_messaging::cpace::CI_LAN;
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{DiscoveredPeer, txt_value};
-use noriba_messaging::net::send_message;
+use noriba_messaging::handshake::{Endpoints, InstanceId, Kind, OfferPlan, initiate};
+use noriba_messaging::net::{DeadlineStream, NotSentReason, SendOutcome, send_over};
 use noriba_messaging::peers::PeerTable;
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION};
+use noriba_messaging::route::{SystemNetView, dial_lan};
 use noriba_viewer::protocol::IpcResponse;
 
 use super::{LIST_DISCOVERY_WAIT, discovery_wait};
+use crate::messaging::guard::OpenPolicy;
 use crate::viewer::ipc::REPLY_TIMEOUT;
 
 /// Per-peer connect / handshake / write timeout.
@@ -47,6 +51,9 @@ pub type NetReply = Box<dyn FnOnce(IpcResponse) + Send + 'static>;
 pub(super) struct NetContext {
     pub(super) peers: Arc<PeerTable>,
     pub(super) master_key: MasterKey,
+    /// This host's instance and listener port: a dial never targets either (`SelfPeer`, `OwnListener`).
+    pub(super) instance: InstanceId,
+    pub(super) listener_port: u16,
     pub(super) hostname: String,
     /// Set by the host's `Drop`: a send waiting for the table ends at its
     /// next poll and the worker answers at once.
@@ -176,7 +183,11 @@ impl NetContext {
             let plan = plan_deliveries(&targets, requested_role, sender, message, no_enter);
             let sent_count = deliver_plan(
                 &plan,
-                &self.master_key,
+                &SendEnv {
+                    key: &self.master_key,
+                    instance: self.instance,
+                    listener_port: self.listener_port,
+                },
                 JOB_BUDGET.saturating_sub(started.elapsed()),
                 all,
             );
@@ -198,7 +209,7 @@ impl NetContext {
 /// with `all` every reachable peer gets it. Answers how many took it.
 pub fn deliver_plan(
     plan: &[(Vec<SocketAddr>, MessagePayload)],
-    key: &MasterKey,
+    env: &SendEnv<'_>,
     budget: Duration,
     all: bool,
 ) -> usize {
@@ -209,7 +220,7 @@ pub fn deliver_plan(
         if remaining.is_zero() {
             break;
         }
-        if deliver_first_reachable(addrs, key, payload, remaining).is_some() {
+        if deliver_first_reachable(addrs, env, payload, remaining).is_some() {
             sent_count += 1;
             if !all {
                 break;
@@ -387,9 +398,12 @@ pub fn plan_deliveries(
 /// Tries `candidates` in order until one connection authenticates and takes
 /// the frame; each attempt gets at most `CONNECT_TIMEOUT`, all of them
 /// together at most `budget`. Answers the address that took it.
+///
+/// A frame that may have left (`SendOutcome::Unknown`) ends the search at once: the message could have
+/// arrived, so no other candidate of the same peer gets a second copy.
 pub fn deliver_first_reachable(
     candidates: &[SocketAddr],
-    key: &MasterKey,
+    env: &SendEnv<'_>,
     payload: &MessagePayload,
     budget: Duration,
 ) -> Option<SocketAddr> {
@@ -399,11 +413,64 @@ pub fn deliver_first_reachable(
         if remaining.is_zero() {
             return None;
         }
-        if send_message(*addr, key, payload, CONNECT_TIMEOUT.min(remaining)).is_ok() {
-            return Some(*addr);
+        match send_to(*addr, env, payload, CONNECT_TIMEOUT.min(remaining)) {
+            SendOutcome::Written => return Some(*addr),
+            SendOutcome::Unknown => return None,
+            SendOutcome::NotSent(_) => {}
         }
     }
     None
+}
+
+/// What one sender dials and handshakes with: the project key, this host's instance and its own listener
+/// port (the dial scope refuses to connect to it).
+#[derive(Clone, Copy)]
+pub struct SendEnv<'a> {
+    pub key: &'a MasterKey,
+    pub instance: InstanceId,
+    pub listener_port: u16,
+}
+
+/// One attempt on one address within `timeout` (connect, handshake and frame together): `dial_lan`, then
+/// `initiate` (no expected peer until the directory exists, Task 23b; the open policy's lease), then
+/// `send_over`. The endpoints come from the dialled socket itself. After `SendOutcome::Unknown` the
+/// connection is dropped here and never written to again, because its writer is poisoned.
+#[doc(hidden)]
+pub fn send_to(
+    addr: SocketAddr,
+    env: &SendEnv<'_>,
+    payload: &MessagePayload,
+    timeout: Duration,
+) -> SendOutcome {
+    let SocketAddr::V4(v4) = addr else {
+        return SendOutcome::NotSent(NotSentReason::Connect);
+    };
+    let deadline = Instant::now() + timeout;
+    let stream = match dial_lan(v4, env.listener_port, &SystemNetView, deadline) {
+        Ok((stream, _)) => stream,
+        Err(e) => return SendOutcome::NotSent(e.into()),
+    };
+    let ends = match Endpoints::of_initiator(&stream) {
+        Ok(e) => e,
+        Err(e) => return SendOutcome::NotSent(NotSentReason::Handshake(e)),
+    };
+    let mut stream = DeadlineStream::new(stream, deadline);
+    let open = OpenPolicy;
+    let mut session = match initiate(
+        &mut stream,
+        ends,
+        env.key,
+        CI_LAN,
+        Kind::Message,
+        env.instance,
+        None,
+        OfferPlan::Bare(open.send_lease()),
+        &open,
+    ) {
+        Ok(s) => s,
+        Err(f) => return SendOutcome::NotSent(f.into()),
+    };
+    send_over(&mut session, &mut stream, payload)
 }
 
 /// The `msg list` table. The cells are TXT values of records anyone on the

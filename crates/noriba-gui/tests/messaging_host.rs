@@ -10,16 +10,33 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use noriba_gui::messaging::{MessagingHost, NetJob, discovery_wait};
+use noriba_gui::messaging::{MessagingHost, NetJob, SendEnv, discovery_wait, send_to};
 use noriba_gui::viewer::ipc::REPLY_TIMEOUT;
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::DiscoveryService;
-use noriba_messaging::net::send_message;
+use noriba_messaging::net::SendOutcome;
 use noriba_messaging::protocol::MessagePayload;
 use noriba_pty::WakeFn;
 
 const PROJECT: &str = "wake-test";
 const PASSCODE: &str = "correct horse battery staple";
+
+/// A sender instance no host here shares.
+const SENDER: [u8; 16] = [0xAB; 16];
+
+/// The environment of a test sender: a port no listener uses, so the dial scope never calls it ours.
+fn env(key: &MasterKey) -> SendEnv<'_> {
+    SendEnv {
+        key,
+        instance: SENDER,
+        listener_port: 0,
+    }
+}
+
+/// One send attempt on `addr` through the production path (dial, handshake, frame).
+fn send(addr: SocketAddr, key: &MasterKey, payload: &MessagePayload) -> SendOutcome {
+    send_to(addr, &env(key), payload, Duration::from_secs(3))
+}
 
 fn counting_wake() -> (WakeFn, Arc<AtomicUsize>) {
     let count = Arc::new(AtomicUsize::new(0));
@@ -45,10 +62,10 @@ fn an_incoming_message_is_queued_and_wakes_the_app() {
         .parse()
         .unwrap();
     let key = MasterKey::derive(PROJECT, PASSCODE);
-    let mut payload = MessagePayload::new("PEER", Some("term-x".into()), None, "echo hi");
+    let mut payload = MessagePayload::new("PEER", Some(A.into()), None, "echo hi");
     payload.sender_term = Some("sender-1".into());
     payload.sender_role = Some("dev".into());
-    send_message(addr, &key, &payload, Duration::from_secs(3)).expect("deliver");
+    assert_eq!(send(addr, &key, &payload), SendOutcome::Written);
 
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut got = Vec::new();
@@ -75,7 +92,10 @@ fn a_peer_with_the_wrong_key_queues_nothing_and_does_not_wake() {
         .unwrap();
     let wrong = MasterKey::derive(PROJECT, "wrong passcode");
     let payload = MessagePayload::new("EVIL", None, Some("dev".into()), "rm -rf ~");
-    assert!(send_message(addr, &wrong, &payload, Duration::from_secs(3)).is_err());
+    assert!(matches!(
+        send(addr, &wrong, &payload),
+        SendOutcome::NotSent(_)
+    ));
 
     std::thread::sleep(Duration::from_millis(200));
     assert!(host.drain_incoming().is_empty());
@@ -447,7 +467,10 @@ fn deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all() {
         (vec![port_of(&second)], payload_to(B)),
     ];
 
-    assert_eq!(deliver_plan(&plan, &key, Duration::from_secs(5), false), 1);
+    assert_eq!(
+        deliver_plan(&plan, &env(&key), Duration::from_secs(5), false),
+        1
+    );
     let deadline = Instant::now() + Duration::from_secs(3);
     while first.drain_incoming().is_empty() {
         assert!(Instant::now() < deadline, "the first reachable peer got it");
@@ -462,7 +485,10 @@ fn deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all() {
     assert_eq!(second_wakes.load(Ordering::SeqCst), 0);
 
     // `--all` delivers to everyone reachable and counts them.
-    assert_eq!(deliver_plan(&plan, &key, Duration::from_secs(5), true), 2);
+    assert_eq!(
+        deliver_plan(&plan, &env(&key), Duration::from_secs(5), true),
+        2
+    );
     let deadline = Instant::now() + Duration::from_secs(3);
     while second.drain_incoming().is_empty() {
         assert!(
@@ -491,12 +517,17 @@ fn delivery_falls_through_a_refused_candidate_to_the_next_one() {
         sender_host: "ME".into(),
         sender_term: None,
         sender_role: None,
-        target_id: Some("t".into()),
+        target_id: Some(A.into()),
         target_role: None,
         content: "fallback".into(),
         no_enter: false,
     };
-    let reached = deliver_first_reachable(&[closed, open], &key, &payload, Duration::from_secs(3));
+    let reached = deliver_first_reachable(
+        &[closed, open],
+        &env(&key),
+        &payload,
+        Duration::from_secs(3),
+    );
     assert_eq!(reached, Some(open));
     let deadline = Instant::now() + Duration::from_secs(3);
     while host.drain_incoming().is_empty() {
@@ -505,7 +536,7 @@ fn delivery_falls_through_a_refused_candidate_to_the_next_one() {
     }
     assert_eq!(wake_count.load(Ordering::SeqCst), 1);
     assert_eq!(
-        deliver_first_reachable(&[closed], &key, &payload, Duration::from_secs(3)),
+        deliver_first_reachable(&[closed], &env(&key), &payload, Duration::from_secs(3)),
         None,
         "no reachable candidate is a failed delivery"
     );
@@ -683,13 +714,15 @@ fn a_trickling_peer_does_not_delay_a_legitimate_message() {
         .unwrap();
     let key = MasterKey::derive(PROJECT, PASSCODE);
     let started = Instant::now();
-    send_message(
-        addr,
-        &key,
-        &MessagePayload::new("PEER", Some("t".into()), None, "ls"),
-        Duration::from_secs(3),
-    )
-    .expect("a legitimate peer is served while another stalls");
+    assert_eq!(
+        send(
+            addr,
+            &key,
+            &MessagePayload::new("PEER", Some(A.into()), None, "ls"),
+        ),
+        SendOutcome::Written,
+        "a legitimate peer is served while another stalls"
+    );
     let mut got = Vec::new();
     while got.is_empty() && started.elapsed() < Duration::from_secs(2) {
         got = host.drain_incoming();
@@ -705,8 +738,10 @@ fn a_trickling_peer_does_not_delay_a_legitimate_message() {
 #[test]
 fn a_trickling_peer_is_cut_at_the_absolute_deadline() {
     let (host, _) = host();
-    let mut s = stalled_connection(&host);
+    let mut s = TcpStream::connect(("127.0.0.1", host.listener_port())).expect("connect");
     s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    // The NRB2 magic first (anything else is refused at once), then zeros: a msg1 that never completes.
+    let mut trickle = b"NRB2".iter().copied().chain(std::iter::repeat(0u8));
     let started = Instant::now();
     let closed_after = loop {
         if started.elapsed() > PEER_DEADLINE + Duration::from_millis(1500) {
@@ -716,7 +751,8 @@ fn a_trickling_peer_is_cut_at_the_absolute_deadline() {
             );
         }
         // Trickle keeps a per-read timeout alive; only an absolute deadline cuts it.
-        if s.write_all(&[0u8]).is_err() {
+        let next = trickle.next().expect("endless");
+        if s.write_all(&[next]).is_err() {
             break started.elapsed();
         }
         let mut buf = [0u8; 1];

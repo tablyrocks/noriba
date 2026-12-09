@@ -8,20 +8,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Instant;
 
+use noriba_messaging::cpace::CI_LAN;
+use noriba_messaging::handshake::{Endpoints, HandshakeError, Kind, OfferPlan, initiate};
 use noriba_messaging::mirror::{
-    FrameReader, FrameWriter, MAX_MIRROR_FRAME, MIRROR_VERSION, MirrorFrame, TerminalState,
-    TerminalUuid, WaitKinds, apply_screen, derive_direction_keys, supports_input, supports_seen,
+    FrameReader, FrameWriter, MIRROR_VERSION, MirrorFrame, TerminalState, TerminalUuid, WaitKinds,
+    apply_screen, supports_input, supports_seen,
 };
-use noriba_messaging::net::{DeadlineStream, HandshakeKind, client_handshake_kind};
+use noriba_messaging::net::DeadlineStream;
 use noriba_terminal::Row;
 
+use crate::messaging::guard::OpenPolicy;
 use crate::messaging::mirror_outbox::{Conn, QueuedInput};
 use crate::messaging::mirror_publish::{MIRROR_HEARTBEAT, MIRROR_STALE, hello_frame};
 
 use super::{
     ClientCtx, ClientEnd, Flags, HANDSHAKE_BUDGET, HELLO_WAIT, InboxEvent, MAX_SCREENS_PER_PEER,
     MAX_TERMINALS_PER_PEER, PeerKey, ReadFail, ScreenUpdate, Shared, WRITE_TIMEOUT, WRITER_TURN,
-    clamp_cursor, clean_host, clean_version, connect_any, end_session, is_timeout, lock,
+    clamp_cursor, clean_host, clean_version, connect_any, end_session, is_timeout_kind, lock,
     read_frame, report_stale,
 };
 
@@ -29,12 +32,34 @@ pub(super) fn run_client(ctx: ClientCtx) -> ClientEnd {
     let Some(stream) = connect_any(&ctx.addrs, &ctx.flags) else {
         return ClientEnd::Unreachable;
     };
-    let mut deadline = DeadlineStream::new(stream, Instant::now() + HANDSHAKE_BUDGET);
-    let session = match client_handshake_kind(&mut deadline, &ctx.key, HandshakeKind::Mirror) {
-        Ok(s) => s,
-        Err(e) if is_timeout(&*e) => return ClientEnd::Unreachable,
-        Err(_) => return ClientEnd::Rejected,
+    // The endpoints come from the very socket the handshake runs on, the dialling side's view.
+    let Ok(ends) = Endpoints::of_initiator(&stream) else {
+        return ClientEnd::Unreachable;
     };
+    let mut deadline = DeadlineStream::new(stream, Instant::now() + HANDSHAKE_BUDGET);
+    // Interim open policy (Task 20b replaces it); no expected peer, the `Hello` is checked below.
+    let open = OpenPolicy;
+    let session = match initiate(
+        &mut deadline,
+        ends,
+        &ctx.key,
+        CI_LAN,
+        Kind::Mirror,
+        ctx.own_instance,
+        None,
+        OfferPlan::Bare(open.send_lease()),
+        &open,
+    ) {
+        Ok(s) => s,
+        Err(f) => {
+            return match f.error {
+                HandshakeError::Io(k) if is_timeout_kind(k) => ClientEnd::Unreachable,
+                HandshakeError::SelfPeer => ClientEnd::SelfPeer,
+                _ => ClientEnd::Rejected,
+            };
+        }
+    };
+    let peer_instance = session.peer_instance;
     let stream = deadline.into_inner();
     let setup = (|| -> std::io::Result<_> {
         stream.set_nodelay(true).ok();
@@ -46,9 +71,8 @@ pub(super) fn run_client(ctx: ClientCtx) -> ClientEnd {
         return ClientEnd::Unreachable;
     };
     let mut read_stream = stream;
-    let keys = derive_direction_keys(&session);
-    let mut writer = FrameWriter::new(&keys.c2s);
-    let mut reader = FrameReader::new(&keys.s2c, MAX_MIRROR_FRAME);
+    let mut writer: FrameWriter = session.send;
+    let mut reader: FrameReader = session.recv;
 
     let hello = hello_frame(ctx.own_instance, ctx.hostname.clone());
     if writer.write(&mut write_stream, &hello.encode()).is_err() {
@@ -72,6 +96,10 @@ pub(super) fn run_client(ctx: ClientCtx) -> ClientEnd {
     };
     if peer.instance == ctx.own_instance {
         return ClientEnd::SelfPeer;
+    }
+    // The handshake authenticated `peer_instance`; a `Hello` naming another one is not this peer.
+    if peer.instance != peer_instance {
+        return ClientEnd::Rejected;
     }
     if read_stream.set_read_timeout(Some(MIRROR_STALE)).is_err() {
         return ClientEnd::Unreachable;

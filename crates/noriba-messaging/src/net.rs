@@ -271,7 +271,8 @@ impl From<HandshakeFailure> for NotSentReason {
 pub enum SendOutcome {
     /// It ended before the payload frame was started: nothing can have reached the peer.
     NotSent(NotSentReason),
-    /// Writing the frame failed: a byte may have left, so the message may or may not have arrived.
+    /// Writing the frame failed: a byte may have left, so the message may or may not have arrived. The
+    /// session's writer is poisoned by the failed write: drop the connection, never call `send_over` on it again.
     Unknown,
     /// The whole frame was written (whether the receiver delivered it is not known).
     Written,

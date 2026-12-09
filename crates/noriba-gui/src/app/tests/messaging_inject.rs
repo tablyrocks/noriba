@@ -12,12 +12,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::net::send_message;
+use noriba_messaging::net::SendOutcome;
 use noriba_messaging::protocol::MessagePayload;
 use noriba_pty::FakePty;
 use noriba_viewer::protocol::IpcRequest;
 
 use crate::app::{App, DeadlineKind};
+use crate::messaging::{SendEnv, send_to};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::TerminalStatus;
 use crate::state::shell_choice::available_picker_shells;
@@ -87,7 +88,15 @@ impl Fixture {
             .parse()
             .unwrap();
         let key = MasterKey::derive(host.project_name(), PASSCODE);
-        send_message(addr, &key, &payload, Duration::from_secs(3)).expect("deliver");
+        let env = SendEnv {
+            key: &key,
+            instance: [0xAB; 16],
+            listener_port: 0,
+        };
+        assert_eq!(
+            send_to(addr, &env, &payload, Duration::from_secs(3)),
+            SendOutcome::Written
+        );
     }
 
     /// Run Phase A's injection until `done` holds or 3 s pass.

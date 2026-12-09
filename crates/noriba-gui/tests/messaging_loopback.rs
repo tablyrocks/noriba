@@ -232,8 +232,16 @@ fn a_host_with_another_passcode_is_neither_listed_nor_delivered_to() {
         None,
         "x",
     );
+    let env = noriba_gui::messaging::SendEnv {
+        key: &key,
+        instance: [0xAB; 16],
+        listener_port: 0,
+    };
     assert!(
-        noriba_messaging::net::send_message(addr, &key, &payload, Duration::from_secs(3)).is_err(),
+        matches!(
+            noriba_gui::messaging::send_to(addr, &env, &payload, Duration::from_secs(3)),
+            noriba_messaging::net::SendOutcome::NotSent(_)
+        ),
         "the wrong project key does not pass the handshake"
     );
 

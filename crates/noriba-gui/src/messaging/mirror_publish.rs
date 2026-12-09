@@ -23,6 +23,7 @@ use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use noriba_messaging::handshake::Session;
 use noriba_messaging::mirror::{
     HostOs, InputOutcome, MIRROR_VERSION, MirrorFrame, TerminalState, TerminalUuid, WaitKinds,
     WireCursor,
@@ -465,7 +466,7 @@ impl MirrorGate {
     }
 
     /// Serves `stream` as a subscriber unless `MAX_MIRROR_PEERS` already are.
-    pub(crate) fn accept(&self, stream: TcpStream, session_key: [u8; 32]) {
+    pub(crate) fn accept(&self, stream: TcpStream, session: Session) {
         if self.shutdown.load(Ordering::Relaxed) {
             return;
         }
@@ -475,7 +476,7 @@ impl MirrorGate {
         };
         serve_subscriber(
             stream,
-            session_key,
+            session,
             self.publishers.clone(),
             self.instance,
             self.hello.lock().unwrap_or_else(|e| e.into_inner()).clone(),

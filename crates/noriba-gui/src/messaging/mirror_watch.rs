@@ -267,9 +267,8 @@ fn connect_any(addrs: &[SocketAddr], flags: &Flags) -> Option<TcpStream> {
     })
 }
 
-fn is_timeout(e: &(dyn std::error::Error + 'static)) -> bool {
-    e.downcast_ref::<std::io::Error>()
-        .is_some_and(|e| matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock))
+fn is_timeout_kind(kind: ErrorKind) -> bool {
+    matches!(kind, ErrorKind::TimedOut | ErrorKind::WouldBlock)
 }
 
 /// A peer's host name is shown to the user: no control characters, capped.

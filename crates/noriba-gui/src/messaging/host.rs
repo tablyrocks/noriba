@@ -28,8 +28,8 @@ use crate::state::ids::{ProjectId, TerminalId};
 use host_serve::{InflightSlot, serve_peer};
 use net_jobs::NetContext;
 pub use net_jobs::{
-    ID_PREFIX_MIN, NetJob, NetReply, Sender, candidate_addrs, deliver_first_reachable,
-    deliver_plan, format_peer_table, plan_deliveries, select_targets, send_can_stop,
+    ID_PREFIX_MIN, NetJob, NetReply, SendEnv, Sender, candidate_addrs, deliver_first_reachable,
+    deliver_plan, format_peer_table, plan_deliveries, select_targets, send_can_stop, send_to,
 };
 
 /// How long `msg list` waits when the peer table is still empty.
@@ -177,7 +177,15 @@ impl MessagingHost {
                                 let spawned = thread::Builder::new()
                                     .name("noriba-messaging-peer".into())
                                     .spawn(move || {
-                                        serve_peer(stream, &master_key, &queue, &wake, &gate, slot);
+                                        serve_peer(
+                                            stream,
+                                            &master_key,
+                                            instance,
+                                            &queue,
+                                            &wake,
+                                            &gate,
+                                            slot,
+                                        );
                                     });
                                 if let Err(e) = spawned {
                                     tracing::warn!("messaging: cannot serve a peer: {e}");
@@ -197,6 +205,8 @@ impl MessagingHost {
             let ctx = NetContext {
                 peers: peers.clone(),
                 master_key,
+                instance,
+                listener_port,
                 hostname: gethostname(),
                 shutdown: shutdown.clone(),
             };

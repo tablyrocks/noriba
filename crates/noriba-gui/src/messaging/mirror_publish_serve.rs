@@ -9,9 +9,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
+use noriba_messaging::handshake::Session;
 use noriba_messaging::mirror::{
-    FrameReader, FrameWriter, InputAction, InputOutcome, MAX_MIRROR_FRAME, MIRROR_VERSION,
-    MirrorFrame, TerminalUuid, WireCursor, derive_direction_keys, diff_rows, supports_wait_kind,
+    FrameReader, FrameWriter, InputAction, InputOutcome, MIRROR_VERSION, MirrorFrame, TerminalUuid,
+    WireCursor, diff_rows, supports_wait_kind,
 };
 use noriba_terminal::Row;
 
@@ -26,7 +27,7 @@ use super::{
 /// Starts the two threads of one subscriber and returns at once.
 pub(super) fn serve_subscriber(
     stream: TcpStream,
-    session_key: [u8; 32],
+    session: Session,
     publishers: Arc<MirrorPublishers>,
     our_instance: [u8; 16],
     hello: MirrorFrame,
@@ -47,7 +48,13 @@ pub(super) fn serve_subscriber(
             return;
         }
     };
-    let keys = derive_direction_keys(&session_key);
+    // The frame halves and the authenticated peer instance come from the handshake; the `Hello` has to agree.
+    let Session {
+        send: frame_writer,
+        recv: frame_reader,
+        peer_instance,
+        ..
+    } = session;
     let (tx, rx) = mpsc::sync_channel::<PublishCmd>(QUEUE_DEPTH);
     let shared = Arc::new(Shared {
         closed: AtomicBool::new(false),
@@ -64,7 +71,7 @@ pub(super) fn serve_subscriber(
         let wants = wants.clone();
         let shutdown = shutdown.clone();
         let mut stream = tx_stream;
-        let mut frames = FrameWriter::new(&keys.s2c);
+        let mut frames = frame_writer;
         thread::Builder::new()
             .name("noriba-mirror-pub-tx".into())
             .spawn(move || {
@@ -88,7 +95,7 @@ pub(super) fn serve_subscriber(
     let reader = {
         let shared = shared.clone();
         let mut stream = rx_stream;
-        let mut frames = FrameReader::new(&keys.c2s, MAX_MIRROR_FRAME);
+        let mut frames = frame_reader;
         let publishers = publishers.clone();
         thread::Builder::new()
             .name("noriba-mirror-pub-rx".into())
@@ -96,7 +103,7 @@ pub(super) fn serve_subscriber(
                 let id = read_loop(
                     &mut stream,
                     &mut frames,
-                    our_instance,
+                    (our_instance, peer_instance),
                     &publishers,
                     &shared,
                     &wants,
@@ -123,7 +130,7 @@ pub(super) fn serve_subscriber(
 fn read_loop(
     stream: &mut TcpStream,
     frames: &mut FrameReader,
-    our_instance: [u8; 16],
+    (our_instance, peer_instance): ([u8; 16], [u8; 16]),
     publishers: &MirrorPublishers,
     shared: &Arc<Shared>,
     wants: &Arc<Mutex<HashSet<TerminalUuid>>>,
@@ -142,7 +149,7 @@ fn read_loop(
             host,
             app_version,
             ..
-        } if v == MIRROR_VERSION && instance != our_instance => (
+        } if v == MIRROR_VERSION && instance != our_instance && instance == peer_instance => (
             instance,
             clean_host(&host),
             supports_wait_kind(&app_version),

@@ -7,10 +7,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use noriba_gui::messaging::MessagingHost;
+use noriba_gui::messaging::{MessagingHost, SendEnv, send_to};
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::DiscoveryService;
-use noriba_messaging::net::send_message;
+use noriba_messaging::net::SendOutcome;
 use noriba_messaging::protocol::MessagePayload;
 use noriba_pty::WakeFn;
 
@@ -291,8 +291,22 @@ fn the_ninth_mirror_peer_is_refused_and_message_peers_are_unaffected() {
     let addr: SocketAddr = format!("127.0.0.1:{}", host.listener_port())
         .parse()
         .unwrap();
-    let payload = MessagePayload::new("PEER", Some("term-x".into()), None, "still works");
-    send_message(addr, &key(), &payload, Duration::from_secs(3)).expect("deliver");
+    let payload = MessagePayload::new(
+        "PEER",
+        Some("0b3f2c1a-1111-4aaa-8bbb-000000000001".into()),
+        None,
+        "still works",
+    );
+    let key = key();
+    let env = SendEnv {
+        key: &key,
+        instance: [0xAB; 16],
+        listener_port: 0,
+    };
+    assert_eq!(
+        send_to(addr, &env, &payload, Duration::from_secs(3)),
+        SendOutcome::Written
+    );
     wait_until("the message", Duration::from_secs(3), || {
         !host.drain_incoming().is_empty()
     });
@@ -686,4 +700,29 @@ fn gone_drops_the_kind_from_the_replayed_list() {
         }
         other => panic!("expected TerminalsV2, got {other:?}"),
     }
+}
+
+/// A subscriber whose `Hello` names another instance than its handshake authenticated is closed before it
+/// is registered.
+#[test]
+fn a_hello_naming_another_instance_than_the_handshake_is_refused() {
+    let (host, _) = host();
+    let mut c = TestMirrorClient::connect_announcing(
+        host.listener_port(),
+        &key(),
+        [7; 16],
+        [8; 16],
+        "test",
+        "test",
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(host.viewers(), 0, "the mismatching peer is not registered");
+    assert!(
+        c.wait_for(Duration::from_secs(2), |f| matches!(
+            f,
+            MirrorFrame::Terminals { .. } | MirrorFrame::TerminalsV2 { .. }
+        ))
+        .is_none(),
+        "it is sent no terminal list"
+    );
 }

@@ -8,12 +8,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+use noriba_messaging::cpace::CI_LAN;
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::mirror::{
-    FrameReader, FrameWriter, HostOs, MAX_MIRROR_FRAME, MIRROR_VERSION, MirrorFrame,
-    derive_direction_keys,
-};
-use noriba_messaging::net::{HandshakeKind, client_handshake_kind};
+use noriba_messaging::handshake::{Endpoints, Kind, OfferPlan, initiate};
+use noriba_messaging::mirror::{FrameReader, FrameWriter, HostOs, MIRROR_VERSION, MirrorFrame};
+
+use crate::messaging::guard::OpenPolicy;
 
 pub struct TestMirrorClient {
     stream: TcpStream,
@@ -45,15 +45,39 @@ impl TestMirrorClient {
         app_version: &str,
         host: &str,
     ) -> Self {
+        Self::connect_announcing(port, key, instance, instance, app_version, host)
+    }
+
+    /// `connect_as_host` whose handshake announces `session_instance` while the `Hello` names
+    /// `hello_instance` (the host must close such a peer).
+    pub fn connect_announcing(
+        port: u16,
+        key: &MasterKey,
+        session_instance: [u8; 16],
+        hello_instance: [u8; 16],
+        app_version: &str,
+        host: &str,
+    ) -> Self {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect to the host");
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
             .expect("handshake timeout");
-        let session = client_handshake_kind(&mut stream, key, HandshakeKind::Mirror)
-            .expect("mirror handshake");
+        let ends = Endpoints::of_initiator(&stream).expect("endpoints of the dialled socket");
+        let open = OpenPolicy;
+        let session = initiate(
+            &mut stream,
+            ends,
+            key,
+            CI_LAN,
+            Kind::Mirror,
+            session_instance,
+            None,
+            OfferPlan::Bare(open.send_lease()),
+            &open,
+        )
+        .expect("mirror handshake");
         stream.set_read_timeout(None).expect("clear timeout");
-        let keys = derive_direction_keys(&session);
-        let mut reader = FrameReader::new(&keys.s2c, MAX_MIRROR_FRAME);
+        let mut reader: FrameReader = session.recv;
         let mut read_stream = stream.try_clone().expect("clone");
         // A timed-out read poisons a `FrameReader`, so a thread blocks on it
         // and `recv_timeout` waits on the channel instead.
@@ -78,13 +102,13 @@ impl TestMirrorClient {
         });
         let mut client = Self {
             stream,
-            writer: FrameWriter::new(&keys.c2s),
+            writer: session.send,
             frames,
             paused,
         };
         client.send(&MirrorFrame::Hello {
             v: MIRROR_VERSION,
-            instance,
+            instance: hello_instance,
             host: host.into(),
             os: HostOs::Other,
             app_version: app_version.into(),

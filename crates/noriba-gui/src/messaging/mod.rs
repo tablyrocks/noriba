@@ -1,5 +1,6 @@
 //! Messaging state and background daemon coordination for noriba-gui.
 
+pub mod guard;
 pub mod header;
 pub mod host;
 pub(crate) mod mirror_outbox;
