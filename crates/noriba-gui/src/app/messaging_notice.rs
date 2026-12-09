@@ -26,8 +26,7 @@ pub(super) fn plan_notices<'a>(
     let mut cmds = Vec::new();
     let mut next: Option<Instant> = None;
     for (pid, name, guard) in projects {
-        if guard.has_notice()
-            && let Some(notice) = guard.take_notice()
+        if let Some(notice) = guard.take_notice()
             && let (true, Some(name)) = (post, name)
         {
             cmds.push(mismatch_command(pid, name, &notice));

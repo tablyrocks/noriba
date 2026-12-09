@@ -125,10 +125,12 @@ struct PhasedGate {
 
 impl ResponderGate for PhasedGate {
     fn begin(&mut self, ticketed: bool) -> Result<Box<dyn ResponderLease>, ()> {
+        let lease = self.gate.begin(ticketed)?;
+        // The handshake deadline starts with the handshake, once the admission let it begin.
         self.stream
             .borrow_mut()
             .set_deadline(self.gate.accepted() + PEER_DEADLINE);
-        self.gate.begin(ticketed)
+        Ok(lease)
     }
 }
 

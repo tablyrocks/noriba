@@ -108,6 +108,7 @@ fn two_projects_notify_under_two_keys_and_the_earliest_deadline_wins() {
     let ((g1, c1), (g2, c2)) = (guard(), guard());
     let (p1, p2) = (ProjectId::new(), ProjectId::new());
     assert!(g1.on_responder_end(0, SRC, bad_tag()));
+    let taken1 = c1.now();
     let _ = plan(p1, &g1, Some("one"), true);
     c1.advance(Duration::from_secs(5));
     assert!(g1.on_responder_end(0, SRC, bad_tag()));
@@ -115,30 +116,35 @@ fn two_projects_notify_under_two_keys_and_the_earliest_deadline_wins() {
     let _ = plan(p2, &g2, Some("two"), true);
     c2.advance(Duration::from_secs(60));
     assert!(g2.on_responder_end(0, SRC, bad_tag()));
+    let due1 = taken1 + NOTICE_INTERVAL;
+    assert_eq!(g1.notice_ready_at(), Some(due1));
+    assert!(
+        g2.notice_ready_at().unwrap() > due1,
+        "the second was taken later"
+    );
+    // Both are held back: nothing is posted and the earlier moment is reported.
     let (cmds, next) = plan_notices(
         [(p1, Some("one"), &g1), (p2, Some("two"), &g2)].into_iter(),
         true,
     );
     assert!(cmds.is_empty());
-    assert_eq!(
-        next,
-        [g1.notice_ready_at(), g2.notice_ready_at()]
-            .into_iter()
-            .flatten()
-            .min()
-    );
-}
-
-#[test]
-fn a_notification_is_possible_when_the_setting_is_on_and_the_os_does_not_refuse() {
-    use OsNotifyAvailability::*;
-    assert!(can_post(true, Available));
-    assert!(can_post(true, NotDetermined), "the first post asks");
-    assert!(!can_post(
+    assert_eq!(next, Some(due1));
+    // Past the interval both are due: one post under each project's key.
+    c1.advance(NOTICE_INTERVAL);
+    c2.advance(NOTICE_INTERVAL);
+    let (cmds, next) = plan_notices(
+        [(p1, Some("one"), &g1), (p2, Some("two"), &g2)].into_iter(),
         true,
-        Unavailable(UnavailableReason::DeniedBySystem)
-    ));
-    assert!(!can_post(false, Available));
+    );
+    let mut keys: Vec<_> = cmds.iter().map(posted_key).collect();
+    keys.sort_by_key(|k| format!("{k:?}"));
+    let mut want = vec![
+        NotifyKey::PasscodeMismatch(p1),
+        NotifyKey::PasscodeMismatch(p2),
+    ];
+    want.sort_by_key(|k| format!("{k:?}"));
+    assert_eq!(keys, want);
+    assert_eq!(next, None);
 }
 
 /// A project of a test app whose messaging state runs on a fake clock.
@@ -194,4 +200,101 @@ fn phase_a_drops_the_notice_while_notifications_are_off_and_disarms_with_no_proj
             .deadline_of(DeadlineKind::MessagingNotice),
         None
     );
+}
+
+/// The post decision the App makes from the setting and the OS availability (not just the pure helper).
+fn posted_by_phase_a(setting: bool, availability: OsNotifyAvailability) -> Vec<OsNotifyCommand> {
+    let (mut app, pid, _) = app_with_fake_clock();
+    app.settings.notification.os_notifications = setting;
+    app.window().test_set_os_notify_availability(availability);
+    let _ = app.window().test_os_notify_commands();
+    assert!(
+        app.messaging_nets[&pid]
+            .guard
+            .on_responder_end(0, SRC, bad_tag())
+    );
+    app.sync_messaging_notices(Instant::now());
+    app.window().test_os_notify_commands()
+}
+
+#[test]
+fn phase_a_posts_nothing_while_the_setting_is_off() {
+    assert!(posted_by_phase_a(false, OsNotifyAvailability::Available).is_empty());
+}
+
+#[test]
+fn phase_a_posts_one_mismatch_notice_when_the_setting_is_on_and_the_os_allows_it() {
+    let (mut app, pid, _) = app_with_fake_clock();
+    app.settings.notification.os_notifications = true;
+    app.window()
+        .test_set_os_notify_availability(OsNotifyAvailability::Available);
+    let _ = app.window().test_os_notify_commands();
+    assert!(
+        app.messaging_nets[&pid]
+            .guard
+            .on_responder_end(0, SRC, bad_tag())
+    );
+    app.sync_messaging_notices(Instant::now());
+    let cmds = app.window().test_os_notify_commands();
+    assert_eq!(cmds.len(), 1, "{cmds:?}");
+    assert_eq!(posted_key(&cmds[0]), NotifyKey::PasscodeMismatch(pid));
+}
+
+#[test]
+fn phase_a_posts_nothing_when_the_os_refuses_notifications() {
+    let cmds = posted_by_phase_a(
+        true,
+        OsNotifyAvailability::Unavailable(UnavailableReason::DeniedBySystem),
+    );
+    assert!(cmds.is_empty(), "{cmds:?}");
+}
+
+/// A minimized window gets no paint, so `wake_hidden_for_phase_a_deadlines` serves the notice deadline.
+#[test]
+fn a_due_notice_deadline_wakes_phase_a_on_a_hidden_window() {
+    let (mut app, _, _) = app_with_fake_clock();
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    app.frame_deadlines
+        .arm(DeadlineKind::MessagingNotice, past, now);
+    assert!(app.wake_hidden_for_phase_a_deadlines(now));
+    assert_eq!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::MessagingNotice),
+        None,
+        "the hidden wake-up took the deadline"
+    );
+}
+
+#[test]
+fn a_pending_notice_deadline_is_kept_on_a_hidden_window() {
+    let (mut app, _, _) = app_with_fake_clock();
+    let now = Instant::now();
+    let later = now + Duration::from_secs(30);
+    app.frame_deadlines
+        .arm(DeadlineKind::MessagingNotice, later, now);
+    assert!(!app.wake_hidden_for_phase_a_deadlines(now));
+    assert_eq!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::MessagingNotice),
+        Some(later)
+    );
+}
+
+/// A stale deadline of another kind fires the minimized wake-up first; the notice deadline not due yet must
+/// still be asked for.
+#[cfg(target_os = "windows")]
+#[test]
+fn a_pending_notice_deadline_is_asked_for_behind_a_stale_one_while_minimized() {
+    let (mut app, _, _) = app_with_fake_clock();
+    app.state_mut().window_state.minimized = true;
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    let later = now + Duration::from_secs(30);
+    app.frame_deadlines
+        .arm(DeadlineKind::PreviewRefresh, past, now);
+    app.frame_deadlines
+        .arm(DeadlineKind::MessagingNotice, later, now);
+    crate::app::InputRouter::new().on_deadline(&mut app);
+    assert_eq!(app.window().test_pending_frame_at(), Some(later));
 }

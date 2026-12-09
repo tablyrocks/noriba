@@ -126,9 +126,10 @@ fn guards_outlive_the_registry_handle_and_cutover_stays_idempotent() {
 }
 
 #[test]
-fn marks_differ_across_registries_and_across_cutovers() {
-    // Every registry starts from its own mark, and a mark taken after a cutover is nobody else's either, so a
-    // transport of one epoch cannot pass `current` of another epoch's registry.
+fn marks_differ_across_registries() {
+    // Every registry starts from its own mark (the counter is process-global), so a transport of one registry
+    // cannot pass `current` of another. A cutover closes its registry for good, so no mark can be observed
+    // after one; the marks of registries made afterwards are still distinct from every earlier one.
     let (a, b) = (Registry::new(), Registry::new());
     let (sa, _pa) = pair();
     let (sb, _pb) = pair();

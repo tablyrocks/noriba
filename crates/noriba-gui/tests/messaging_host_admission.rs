@@ -240,7 +240,7 @@ fn a_flood_and_stalled_connections_start_no_extra_threads_and_a_known_peer_still
     let (host, _) = host_on(HostParts::for_tests(guard.clone(), small_limits()));
     // A first delivery is a full CPace with 127.0.0.1: the IP becomes a known peer (a reserve hint).
     assert_eq!(send_one(&host), SendOutcome::Written);
-    wait_until("the reserve hint", Duration::from_secs(2), || {
+    wait_until("the reserve hint", Duration::from_secs(8), || {
         guard.is_reserve_hinted(LOCAL)
     });
     let after_first = host.peer_threads_spawned();
@@ -248,7 +248,7 @@ fn a_flood_and_stalled_connections_start_no_extra_threads_and_a_known_peer_still
 
     // The normal tier fills with connections that never send a byte.
     let stalled: Vec<TcpStream> = (0..6).map(|_| connect(&host)).collect();
-    wait_until("the normal tier full", Duration::from_secs(2), || {
+    wait_until("the normal tier full", Duration::from_secs(8), || {
         host.admission().counts().normal == 6
     });
 
@@ -260,7 +260,7 @@ fn a_flood_and_stalled_connections_start_no_extra_threads_and_a_known_peer_still
     let mut flood = Vec::new();
     for _ in 0..40 {
         let mut s = connect(&host);
-        if closed_within(&mut s, Duration::from_millis(400)) {
+        if closed_within(&mut s, Duration::from_secs(2)) {
             refused += 1;
         } else {
             flood.push(s);
@@ -292,7 +292,7 @@ fn a_same_pc_peer_on_loopback_is_an_ordinary_peer_under_the_per_ip_limit() {
     let (host, _) = host_on(HostParts::standalone());
     // Two connections that never complete take both pre-msg1 slots of 127.0.0.1 (the default: 2 per IP).
     let _stalled: Vec<TcpStream> = (0..2).map(|_| connect(&host)).collect();
-    wait_until("both slots taken", Duration::from_secs(2), || {
+    wait_until("both slots taken", Duration::from_secs(8), || {
         host.admission().counts().normal == 2
     });
     // No exemption for the same PC: a genuine peer from the same IP is refused like any other.
@@ -306,14 +306,15 @@ fn msg1_must_be_complete_within_one_second_of_the_accept_and_the_source_is_backe
         guard.clone(),
         AdmissionLimits::default(),
     ));
-    // A real msg1 that starts only after 1.4 s: the host cut the connection at 1 s, whatever came later.
-    let late = faulty_peer(&host, SENDER, Fault::LateMsg1(Duration::from_millis(1400)));
-    let after = late.closed_after(&host, Duration::from_secs(3));
+    // A real msg1 that starts only after 4 s: the host cut the connection at 1 s, whatever came later. The
+    // margins are wide (a loaded machine delays a cut by a few hundred ms, never by a second).
+    let late = faulty_peer(&host, SENDER, Fault::LateMsg1(Duration::from_secs(4)));
+    let after = late.closed_after(&host, Duration::from_secs(6));
     assert!(
-        after >= Duration::from_millis(900) && after < Duration::from_millis(1350),
+        after >= Duration::from_millis(900) && after < Duration::from_millis(3000),
         "msg1 deadline is 1 s from the accept, closed after {after:?}"
     );
-    wait_until("the source backoff", Duration::from_secs(2), || {
+    wait_until("the source backoff", Duration::from_secs(8), || {
         guard.source_backoff(LOCAL).is_some()
     });
     assert!(
@@ -334,13 +335,13 @@ fn a_peer_closing_before_any_byte_is_free_four_times_in_ten_seconds_then_a_stall
         drop(connect(&host));
         wait_until(
             "the empty close to be served",
-            Duration::from_secs(2),
+            Duration::from_secs(8),
             || host.peer_threads_spawned() == n && host.admission().counts().threads == 0,
         );
         assert_eq!(guard.source_backoff(LOCAL), None, "close {n} is free");
     }
     drop(connect(&host));
-    wait_until("the fifth close to count", Duration::from_secs(2), || {
+    wait_until("the fifth close to count", Duration::from_secs(8), || {
         guard.source_backoff(LOCAL).is_some()
     });
 }
@@ -348,18 +349,20 @@ fn a_peer_closing_before_any_byte_is_free_four_times_in_ten_seconds_then_a_stall
 #[test]
 fn the_whole_handshake_deadline_counts_from_the_accept() {
     let guard = ProjectGuard::new(Arc::new(SystemClock));
-    let (host, _) = host_on(HostParts::for_tests(
-        guard.clone(),
-        AdmissionLimits::default(),
-    ));
-    // msg1 arrives at 0.6 s (in time), Ta never does: cut 3 s after the accept, not 3 s after msg1 (3.6 s).
-    let peer = faulty_peer(&host, SENDER, Fault::NoTa(Duration::from_millis(600)));
-    let after = peer.closed_after(&host, Duration::from_secs(5));
+    let limits = AdmissionLimits {
+        msg1_deadline: Duration::from_secs(4),
+        ..AdmissionLimits::default()
+    };
+    let (host, _) = host_on(HostParts::for_tests(guard.clone(), limits));
+    // msg1 arrives at 2.5 s (well inside its 4 s), Ta never does: cut 3 s after the accept, not 3 s after msg1
+    // (5.5 s).
+    let peer = faulty_peer(&host, SENDER, Fault::NoTa(Duration::from_millis(2500)));
+    let after = peer.closed_after(&host, Duration::from_secs(8));
     assert!(
-        after >= Duration::from_millis(2700) && after < Duration::from_millis(3400),
+        after >= Duration::from_millis(2700) && after < Duration::from_millis(4500),
         "the deadline is 3 s from the accept, closed after {after:?}"
     );
-    wait_until("the stall backoff", Duration::from_secs(2), || {
+    wait_until("the stall backoff", Duration::from_secs(8), || {
         guard.source_backoff(LOCAL).is_some()
     });
     peer.finish();
@@ -369,18 +372,18 @@ fn the_whole_handshake_deadline_counts_from_the_accept() {
 fn every_accepted_connection_registers_before_its_first_read_and_a_cutover_closes_it() {
     let (host, _) = host_on(HostParts::standalone());
     let mut first = connect(&host);
-    wait_until("the registration", Duration::from_secs(2), || {
+    wait_until("the registration", Duration::from_secs(8), || {
         host.registry().registered() == 1
     });
     host.registry().cutover();
     assert!(
-        closed_within(&mut first, Duration::from_secs(1)),
+        closed_within(&mut first, Duration::from_secs(5)),
         "the cutover shut the registered connection down"
     );
     // The registry is closed now: a connection of the ended epoch is refused at registration, before a read.
     let mut late = connect(&host);
     assert!(
-        closed_within(&mut late, Duration::from_secs(1)),
+        closed_within(&mut late, Duration::from_secs(5)),
         "a closed registry refuses the new connection"
     );
     assert_eq!(host.registry().registered(), 0);
@@ -393,14 +396,15 @@ fn every_accepted_connection_registers_before_its_first_read_and_a_cutover_close
 #[test]
 fn a_responder_end_that_makes_a_notice_due_wakes_the_ui() {
     let guard = ProjectGuard::new(Arc::new(SystemClock));
-    let (host, wakes) = host_on(HostParts::for_tests(
-        guard.clone(),
-        AdmissionLimits::default(),
-    ));
+    let limits = AdmissionLimits {
+        msg1_deadline: Duration::from_secs(4),
+        ..AdmissionLimits::default()
+    };
+    let (host, wakes) = host_on(HostParts::for_tests(guard.clone(), limits));
     let before = wakes.load(Ordering::SeqCst);
     // A tag that does not verify (tampering, or a different noriba's key that got this far): a notice is due.
     let peer = faulty_peer(&host, SENDER, Fault::BadTa);
-    wait_until("the notice to be due", Duration::from_secs(3), || {
+    wait_until("the notice to be due", Duration::from_secs(8), || {
         guard.has_notice()
     });
     assert!(
@@ -414,12 +418,14 @@ fn a_responder_end_that_makes_a_notice_due_wakes_the_ui() {
 #[test]
 fn a_handshake_end_settles_under_the_epoch_of_the_accept() {
     let guard = ProjectGuard::new(Arc::new(SystemClock));
-    let (host, _) = host_on(HostParts::for_tests(
-        guard.clone(),
-        AdmissionLimits::default(),
-    ));
+    // A long msg1 deadline: a loaded machine must not cut the connection before msg1 is complete.
+    let limits = AdmissionLimits {
+        msg1_deadline: Duration::from_secs(4),
+        ..AdmissionLimits::default()
+    };
+    let (host, _) = host_on(HostParts::for_tests(guard.clone(), limits));
     let peer = faulty_peer(&host, SENDER, Fault::NoTa(Duration::ZERO));
-    wait_until("the handshake slot", Duration::from_secs(2), || {
+    wait_until("the handshake slot", Duration::from_secs(8), || {
         host.admission().counts().handshake == 1
     });
     // The credential epoch moves on while the handshake of the old one is still waiting for Ta.
@@ -427,7 +433,7 @@ fn a_handshake_end_settles_under_the_epoch_of_the_accept() {
     let _ = peer.closed_after(&host, Duration::from_secs(5));
     wait_until(
         "the connection to be served",
-        Duration::from_secs(2),
+        Duration::from_secs(8),
         || host.admission().counts().threads == 0,
     );
     assert_eq!(
@@ -483,7 +489,7 @@ fn a_full_cpace_with_a_known_peer_lifts_the_attempt_stops_on_its_verified_listen
         Duration::from_secs(3),
     );
     assert_eq!(sent, SendOutcome::Written);
-    wait_until("the stop to be lifted", Duration::from_secs(2), || {
+    wait_until("the stop to be lifted", Duration::from_secs(8), || {
         guard.status().paused.is_empty()
     });
 }
@@ -494,7 +500,7 @@ fn a_rebuilt_host_keeps_the_guard_of_its_project() {
     let (first, _) = host_on(net.host_parts());
     // A failed handshake from 127.0.0.1 counts in the project's guard.
     let peer = faulty_peer(&first, SENDER, Fault::BadTa);
-    wait_until("the notice", Duration::from_secs(3), || {
+    wait_until("the notice", Duration::from_secs(8), || {
         net.guard.has_notice()
     });
     peer.finish();

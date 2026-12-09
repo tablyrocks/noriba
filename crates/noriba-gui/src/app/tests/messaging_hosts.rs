@@ -165,11 +165,19 @@ fn switching_the_active_project_keeps_every_join() {
 fn clearing_the_passcode_drops_the_host_in_phase_a() {
     let mut f = fixture();
     assert!(join(&mut f.app, f.beta_term).ok);
+    let registry = f.app.messaging_hosts()[&f.beta].registry().clone();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let stream = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+    let registration = registry.register(&stream).expect("registered");
 
     set_passcode(&mut f.app, f.beta, None);
     f.app.sync_messaging_hosts();
 
     assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+    assert!(
+        !registry.current(registration.mark()),
+        "dropping the host cuts its registry over"
+    );
     let status = f.app.handle_ipc_request(IpcRequest::MsgStatus {
         terminal: f.beta_term.into_uuid().to_string(),
     });
