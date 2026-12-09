@@ -99,7 +99,7 @@ fn writes_from_an_old_session_change_nothing() {
     d.set_terminals(A, old, vec![term(9, "late")]);
     d.gone(A, old, uuid(1));
     d.end(A, old);
-    d.remove_on_wrong_peer(A, old);
+    d.remove_on_wrong_peer(A, old + 1000);
     let r = rows(&d);
     assert_eq!(r.len(), 2);
     assert_eq!(r[0].terminals, vec![term(1, "x")]);
@@ -373,7 +373,7 @@ fn generation_moves_on_every_row_or_state_change_and_not_on_ignored_writes() {
     d.end(A, n);
     let g7 = d.generation();
     assert!(g7 > g6, "release");
-    d.remove_on_wrong_peer(A, n);
+    d.remove_on_wrong_peer(A, s);
     assert!(d.generation() > g7, "removal");
 }
 
@@ -421,4 +421,111 @@ fn a_poisoned_lock_does_not_stop_the_directory() {
     })
     .join();
     assert!(d.claim(A, addr(1), "a").is_ok());
+}
+
+/// A late `WrongPeer` about the old data must not remove the newer data of the same instance (F1 A).
+#[test]
+fn a_wrong_peer_about_old_data_does_not_remove_newer_data() {
+    let (d, _) = dir();
+    let s1 = usable(&d, A, 1, vec![term(1, "x")]);
+    d.end(A, s1);
+    usable(&d, B, 8, vec![term(8, "b")]);
+    let row = rows(&d).remove(0);
+    assert_eq!(row.session, s1, "the row carries the session of its data");
+    // The claim of S2 arrives, gets its list at Y, and ends: Stale with data Y.
+    let s2 = d.claim(A, addr(2), "y").unwrap();
+    assert_eq!(
+        rows(&d)[0].session,
+        s1,
+        "still the old data under the claim"
+    );
+    d.set_terminals(A, s2, vec![term(2, "y")]);
+    d.end(A, s2);
+    // The WrongPeer was about X (session s1).
+    d.remove_on_wrong_peer(A, row.session);
+    let r = rows(&d);
+    assert_eq!(r.len(), 2);
+    assert_eq!(r[0].addr, addr(2));
+    assert_eq!(r[0].session, s2);
+}
+
+/// A released claim leaves the old data, and its `WrongPeer` still removes it (F1 B).
+#[test]
+fn a_wrong_peer_about_old_data_removes_it_after_a_claim_was_released() {
+    let (d, _) = dir();
+    let s1 = usable(&d, A, 1, vec![term(1, "x")]);
+    d.end(A, s1);
+    usable(&d, B, 8, vec![term(8, "b")]);
+    let row = rows(&d).remove(0);
+    let s2 = d.claim(A, addr(2), "y").unwrap();
+    d.end(A, s2);
+    assert_eq!(
+        rows(&d)[0].session,
+        s1,
+        "a release does not change the data's session"
+    );
+    d.remove_on_wrong_peer(A, row.session);
+    let r = rows(&d);
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].instance, B);
+}
+
+/// During a claim over stale data the stale row is removed, the claim survives (F1 C).
+#[test]
+fn a_wrong_peer_during_a_claim_drops_only_the_stale_data() {
+    let (d, _) = dir();
+    let s1 = usable(&d, A, 1, vec![term(1, "x")]);
+    d.end(A, s1);
+    usable(&d, B, 8, vec![term(8, "b")]);
+    let s2 = d.claim(A, addr(2), "y").unwrap();
+    let row = rows(&d).into_iter().find(|r| r.instance == A).unwrap();
+    d.remove_on_wrong_peer(A, row.session);
+    let r = rows(&d);
+    assert_eq!(r.len(), 1, "the stale row is gone");
+    assert_eq!(r[0].instance, B);
+    let e = d.entry(A).unwrap();
+    assert_eq!(e.state, EntryState::Connecting);
+    assert!(e.terminals.is_none() && e.stale_since.is_none());
+    assert_eq!(d.claim(A, addr(3), "z"), Err(AlreadyConnected));
+    d.set_terminals(A, s2, vec![term(2, "y")]);
+    let r = rows(&d);
+    assert_eq!(r.len(), 2);
+    assert!(r[0].live && r[0].addr == addr(2) && r[0].session == s2);
+}
+
+/// A Connecting entry dropped by the cap tells its connection it is no longer current (F2).
+#[test]
+fn a_connecting_entry_dropped_by_the_cap_reports_not_current_and_is_not_recreated() {
+    let (d, c) = dir();
+    let first = d.claim(inst(1), addr(1), "first").unwrap();
+    assert!(d.is_current(inst(1), first));
+    for n in 2..=65u16 {
+        c.advance(Duration::from_millis(10));
+        d.claim(inst(n), addr(2), "c").unwrap();
+    }
+    d.sweep(c.now());
+    assert!(
+        d.entry(inst(1)).is_none(),
+        "the oldest Connecting entry went"
+    );
+    assert!(!d.is_current(inst(1), first));
+    assert!(!d.set_terminals(inst(1), first, vec![term(1, "x")]));
+    assert!(d.entry(inst(1)).is_none(), "not recreated");
+    assert!(d.snapshot().is_empty());
+    assert!(d.is_current(inst(2), 2), "a kept entry is still current");
+}
+
+#[test]
+fn set_terminals_reports_current_for_live_sessions_only() {
+    let (d, _) = dir();
+    let s = d.claim(A, addr(1), "a").unwrap();
+    assert!(d.set_terminals(A, s, vec![]), "first list");
+    assert!(d.set_terminals(A, s, vec![term(1, "x")]), "later list");
+    assert!(!d.set_terminals(A, s + 1, vec![]), "another session");
+    d.end(A, s);
+    assert!(
+        !d.is_current(A, s),
+        "a Stale entry's session is not current"
+    );
+    assert!(!d.set_terminals(A, s, vec![]));
 }
