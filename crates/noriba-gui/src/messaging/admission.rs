@@ -128,6 +128,7 @@ impl Counts {
     fn release(&mut self, tier: Tier, ip: Ipv4Addr) {
         match tier {
             Tier::Normal => {
+                debug_assert!(self.normal > 0, "a normal slot returned twice");
                 self.normal = self.normal.saturating_sub(1);
                 if let Some(n) = self.normal_ips.get_mut(&ip) {
                     *n = n.saturating_sub(1);
@@ -137,6 +138,10 @@ impl Counts {
                 }
             }
             Tier::Reserve => {
+                debug_assert!(
+                    self.reserve_ips.contains(&ip),
+                    "a reserve slot returned twice"
+                );
                 if self.reserve_ips.remove(&ip) {
                     self.reserve = self.reserve.saturating_sub(1);
                 }
@@ -312,10 +317,11 @@ impl ResponderLease for HandshakeLease {
 }
 
 impl Drop for HandshakeLease {
-    /// The slot goes back first and the hold (declared after it in the struct, so dropped afterwards, outside
-    /// the admission lock) settles into the guard.
+    /// The slot goes back here; the hold field drops after this body, when the admission lock is already
+    /// released, and settles into the guard.
     fn drop(&mut self) {
         let mut c = self.admission.lock();
+        debug_assert!(c.handshake > 0, "a handshake slot returned twice");
         c.handshake = c.handshake.saturating_sub(1);
     }
 }

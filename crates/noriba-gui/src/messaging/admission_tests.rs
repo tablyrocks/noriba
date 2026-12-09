@@ -569,3 +569,30 @@ fn a_normal_gate_whose_ip_entered_backoff_after_admit_cannot_begin_bare() {
     clock.advance(2 * SEC);
     assert!(gate.begin(false).is_ok(), "the backoff is over");
 }
+
+#[test]
+fn a_poisoned_admission_lock_does_not_stop_admitting() {
+    let (g, _) = guard();
+    let a = Admission::new(limits());
+    let mut gate = a.admit(ip(1), &g).unwrap();
+    let mut lease_gate = a.admit(ip(2), &g).unwrap();
+    let lease = lease_gate.begin(false).unwrap();
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        let _c = a.counts.lock().unwrap();
+        panic!("a panic under the admission lock");
+    }));
+    assert!(r.is_err());
+    assert!(a.counts.is_poisoned());
+    assert_eq!(now(&a), (1, 0, 1, 2), "the counts read through the poison");
+    let other = a.admit(ip(3), &g).expect("admit after the poison");
+    let second = gate.begin(true).expect("begin after the poison");
+    assert_eq!(now(&a), (1, 0, 2, 3));
+    drop(lease);
+    assert_eq!(now(&a), (1, 0, 1, 2), "a lease drop settles");
+    drop(lease_gate);
+    drop(gate);
+    drop(second);
+    assert_eq!(now(&a), (1, 0, 0, 1), "a lease drop settles");
+    drop(other);
+    assert_eq!(now(&a), (0, 0, 0, 0), "a gate drop settles");
+}
