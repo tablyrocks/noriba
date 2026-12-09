@@ -595,9 +595,9 @@ impl Registry {
 }
 ```
 
-- [ ] **Step 1: Write failing tests**: registration after cutover fails; cutover shuts every registered transport; a write after cutover is refused; dropping `MessagingHost` returns on the UI thread in < 100 ms while the acceptor sleeps 2 s; the accept-thread join and the mDNS unregister (with its confirmation wait) run on a cleanup thread; if the cleanup thread cannot be spawned (test seam), the threads are detached and a log line is written; app exit waits for cleanup with a short bound.
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests**: registration after cutover fails; cutover shuts every registered transport; a write after cutover is refused; dropping `MessagingHost` returns on the UI thread in < 100 ms while the acceptor sleeps 2 s; the accept-thread join and the mDNS unregister (with its confirmation wait) run on a cleanup thread; if the cleanup thread cannot be spawned (test seam), the threads are detached and a log line is written; app exit waits for cleanup with a short bound.
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): register live transports per credential epoch and clean hosts up off the UI thread (#357)`
 
 ### Task 20b: Host admission and `respond` through the project guard
