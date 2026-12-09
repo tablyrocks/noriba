@@ -15,8 +15,9 @@ use noriba_gui::state::ids::TerminalId;
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
 use noriba_messaging::mirror::{
-    FrameReader, FrameWriter, HostOs, InputAction, InputKey, InputOutcome, MIRROR_VERSION,
-    MirrorFrame, TerminalState, WireCursor, WireStatus, WireWaitKind, derive_direction_keys,
+    FrameReader, FrameWriter, HostOs, InputAction, InputKey, InputOutcome, MAX_MIRROR_FRAME,
+    MIRROR_VERSION, MirrorFrame, TerminalState, WireCursor, WireStatus, WireWaitKind,
+    derive_direction_keys,
 };
 use noriba_messaging::net::{server_handshake, server_handshake_any};
 use noriba_messaging::peers::PeerEvent;
@@ -450,7 +451,7 @@ impl FakePublisher {
                 };
                 let keys = derive_direction_keys(&session);
                 let mut out = FrameWriter::new(&keys.s2c);
-                let mut input = FrameReader::new(&keys.c2s);
+                let mut input = FrameReader::new(&keys.c2s, MAX_MIRROR_FRAME);
                 let mut rs = s.try_clone().unwrap();
                 let tx = ftx.clone();
                 std::thread::spawn(move || {

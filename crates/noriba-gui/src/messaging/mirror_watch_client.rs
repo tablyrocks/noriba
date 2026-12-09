@@ -9,8 +9,8 @@ use std::thread;
 use std::time::Instant;
 
 use noriba_messaging::mirror::{
-    FrameReader, FrameWriter, MIRROR_VERSION, MirrorFrame, TerminalState, TerminalUuid, WaitKinds,
-    apply_screen, derive_direction_keys, supports_input, supports_seen,
+    FrameReader, FrameWriter, MAX_MIRROR_FRAME, MIRROR_VERSION, MirrorFrame, TerminalState,
+    TerminalUuid, WaitKinds, apply_screen, derive_direction_keys, supports_input, supports_seen,
 };
 use noriba_messaging::net::{DeadlineStream, HandshakeKind, client_handshake_kind};
 use noriba_terminal::Row;
@@ -48,7 +48,7 @@ pub(super) fn run_client(ctx: ClientCtx) -> ClientEnd {
     let mut read_stream = stream;
     let keys = derive_direction_keys(&session);
     let mut writer = FrameWriter::new(&keys.c2s);
-    let mut reader = FrameReader::new(&keys.s2c);
+    let mut reader = FrameReader::new(&keys.s2c, MAX_MIRROR_FRAME);
 
     let hello = hello_frame(ctx.own_instance, ctx.hostname.clone());
     if writer.write(&mut write_stream, &hello.encode()).is_err() {

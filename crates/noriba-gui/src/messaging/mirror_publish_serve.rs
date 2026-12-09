@@ -10,8 +10,8 @@ use std::thread;
 use std::time::Instant;
 
 use noriba_messaging::mirror::{
-    FrameReader, FrameWriter, InputAction, InputOutcome, MIRROR_VERSION, MirrorFrame, TerminalUuid,
-    WireCursor, derive_direction_keys, diff_rows, supports_wait_kind,
+    FrameReader, FrameWriter, InputAction, InputOutcome, MAX_MIRROR_FRAME, MIRROR_VERSION,
+    MirrorFrame, TerminalUuid, WireCursor, derive_direction_keys, diff_rows, supports_wait_kind,
 };
 use noriba_terminal::Row;
 
@@ -88,7 +88,7 @@ pub(super) fn serve_subscriber(
     let reader = {
         let shared = shared.clone();
         let mut stream = rx_stream;
-        let mut frames = FrameReader::new(&keys.c2s);
+        let mut frames = FrameReader::new(&keys.c2s, MAX_MIRROR_FRAME);
         let publishers = publishers.clone();
         thread::Builder::new()
             .name("noriba-mirror-pub-rx".into())

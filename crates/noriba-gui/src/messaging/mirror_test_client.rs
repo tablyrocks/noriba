@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::mirror::{
-    FrameReader, FrameWriter, HostOs, MIRROR_VERSION, MirrorFrame, derive_direction_keys,
+    FrameReader, FrameWriter, HostOs, MAX_MIRROR_FRAME, MIRROR_VERSION, MirrorFrame,
+    derive_direction_keys,
 };
 use noriba_messaging::net::{HandshakeKind, client_handshake_kind};
 
@@ -52,7 +53,7 @@ impl TestMirrorClient {
             .expect("mirror handshake");
         stream.set_read_timeout(None).expect("clear timeout");
         let keys = derive_direction_keys(&session);
-        let mut reader = FrameReader::new(&keys.s2c);
+        let mut reader = FrameReader::new(&keys.s2c, MAX_MIRROR_FRAME);
         let mut read_stream = stream.try_clone().expect("clone");
         // A timed-out read poisons a `FrameReader`, so a thread blocks on it
         // and `recv_timeout` waits on the channel instead.
