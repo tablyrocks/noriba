@@ -16,6 +16,8 @@ use zeroize::Zeroizing;
 mod initiator;
 mod responder;
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod tests_bare;
 #[cfg(test)]
 mod vectors;
