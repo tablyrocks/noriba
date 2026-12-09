@@ -1,7 +1,10 @@
 //! TCP networking, connection pooling, and mutual authentication handshake.
 
 use crate::crypto::{self, MasterKey, derive_session_key, generate_nonce};
-use crate::protocol::{MessagePayload, write_encrypted_frame};
+use crate::frame::{MAX_MESSAGE_FRAME, TAG_LEN};
+use crate::handshake::{HandshakeError, HandshakeFailure, Session};
+use crate::protocol::{MessagePayload, WIRE_VERSION, write_encrypted_frame};
+use crate::route::{DialError, RouteError, ScopeRefusal};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::{Duration, Instant};
@@ -222,6 +225,120 @@ pub fn send_message(
     let session_key = client_handshake(&mut stream, master_key)?;
     write_encrypted_frame(&mut stream, &session_key, payload)?;
     Ok(())
+}
+
+/// Why a message was not sent: it ended before the first byte of the payload frame could leave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotSentReason {
+    /// The candidate address is outside the LAN scope (spec 5.4).
+    Scope(ScopeRefusal),
+    /// The OS route to the candidate does not stay on the LAN.
+    Route(RouteError),
+    /// The TCP connection could not be opened.
+    Connect,
+    /// The handshake failed (any `HandshakeError` but `NoBudget`).
+    Handshake(HandshakeError),
+    /// No send budget could be held, so no connection was made.
+    NoBudget,
+    /// The address is paused after an authentication failure.
+    Paused,
+    /// The encoded payload does not fit one message frame (`MAX_MESSAGE_FRAME`); nothing was written.
+    TooLarge,
+}
+
+impl From<DialError> for NotSentReason {
+    fn from(e: DialError) -> Self {
+        match e {
+            DialError::Scope(s) => Self::Scope(s),
+            DialError::Route(r) => Self::Route(r),
+            DialError::Io(_) => Self::Connect,
+        }
+    }
+}
+
+impl From<HandshakeFailure> for NotSentReason {
+    fn from(f: HandshakeFailure) -> Self {
+        match f.error {
+            HandshakeError::NoBudget => Self::NoBudget,
+            error => Self::Handshake(error),
+        }
+    }
+}
+
+/// What a send attempt on one destination came to (spec 5.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendOutcome {
+    /// It ended before the payload frame was started: nothing can have reached the peer.
+    NotSent(NotSentReason),
+    /// Writing the frame failed: a byte may have left, so the message may or may not have arrived.
+    Unknown,
+    /// The whole frame was written (whether the receiver delivered it is not known).
+    Written,
+}
+
+/// Writes one `MessagePayload` frame on an established session: `Written`, or `Unknown` once the frame write
+/// started and failed. A payload whose ciphertext would exceed `MAX_MESSAGE_FRAME` is refused first
+/// (`NotSent(TooLarge)`): nothing is written, no nonce is spent and the session stays usable.
+pub fn send_over<W: Write>(
+    session: &mut Session,
+    stream: &mut W,
+    payload: &MessagePayload,
+) -> SendOutcome {
+    let json = serde_json::to_vec(payload).expect("a MessagePayload always serializes");
+    if json.len().saturating_add(TAG_LEN) > MAX_MESSAGE_FRAME {
+        return SendOutcome::NotSent(NotSentReason::TooLarge);
+    }
+    match session.send.write(stream, &json) {
+        Ok(()) => SendOutcome::Written,
+        Err(_) => SendOutcome::Unknown,
+    }
+}
+
+/// Why a received message frame was dropped. Every variant means the connection is to be closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ReceiveError {
+    #[error("i/o error: {0}")]
+    Io(std::io::ErrorKind),
+    #[error("payload is not a message")]
+    Malformed,
+    #[error("unsupported wire version {0}")]
+    UnsupportedVersion(u32),
+    #[error("malformed target")]
+    BadTarget,
+}
+
+/// Longest `target_id` / `target_role` accepted (a UUID is 36 bytes).
+const MAX_TARGET_LEN: usize = 128;
+
+/// A target is a non-empty string of at most `MAX_TARGET_LEN` bytes with no control character.
+fn target_is_well_formed(t: &str) -> bool {
+    !t.is_empty() && t.len() <= MAX_TARGET_LEN && !t.chars().any(char::is_control)
+}
+
+/// Reads one frame and returns its payload, after dropping an unsupported `v` or a malformed target: such a
+/// payload never reaches the caller's queue.
+pub fn receive_message(
+    session: &mut Session,
+    stream: &mut impl Read,
+) -> Result<MessagePayload, ReceiveError> {
+    let plaintext = session
+        .recv
+        .read(stream)
+        .map_err(|e| ReceiveError::Io(e.kind()))?;
+    let payload: MessagePayload =
+        serde_json::from_slice(&plaintext).map_err(|_| ReceiveError::Malformed)?;
+    if payload.v != WIRE_VERSION {
+        return Err(ReceiveError::UnsupportedVersion(payload.v));
+    }
+    let targets = [payload.target_id.as_deref(), payload.target_role.as_deref()];
+    if targets
+        .into_iter()
+        .flatten()
+        .any(|t| !target_is_well_formed(t))
+    {
+        return Err(ReceiveError::BadTarget);
+    }
+    Ok(payload)
 }
 
 /// Binds a TCP listener to a dynamic port (Port 0).

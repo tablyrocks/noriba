@@ -448,17 +448,26 @@ pub(super) fn drain(e: &mut End) -> Vec<u8> {
     v
 }
 
-/// Runs `initiate` against a raw peer; returns the raw end and a handle for the result.
+/// Runs `initiate` (bare plan) against a raw peer; returns the raw end and a handle for the result.
 pub(super) fn spawn_init(c: Cfg, timeout: Duration) -> (End, thread::JoinHandle<Outcome>, Log) {
+    let send = log();
+    let plan = OfferPlan::Bare(Box::new(FakeSend {
+        log: send.clone(),
+        spent: false,
+    }));
+    let (peer, h) = spawn_init_with(c, timeout, plan);
+    (peer, h, send)
+}
+
+/// Runs `initiate` with the given plan (bare or ticketed) against a raw peer.
+pub(super) fn spawn_init_with(
+    c: Cfg,
+    timeout: Duration,
+    plan: OfferPlan,
+) -> (End, thread::JoinHandle<Outcome>) {
     let (mut a, peer) = pipe();
     a.timeout = timeout;
-    let send = log();
-    let sl = send.clone();
     let h = thread::spawn(move || {
-        let plan = OfferPlan::Bare(Box::new(FakeSend {
-            log: sl,
-            spent: false,
-        }));
         initiate(
             &mut a,
             c.ends_i,
@@ -471,7 +480,7 @@ pub(super) fn spawn_init(c: Cfg, timeout: Duration) -> (End, thread::JoinHandle<
             &FakePolicy,
         )
     });
-    (peer, h, send)
+    (peer, h)
 }
 
 pub(super) struct RawResp {

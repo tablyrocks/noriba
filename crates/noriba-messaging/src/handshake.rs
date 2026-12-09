@@ -20,6 +20,8 @@ mod test_support;
 #[cfg(test)]
 mod tests_bare;
 #[cfg(test)]
+mod tests_legacy;
+#[cfg(test)]
 mod tests_ticket;
 #[cfg(test)]
 mod vectors;
@@ -52,7 +54,9 @@ pub enum HandshakeError {
     SelfPeer,
     #[error("peer is not the expected instance")]
     WrongPeer,
-    #[error("ticket rejected by the peer")]
+    /// Initiator: the peer refused our ticket offer; responder: this side refused the offer; adds nothing on
+    /// either side.
+    #[error("ticket offer refused")]
     Rejected,
     #[error("handshake refused before reply")]
     Refused,
@@ -77,6 +81,7 @@ pub enum Stage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HandshakeFailure {
     pub error: HandshakeError,
+    /// The connection offered (initiator) or was offered (responder) a ticket, so a failure is never counted.
     pub ticketed: bool,
     pub stage: Stage,
     pub tags_verified: bool,

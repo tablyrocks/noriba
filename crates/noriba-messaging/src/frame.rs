@@ -1,5 +1,8 @@
 //! Long-lived stream framing for the mirror connection.
 //!
+//! The same framing serves message sessions and mirror sessions (`handshake::Session`), so its error
+//! texts name no path.
+//!
 //! Each direction has its own key (derived from the handshake's session key) and an
 //! implicit counter nonce, so a replayed, reordered or reflected frame fails to decrypt.
 //! Wire format: `[4B ciphertext length (BE)][ciphertext]`; the nonce is never sent.
@@ -54,7 +57,7 @@ fn invalid(msg: &str) -> io::Error {
 }
 
 fn poisoned() -> io::Error {
-    invalid("mirror stream is poisoned")
+    invalid("frame stream is poisoned")
 }
 
 /// Writes encrypted frames with an incrementing counter nonce.
@@ -92,7 +95,7 @@ impl FrameWriter {
         if plaintext.len().saturating_add(TAG_LEN) > MAX_MIRROR_FRAME {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "mirror frame exceeds the maximum size",
+                "frame exceeds the maximum size",
             ));
         }
         let result = self.write_inner(w, plaintext);
@@ -108,10 +111,10 @@ impl FrameWriter {
         let ciphertext = self
             .cipher
             .encrypt(Nonce::from_slice(&nonce_bytes), plaintext)
-            .map_err(|_| io::Error::other("mirror frame encryption failed"))?;
+            .map_err(|_| io::Error::other("frame encryption failed"))?;
         self.counter = n
             .checked_add(1)
-            .ok_or_else(|| io::Error::other("mirror frame counter exhausted"))?;
+            .ok_or_else(|| io::Error::other("frame counter exhausted"))?;
         w.write_all(&(ciphertext.len() as u32).to_be_bytes())?;
         w.write_all(&ciphertext)?;
         w.flush()?;
@@ -159,10 +162,10 @@ impl FrameReader {
         r.read_exact(&mut len_bytes)?;
         let len = u32::from_be_bytes(len_bytes) as usize;
         if len < TAG_LEN {
-            return Err(invalid("mirror frame is shorter than its tag"));
+            return Err(invalid("frame is shorter than its tag"));
         }
         if len > self.max_len {
-            return Err(invalid("mirror frame exceeds the maximum size"));
+            return Err(invalid("frame exceeds the maximum size"));
         }
         let mut ciphertext = vec![0u8; len];
         r.read_exact(&mut ciphertext)?;
@@ -170,11 +173,11 @@ impl FrameReader {
         let plaintext = self
             .cipher
             .decrypt(Nonce::from_slice(&nonce_bytes), ciphertext.as_ref())
-            .map_err(|_| invalid("mirror frame failed to decrypt"))?;
+            .map_err(|_| invalid("frame failed to decrypt"))?;
         self.counter = self
             .counter
             .checked_add(1)
-            .ok_or_else(|| io::Error::other("mirror frame counter exhausted"))?;
+            .ok_or_else(|| io::Error::other("frame counter exhausted"))?;
         Ok(plaintext)
     }
 }
