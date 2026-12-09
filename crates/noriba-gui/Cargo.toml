@@ -123,7 +123,7 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
     "UNNotificationTrigger",
 ] }
 
-# Task 13: the guard's `FakeClock` and budget probes are reachable from integration tests too.
+# Test-only items (the guard's FakeClock and budget probes) for integration tests.
 [features]
 test-support = []
 

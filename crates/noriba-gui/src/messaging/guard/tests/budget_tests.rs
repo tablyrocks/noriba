@@ -226,10 +226,19 @@ fn a_stale_send_lease_changes_nothing_in_the_new_epoch() {
     let refunded = g.try_send_lease().expect("budget");
     let spent = g.try_send_lease().expect("budget");
     g.advance_epoch();
+    // A lease of the new epoch is outstanding, so a stale settlement that leaked in would show.
+    let fresh = g.try_send_lease().expect("budget");
+    assert_eq!(counts(&g).0, (4, 1));
     drop(refunded);
-    assert_eq!(g.budgets().0, 5, "a stale refund adds nothing");
+    assert_eq!(counts(&g).0, (4, 1), "a stale refund adds nothing");
     spent.spend();
-    assert_eq!(g.budgets().0, 5, "a stale spend takes nothing");
+    assert_eq!(counts(&g).0, (4, 1), "a stale spend takes nothing");
+    fresh.spend();
+    assert_eq!(
+        counts(&g).0,
+        (4, 0),
+        "the new lease's spend is still counted"
+    );
 }
 
 #[test]
@@ -239,11 +248,20 @@ fn a_stale_receive_hold_changes_nothing_in_the_new_epoch() {
     let refunded = g.hold_receive(e).expect("budget");
     let mut spent = g.hold_receive(e).expect("budget");
     g.advance_epoch();
+    let mut fresh = g.hold_receive(g.epoch()).expect("budget");
+    assert_eq!(counts(&g).1, (4, 1));
     drop(refunded);
-    assert_eq!(g.budgets().1, 5);
+    assert_eq!(counts(&g).1, (4, 1), "a stale refund adds nothing");
     spent.msg2_write_started();
     drop(spent);
-    assert_eq!(g.budgets().1, 5);
+    assert_eq!(counts(&g).1, (4, 1), "a stale spend takes nothing");
+    fresh.msg2_write_started();
+    drop(fresh);
+    assert_eq!(
+        counts(&g).1,
+        (4, 0),
+        "the new hold's spend is still counted"
+    );
 }
 
 #[test]
