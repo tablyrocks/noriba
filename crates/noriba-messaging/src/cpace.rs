@@ -32,6 +32,12 @@ impl Isk {
     pub fn as_bytes(&self) -> &[u8; 64] {
         &self.0
     }
+
+    /// Wraps fixed bytes so the key-schedule vectors can start from a known ISK.
+    #[cfg(test)]
+    pub(crate) fn from_bytes(bytes: [u8; 64]) -> Self {
+        Isk(Zeroizing::new(bytes))
+    }
 }
 
 impl std::fmt::Debug for Isk {
@@ -52,7 +58,7 @@ pub enum CpaceError {
 }
 
 /// LEB128 encoding of a length: the bytes and how many of them are used.
-fn prepend_len(len: usize) -> ([u8; 10], usize) {
+pub(crate) fn prepend_len(len: usize) -> ([u8; 10], usize) {
     let mut buf = [0u8; 10];
     let mut n = len;
     let mut i = 0;

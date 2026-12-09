@@ -3,10 +3,12 @@
 pub mod cpace;
 pub mod crypto;
 pub mod discovery;
+pub mod handshake;
 pub mod mirror;
 pub mod net;
 pub mod peers;
 pub mod protocol;
+pub mod ticket;
 
 pub use crypto::*;
 pub use discovery::*;
