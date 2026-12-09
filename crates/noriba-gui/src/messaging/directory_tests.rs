@@ -596,3 +596,40 @@ fn the_cap_dropping_an_entry_bumps_the_generation() {
     assert!(d.generation() > g, "65th entry: the oldest is dropped");
     assert!(d.entry(inst(0)).is_none());
 }
+
+#[test]
+fn the_hello_host_replaces_the_claims_host_of_the_current_session_only() {
+    let (d, _) = dir();
+    // The claim goes in before the peer's Hello is read, so it has no host yet.
+    let s = d.claim(A, addr(1), "").unwrap();
+    d.set_host(A, s + 1, "wrong session");
+    d.set_host(A, s, "pc\x1b[31m");
+    let _ = d.set_terminals(A, s, vec![term(1, "dev")]);
+    assert_eq!(rows(&d)[0].host, "pc[31m", "cleaned like the claim's host");
+    // Usable: the host can still be corrected for the same session, never for another.
+    d.set_host(A, s, "renamed");
+    assert_eq!(rows(&d)[0].host, "renamed");
+    d.set_host(A, s + 1, "other");
+    assert_eq!(rows(&d)[0].host, "renamed");
+    // A stale entry keeps what it had.
+    d.end(A, s);
+    d.set_host(A, s, "late");
+    assert_eq!(rows(&d)[0].host, "renamed");
+    // Nothing for an instance without an entry.
+    d.set_host(B, 1, "nobody");
+    assert!(rows(&d).iter().all(|r| r.instance != B));
+}
+
+#[test]
+fn holds_addr_names_the_entry_and_the_claim_addresses() {
+    let (d, _) = dir();
+    let s = d.claim(A, addr(1), "a").unwrap();
+    assert!(d.holds_addr(addr(1)), "a Connecting claim");
+    let _ = d.set_terminals(A, s, vec![]);
+    assert!(d.holds_addr(addr(1)));
+    d.end(A, s);
+    // A claim over the stale entry keeps both: the entry's own address and the claim's.
+    let _ = d.claim(A, addr(2), "a").unwrap();
+    assert!(d.holds_addr(addr(1)) && d.holds_addr(addr(2)));
+    assert!(!d.holds_addr(addr(3)));
+}

@@ -368,8 +368,10 @@ fn losing_the_publisher_reports_peer_lost_then_reconnects() {
     });
 }
 
+/// Spec 5.4: an mDNS Goodbye (or the TTL) changes nothing about a live authenticated session. The record is
+/// gone, the connection and its roster row stay.
 #[test]
-fn a_record_leaving_the_table_reports_peer_gone_within_two_seconds() {
+fn a_record_leaving_the_table_does_not_close_a_live_session() {
     let (a, _) = publisher();
     let b = host();
     add(
@@ -380,22 +382,30 @@ fn a_record_leaving_the_table_reports_peer_gone_within_two_seconds() {
     wait_until("Hello", Duration::from_secs(3), || {
         with_inbox(&inbox, has_hello)
     });
+    wait_until("a usable roster row", Duration::from_secs(3), || {
+        b.directory().snapshot().iter().any(|r| r.live)
+    });
     inbox.lock().unwrap().events.clear();
 
     // A Goodbye (or the TTL) removes the record; A itself is still up.
     b.peers().apply(PeerEvent::Removed {
         fullname: "a".into(),
     });
-    wait_until("PeerGone", Duration::from_secs(2), || {
-        with_inbox(&inbox, |i| {
-            i.events.iter().any(
-                |e| matches!(e, InboxEvent::PeerGone { peer } if peer.instance == a.instance()),
-            )
-        })
+    std::thread::sleep(Duration::from_millis(2500));
+    with_inbox(&inbox, |i| {
+        assert!(
+            !i.events
+                .iter()
+                .any(|e| matches!(e, InboxEvent::PeerGone { .. } | InboxEvent::PeerLost { .. })),
+            "{:?}",
+            i.events
+        );
     });
-    wait_until("the connection to end", Duration::from_secs(2), || {
-        a.viewers() == 0
-    });
+    assert_eq!(a.viewers(), 1, "the session is still open");
+    assert!(
+        b.directory().snapshot().iter().any(|r| r.live),
+        "the roster row stays"
+    );
 }
 
 #[test]

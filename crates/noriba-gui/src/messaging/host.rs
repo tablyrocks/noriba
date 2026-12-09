@@ -152,6 +152,9 @@ impl MessagingHost {
         let project_tag = project_tag(project_name);
         let discovery = Arc::new(discovery);
         let peers = PeerTable::new();
+        // The table's caps spare the records that point at an address of the authenticated roster (spec 5.4).
+        let roster = parts.directory.clone();
+        peers.set_protected(Arc::new(move |addr| roster.holds_addr(addr)));
         let browse = discovery.browse_peers_continuous(&project_tag, peers.clone())?;
         let (listener, listener_port) = bind_dynamic_listener()?;
         listener.set_nonblocking(true)?;
@@ -222,7 +225,7 @@ impl MessagingHost {
             },
             watch_wake,
             shutdown.clone(),
-            parts.guard.clone(),
+            parts.clone(),
         );
 
         Ok(Self {

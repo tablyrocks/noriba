@@ -250,6 +250,34 @@ impl Directory {
             .is_some_and(|e| e.session == session && e.state != EntryState::Stale)
     }
 
+    /// The peer's `Hello` named its host, which is only known after the claim: it goes to the session's own
+    /// data (the claim's host while `Connecting`, applied with the first list; the entry's while `Usable`).
+    /// Cleaned like `claim`'s host. Nothing happens when `session` is not the entry's current live one.
+    pub fn set_host(&self, peer: InstanceId, session: u64, host: &str) {
+        let host = clean_host(host);
+        let mut s = self.lock();
+        let Some(e) = s.entries.get_mut(&peer) else {
+            return;
+        };
+        if e.session != session {
+            return;
+        }
+        let changed = match (e.state, e.claim.as_mut()) {
+            (EntryState::Connecting, Some(claim)) => {
+                claim.1 = host;
+                false
+            }
+            (EntryState::Usable, _) if e.host != host => {
+                e.host = host;
+                true
+            }
+            _ => return,
+        };
+        if changed {
+            self.bump(&mut s);
+        }
+    }
+
     /// `Gone`: drop one terminal from the list of the current session.
     pub fn gone(&self, peer: InstanceId, session: u64, terminal: TerminalUuid) {
         let mut s = self.lock();
@@ -391,6 +419,15 @@ impl Directory {
                 terminals: e.terminals.clone().unwrap_or_default(),
             })
             .collect()
+    }
+
+    /// Whether an entry (in any state) has `addr` as its address or as its claim's: the peer table's caps spare
+    /// the records that point there (spec 5.4). A short lock and no copy of any list.
+    pub fn holds_addr(&self, addr: SocketAddrV4) -> bool {
+        self.lock()
+            .entries
+            .values()
+            .any(|e| e.addr == addr || e.claim.as_ref().is_some_and(|(a, _)| *a == addr))
     }
 
     /// Another PC is known: a `Usable` or `Stale` entry exists.
