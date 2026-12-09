@@ -1,3 +1,5 @@
+//! Tests of `discovery.rs`.
+
 use super::*;
 use std::time::Instant;
 

@@ -9,8 +9,8 @@ use noriba_messaging::net::{DeadlineStream, HandshakeKind, server_handshake_any}
 use noriba_messaging::protocol::read_encrypted_frame;
 use noriba_pty::WakeFn;
 
-use super::host::{IncomingMessage, PEER_DEADLINE};
-use super::mirror_publish::MirrorGate;
+use super::{IncomingMessage, PEER_DEADLINE};
+use crate::messaging::mirror_publish::MirrorGate;
 
 /// Counts one peer being served; released when the worker ends, however it ends.
 pub(super) struct InflightSlot(Arc<AtomicUsize>);

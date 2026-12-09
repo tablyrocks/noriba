@@ -22,15 +22,15 @@ use noriba_messaging::peers::PeerTable;
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::IpcResponse;
 
-use super::host_serve::{InflightSlot, serve_peer};
 use super::mirror_publish::{MirrorGate, MirrorPublishers, hello_frame};
 use super::mirror_watch::MirrorWatcher;
-use super::net_jobs::NetContext;
-pub use super::net_jobs::{
+use crate::state::ids::{ProjectId, TerminalId};
+use host_serve::{InflightSlot, serve_peer};
+use net_jobs::NetContext;
+pub use net_jobs::{
     ID_PREFIX_MIN, NetJob, NetReply, Sender, candidate_addrs, deliver_first_reachable,
     deliver_plan, format_peer_table, plan_deliveries, select_targets, send_can_stop,
 };
-use crate::state::ids::{ProjectId, TerminalId};
 
 /// How long `msg list` waits when the peer table is still empty.
 pub const LIST_DISCOVERY_WAIT: Duration = Duration::from_millis(500);
@@ -434,3 +434,7 @@ pub fn gethostname() -> String {
 
 #[path = "host_mirror.rs"]
 mod host_mirror;
+#[path = "host_serve.rs"]
+mod host_serve;
+#[path = "net_jobs.rs"]
+mod net_jobs;

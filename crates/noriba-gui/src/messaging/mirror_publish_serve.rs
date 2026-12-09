@@ -10,10 +10,9 @@ use std::thread;
 use std::time::Instant;
 
 use noriba_messaging::mirror::{
-    FrameReader, FrameWriter, MIRROR_VERSION, MirrorFrame, TerminalUuid, WireCursor,
-    derive_direction_keys, diff_rows, supports_wait_kind,
+    FrameReader, FrameWriter, InputAction, InputOutcome, MIRROR_VERSION, MirrorFrame, TerminalUuid,
+    WireCursor, derive_direction_keys, diff_rows, supports_wait_kind,
 };
-use noriba_messaging::mirror::{InputAction, InputOutcome};
 use noriba_terminal::Row;
 
 use crate::messaging::mirror_watch::clean_host;

@@ -1,3 +1,5 @@
+//! Tests of `mirror_publish.rs`.
+
 use super::*;
 
 fn snap(id: u8, generation: u64) -> PublishCmd {

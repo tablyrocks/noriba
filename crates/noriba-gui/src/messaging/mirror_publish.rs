@@ -23,9 +23,9 @@ use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use noriba_messaging::mirror::InputOutcome;
 use noriba_messaging::mirror::{
-    HostOs, MIRROR_VERSION, MirrorFrame, TerminalState, TerminalUuid, WaitKinds, WireCursor,
+    HostOs, InputOutcome, MIRROR_VERSION, MirrorFrame, TerminalState, TerminalUuid, WaitKinds,
+    WireCursor,
 };
 use noriba_pty::WakeFn;
 use noriba_terminal::Row;

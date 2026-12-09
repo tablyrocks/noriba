@@ -14,7 +14,7 @@ use noriba_messaging::peers::PeerTable;
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION};
 use noriba_viewer::protocol::IpcResponse;
 
-use super::host::{LIST_DISCOVERY_WAIT, discovery_wait};
+use super::{LIST_DISCOVERY_WAIT, discovery_wait};
 use crate::viewer::ipc::REPLY_TIMEOUT;
 
 /// Per-peer connect / handshake / write timeout.
