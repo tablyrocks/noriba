@@ -1,0 +1,364 @@
+//! The authenticated roster of other PCs' terminals (spec 5.4 "認証済みの名簿").
+//!
+//! One entry per peer `instance`, fed only by mirror connections whose CPace handshake passed. mDNS never
+//! writes here, and a `msg send` failure never changes a live entry.
+//!
+//! - **Sessions.** `claim` hands out a session number (monotonic across the directory) and holds the
+//!   instance as `Connecting` before our hello goes out; it is refused while a `Connecting` or `Usable`
+//!   entry exists. Every later write (`set_terminals`, `gone`, `end`, `remove_on_wrong_peer`) acts only when
+//!   its `session` is the entry's current one, so the late result of an older connection changes nothing.
+//! - **Claim over a `Stale` entry.** The entry becomes `Connecting` with the new session. Reading of the
+//!   spec's "それまでは、同じ instance の古い項目の一覧と期限を残す": until the first list of the new session
+//!   arrives, the old `terminals`, `addr`, `host` and `stale_since` stay as they were and the entry is still
+//!   listed as a stale row (a `Connecting` entry without older data is never a row). If that `Connecting`
+//!   session ends, only the claim is released: the old data and its 150 s clock stay, not extended. The new
+//!   connection's own address and host are kept aside and replace the old ones with the first list.
+//! - **Deadlines.** The 10 s "first list after hello" deadline is enforced by the connection (Task 21b)
+//!   from `connecting_since`; this type closes nothing. `sweep` only drops entries (150 s stale, 64 cap).
+//! - **Wake-ups.** `generation` rises on every change of rows or states; `wait_past` sleeps on a condvar and
+//!   checks the generation under the lock, so a change between `generation()` and the wait is not missed.
+//!
+//! Locking: one mutex, never held across I/O; poison is recovered (every write leaves the map consistent
+//! before it can panic), as in `guard` and `admission`.
+
+use super::guard::Clock;
+use super::mirror_watch::clean_host;
+use noriba_messaging::discovery::{txt_value, validate_role};
+use noriba_messaging::handshake::InstanceId;
+use noriba_messaging::mirror::wire::TerminalUuid;
+use std::collections::HashMap;
+use std::net::SocketAddrV4;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+/// Terminals kept per entry (the remote view's own cap, `MAX_TERMINALS_PER_PEER`).
+pub const MAX_TERMINALS_PER_ENTRY: usize = 256;
+/// `Stale` entries are removed after this long.
+pub const STALE_TTL: Duration = Duration::from_secs(150);
+/// `Connecting` and `Stale` entries kept together; `Usable` entries do not count.
+pub const MAX_CONNECTING_AND_STALE: usize = 64;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryState {
+    /// Handshake done and the instance held; no list yet. Not a row (unless it still carries stale data).
+    Connecting,
+    /// Hello and first list arrived.
+    Usable,
+    /// The connection ended; kept for `STALE_TTL`.
+    Stale,
+}
+
+#[derive(Debug, Clone)]
+pub struct DirectoryEntry {
+    pub session: u64,
+    pub state: EntryState,
+    pub addr: SocketAddrV4,
+    pub host: String,
+    /// `(terminal, role)`; `None` until a first list (or older stale data) exists.
+    pub terminals: Option<Vec<(TerminalUuid, String)>>,
+    pub stale_since: Option<Instant>,
+    pub connecting_since: Option<Instant>,
+    /// The `Connecting` session's own address and host, applied with its first list.
+    claim: Option<(SocketAddrV4, String)>,
+}
+
+/// `claim` was refused: a `Connecting` or `Usable` connection to this instance exists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlreadyConnected;
+
+/// One listed entry (`Usable` or `Stale`), for `msg list` and the destination choice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectoryRow {
+    pub instance: InstanceId,
+    /// The entry's session when the row was taken (for `remove_on_wrong_peer`).
+    pub session: u64,
+    /// `true` = `Usable`; `false` = `Stale` (also a `Connecting` entry that still carries stale data).
+    pub live: bool,
+    pub host: String,
+    pub addr: SocketAddrV4,
+    pub terminals: Vec<(TerminalUuid, String)>,
+}
+
+struct State {
+    entries: HashMap<InstanceId, DirectoryEntry>,
+    next_session: u64,
+    generation: u64,
+}
+
+pub struct Directory {
+    clock: Arc<dyn Clock>,
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+/// A role that is not one valid token keeps its terminal, without a role: the remote view keeps a terminal
+/// whatever its role (`app/remote.rs`, `t.role = txt_value(&s.role)`), and `msg` selects by role only for a
+/// token `validate_role` accepts.
+fn clean_role(raw: &str) -> String {
+    let role = txt_value(raw);
+    if validate_role(&role).is_ok() {
+        role
+    } else {
+        String::new()
+    }
+}
+
+fn clean_list(list: Vec<(TerminalUuid, String)>) -> Vec<(TerminalUuid, String)> {
+    list.into_iter()
+        .take(MAX_TERMINALS_PER_ENTRY)
+        .map(|(id, role)| (id, clean_role(&role)))
+        .collect()
+}
+
+impl DirectoryEntry {
+    /// A row exists for `Usable`, and for `Stale` data (also under a `Connecting` claim).
+    fn is_row(&self) -> bool {
+        self.state == EntryState::Usable || (self.stale_since.is_some() && self.terminals.is_some())
+    }
+}
+
+impl Directory {
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self {
+            clock,
+            state: Mutex::new(State {
+                entries: HashMap::new(),
+                next_session: 1,
+                generation: 0,
+            }),
+            changed: Condvar::new(),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Record a change of rows or states and wake the waiters.
+    fn bump(&self, s: &mut State) {
+        s.generation += 1;
+        self.changed.notify_all();
+    }
+
+    #[cfg(test)]
+    fn entry(&self, peer: InstanceId) -> Option<DirectoryEntry> {
+        self.lock().entries.get(&peer).cloned()
+    }
+
+    /// Hold `peer` as `Connecting` before our hello goes out; the session is the key of every later write.
+    pub fn claim(
+        &self,
+        peer: InstanceId,
+        addr: SocketAddrV4,
+        host: &str,
+    ) -> Result<u64, AlreadyConnected> {
+        let now = self.clock.now();
+        let host = clean_host(host);
+        let mut s = self.lock();
+        let session = s.next_session;
+        match s.entries.get_mut(&peer) {
+            Some(e) if e.state != EntryState::Stale => return Err(AlreadyConnected),
+            Some(e) => {
+                // Over a stale entry: its list, addr, host and clock stay until the first list.
+                e.session = session;
+                e.state = EntryState::Connecting;
+                e.connecting_since = Some(now);
+                e.claim = Some((addr, host));
+            }
+            None => {
+                s.entries.insert(
+                    peer,
+                    DirectoryEntry {
+                        session,
+                        state: EntryState::Connecting,
+                        addr,
+                        host: host.clone(),
+                        terminals: None,
+                        stale_since: None,
+                        connecting_since: Some(now),
+                        claim: Some((addr, host)),
+                    },
+                );
+            }
+        }
+        s.next_session += 1;
+        self.bump(&mut s);
+        Ok(session)
+    }
+
+    /// The first list (an empty one too) makes the entry `Usable`; later ones replace the list.
+    pub fn set_terminals(&self, peer: InstanceId, session: u64, list: Vec<(TerminalUuid, String)>) {
+        let list = clean_list(list);
+        let mut s = self.lock();
+        let Some(e) = s.entries.get_mut(&peer) else {
+            return;
+        };
+        if e.session != session || e.state == EntryState::Stale {
+            return;
+        }
+        let changed = match e.state {
+            EntryState::Connecting => {
+                if let Some((addr, host)) = e.claim.take() {
+                    e.addr = addr;
+                    e.host = host;
+                }
+                e.state = EntryState::Usable;
+                e.stale_since = None;
+                e.connecting_since = None;
+                true
+            }
+            _ => e.terminals.as_ref() != Some(&list),
+        };
+        e.terminals = Some(list);
+        if changed {
+            self.bump(&mut s);
+        }
+    }
+
+    /// `Gone`: drop one terminal from the list of the current session.
+    pub fn gone(&self, peer: InstanceId, session: u64, terminal: TerminalUuid) {
+        let mut s = self.lock();
+        let Some(e) = s.entries.get_mut(&peer) else {
+            return;
+        };
+        if e.session != session || e.state != EntryState::Usable {
+            return;
+        }
+        let Some(list) = e.terminals.as_mut() else {
+            return;
+        };
+        let before = list.len();
+        list.retain(|(id, _)| *id != terminal);
+        if list.len() != before {
+            self.bump(&mut s);
+        }
+    }
+
+    /// The connection of `session` ended: `Usable` goes `Stale` (from now); `Connecting` only releases its
+    /// claim, leaving older stale data and its clock as they were, or removing an entry with none.
+    pub fn end(&self, peer: InstanceId, session: u64) {
+        let now = self.clock.now();
+        let mut s = self.lock();
+        let Some(e) = s.entries.get_mut(&peer) else {
+            return;
+        };
+        if e.session != session {
+            return;
+        }
+        match e.state {
+            EntryState::Usable => {
+                e.state = EntryState::Stale;
+                e.stale_since = Some(now);
+            }
+            EntryState::Connecting if e.is_row() => {
+                e.state = EntryState::Stale;
+                e.connecting_since = None;
+                e.claim = None;
+            }
+            EntryState::Connecting => {
+                s.entries.remove(&peer);
+            }
+            EntryState::Stale => return,
+        }
+        self.bump(&mut s);
+    }
+
+    /// A `msg send` found another instance at a stale entry's address: remove that entry (only when it is
+    /// still the same session). A live entry is never changed by a send failure.
+    pub fn remove_on_wrong_peer(&self, peer: InstanceId, session: u64) {
+        let mut s = self.lock();
+        let matches = s
+            .entries
+            .get(&peer)
+            .is_some_and(|e| e.session == session && e.state == EntryState::Stale);
+        if matches {
+            s.entries.remove(&peer);
+            self.bump(&mut s);
+        }
+    }
+
+    /// Remove `Stale` entries older than `STALE_TTL`, then keep `Connecting` + `Stale` entries to
+    /// `MAX_CONNECTING_AND_STALE`, oldest first. `Usable` entries are never dropped here.
+    pub fn sweep(&self, now: Instant) {
+        let mut s = self.lock();
+        let mut changed = false;
+        let expired = |since: Instant| now.saturating_duration_since(since) > STALE_TTL;
+        s.entries.retain(|_, e| {
+            let drop_it = e.state == EntryState::Stale && e.stale_since.is_some_and(expired);
+            changed |= drop_it;
+            !drop_it
+        });
+        // A reconnecting entry's old data expires on the same clock; the claim itself stays.
+        for e in s.entries.values_mut() {
+            if e.state == EntryState::Connecting && e.stale_since.is_some_and(expired) {
+                e.terminals = None;
+                e.stale_since = None;
+                if let Some((addr, host)) = e.claim.clone() {
+                    e.addr = addr;
+                    e.host = host;
+                }
+                changed = true;
+            }
+        }
+        let mut aged: Vec<(Instant, InstanceId)> = s
+            .entries
+            .iter()
+            .filter_map(|(id, e)| match e.state {
+                EntryState::Usable => None,
+                EntryState::Stale => e.stale_since.map(|t| (t, *id)),
+                EntryState::Connecting => e.connecting_since.map(|t| (t, *id)),
+            })
+            .collect();
+        if aged.len() > MAX_CONNECTING_AND_STALE {
+            aged.sort();
+            let extra = aged.len() - MAX_CONNECTING_AND_STALE;
+            for (_, id) in aged.into_iter().take(extra) {
+                s.entries.remove(&id);
+            }
+            changed = true;
+        }
+        if changed {
+            self.bump(&mut s);
+        }
+    }
+
+    /// The rows: `Usable` and `Stale` entries (never a `Connecting` one without older data).
+    pub fn snapshot(&self) -> Vec<DirectoryRow> {
+        let s = self.lock();
+        s.entries
+            .iter()
+            .filter(|(_, e)| e.is_row())
+            .map(|(id, e)| DirectoryRow {
+                instance: *id,
+                session: e.session,
+                live: e.state == EntryState::Usable,
+                host: e.host.clone(),
+                addr: e.addr,
+                terminals: e.terminals.clone().unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    /// Another PC is known: a `Usable` or `Stale` entry exists.
+    pub fn has_other_pc(&self) -> bool {
+        self.lock().entries.values().any(DirectoryEntry::is_row)
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.lock().generation
+    }
+
+    /// Wait until the generation is past `seen`; `false` on timeout. The generation is checked under the
+    /// lock, so a change made after `generation()` was read is not missed.
+    pub fn wait_past(&self, seen: u64, timeout: Duration) -> bool {
+        let (s, _) = self
+            .changed
+            .wait_timeout_while(self.lock(), timeout, |s| s.generation <= seen)
+            .unwrap_or_else(PoisonError::into_inner);
+        s.generation > seen
+    }
+}
+
+#[cfg(test)]
+#[path = "directory_tests.rs"]
+mod tests;

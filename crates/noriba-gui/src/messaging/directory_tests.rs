@@ -1,0 +1,424 @@
+//! The authenticated roster: sessions, stale data, caps, wake-ups (spec 5.4 "書き換えの規則").
+
+use super::*;
+use crate::messaging::guard::FakeClock;
+use std::net::Ipv4Addr;
+use std::thread;
+
+const SEC: Duration = Duration::from_secs(1);
+const A: InstanceId = [0xA1; 16];
+const B: InstanceId = [0xB2; 16];
+
+fn addr(n: u8) -> SocketAddrV4 {
+    SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, n), 4000 + u16::from(n))
+}
+fn uuid(n: u8) -> TerminalUuid {
+    [n; 16]
+}
+fn term(n: u8, role: &str) -> (TerminalUuid, String) {
+    (uuid(n), role.to_string())
+}
+fn dir() -> (Directory, Arc<FakeClock>) {
+    let clock = Arc::new(FakeClock::new());
+    (Directory::new(clock.clone()), clock)
+}
+fn inst(n: u16) -> InstanceId {
+    let mut i = [0u8; 16];
+    i[..2].copy_from_slice(&n.to_be_bytes());
+    i
+}
+/// Claim and give a first list: a Usable entry.
+fn usable(d: &Directory, p: InstanceId, a: u8, list: Vec<(TerminalUuid, String)>) -> u64 {
+    let s = d.claim(p, addr(a), "pc").unwrap();
+    d.set_terminals(p, s, list);
+    s
+}
+fn rows(d: &Directory) -> Vec<DirectoryRow> {
+    let mut r = d.snapshot();
+    r.sort_by_key(|r| r.instance);
+    r
+}
+
+#[test]
+fn claim_gives_increasing_sessions_across_instances() {
+    let (d, _) = dir();
+    let s1 = d.claim(A, addr(1), "a").unwrap();
+    let s2 = d.claim(B, addr(2), "b").unwrap();
+    assert!(s2 > s1);
+}
+
+#[test]
+fn claim_is_refused_over_connecting_and_usable_not_over_nothing() {
+    let (d, _) = dir();
+    let s = d.claim(A, addr(1), "a").unwrap();
+    assert_eq!(d.claim(A, addr(9), "a"), Err(AlreadyConnected));
+    d.set_terminals(A, s, vec![]);
+    assert_eq!(d.claim(A, addr(9), "a"), Err(AlreadyConnected));
+    assert!(d.claim(B, addr(2), "b").is_ok());
+}
+
+#[test]
+fn a_connecting_entry_is_never_a_row() {
+    let (d, _) = dir();
+    d.claim(A, addr(1), "a").unwrap();
+    assert!(d.snapshot().is_empty());
+    assert!(!d.has_other_pc());
+}
+
+#[test]
+fn first_list_even_empty_makes_the_entry_usable() {
+    let (d, _) = dir();
+    let s = d.claim(A, addr(1), "a").unwrap();
+    d.set_terminals(A, s, vec![]);
+    let r = rows(&d);
+    assert_eq!(r.len(), 1);
+    assert!(r[0].live && r[0].terminals.is_empty());
+    assert_eq!(r[0].addr, addr(1));
+    assert!(d.has_other_pc());
+}
+
+#[test]
+fn later_lists_replace_and_gone_removes_one_terminal() {
+    let (d, _) = dir();
+    let s = usable(&d, A, 1, vec![term(1, "x"), term(2, "y")]);
+    d.set_terminals(A, s, vec![term(2, "y"), term(3, "z")]);
+    assert_eq!(rows(&d)[0].terminals, vec![term(2, "y"), term(3, "z")]);
+    d.gone(A, s, uuid(2));
+    assert_eq!(rows(&d)[0].terminals, vec![term(3, "z")]);
+}
+
+#[test]
+fn writes_from_an_old_session_change_nothing() {
+    let (d, _) = dir();
+    let old = usable(&d, A, 1, vec![term(1, "x")]);
+    d.end(A, old);
+    let new = d.claim(A, addr(2), "pc").unwrap();
+    assert_ne!(old, new);
+    // The other entry is outstanding so a stray write would be visible.
+    usable(&d, B, 3, vec![term(7, "b")]);
+    d.set_terminals(A, old, vec![term(9, "late")]);
+    d.gone(A, old, uuid(1));
+    d.end(A, old);
+    d.remove_on_wrong_peer(A, old);
+    let r = rows(&d);
+    assert_eq!(r.len(), 2);
+    assert_eq!(r[0].terminals, vec![term(1, "x")]);
+    assert!(!r[0].live, "still the stale row of the old data");
+    d.set_terminals(A, new, vec![term(4, "n")]);
+    assert_eq!(rows(&d)[0].terminals, vec![term(4, "n")]);
+    // A write from the settled old session cannot touch the new Usable entry.
+    d.set_terminals(A, old, vec![term(9, "late")]);
+    d.gone(A, old, uuid(4));
+    d.end(A, old);
+    d.remove_on_wrong_peer(A, old);
+    let r = rows(&d);
+    assert!(r[0].live);
+    assert_eq!(r[0].terminals, vec![term(4, "n")]);
+    assert_eq!(r[1].terminals, vec![term(7, "b")]);
+}
+
+#[test]
+fn writes_for_an_unknown_instance_do_nothing() {
+    let (d, _) = dir();
+    d.set_terminals(A, 1, vec![term(1, "x")]);
+    d.gone(A, 1, uuid(1));
+    d.end(A, 1);
+    d.remove_on_wrong_peer(A, 1);
+    assert!(d.snapshot().is_empty());
+    assert_eq!(d.generation(), 0);
+}
+
+#[test]
+fn usable_end_goes_stale_and_is_still_a_row() {
+    let (d, _) = dir();
+    let s = usable(&d, A, 1, vec![term(1, "x")]);
+    d.end(A, s);
+    let r = rows(&d);
+    assert_eq!(r.len(), 1);
+    assert!(!r[0].live);
+    assert_eq!(r[0].terminals, vec![term(1, "x")]);
+    assert!(d.has_other_pc());
+    // A second end of the same session does not restart the clock.
+    let (d2, c2) = dir();
+    let s2 = usable(&d2, A, 1, vec![]);
+    d2.end(A, s2);
+    c2.advance(100 * SEC);
+    d2.end(A, s2);
+    c2.advance(60 * SEC);
+    d2.sweep(c2.now());
+    assert!(d2.snapshot().is_empty());
+}
+
+#[test]
+fn stale_entry_expires_after_150_seconds_not_before() {
+    let (d, c) = dir();
+    let s = usable(&d, A, 1, vec![term(1, "x")]);
+    d.end(A, s);
+    c.advance(150 * SEC);
+    d.sweep(c.now());
+    assert_eq!(d.snapshot().len(), 1, "exactly 150 s is kept");
+    c.advance(Duration::from_millis(1));
+    d.sweep(c.now());
+    assert!(d.snapshot().is_empty());
+    assert!(!d.has_other_pc());
+}
+
+#[test]
+fn claim_over_stale_keeps_old_data_as_a_stale_row_until_the_first_list() {
+    let (d, _) = dir();
+    let s = usable(&d, A, 1, vec![term(1, "x")]);
+    d.end(A, s);
+    let n = d.claim(A, addr(5), "new").unwrap();
+    let e = d.entry(A).unwrap();
+    assert_eq!(e.state, EntryState::Connecting);
+    assert_eq!(e.addr, addr(1));
+    assert!(e.stale_since.is_some() && e.connecting_since.is_some());
+    let r = rows(&d);
+    assert_eq!(r.len(), 1);
+    assert!(!r[0].live);
+    assert_eq!(r[0].addr, addr(1));
+    assert_eq!(r[0].terminals, vec![term(1, "x")]);
+    d.set_terminals(A, n, vec![term(2, "y")]);
+    let r = rows(&d);
+    assert!(r[0].live);
+    assert_eq!(r[0].addr, addr(5));
+    assert_eq!(r[0].host, "new");
+    assert_eq!(r[0].terminals, vec![term(2, "y")]);
+    assert!(d.entry(A).unwrap().stale_since.is_none());
+}
+
+#[test]
+fn a_connecting_end_over_stale_keeps_the_old_clock_without_extending_it() {
+    let (d, c) = dir();
+    let s = usable(&d, A, 1, vec![term(1, "x")]);
+    d.end(A, s);
+    let t0 = d.entry(A).unwrap().stale_since;
+    c.advance(100 * SEC);
+    let n = d.claim(A, addr(5), "new").unwrap();
+    c.advance(30 * SEC);
+    d.end(A, n);
+    let e = d.entry(A).unwrap();
+    assert_eq!(e.state, EntryState::Stale);
+    assert_eq!(e.stale_since, t0, "the clock is not reset");
+    assert_eq!(e.addr, addr(1));
+    assert_eq!(e.terminals, Some(vec![term(1, "x")]));
+    // 130 s after the stale mark: still there; 151 s: gone (not 100 + 150).
+    c.advance(10 * SEC);
+    d.sweep(c.now());
+    assert_eq!(d.snapshot().len(), 1);
+    c.advance(11 * SEC);
+    d.sweep(c.now());
+    assert!(d.snapshot().is_empty());
+}
+
+#[test]
+fn a_connecting_end_with_no_older_entry_removes_it_and_frees_the_claim() {
+    let (d, _) = dir();
+    let s = d.claim(A, addr(1), "a").unwrap();
+    d.end(A, s);
+    assert!(d.entry(A).is_none());
+    assert!(d.claim(A, addr(1), "a").is_ok());
+}
+
+#[test]
+fn a_stale_entry_whose_clock_runs_out_while_reconnecting_stops_being_a_row() {
+    let (d, c) = dir();
+    let s = usable(&d, A, 1, vec![term(1, "x")]);
+    d.end(A, s);
+    d.claim(A, addr(5), "new").unwrap();
+    c.advance(151 * SEC);
+    d.sweep(c.now());
+    assert!(d.snapshot().is_empty());
+    assert_eq!(d.entry(A).unwrap().state, EntryState::Connecting);
+}
+
+#[test]
+fn remove_on_wrong_peer_removes_only_a_matching_stale_entry() {
+    let (d, _) = dir();
+    let live = usable(&d, A, 1, vec![term(1, "x")]);
+    let other = usable(&d, B, 2, vec![term(2, "y")]);
+    d.end(B, other);
+    d.remove_on_wrong_peer(A, live);
+    assert_eq!(d.snapshot().len(), 2, "a live entry is untouched");
+    d.remove_on_wrong_peer(B, other + 100);
+    assert_eq!(d.snapshot().len(), 2, "a wrong session is ignored");
+    d.remove_on_wrong_peer(B, other);
+    let r = rows(&d);
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].instance, A);
+}
+
+#[test]
+fn a_connecting_entry_over_stale_is_not_removed_by_wrong_peer() {
+    let (d, _) = dir();
+    let s = usable(&d, A, 1, vec![term(1, "x")]);
+    d.end(A, s);
+    let n = d.claim(A, addr(5), "new").unwrap();
+    d.remove_on_wrong_peer(A, n);
+    assert_eq!(d.snapshot().len(), 1);
+}
+
+#[test]
+fn a_list_keeps_at_most_256_terminals() {
+    let (d, _) = dir();
+    let list: Vec<_> = (0..300u16)
+        .map(|i| {
+            let mut u = [0u8; 16];
+            u[..2].copy_from_slice(&i.to_be_bytes());
+            (u, String::new())
+        })
+        .collect();
+    let s = usable(&d, A, 1, list.clone());
+    assert_eq!(rows(&d)[0].terminals, list[..256].to_vec());
+    d.set_terminals(A, s, list);
+    assert_eq!(rows(&d)[0].terminals.len(), 256);
+}
+
+#[test]
+fn host_and_roles_are_cleaned_like_the_remote_view() {
+    let (d, _) = dir();
+    let long = "h".repeat(300);
+    let s = d.claim(A, addr(1), &format!("pc\x1b[31m\n{long}")).unwrap();
+    d.set_terminals(
+        A,
+        s,
+        vec![
+            term(1, "work\x1b\u{9b}er"),
+            term(2, "has space"),
+            term(3, "a@b"),
+            term(6, "a[2J"),
+            term(4, ""),
+            term(5, &"r".repeat(100)),
+        ],
+    );
+    let r = &rows(&d)[0];
+    assert!(!r.host.chars().any(char::is_control));
+    assert!(r.host.starts_with("pc[31m"));
+    assert_eq!(r.host.chars().count(), 64, "capped like clean_host");
+    assert_eq!(r.terminals[0].1, "worker");
+    // A role that is not a valid token keeps the terminal without a role.
+    assert_eq!(r.terminals[1], term(2, ""));
+    assert_eq!(r.terminals[2], term(3, ""));
+    assert_eq!(r.terminals[3], term(6, ""));
+    assert_eq!(r.terminals[4], term(4, ""));
+    assert_eq!(r.terminals[5].1.chars().count(), 64);
+}
+
+#[test]
+fn sweep_caps_connecting_and_stale_at_64_oldest_first_and_spares_usable() {
+    let (d, c) = dir();
+    // 3 Usable entries first: never dropped by the cap.
+    for n in 0..3u16 {
+        let s = d.claim(inst(1000 + n), addr(1), "u").unwrap();
+        d.set_terminals(inst(1000 + n), s, vec![]);
+    }
+    // 40 stale, then 30 connecting: 70 > 64, so the 6 oldest stale go.
+    for n in 0..40u16 {
+        let s = d.claim(inst(n), addr(2), "s").unwrap();
+        d.set_terminals(inst(n), s, vec![]);
+        d.end(inst(n), s);
+        c.advance(Duration::from_millis(10));
+    }
+    for n in 100..130u16 {
+        d.claim(inst(n), addr(3), "c").unwrap();
+        c.advance(Duration::from_millis(10));
+    }
+    d.sweep(c.now());
+    let live = d.snapshot().iter().filter(|r| r.live).count();
+    assert_eq!(live, 3);
+    let stale = d.snapshot().iter().filter(|r| !r.live).count();
+    assert_eq!(stale, 34, "6 oldest stale dropped: 40 - 6");
+    assert!(d.entry(inst(5)).is_none() && d.entry(inst(6)).is_some());
+    assert!(d.entry(inst(100)).is_some(), "connecting ones are newer");
+    assert!(d.entry(inst(1000)).is_some());
+}
+
+#[test]
+fn sweep_cap_never_drops_usable_even_when_they_alone_exceed_it() {
+    let (d, _) = dir();
+    for n in 0..70u16 {
+        usable(&d, inst(n), 1, vec![]);
+    }
+    d.sweep(Instant::now());
+    assert_eq!(d.snapshot().len(), 70);
+}
+
+#[test]
+fn generation_moves_on_every_row_or_state_change_and_not_on_ignored_writes() {
+    let (d, _) = dir();
+    let g0 = d.generation();
+    let s = d.claim(A, addr(1), "a").unwrap();
+    let g1 = d.generation();
+    assert!(g1 > g0, "claim");
+    d.set_terminals(A, s, vec![term(1, "x")]);
+    let g2 = d.generation();
+    assert!(g2 > g1, "first list");
+    d.set_terminals(A, s, vec![term(1, "x"), term(2, "y")]);
+    let g3 = d.generation();
+    assert!(g3 > g2, "list");
+    d.gone(A, s, uuid(2));
+    let g4 = d.generation();
+    assert!(g4 > g3, "gone");
+    d.gone(A, s, uuid(99));
+    d.set_terminals(A, s + 50, vec![]);
+    d.end(A, s + 50);
+    d.remove_on_wrong_peer(A, s);
+    assert_eq!(d.generation(), g4, "ignored writes change nothing");
+    d.end(A, s);
+    let g5 = d.generation();
+    assert!(g5 > g4, "stale");
+    let n = d.claim(A, addr(2), "a").unwrap();
+    let g6 = d.generation();
+    assert!(g6 > g5, "claim over stale");
+    d.end(A, n);
+    let g7 = d.generation();
+    assert!(g7 > g6, "release");
+    d.remove_on_wrong_peer(A, n);
+    assert!(d.generation() > g7, "removal");
+}
+
+#[test]
+fn wait_past_times_out_when_nothing_changes() {
+    let (d, _) = dir();
+    let seen = d.generation();
+    assert!(!d.wait_past(seen, Duration::from_millis(50)));
+}
+
+#[test]
+fn wait_past_returns_at_once_for_a_change_made_after_the_read() {
+    let (d, _) = dir();
+    let seen = d.generation();
+    d.claim(A, addr(1), "a").unwrap();
+    let t = Instant::now();
+    assert!(d.wait_past(seen, Duration::from_secs(10)));
+    assert!(t.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn wait_past_wakes_for_a_change_from_another_thread() {
+    let (d, _) = dir();
+    let d = Arc::new(d);
+    let seen = d.generation();
+    let d2 = d.clone();
+    let h = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(100));
+        d2.claim(A, addr(1), "a").unwrap();
+    });
+    let t = Instant::now();
+    assert!(d.wait_past(seen, Duration::from_secs(10)));
+    assert!(t.elapsed() < Duration::from_secs(5));
+    h.join().unwrap();
+}
+
+#[test]
+fn a_poisoned_lock_does_not_stop_the_directory() {
+    let (d, _) = dir();
+    let d = Arc::new(d);
+    let d2 = d.clone();
+    let _ = thread::spawn(move || {
+        let _g = d2.state.lock().unwrap();
+        panic!("poison");
+    })
+    .join();
+    assert!(d.claim(A, addr(1), "a").is_ok());
+}
