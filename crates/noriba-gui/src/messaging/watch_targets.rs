@@ -27,6 +27,7 @@
 
 use super::directory::DirectoryRow;
 use super::guard::ProjectGuard;
+use super::mirror_watch::BACKOFF;
 use noriba_messaging::discovery::DiscoveredPeer;
 use noriba_messaging::handshake::{InstanceId, SendLease};
 use std::cmp::Reverse;
@@ -179,6 +180,13 @@ pub struct Dial {
     _slot: SlotToken,
 }
 
+/// An address that could not be connected to: `failures` runs in a row; the next try is allowed at `until`.
+#[derive(Clone, Copy)]
+struct Unreachable {
+    failures: usize,
+    until: Instant,
+}
+
 #[derive(Clone, Copy)]
 struct Silent {
     delay: Duration,
@@ -202,6 +210,9 @@ struct Round<'a> {
     now: Instant,
     guard: &'a ProjectGuard,
     silent: &'a HashMap<SocketAddrV4, Silent>,
+    unreachable: &'a HashMap<SocketAddrV4, Unreachable>,
+    live: &'a HashSet<InstanceId>,
+    others: &'a HashMap<SocketAddrV4, InstanceId>,
     slots_arc: &'a Arc<Mutex<Slots>>,
     /// Whether the guard holds a ticket of an instance, asked once per call.
     held: HashMap<InstanceId, bool>,
@@ -220,17 +231,27 @@ impl Round<'_> {
             .or_insert_with(|| guard.has_tickets(instance))
     }
 
-    /// Not skipped outright: not in flight, not silent, not in the ticketed address backoff.
-    fn dialable(&self, addr: SocketAddrV4, slots: &Slots) -> bool {
+    /// Not skipped outright, whatever the slots are: not in flight, not silent or unreachable, not in the
+    /// ticketed address backoff, not the remembered other address of a live instance and not named by a live
+    /// instance. Everything that can refuse an address is checked here, before a lease or the hourly right is
+    /// taken.
+    fn dialable(&self, c: &Candidate, slots: &Slots) -> bool {
+        let addr = c.addr;
         !slots.addrs.contains(&addr)
+            && !self.others.contains_key(&addr)
+            && !c.claims.iter().any(|cl| self.live.contains(&cl.instance))
             && !self.silent.get(&addr).is_some_and(|s| s.until > self.now)
+            && !self
+                .unreachable
+                .get(&addr)
+                .is_some_and(|u| u.until > self.now)
             && self.guard.address_backoff(addr).is_none()
     }
 
     /// Decides one candidate; `slots` is the locked ledger of `slots_arc`.
     fn evaluate(&mut self, c: &Candidate, slots: &mut Slots) -> Verdict {
         let addr = c.addr;
-        if !self.dialable(addr, slots) {
+        if !self.dialable(c, slots) {
             return Verdict::Skip;
         }
         let mut ticketed_claims: Vec<Claim> = Vec::new();
@@ -295,6 +316,12 @@ pub struct WatchTargets {
     next_order: u64,
     slots: Arc<Mutex<Slots>>,
     silent: HashMap<SocketAddrV4, Silent>,
+    /// Addresses that could not be reached (`Io`), on the connection backoff ladder.
+    unreachable: HashMap<SocketAddrV4, Unreachable>,
+    /// Instances with a Connecting or Usable mirror session.
+    live: HashSet<InstanceId>,
+    /// Second addresses of a live instance (closed and remembered): left alone while it lives.
+    others: HashMap<SocketAddrV4, InstanceId>,
     /// The IP of the last dial handed out: the next call starts after it.
     cursor: Option<Ipv4Addr>,
 }
@@ -305,9 +332,10 @@ impl Default for WatchTargets {
     }
 }
 
-/// An mDNS address that can never be a peer to dial.
+/// An mDNS address that can never be a peer. Loopback stays: a candidate naming the own PC is dialled at
+/// `127.0.0.1` by `dial_lan`, which alone judges scope.
 fn undialable(ip: Ipv4Addr) -> bool {
-    ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || ip.is_broadcast()
+    ip.is_unspecified() || ip.is_multicast() || ip.is_broadcast()
 }
 
 impl WatchTargets {
@@ -317,6 +345,9 @@ impl WatchTargets {
             next_order: 0,
             slots: Arc::new(Mutex::new(Slots::default())),
             silent: HashMap::new(),
+            unreachable: HashMap::new(),
+            live: HashSet::new(),
+            others: HashMap::new(),
             cursor: None,
         }
     }
@@ -327,7 +358,10 @@ impl WatchTargets {
 
     /// Rebuilds the candidates from the four sources: the roster's `addr`, the guard's verified listeners
     /// (24 h with tickets), its dial hints and the IPv4 addresses of the mDNS records (without a port 0,
-    /// loopback, unspecified, multicast and broadcast ones). The scope check is made at dial time.
+    /// unspecified, multicast and broadcast ones). The scope check is made at dial time.
+    ///
+    /// When the sources name more than `MAX_CANDIDATES` addresses, the evicted ones come back with the next
+    /// refresh as the newest, so the kept set rotates; memory stays bounded and protected candidates stay.
     pub fn refresh(
         &mut self,
         directory: &[DirectoryRow],
@@ -456,6 +490,9 @@ impl WatchTargets {
             now,
             guard,
             silent: &self.silent,
+            unreachable: &self.unreachable,
+            live: &self.live,
+            others: &self.others,
             slots_arc: &slots_arc,
             held: HashMap::new(),
             chosen: HashMap::new(),
@@ -465,7 +502,7 @@ impl WatchTargets {
         // Per IP, the candidates in dial order: ticketed first, then the fresher claim, then the older one.
         // Per ticketed instance, its best address (the freshest claim that is not skipped outright).
         let mut by_ip: BTreeMap<Ipv4Addr, Vec<DialKey>> = BTreeMap::new();
-        let mut per_instance: HashMap<InstanceId, Vec<(u32, u64, SocketAddrV4)>> = HashMap::new();
+        let mut per_instance: HashMap<InstanceId, Vec<(u32, u64, &Candidate)>> = HashMap::new();
         for c in self.candidates.values() {
             let mut best: Option<u32> = None;
             for cl in &c.claims {
@@ -474,7 +511,7 @@ impl WatchTargets {
                     per_instance
                         .entry(cl.instance)
                         .or_default()
-                        .push((cl.prio, c.order, c.addr));
+                        .push((cl.prio, c.order, c));
                 }
             }
             by_ip.entry(*c.addr.ip()).or_default().push((
@@ -485,12 +522,12 @@ impl WatchTargets {
             ));
         }
         for (instance, mut list) in per_instance {
-            list.sort_unstable();
+            list.sort_unstable_by_key(|l| (l.0, l.1));
             if slots.instances.contains(&instance) {
                 continue;
             }
-            if let Some((_, _, addr)) = list.into_iter().find(|l| round.dialable(l.2, &slots)) {
-                round.chosen.insert(instance, addr);
+            if let Some((_, _, c)) = list.into_iter().find(|l| round.dialable(l.2, &slots)) {
+                round.chosen.insert(instance, c.addr);
             }
         }
         let mut queues: Vec<(Ipv4Addr, VecDeque<SocketAddrV4>)> = by_ip
@@ -568,9 +605,58 @@ impl WatchTargets {
         );
     }
 
-    /// A CPace succeeded at `addr`: its silence is forgotten.
+    /// `instance` has (or no longer has) a Connecting or Usable mirror session. While it has one, none of its
+    /// addresses (roster, verified, hint) is dialled, bare or ticketed. When it stops, the second addresses
+    /// remembered for it are forgotten. Task 21b calls this when a session starts and ends.
+    pub fn set_live(&mut self, instance: InstanceId, live: bool) {
+        if live {
+            self.live.insert(instance);
+        } else {
+            self.live.remove(&instance);
+            self.others.retain(|_, i| *i != instance);
+        }
+    }
+
+    /// A second address of the live `instance` was closed and remembered (spec 5.4 "同じ相手への接続の選び方"):
+    /// it is left alone while the instance lives. Ignored when the instance is not live. Task 21b calls this
+    /// when it closes such a connection.
+    pub fn remember_other_address(&mut self, addr: SocketAddrV4, instance: InstanceId) {
+        if self.live.contains(&instance) {
+            self.others.insert(addr, instance);
+        }
+    }
+
+    /// `addr` could not be connected to (`Io`: unreachable, EOF): it waits as the mirror connection does
+    /// (`mirror_watch::BACKOFF`: 5 s, 10 s, 20 s, then 60 s) before it is dialled again. Task 21b calls this
+    /// for an `Io` end of a dial.
+    pub fn on_unreachable(&mut self, addr: SocketAddrV4, now: Instant) {
+        if self.unreachable.len() >= SILENT_CAP && !self.unreachable.contains_key(&addr) {
+            self.unreachable.retain(|_, u| u.until > now);
+            if self.unreachable.len() >= SILENT_CAP
+                && let Some(soonest) = self
+                    .unreachable
+                    .iter()
+                    .min_by_key(|(_, u)| u.until)
+                    .map(|(a, _)| *a)
+            {
+                self.unreachable.remove(&soonest);
+            }
+        }
+        let failures = self.unreachable.get(&addr).map_or(0, |u| u.failures) + 1;
+        let wait = BACKOFF[(failures - 1).min(BACKOFF.len() - 1)];
+        self.unreachable.insert(
+            addr,
+            Unreachable {
+                failures,
+                until: now + wait,
+            },
+        );
+    }
+
+    /// A CPace succeeded at `addr`: its silence and unreachable records are forgotten.
     pub fn on_proved(&mut self, addr: SocketAddrV4) {
         self.silent.remove(&addr);
+        self.unreachable.remove(&addr);
     }
 
     /// Candidates in the table.

@@ -119,10 +119,14 @@ impl Inner {
     }
 }
 
+/// Names the addresses the table's caps spare; see `PeerTable::set_protected`.
+pub type ProtectFn = Arc<dyn Fn(SocketAddrV4) -> bool + Send + Sync>;
+
 /// Peers keyed by mDNS fullname, shared between the browse thread (writer)
 /// and any reader that wants a snapshot or a wake-up on change.
 pub struct PeerTable {
     inner: Mutex<Inner>,
+    protected: Mutex<Option<ProtectFn>>,
     changed: Condvar,
 }
 
@@ -130,6 +134,7 @@ impl PeerTable {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             inner: Mutex::new(Inner::default()),
+            protected: Mutex::new(None),
             changed: Condvar::new(),
         })
     }
@@ -139,9 +144,13 @@ impl PeerTable {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Applies one event with nothing protected; see [`apply_with`](Self::apply_with).
-    pub fn apply(&self, event: PeerEvent) {
-        self.apply_with(event, &|_| false);
+    /// Installs the predicate that names the addresses the caps spare (the roster's addresses): it is asked with
+    /// each IPv4 address of a record plus the record's port. It is a setter, not a per-call argument, because
+    /// the browse thread that calls `apply` cannot see the roster: the host installs it where it creates the
+    /// table, and the closure reads the roster when asked, so the roster can change over time. It runs under
+    /// the table's lock, so it must not call back into the table.
+    pub fn set_protected(&self, protected: ProtectFn) {
+        *self.protected.lock().unwrap_or_else(|e| e.into_inner()) = Some(protected);
     }
 
     /// Applies one event. A repeated `Resolved` for a fullname merges its
@@ -151,10 +160,19 @@ impl PeerTable {
     ///
     /// The table is capped (spec 5.4): `MAX_RECORDS` records, `MAX_RECORDS_PER_IP` records pointing at one IP,
     /// `MAX_ADDRS_PER_RECORD` addresses per record (the first ones kept). A cap is met by dropping the oldest
-    /// record (by insertion) that `protected` does not name; `protected` is asked with each IPv4 address of a
-    /// record plus the record's port (the roster's addresses), and it is a per-call argument because the roster
-    /// changes over time. When nothing can go, the newcomer (or the address) is dropped instead.
-    pub fn apply_with(&self, event: PeerEvent, protected: &dyn Fn(SocketAddrV4) -> bool) {
+    /// record (by insertion) that the `set_protected` predicate does not name (none installed: nothing is
+    /// protected). When nothing can go, the newcomer (or the address) is dropped instead.
+    pub fn apply(&self, event: PeerEvent) {
+        let protected = self
+            .protected
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let none = |_: SocketAddrV4| false;
+        let protected: &dyn Fn(SocketAddrV4) -> bool = match &protected {
+            Some(p) => &**p,
+            None => &none,
+        };
         let mut inner = self.lock();
         match event {
             PeerEvent::Resolved(peer) => inner.resolve(peer, protected),
@@ -325,12 +343,14 @@ mod tests {
         let table = PeerTable::new();
         let dir = SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 7), 7000);
         let protect = move |a: SocketAddrV4| a == dir;
-        table.apply_with(PeerEvent::Resolved(rec("dir", "10.0.0.7", 7000)), &protect);
+        table.set_protected(Arc::new(protect));
+        table.apply(PeerEvent::Resolved(rec("dir", "10.0.0.7", 7000)));
         for n in 0..40u16 {
-            table.apply_with(
-                PeerEvent::Resolved(rec(&format!("f{n:02}"), "10.0.0.7", 1000 + n)),
-                &protect,
-            );
+            table.apply(PeerEvent::Resolved(rec(
+                &format!("f{n:02}"),
+                "10.0.0.7",
+                1000 + n,
+            )));
         }
         let got = names(&table);
         assert_eq!(got.len(), MAX_RECORDS_PER_IP);
@@ -344,13 +364,15 @@ mod tests {
     fn a_record_is_refused_when_every_record_on_its_ip_is_protected() {
         let table = PeerTable::new();
         let protect = |_: SocketAddrV4| true;
+        table.set_protected(Arc::new(protect));
         for n in 0..MAX_RECORDS_PER_IP as u16 {
-            table.apply_with(
-                PeerEvent::Resolved(rec(&format!("p{n:02}"), "10.0.0.7", 1000 + n)),
-                &protect,
-            );
+            table.apply(PeerEvent::Resolved(rec(
+                &format!("p{n:02}"),
+                "10.0.0.7",
+                1000 + n,
+            )));
         }
-        table.apply_with(PeerEvent::Resolved(rec("late", "10.0.0.7", 2000)), &protect);
+        table.apply(PeerEvent::Resolved(rec("late", "10.0.0.7", 2000)));
         let got = names(&table);
         assert_eq!(got.len(), MAX_RECORDS_PER_IP);
         assert!(!got.contains(&"late".to_string()));
@@ -361,13 +383,11 @@ mod tests {
         let table = PeerTable::new();
         let dir = SocketAddrV4::new(Ipv4Addr::new(10, 1, 0, 1), 7000);
         let protect = move |a: SocketAddrV4| a == dir;
-        table.apply_with(PeerEvent::Resolved(rec("dir", "10.1.0.1", 7000)), &protect);
+        table.set_protected(Arc::new(protect));
+        table.apply(PeerEvent::Resolved(rec("dir", "10.1.0.1", 7000)));
         for n in 0..1500u32 {
             let ip = format!("10.2.{}.{}", n / 200, n % 200 + 1);
-            table.apply_with(
-                PeerEvent::Resolved(rec(&format!("f{n:04}"), &ip, 1)),
-                &protect,
-            );
+            table.apply(PeerEvent::Resolved(rec(&format!("f{n:04}"), &ip, 1)));
         }
         let got = names(&table);
         assert_eq!(got.len(), MAX_RECORDS);
@@ -380,15 +400,17 @@ mod tests {
     fn an_address_over_the_ip_cap_is_dropped_when_nothing_on_that_ip_can_go() {
         let table = PeerTable::new();
         let protect = |_: SocketAddrV4| true;
+        table.set_protected(Arc::new(protect));
         for n in 0..MAX_RECORDS_PER_IP as u16 {
-            table.apply_with(
-                PeerEvent::Resolved(rec(&format!("p{n:02}"), "10.0.0.7", 1000 + n)),
-                &protect,
-            );
+            table.apply(PeerEvent::Resolved(rec(
+                &format!("p{n:02}"),
+                "10.0.0.7",
+                1000 + n,
+            )));
         }
         let mut two = rec("two", "10.0.0.7", 1);
         two.addresses.push("10.0.0.8".parse().unwrap());
-        table.apply_with(PeerEvent::Resolved(two), &protect);
+        table.apply(PeerEvent::Resolved(two));
         let snap = table.snapshot();
         let two = snap.iter().find(|p| p.instance_name == "two").unwrap();
         assert_eq!(two.addresses, vec!["10.0.0.8".parse::<IpAddr>().unwrap()]);
