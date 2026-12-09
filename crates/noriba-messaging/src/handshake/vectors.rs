@@ -183,7 +183,33 @@ fn every_transcript_field_changes_the_tag() {
         y[0] ^= 1;
         y
     };
+    let flip = |v: &[u8]| {
+        let mut x = v.to_vec();
+        let last = x.len() - 1;
+        x[last] ^= 1;
+        x
+    };
+    let (flipped_ad_a, flipped_yb, flipped_ad_b) = (flip(&a), flip(&yb), flip(&b));
+    // One byte moved from the end of Ya to the start of ADa: the concatenation is unchanged, the tag must not be.
+    let (shifted_ya, shifted_ad_a) = (ya[..31].to_vec(), [&ya[31..], &a[..]].concat());
     let cases = [
+        Transcript {
+            ad_a: &flipped_ad_a,
+            ..base
+        },
+        Transcript {
+            yb: &flipped_yb,
+            ..base
+        },
+        Transcript {
+            ad_b: &flipped_ad_b,
+            ..base
+        },
+        Transcript {
+            ya: &shifted_ya,
+            ad_a: &shifted_ad_a,
+            ..base
+        },
         Transcript { offer: 0, ..base },
         Transcript {
             msg2_type: 1,

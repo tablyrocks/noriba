@@ -65,15 +65,52 @@ fn a_jump_of_64_or_more_clears_every_mark() {
         assert!(w.accept(n));
     }
     assert!(w.accept(74), "jump of exactly 64 from 10");
-    for n in [11, 12, 73] {
-        assert!(w.check(n), "{n} is inside the new window and unmarked");
-    }
     assert!(!w.check(10), "74 - 64 is outside the window");
-    assert!(
-        w.check(74 - 63),
-        "74 - 63 is the oldest number still inside"
-    );
+    // Every number of the new window except the new high is unmarked (65, 66, 67 are where a wrapped shift
+    // of the old marks 1, 2, 3 would land).
+    for n in 11..=73 {
+        assert!(w.check(n), "{n} must be unmarked after the jump");
+    }
     assert!(!w.check(74), "the new high is marked");
+    for n in [65, 66, 67] {
+        assert!(w.accept(n), "{n}");
+        assert!(!w.accept(n), "{n} once");
+    }
+}
+
+#[test]
+fn a_much_larger_jump_clears_every_mark_too() {
+    let mut w = ReplayWindow::default();
+    for n in [1, 2, 3, 10] {
+        assert!(w.accept(n));
+    }
+    assert!(w.accept(1000));
+    for n in 1..937 {
+        assert!(!w.check(n), "{n} is far outside the window");
+    }
+    for n in 937..1000 {
+        assert!(w.check(n), "{n} must be unmarked after the jump");
+    }
+    assert!(!w.check(1000));
+    assert_eq!(w.bits, 1);
+}
+
+#[test]
+fn a_shift_of_exactly_63_keeps_the_old_high_marked() {
+    let mut w = ReplayWindow::default();
+    assert!(w.accept(1));
+    assert!(w.accept(64), "shift of 63");
+    assert!(
+        !w.check(1),
+        "the old high sits at the oldest bit and stays marked"
+    );
+    for n in 2..64 {
+        assert!(w.check(n), "{n}");
+    }
+    assert!(!w.check(64));
+    assert!(w.accept(65), "shift of 1 pushes number 1 out");
+    assert!(!w.check(1), "now outside the window");
+    assert!(!w.check(64), "still marked");
 }
 
 #[test]

@@ -9,6 +9,10 @@ mod tests;
 /// `ticket_id (16) || counter (8, big-endian) || offer_proof (32)`.
 pub const OFFER_EXT_LEN: usize = 56;
 
+/// Fixed lengths of AD (kind + instance) and of a CPace share on the wire.
+const AD_LEN: usize = 17;
+const SHARE_LEN: usize = 32;
+
 /// The ticket part of msg1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OfferExt {
@@ -55,6 +59,9 @@ fn keyed(secret: &[u8; 32], label: &[u8]) -> HmacSha512 {
     m
 }
 
+/// The raw (not length-prefixed) join of `ADa || Ya` is unambiguous only because both have a fixed length:
+/// ADa is 17 bytes and Ya is 32 bytes, which the debug assertions below enforce.
+///
 /// `HMAC-SHA512(secret, "noriba-ticket/v1 offer" || lv(ci) || counter || sid || ADa || Ya)[..32]`.
 pub fn offer_proof(
     secret: &[u8; 32],
@@ -64,6 +71,7 @@ pub fn offer_proof(
     ad_a: &[u8],
     ya: &[u8],
 ) -> [u8; 32] {
+    debug_assert_eq!((ad_a.len(), ya.len()), (AD_LEN, SHARE_LEN));
     let mut m = keyed(secret, b"noriba-ticket/v1 offer");
     mac_lv(&mut m, ci);
     m.update(&counter.to_be_bytes());
@@ -73,6 +81,8 @@ pub fn offer_proof(
     finish(m)
 }
 
+/// Same raw join of `ADa || Ya || ADb || Yb`: it needs the fixed lengths 17 / 32 / 17 / 32 (debug-asserted).
+///
 /// `HMAC-SHA512(secret, "noriba-ticket/v1 ack" || lv(ci) || lv(offer_ext) || sid || ADa || Ya || ADb || Yb)[..32]`.
 // The plan's Interfaces block fixes these eight flat inputs (one per transcript part, so a swap is a type-visible
 // slice mix-up in review); a wrapper struct would only move the same list elsewhere.
@@ -87,6 +97,10 @@ pub fn ack_proof(
     ad_b: &[u8],
     yb: &[u8],
 ) -> [u8; 32] {
+    debug_assert_eq!(
+        (ad_a.len(), ya.len(), ad_b.len(), yb.len()),
+        (AD_LEN, SHARE_LEN, AD_LEN, SHARE_LEN)
+    );
     let mut m = keyed(secret, b"noriba-ticket/v1 ack");
     mac_lv(&mut m, ci);
     mac_lv(&mut m, offer_ext);
