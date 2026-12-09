@@ -11,14 +11,26 @@ use crate::state::ids::ProjectId;
 
 /// Title of both texts.
 pub const MISMATCH_TITLE: &str = "noriba: messaging";
-/// A project name longer than this is cut, so the rest of the text always fits `text::MAX_GRAPHEMES`.
-const PROJECT_MAX_GRAPHEMES: usize = 40;
+/// A project name longer than this is cut. Together with the count cap (`COUNT_CAP`) the rest of the text
+/// always fits `text::MAX_GRAPHEMES`, whatever the IP and the count (a test pins the worst case: with 40 the
+/// `Verified` text, 255.255.255.255 and `9999+` make 201 graphemes, one too many).
+const PROJECT_MAX_GRAPHEMES: usize = 32;
+/// A count above this is shown as `9999+`: counts stay until taken and can grow while nothing can be posted.
+const COUNT_CAP: u32 = 9999;
+
+fn shown_count(n: u32) -> String {
+    if n > COUNT_CAP {
+        format!("{COUNT_CAP}+")
+    } else {
+        n.to_string()
+    }
+}
 
 fn times(n: u32) -> String {
     if n == 1 {
         "1 time".to_owned()
     } else {
-        format!("{n} times")
+        format!("{} times", shown_count(n))
     }
 }
 
@@ -39,7 +51,7 @@ pub fn mismatch_text(project: &str, notice: &MismatchNotice) -> (String, String)
             if *count == 1 {
                 "1 connection".to_owned()
             } else {
-                format!("{count} connections")
+                format!("{} connections", shown_count(*count))
             }
         ),
     };
@@ -103,9 +115,17 @@ mod tests {
     #[test]
     fn the_project_name_is_sanitized_and_cut() {
         let hostile = format!("a\nb\u{0007}c\u{FFFE}{}", "x".repeat(500));
+        // The worst case: the longest IP text and the largest count.
+        let ip = Ipv4Addr::new(255, 255, 255, 255);
         for notice in [
-            MismatchNotice::Verified { ip: IP, count: 9 },
-            MismatchNotice::Unverified { ip: IP, count: 9 },
+            MismatchNotice::Verified {
+                ip,
+                count: u32::MAX,
+            },
+            MismatchNotice::Unverified {
+                ip,
+                count: u32::MAX,
+            },
         ] {
             let (title, body) = mismatch_text(&hostile, &notice);
             for text in [&title, &body] {
@@ -120,14 +140,63 @@ mod tests {
                 body.chars().count() <= MAX_GRAPHEMES,
                 "the IP and the advice still fit: {body}"
             );
-            assert!(body.contains("192.168.1.7"), "{body}");
+            assert!(body.contains("255.255.255.255"), "{body}");
         }
     }
 
     #[test]
-    fn no_text_can_carry_a_peers_txt_host() {
-        // The texts are a function of the project name, the IP and the count only: a peer's TXT `host` has no
-        // way in, so the exact text is the whole proof.
+    fn the_worst_case_text_still_ends_with_its_advice() {
+        // A name past the cap (cut with its own `…`), the longest IPv4 text and the largest count: the count is
+        // capped, so the advice at the end is never cut.
+        let name = "n".repeat(PROJECT_MAX_GRAPHEMES + 60);
+        let ip = Ipv4Addr::new(255, 255, 255, 255);
+        let verified = mismatch_text(
+            &name,
+            &MismatchNotice::Verified {
+                ip,
+                count: u32::MAX,
+            },
+        )
+        .1;
+        let unverified = mismatch_text(
+            &name,
+            &MismatchNotice::Unverified {
+                ip,
+                count: u32::MAX,
+            },
+        )
+        .1;
+        assert!(
+            verified.contains("255.255.255.255 and others, 9999+ times)"),
+            "{verified}"
+        );
+        assert!(
+            verified.ends_with("tampering on the network, is possible"),
+            "{verified}"
+        );
+        assert!(
+            unverified.contains("9999+ connections could not"),
+            "{unverified}"
+        );
+        assert!(
+            unverified.ends_with("Someone may be guessing the passcode"),
+            "{unverified}"
+        );
+        for text in [&verified, &unverified] {
+            assert!(!text.ends_with('…'), "the advice is not cut: {text}");
+            assert!(text.chars().count() <= MAX_GRAPHEMES, "{text}");
+        }
+        assert!(
+            mismatch_text("p", &MismatchNotice::Verified { ip, count: 9999 })
+                .1
+                .contains("9999 times")
+        );
+    }
+
+    #[test]
+    fn the_texts_are_a_pure_function_of_the_project_the_ip_and_the_count() {
+        // This only pins determinism. The guarantee that no peer TXT `host` reaches a notification is the
+        // signature (no `host` parameter exists) together with the exact-text tests above.
         let a = mismatch_text("demo", &MismatchNotice::Verified { ip: IP, count: 1 });
         let b = mismatch_text("demo", &MismatchNotice::Verified { ip: IP, count: 1 });
         assert_eq!(a, b);

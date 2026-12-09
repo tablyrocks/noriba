@@ -160,12 +160,14 @@ pub enum CleanupEvent {
 /// that runs them, so parallel tests do not see each other's).
 #[derive(Clone, Default)]
 pub struct CleanupSeams {
-    /// The next cleanup thread spawn fails.
+    /// Every cleanup thread spawn on this thread fails while this is set.
     pub fail_spawn: bool,
     /// The accept loop of a host built on this thread sleeps this long every turn.
     pub listener_stall: Duration,
     /// The cleanup sleeps this long before the unregisters (a slow daemon).
     pub unregister_stall: Duration,
+    /// Receives a `CleanupEvent` as each cleanup step finishes, so a test can wait on it and see which thread
+    /// ran it.
     pub probe: Option<std::sync::mpsc::Sender<CleanupEvent>>,
 }
 

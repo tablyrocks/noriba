@@ -161,7 +161,7 @@ impl PendingPosts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Shown {
     pub(crate) id: String,
-    pub(crate) terminal: String,
+    pub(crate) identifier: String,
     pub(crate) instance: String,
     pub(crate) title: String,
     pub(crate) body: String,
@@ -250,7 +250,7 @@ impl OsNotifyHost {
         self.posted.insert(key);
         Some(Shown {
             id: request_identifier(&self.instance, key),
-            terminal: key.identifier(),
+            identifier: key.identifier(),
             instance: self.instance.clone(),
             title,
             body,
@@ -450,7 +450,7 @@ fn add_request(center: &UNUserNotificationCenter, shown: &Shown) {
         NSString::from_str(INFO_INSTANCE),
     ];
     let values = [
-        NSString::from_str(&shown.terminal),
+        NSString::from_str(&shown.identifier),
         NSString::from_str(&shown.instance),
     ];
     let info: Retained<NSDictionary<NSString, NSString>> =
@@ -824,7 +824,7 @@ mod tests {
             shown[0].id,
             request_identifier("abc", NotifyKey::Terminal(a))
         );
-        assert_eq!(shown[0].terminal, a.into_uuid().to_string());
+        assert_eq!(shown[0].identifier, a.into_uuid().to_string());
         assert_eq!(shown[0].instance, "abc");
         assert_eq!(shown[0].body, "two");
         assert_eq!(shown[0].group, "g");

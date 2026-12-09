@@ -1,8 +1,8 @@
 //! Failed-authentication counts and the one notice per 30 minutes (spec 5.7 "通知").
 //!
 //! The counts live in `GuardState`, so they outlive a rebuilt host. Background threads only add to them (the
-//! `on_*_end` calls) and wake the UI when `has_notice` turns true; the OS notification itself is posted by the
-//! UI thread. Monotonic time (`Instant`) measures the 30 minutes: it is short, and a sleep only makes it run slower.
+//! `on_*_end` calls) and wake the UI when the counts start to qualify (a notice becomes due, shown at once or
+//! held back by the 30 minutes); the OS notification itself is posted by the UI thread. Monotonic time (`Instant`) measures the 30 minutes: it is short, and a sleep only makes it run slower.
 
 use super::*;
 use noriba_messaging::handshake::{HandshakeError, HandshakeFailure};
@@ -113,7 +113,7 @@ impl Notify {
             return false;
         };
         let was_qualifying = self.qualifies();
-        if !self.qualifies()
+        if !was_qualifying
             && self
                 .window_start
                 .is_some_and(|start| now.duration_since(start) >= NOTICE_INTERVAL)

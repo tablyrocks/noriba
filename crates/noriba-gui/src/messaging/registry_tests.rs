@@ -124,3 +124,36 @@ fn guards_outlive_the_registry_handle_and_cutover_stays_idempotent() {
     drop(g);
     assert_eq!(r.registered(), 0);
 }
+
+#[test]
+fn marks_differ_across_registries_and_across_cutovers() {
+    // Every registry starts from its own mark, and a mark taken after a cutover is nobody else's either, so a
+    // transport of one epoch cannot pass `current` of another epoch's registry.
+    let (a, b) = (Registry::new(), Registry::new());
+    let (sa, _pa) = pair();
+    let (sb, _pb) = pair();
+    let (ga, gb) = (a.register(&sa).unwrap(), b.register(&sb).unwrap());
+    assert_ne!(ga.mark(), gb.mark());
+    assert!(
+        !b.current(ga.mark()),
+        "a mark of another registry is not current"
+    );
+    assert!(!a.current(gb.mark()));
+    let before = ga.mark();
+    a.cutover();
+    b.cutover();
+    let (c, d) = (Registry::new(), Registry::new());
+    let marks = [before, gb.mark(), mark_of(&c), mark_of(&d)];
+    for (i, m) in marks.iter().enumerate() {
+        assert!(
+            !marks[i + 1..].contains(m),
+            "mark {m} appears twice: {marks:?}"
+        );
+    }
+}
+
+/// The mark a fresh registration of `r` carries.
+fn mark_of(r: &Registry) -> u64 {
+    let (s, _p) = pair();
+    r.register(&s).unwrap().mark()
+}

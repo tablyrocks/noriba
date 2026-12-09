@@ -222,7 +222,7 @@ fn an_epoch_bump_keeps_the_interval() {
 // ---------- the wake signal ----------
 
 #[test]
-fn an_end_reports_true_only_when_a_notice_becomes_ready() {
+fn an_end_reports_true_only_when_a_notice_becomes_due() {
     let (g, _) = guard();
     let abandoned = || bare(HandshakeError::Abandoned);
     assert!(!g.on_responder_end(0, SRC, abandoned()));
@@ -230,7 +230,7 @@ fn an_end_reports_true_only_when_a_notice_becomes_ready() {
     assert!(g.on_responder_end(0, SRC, abandoned()), "the third");
     assert!(
         !g.on_responder_end(0, SRC, abandoned()),
-        "already ready: no second wake"
+        "already due: no second wake"
     );
     assert!(!g.on_responder_end(0, SRC, bare(HandshakeError::Protocol)));
     assert!(g.take_notice().is_some());

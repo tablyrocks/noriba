@@ -10,7 +10,13 @@
 //! the `Unknown` / `Written` outcome, not something the registry can recall.
 
 use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// Every mark ever handed out (a registry's first one and the one after each cutover) is drawn from this
+/// process-global counter, so no two registries, and no two epochs of one, ever share a mark: a transport
+/// registered in one epoch can never pass `current` of another epoch's registry.
+static NEXT_MARK: AtomicU64 = AtomicU64::new(1);
 
 /// The registry was closed by a cutover: the caller belongs to an epoch that is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,17 +43,22 @@ pub struct RegistrationGuard {
     mark: u64,
 }
 
+fn next_mark() -> u64 {
+    NEXT_MARK.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Poison recovery as in `guard/`: the state is plain data, and `Drop` must never panic.
 fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Registry {
-    /// The first epoch's mark is 1; every cutover advances it, so a mark is never reused.
+    /// A registry starts from a mark no other registry has used, and every cutover takes a fresh one, so a mark
+    /// is never reused, within a registry or across registries.
     pub fn new() -> Self {
         Self {
             state: Arc::new(Mutex::new(State {
-                mark: 1,
+                mark: next_mark(),
                 closed: false,
                 next_id: 0,
                 transports: Vec::new(),
@@ -87,7 +98,7 @@ impl Registry {
     fn cutover_between(&self, between: impl FnOnce()) {
         let taken = {
             let mut st = lock(&self.state);
-            st.mark += 1;
+            st.mark = next_mark();
             st.closed = true;
             std::mem::take(&mut st.transports)
         };
