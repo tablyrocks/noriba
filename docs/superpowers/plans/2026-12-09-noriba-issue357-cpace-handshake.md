@@ -379,9 +379,9 @@ pub const POLICY_CLI_ERROR: &str = "the project passcode does not meet the requi
 
 **Interfaces:** `pub fn generate_passcode() -> Zeroizing<String>;` — 20 chars from a 32-symbol alphabet (a const listing lowercase letters and digits without the confusable ones), a hyphen every 5, retried until `check` is `Ok`.
 
-- [ ] **Step 1: Tests**: length 23 with hyphens at 5 / 11 / 17; alphabet only; 1,000 samples pass `check`; two calls differ; `noriba_config::passcode_policy::key_form(x) == noriba_messaging::normalize_secret_input(x)` for ASCII, U+3000 and NFD inputs.
-- [ ] **Step 2–4**: run → fail → implement with `OsRng` + rejection sampling → pass, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post review**
+- [x] **Step 1: Tests**: length 23 with hyphens at 5 / 11 / 17; alphabet only; 1,000 samples pass `check`; two calls differ; `noriba_config::passcode_policy::key_form(x) == noriba_messaging::normalize_secret_input(x)` for ASCII, U+3000 and NFD inputs.
+- [x] **Step 2–4**: run → fail → implement with `OsRng` + rejection sampling → pass, check-win / check-mac.
+- [x] **Step 5: Commit, push, post review**
   Commit: `feat(config): generate random 20-character passcodes for the project dialog (#357)`
 
 ---
