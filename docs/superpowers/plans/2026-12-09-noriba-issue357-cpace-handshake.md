@@ -512,7 +512,8 @@ pub struct DirectoryEntry { pub session: u64, pub state: EntryState, pub addr: S
 pub struct Directory { /* Mutex<HashMap<InstanceId, DirectoryEntry>>, generation + Condvar */ }
 impl Directory {
     pub fn claim(&self, peer: InstanceId, addr: SocketAddrV4, host: &str) -> Result<u64, AlreadyConnected>;  // before our Hello
-    pub fn set_terminals(&self, peer: InstanceId, session: u64, list: Vec<(TerminalUuid, String)>);           // → Usable (empty list too)
+    pub fn set_terminals(&self, peer: InstanceId, session: u64, list: Vec<(TerminalUuid, String)>) -> bool; // → Usable (empty list too); false = not current, close the connection
+    pub fn is_current(&self, peer: InstanceId, session: u64) -> bool;
     pub fn gone(&self, peer: InstanceId, session: u64, terminal: TerminalUuid);
     pub fn end(&self, peer: InstanceId, session: u64);                // Connecting → release; Usable → Stale
     pub fn remove_on_wrong_peer(&self, peer: InstanceId, session: u64);
@@ -523,9 +524,9 @@ impl Directory {
 }
 ```
 
-- [ ] **Step 1: Write failing tests** for every rule of spec 5.4 "書き換えの規則": only the same session writes; a Connecting end keeps the older entry's terminals / addr / expiry without extending it; the first list (also empty) → Usable; `Gone`; 256 terminals per entry; 150 s stale removal; 64 cap; host and roles sanitized with `clean_host` / `txt_value`; `wait_past` wakes on every change.
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests** for every rule of spec 5.4 "書き換えの規則": only the same session writes; a Connecting end keeps the older entry's terminals / addr / expiry without extending it; the first list (also empty) → Usable; `Gone`; 256 terminals per entry; 150 s stale removal; 64 cap; host and roles sanitized with `clean_host` / `txt_value`; `wait_past` wakes on every change.
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): add the authenticated peer directory fed by mirror sessions (#357)`
 
 ### Task 18: `watch_targets.rs` — mirror dial candidates; `PeerTable` caps
