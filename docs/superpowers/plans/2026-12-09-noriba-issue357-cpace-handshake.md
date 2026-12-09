@@ -613,9 +613,9 @@ impl Registry {
 
 **Files:** Modify `crates/noriba-messaging/src/mirror/wire.rs` (`Hello { .., listen_port: u16 }`, fixed-bytes test rewritten) and every `Hello` constructor: `messaging/mirror_publish.rs` (`hello_frame` takes `listen_port`), `messaging/mirror_watch_client.rs`, `messaging/mirror_test_client.rs`, `crates/noriba-gui/tests/messaging_mirror.rs` (`grep -rn "MirrorFrame::Hello\|hello_frame" crates/`); in the same commit `.agents/rules/invariants.md` (the "`Hello` は変えない" line → "NRB2 added `listen_port`; ADR 0037") as spec 5.3 requires
 
-- [ ] **Step 1: Tests**: new Hello fixed bytes (with `listen_port`); both sides send their listener port; a peer's `listen_port` is readable from the decoded Hello.
-- [ ] **Step 2–4**: run → fail → implement → pass, workspace builds, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post review**
+- [x] **Step 1: Tests**: new Hello fixed bytes (with `listen_port`); both sides send their listener port; a peer's `listen_port` is readable from the decoded Hello.
+- [x] **Step 2–4**: run → fail → implement → pass, workspace builds, check-win / check-mac.
+- [x] **Step 5: Commit, push, post review**
   Commit: `feat(messaging): add the listener port to the mirror Hello under NRB2 (#357)`
 
 ### Task 21b: Mirror watcher — tickets first, directory claims, subscriber ticket install
