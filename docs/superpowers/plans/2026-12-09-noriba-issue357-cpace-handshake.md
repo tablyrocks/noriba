@@ -339,9 +339,9 @@ pub fn normalize_secret_input(s: &str) -> String;
 pub fn project_tag(project_name: &str) -> String;
 ```
 
-- [ ] **Step 1: Write failing tests**: a fixed `project_tag` vector (computed independently); NFC and NFD forms of `"プロジェクト"` / `"Café"` give the same tag and the same `MasterKey`; surrounding spaces (ASCII and U+3000) ignored; discovery filters by tag.
-- [ ] **Step 2–4**: run → fail → implement → pass, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests**: a fixed `project_tag` vector (computed independently); NFC and NFD forms of `"プロジェクト"` / `"Café"` give the same tag and the same `MasterKey`; surrounding spaces (ASCII and U+3000) ignored; discovery filters by tag.
+- [x] **Step 2–4**: run → fail → implement → pass, check-win / check-mac.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(messaging): advertise a project-name tag instead of a passcode-derived hash and normalize inputs to NFC (#357)`
 
 ---
