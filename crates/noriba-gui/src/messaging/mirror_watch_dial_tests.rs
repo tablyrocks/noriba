@@ -248,3 +248,27 @@ fn a_silent_address_waits_before_it_is_dialled_again() {
     );
     assert_eq!(r.parts.guard.budgets().0, 64, "the lease came back");
 }
+
+#[test]
+fn a_silent_ticketed_address_ends_the_plan_at_the_deadline() {
+    // Spec section 6: a silent address holds the one shared deadline, so the next ticket and the bare try
+    // are never reached there: one connection, and no stop.
+    let f = fake_with(PEER, Mode::Silent, Duration::ZERO, key());
+    let r = rig_with(
+        HostParts::many_sessions(),
+        WatchTimings {
+            connect_budget: Duration::from_millis(500),
+            ..WatchTimings::default()
+        },
+    );
+    let ids = give_tickets(&r.parts.guard, PEER, 3);
+    assert_eq!(ids.len(), 3);
+    verified(&r.parts.guard, PEER, f.addr());
+    r.see("quiet", f.port);
+    wait_until("the first connection", Duration::from_secs(3), || {
+        !f.conns().is_empty()
+    });
+    thread::sleep(Duration::from_millis(2500));
+    assert_eq!(f.conns().len(), 1, "{:?}", f.conns());
+    assert!(r.parts.guard.address_paused(f.addr()).is_none());
+}

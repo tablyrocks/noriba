@@ -39,16 +39,16 @@ fn record(name: &str, ip: [u8; 4], port: u16) -> DiscoveredPeer {
 #[test]
 fn the_peer_table_spares_the_addresses_of_the_roster() {
     let b = host();
-    let roster_addr = SocketAddrV4::new(Ipv4Addr::new(10, 1, 2, 3), 4000);
+    let roster_addr = SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 3), 4000);
     b.directory()
         .claim([0xA1; 16], roster_addr, "")
         .expect("a claim");
     b.peers()
-        .apply(PeerEvent::Resolved(record("roster", [10, 1, 2, 3], 4000)));
+        .apply(PeerEvent::Resolved(record("roster", [192, 0, 2, 3], 4000)));
     for n in 0..(MAX_RECORDS_PER_IP * 2) {
         b.peers().apply(PeerEvent::Resolved(record(
             &format!("flood-{n}"),
-            [10, 1, 2, 3],
+            [192, 0, 2, 3],
             5000 + n as u16,
         )));
     }

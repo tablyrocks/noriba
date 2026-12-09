@@ -19,7 +19,7 @@ fn the_claim_comes_before_our_hello_and_a_second_address_is_closed_unheard() {
     r.peers
         .apply(PeerEvent::Resolved(record("a", [127, 0, 0, 1], a.port)));
     r.peers
-        .apply(PeerEvent::Resolved(record("b", [127, 0, 0, 2], b.port)));
+        .apply(PeerEvent::Resolved(record("b", [127, 0, 0, 1], b.port)));
     wait_until("both dialled", Duration::from_secs(5), || {
         !a.conns().is_empty() && !b.conns().is_empty()
     });
@@ -222,7 +222,7 @@ fn a_watcher_stream_registers_before_its_first_io() {
 }
 
 #[test]
-fn a_cutover_ends_the_session_and_nothing_new_starts() {
+fn a_cutover_ends_the_session_and_no_handshake_follows() {
     let f = fake(PEER);
     let r = rig();
     r.see("a", f.port);
@@ -304,4 +304,51 @@ fn a_write_after_the_registry_moved_on_is_refused() {
     let fresh = Registry::new();
     let guard = fresh.register(&dummy).unwrap();
     assert!(writer_delivers_an_input(&fresh, guard.mark()));
+}
+
+#[test]
+fn a_session_that_never_lists_waits_like_a_silent_address() {
+    // Alive (heartbeats) but never a list: the first-list timeout backs the address off like `on_silent`
+    // (5 s), so a peer that never lists is not redialled every second.
+    let f = fake(PEER);
+    f.list_gate.store(false, Ordering::Relaxed);
+    let r = rig_with(
+        HostParts::many_sessions(),
+        WatchTimings {
+            first_list_wait: Duration::from_millis(400),
+            ..WatchTimings::default()
+        },
+    );
+    r.see("a", f.port);
+    wait_until("the watcher closing it", Duration::from_secs(4), || {
+        f.conns().first().is_some_and(|c| c.eof)
+    });
+    thread::sleep(Duration::from_millis(3500));
+    assert_eq!(
+        f.conns().len(),
+        1,
+        "not redialled inside the silent wait: {:?}",
+        f.conns()
+    );
+}
+
+#[test]
+fn the_roster_row_ends_when_the_connection_does() {
+    // The reconnect pause delays the next dial, not the roster: the row leaves `Usable` at once.
+    let f = fake(PEER);
+    let r = rig();
+    r.see("a", f.port);
+    wait_until("a live row", Duration::from_secs(4), || {
+        r.parts.directory.snapshot().iter().any(|row| row.live)
+    });
+    f.close_gate.store(true, Ordering::Relaxed);
+    wait_until("the watcher closing", Duration::from_secs(4), || {
+        f.conns().first().is_some_and(|c| c.eof)
+    });
+    thread::sleep(Duration::from_millis(400));
+    assert!(
+        !r.parts.directory.snapshot().iter().any(|row| row.live),
+        "{:?}",
+        r.parts.directory.snapshot()
+    );
 }

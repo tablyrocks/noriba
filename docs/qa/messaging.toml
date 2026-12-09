@@ -480,11 +480,11 @@ tests = [
   "noriba-gui[test:messaging_watch]::wants_bring_the_screen_and_diffs_arrive_as_full_rows",
   "noriba-gui[test:messaging_watch]::losing_the_publisher_reports_peer_lost_then_reconnects",
   "noriba-gui[test:messaging_watch]::an_old_peer_is_retried_only_after_the_old_peer_backoff",
-  "noriba-gui[test:messaging_watch]::a_record_leaving_the_table_reports_peer_gone_within_two_seconds",
+  "noriba-gui[test:messaging_watch]::a_record_leaving_the_table_does_not_close_a_live_session",
   "noriba-gui[test:messaging_watch]::a_screen_for_a_terminal_the_peer_never_listed_is_ignored",
   "noriba-gui[lib]::messaging::mirror_watch::tests::forgotten_peers_free_their_wants_entry_so_new_peers_always_get_one",
-  "noriba-gui[lib]::messaging::mirror_watch::tests::records_of_one_process_merge_into_one_endpoint",
-  "noriba-gui[lib]::messaging::mirror_watch::tests::a_rejected_peer_waits_the_old_peer_backoff_and_failures_climb_the_steps",
+  "noriba-gui[lib]::messaging::mirror_watch::session_tests::a_live_session_at_an_mdns_only_address_is_not_dialled_again",
+  "noriba-gui[lib]::messaging::mirror_watch::dial_tests::a_silent_address_waits_before_it_is_dialled_again",
   "noriba-gui[lib]::messaging::mirror_watch::tests::a_newer_terminal_list_replaces_an_undrained_one_of_the_same_peer",
   "noriba-gui[test:messaging_watch]::terminals_v2_reaches_the_inbox_with_its_kinds",
   "noriba-gui[test:messaging_watch]::a_plain_terminals_frame_has_no_kinds",
@@ -1020,7 +1020,6 @@ os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::messaging::mirror_watch::tests::ending_a_replaced_session_leaves_the_peer_to_its_new_connection",
-  "noriba-gui[lib]::messaging::mirror_watch::tests::a_left_endpoint_reports_its_peer_gone_only_without_a_live_connection",
   "noriba-gui[lib]::messaging::mirror_outbox::tests::closing_a_replaced_connection_reports_it_and_keeps_the_peer_live",
   "noriba-gui[lib]::messaging::mirror_watch::tests::only_the_current_session_timing_out_marks_the_peer_stale",
   "noriba-gui[lib]::messaging::mirror_outbox::tests::waiting_on_a_shut_connection_still_takes_the_turn",

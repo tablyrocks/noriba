@@ -110,8 +110,20 @@ impl Drop for Roster<'_> {
                 .guard
                 .mirror_alive(self.epoch, self.peer, self.ip, false);
         }
-        lock(&ctx.targets).set_live(self.peer, false);
-        ctx.live.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// The instance's `live` mark in the candidate table and the live-session count: they outlast the roster row by
+/// the reconnect pause, so the peer is not dialled again at once.
+struct LiveMark<'a> {
+    ctx: &'a ClientCtx,
+    peer: InstanceId,
+}
+
+impl Drop for LiveMark<'_> {
+    fn drop(&mut self) {
+        lock(&self.ctx.targets).set_live(self.peer, false);
+        self.ctx.live.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -169,6 +181,10 @@ pub(super) fn run_session(
         }
     };
     ctx.live.fetch_add(1, Ordering::AcqRel);
+    let _live = LiveMark {
+        ctx,
+        peer: peer_instance,
+    };
     let mut roster = Roster {
         ctx,
         peer: peer_instance,
@@ -288,7 +304,7 @@ pub(super) fn run_session(
         }
     };
 
-    read_loop(
+    let never_listed = read_loop(
         &mut reader,
         &mut read_stream,
         ctx,
@@ -302,11 +318,16 @@ pub(super) fn run_session(
     conn.shut();
     let _ = writer_thread.join();
     end_session(&ctx.shared, peer, &conn);
-    // A session that had got going is not dialled again for a moment, so a peer that closes at once is not
-    // hammered; the roster claim, the live mark and the counts go with `roster`.
-    pause(&ctx.flags, RECONNECT_DELAY);
+    // The roster row ends with the connection (Stale, the claim released); only the next dial waits: a session
+    // that had got going is not dialled again for a moment, and one that never listed backs off like a silent
+    // address, so a peer that closes at once or never lists is not hammered.
     drop(roster);
-    DialEnd::Over
+    pause(&ctx.flags, RECONNECT_DELAY);
+    if never_listed {
+        DialEnd::Silent
+    } else {
+        DialEnd::Over
+    }
 }
 
 /// A terminal list arrived: the roster takes it (`false`: close the connection). From the first one on, silence is
@@ -345,6 +366,8 @@ fn apply_terminal_list(
 /// list does not come within `first_list_wait` of the peer's `Hello` (a
 /// heartbeat does not count) or a stop flag is raised.
 ///
+/// Returns `true` when it ended because the first list did not come in time.
+///
 /// A `Screen` is applied only for a terminal the peer listed (`Terminals`,
 /// minus `Gone`), so a passcode holder cannot make this side build grids for
 /// made-up ids.
@@ -355,7 +378,7 @@ fn read_loop(
     peer: &PeerKey,
     conn: &Arc<Conn>,
     roster: &mut Roster,
-) {
+) -> bool {
     let mut current: HashMap<TerminalUuid, Vec<Row>> = HashMap::new();
     let mut known: HashSet<TerminalUuid> = HashSet::new();
     while !ctx.flags.raised() {
@@ -365,11 +388,11 @@ fn read_loop(
                 .saturating_duration_since(Instant::now());
             if left.is_zero() {
                 tracing::debug!("mirror: no first terminal list in time, closing");
-                return;
+                return true;
             }
             let wait = left.min(MIRROR_STALE).max(Duration::from_millis(1));
             if stream.set_read_timeout(Some(wait)).is_err() {
-                return;
+                return false;
             }
         }
         let frame = match read_frame(reader, stream) {
@@ -378,21 +401,21 @@ fn read_loop(
             Err(ReadFail::Timeout) if !roster.listed => continue,
             Err(ReadFail::Timeout) => {
                 report_stale(&ctx.shared, peer, conn);
-                return;
+                return false;
             }
-            Err(_) => return,
+            Err(_) => return false,
         };
         ctx.shared.heard(peer);
         match frame {
             MirrorFrame::Terminals { all } => {
                 if !accept_list(roster, stream, &all) {
-                    return;
+                    return false;
                 }
                 apply_terminal_list(ctx, peer, all, Vec::new(), &mut known, &mut current);
             }
             MirrorFrame::TerminalsV2 { all, kinds } => {
                 if !accept_list(roster, stream, &all) {
-                    return;
+                    return false;
                 }
                 apply_terminal_list(ctx, peer, all, kinds, &mut known, &mut current);
             }
@@ -461,6 +484,7 @@ fn read_loop(
             }
         }
     }
+    false
 }
 
 /// What the writer thread of one connection borrows.

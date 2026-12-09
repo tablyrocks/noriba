@@ -211,7 +211,8 @@ struct ClientCtx {
     listen_port: u16,
     flags: Flags,
     timings: WatchTimings,
-    /// The candidate table, told how each dial and session ends (lock order: this, then the guard).
+    /// The candidate table, told how each dial and session ends. Lock order: this, then the directory or the
+    /// guard (the claim holds this while it calls `directory.claim`); nothing takes this while holding either.
     targets: Arc<Mutex<WatchTargets>>,
     /// Sessions that are up (between the claim and the end), for `WatchTargets::next_dials`.
     live: Arc<AtomicUsize>,
