@@ -112,10 +112,12 @@ fn lan_ifaces(ifaces: &[IfaceV4]) -> impl Iterator<Item = &IfaceV4> {
         .filter(|i| !i.ip.is_loopback() && !i.ip.is_unspecified() && i.prefix > 0)
 }
 
-fn is_subnet_broadcast(ip: Ipv4Addr, ifaces: &[IfaceV4]) -> bool {
-    // /31 and /32 subnets have no broadcast address.
+/// A subnet's broadcast or network address is not a host. /31 and /32 subnets have neither.
+fn is_subnet_edge(ip: Ipv4Addr, ifaces: &[IfaceV4]) -> bool {
     lan_ifaces(ifaces).any(|i| {
-        i.prefix <= 30 && subnet_contains(i, ip) && u32::from(ip) | mask_of(i.prefix) == u32::MAX
+        let mask = mask_of(i.prefix);
+        let bits = u32::from(ip);
+        i.prefix <= 30 && subnet_contains(i, ip) && (bits | mask == u32::MAX || bits & !mask == 0)
     })
 }
 
@@ -126,11 +128,7 @@ enum Scope {
 
 fn scope_of(ip: Ipv4Addr, ifaces: &[IfaceV4]) -> Result<Scope, ScopeRefusal> {
     // 0.0.0.0/8 is "this network", never a peer.
-    if ip.octets()[0] == 0
-        || ip.is_multicast()
-        || ip.is_broadcast()
-        || is_subnet_broadcast(ip, ifaces)
-    {
+    if ip.octets()[0] == 0 || ip.is_multicast() || ip.is_broadcast() || is_subnet_edge(ip, ifaces) {
         return Err(ScopeRefusal::NotUnicast);
     }
     if ip.is_loopback() || ifaces.iter().any(|i| i.ip == ip) {
@@ -161,10 +159,11 @@ pub fn resolve_dial(
     }
 }
 
-/// True when `ip` is a unicast address of another PC in one of the own subnets (a dial hint is
-/// kept only then; the own PC is reached through other paths).
+/// True when `ip` is a unicast address in the dial range: a host of an own subnet, or the own PC
+/// (an own IP or 127.0.0.0/8, dialled through `127.0.0.1`). A dial hint is kept only then. The
+/// own listener port is not judged here; `resolve_dial` still refuses it at dial time.
 pub fn in_dial_scope(ip: Ipv4Addr, ifaces: &[IfaceV4]) -> bool {
-    matches!(scope_of(ip, ifaces), Ok(Scope::Lan))
+    scope_of(ip, ifaces).is_ok()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -247,8 +246,9 @@ pub(crate) fn dial_with(
         Ok(SocketAddr::V4(local)) if *local.ip() == expected
     );
     if !same_source {
-        // Close with an RST so the peer does not see a clean connect-and-close it would count
-        // as a stall (N3). `std` has no stable `set_linger`.
+        // N3: abort a route-mismatch connection with an RST (SO_LINGER 0), so the responder's
+        // pre-msg1 slot is released at once and nothing lingers on our side. `std` has no
+        // stable `set_linger`.
         let _ = socket2::SockRef::from(&stream).set_linger(Some(Duration::ZERO));
         drop(stream);
         return Err(DialError::Route(RouteError::SourceChanged));

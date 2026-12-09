@@ -1,5 +1,5 @@
 use super::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -144,6 +144,39 @@ fn a_peer_in_an_own_subnet_is_a_lan_target() {
 }
 
 #[test]
+fn the_dial_scope_keeps_own_pc_addresses_and_drops_non_unicast_ones() {
+    let t = lan_table();
+    for a in [ip(127, 0, 0, 1), ip(127, 3, 4, 5), ip(192, 168, 1, 5)] {
+        assert!(in_dial_scope(a, &t), "{a}");
+    }
+    for a in [
+        ip(224, 0, 0, 251),
+        ip(255, 255, 255, 255),
+        ip(192, 168, 1, 255),
+        ip(192, 168, 1, 0),
+        ip(0, 0, 0, 0),
+        ip(8, 8, 8, 8),
+    ] {
+        assert!(!in_dial_scope(a, &t), "{a}");
+    }
+}
+
+#[test]
+fn a_subnet_network_address_is_not_unicast_but_only_for_prefixes_up_to_30() {
+    let t = lan_table();
+    assert_eq!(
+        resolve_dial(sa(192, 168, 1, 0, 1), OWN_PORT, &t),
+        Err(ScopeRefusal::NotUnicast)
+    );
+    // A /31 has no network or broadcast address: both ends are hosts.
+    let p2p = vec![iface(10, 0, 0, 1, 31)];
+    assert_eq!(
+        resolve_dial(sa(10, 0, 0, 0, 1), OWN_PORT, &p2p),
+        Ok(DialTarget::Lan(sa(10, 0, 0, 0, 1)))
+    );
+}
+
+#[test]
 fn link_local_needs_an_interface_with_a_link_local_address() {
     let mut t = lan_table();
     assert!(!in_dial_scope(ip(169, 254, 7, 7), &t));
@@ -258,6 +291,8 @@ struct Seam {
     calls: Cell<u32>,
     last_timeout: Cell<Duration>,
     listener: TcpListener,
+    /// The server side of the last connection, accepted before the client stream is returned.
+    server: RefCell<Option<TcpStream>>,
 }
 
 impl Seam {
@@ -266,12 +301,17 @@ impl Seam {
             calls: Cell::new(0),
             last_timeout: Cell::new(Duration::ZERO),
             listener: TcpListener::bind("127.0.0.1:0").unwrap(),
+            server: RefCell::new(None),
         }
     }
     fn connect(&self, _addr: SocketAddrV4, t: Duration) -> io::Result<TcpStream> {
         self.calls.set(self.calls.get() + 1);
         self.last_timeout.set(t);
-        TcpStream::connect(self.listener.local_addr().unwrap())
+        let client = TcpStream::connect(self.listener.local_addr().unwrap())?;
+        // Accept now, so the test never depends on how an OS treats an RST that lands before
+        // accept().
+        *self.server.borrow_mut() = Some(self.listener.accept()?.0);
+        Ok(client)
     }
 }
 
@@ -378,7 +418,7 @@ fn a_changed_source_after_connecting_resets_the_connection() {
     let err = dial_fake(sa(192, 168, 1, 20, 51000), &view, far(), &seam).unwrap_err();
     assert!(matches!(err, DialError::Route(RouteError::SourceChanged)));
     // SO_LINGER 0 turns the drop into an RST: the peer reads a reset, not a clean EOF.
-    let (mut peer, _) = seam.listener.accept().unwrap();
+    let mut peer = seam.server.borrow_mut().take().expect("seam accepted");
     peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let mut buf = [0u8; 1];
     let r = peer.read(&mut buf);
