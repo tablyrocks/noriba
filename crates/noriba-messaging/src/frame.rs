@@ -205,6 +205,21 @@ mod tests {
     }
 
     #[test]
+    fn a_flipped_ciphertext_byte_fails_to_decrypt() {
+        let k = key(2);
+        let mut bytes = encode(&k, &[b"hello", b"again"]);
+        // One byte after the 4-byte length: inside the first ciphertext (or its tag).
+        bytes[4 + 3] ^= 0x01;
+        let mut r = FrameReader::new(&k, MAX_MIRROR_FRAME);
+        let mut cur = Cursor::new(bytes);
+        let err = r.read(&mut cur).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        // The failure poisons the reader: the untouched second frame is refused too.
+        let err = r.read(&mut cur).unwrap_err();
+        assert!(err.to_string().contains("poisoned"), "{err}");
+    }
+
+    #[test]
     fn swapped_frames_fail_to_decrypt() {
         let k = key(3);
         let f0 = encode(&k, &[b"first"]);

@@ -1,4 +1,4 @@
-//! Cryptographic operations and mutual authentication primitives for noriba-messaging.
+//! Cryptographic primitives for noriba-messaging: the Argon2id master key and the one-way project hash.
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use hmac::digest::KeyInit;

@@ -14,12 +14,13 @@ tests = [
   "noriba-messaging[lib]::crypto::tests::master_key_debug_output_redacts_the_key",
   "noriba-messaging[lib]::handshake::vectors::key_schedule_matches_the_independent_vectors",
   "noriba-messaging[lib]::frame::tests::a_hundred_frames_round_trip_in_order",
+  "noriba-messaging[lib]::frame::tests::a_flipped_ciphertext_byte_fails_to_decrypt",
   "noriba-messaging[lib]::frame::tests::a_replayed_frame_fails_to_decrypt",
 ]
 
 [[item]]
 id = "MSG-002"
-title = "Handshake: matching key succeeds end to end, a wrong key (including one built from the broadcast project hash) is a bad tag and the message is not sent"
+title = "Handshake: matching key succeeds end to end, a wrong key is a bad tag and the message is not sent"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -27,6 +28,7 @@ tests = [
   "noriba-messaging[lib]::handshake::tests_bare::same_passcode_pairs_sessions_that_interoperate_both_ways",
   "noriba-messaging[lib]::handshake::tests_bare::different_passcode_is_bad_tag_for_the_initiator_and_abandoned_for_the_responder",
   "noriba-messaging[lib]::handshake::tests_legacy::send_over_reports_written_after_the_frame_and_the_receiver_reads_it_back",
+  "noriba-gui[test:messaging_host]::a_peer_with_the_wrong_key_queues_nothing_and_does_not_wake",
 ]
 
 [[item]]
@@ -242,6 +244,7 @@ kind = "auto"
 tests = [
   "noriba-messaging[lib]::net::tests::deadline_stream_fails_a_read_once_the_deadline_passed_even_while_bytes_trickle",
   "noriba-messaging[lib]::handshake::tests_bare::a_silent_peer_times_out_before_the_first_byte",
+  "noriba-gui[test:messaging_host]::a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles",
   "noriba-gui[test:messaging_host]::a_trickling_peer_does_not_delay_a_legitimate_message",
   "noriba-gui[test:messaging_host]::a_trickling_peer_is_cut_at_the_absolute_deadline",
   "noriba-gui[test:messaging_host]::peers_beyond_the_inflight_cap_are_refused_at_once",
@@ -377,7 +380,7 @@ tests = [
 
 [[item]]
 id = "MSG-024"
-title = "Mirror stream (#87): a mirror handshake kind the host does not accept, or one other than the requested kind, is a protocol error and a wrong key is a bad tag; counter nonces make a replayed, swapped or reflected (c2s read as s2c) frame fail to decrypt, a failed write never reuses its nonce and a failed stream refuses further frames, a length over the frame cap is refused before allocating; every MirrorFrame variant round-trips through postcard and an unknown variant is an error, not a panic; rows round-trip with clusters, wide glyphs, colours and attrs, a diff lists only changed rows, a size change replaces every row, apply_screen refuses absurd dimensions and a grid over MAX_MIRROR_CELLS (250 000 cells), normalises ragged rows and ignores rows past the screen, cluster text loses control characters and is capped; the publisher reads the live screen whatever the user scrolled to, the alternate screen while it is active"
+title = "Mirror stream (#87): a mirror handshake kind the host does not accept, or one other than the requested kind, is a protocol error and a wrong key is a bad tag; counter nonces make a replayed, swapped or reflected (read back by its own writer) frame fail to decrypt, a failed write never reuses its nonce and a failed stream refuses further frames, a length over the frame cap is refused before allocating; every MirrorFrame variant round-trips through postcard and an unknown variant is an error, not a panic; rows round-trip with clusters, wide glyphs, colours and attrs, a diff lists only changed rows, a size change replaces every row, apply_screen refuses absurd dimensions and a grid over MAX_MIRROR_CELLS (250 000 cells), normalises ragged rows and ignores rows past the screen, cluster text loses control characters and is capped; the publisher reads the live screen whatever the user scrolled to, the alternate screen while it is active"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -389,6 +392,7 @@ tests = [
   "noriba-messaging[lib]::frame::tests::a_replayed_frame_fails_to_decrypt",
   "noriba-messaging[lib]::frame::tests::swapped_frames_fail_to_decrypt",
   "noriba-messaging[lib]::frame::tests::a_frame_written_c2s_cannot_be_read_as_s2c",
+  "noriba-messaging[lib]::handshake::tests_bare::a_frame_reflected_back_to_its_writer_fails_to_decrypt",
   "noriba-messaging[lib]::frame::tests::a_failed_write_never_reuses_its_nonce",
   "noriba-messaging[lib]::frame::tests::a_poisoned_stream_refuses_further_frames",
   "noriba-messaging[lib]::frame::tests::an_oversized_length_is_refused_before_allocating",

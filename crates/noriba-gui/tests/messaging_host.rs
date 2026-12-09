@@ -735,6 +735,40 @@ fn a_trickling_peer_does_not_delay_a_legitimate_message() {
     );
 }
 
+/// The sender's side: connect, handshake and frame share one absolute budget, so a listener that answers a
+/// byte at a time cannot hold `send_to` past it (Gate 2 re-review B).
+#[test]
+fn a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles() {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let trickler = std::thread::spawn(move || {
+        let (mut peer, _) = listener.accept().expect("accept");
+        for _ in 0..40 {
+            if peer.write_all(&[7u8]).is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
+    let key = MasterKey::derive(PROJECT, PASSCODE);
+    let budget = Duration::from_millis(300);
+    let started = Instant::now();
+    let outcome = send_to(
+        addr,
+        &env(&key),
+        &MessagePayload::new("PEER", Some(A.into()), None, "ls"),
+        budget,
+    );
+    let took = started.elapsed();
+    assert!(matches!(outcome, SendOutcome::NotSent(_)), "{outcome:?}");
+    assert!(
+        took < budget + Duration::from_millis(700),
+        "held past the budget: {took:?}"
+    );
+    trickler.join().unwrap();
+}
+
 #[test]
 fn a_trickling_peer_is_cut_at_the_absolute_deadline() {
     let (host, _) = host();

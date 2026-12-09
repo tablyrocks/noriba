@@ -1,4 +1,5 @@
-//! TCP networking, connection pooling, and mutual authentication handshake.
+//! TCP networking helpers: the deadline stream, the send / receive of message frames on an established
+//! session (the handshake itself lives in `handshake.rs`).
 
 use crate::discovery::validate_role;
 use crate::frame::{MAX_MESSAGE_FRAME, TAG_LEN};

@@ -12,6 +12,26 @@ use std::time::Duration;
 // Pairing
 // ---------------------------------------------------------------------------------------------------------
 
+/// Audit 11: each session's two directions hold different keys, so a frame is never readable by the side
+/// that wrote it (a reflected frame fails to decrypt).
+#[test]
+fn a_frame_reflected_back_to_its_writer_fails_to_decrypt() {
+    for kind in [Kind::Message, Kind::Mirror] {
+        let mut c = Cfg::new();
+        c.kind = kind;
+        let o = run(c);
+        let (mut si, mut sr) = (o.init.ok().unwrap(), o.resp.ok().unwrap());
+        let mut wire = Vec::new();
+        si.send.write(&mut wire, b"reflect me").unwrap();
+        let err = si.recv.read(&mut io::Cursor::new(wire)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        let mut wire = Vec::new();
+        sr.send.write(&mut wire, b"reflect me").unwrap();
+        let err = sr.recv.read(&mut io::Cursor::new(wire)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+}
+
 #[test]
 fn same_passcode_pairs_sessions_that_interoperate_both_ways() {
     for kind in [Kind::Message, Kind::Mirror] {

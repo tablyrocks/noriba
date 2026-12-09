@@ -1,4 +1,4 @@
-//! Wire protocol, payload structures, and AEAD framing for noriba-messaging.
+//! Wire protocol and payload structures for noriba-messaging (the AEAD framing lives in `frame.rs`).
 
 use serde::{Deserialize, Serialize};
 
