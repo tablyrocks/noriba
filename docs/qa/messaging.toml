@@ -244,10 +244,10 @@ kind = "auto"
 tests = [
   "noriba-messaging[lib]::net::tests::deadline_stream_fails_a_read_once_the_deadline_passed_even_while_bytes_trickle",
   "noriba-messaging[lib]::handshake::tests_bare::a_silent_peer_times_out_before_the_first_byte",
-  "noriba-gui[test:messaging_host]::a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles",
-  "noriba-gui[test:messaging_host]::a_trickling_peer_does_not_delay_a_legitimate_message",
-  "noriba-gui[test:messaging_host]::a_trickling_peer_is_cut_at_the_absolute_deadline",
-  "noriba-gui[test:messaging_host]::peers_beyond_the_inflight_cap_are_refused_at_once",
+  "noriba-gui[test:messaging_host_deadlines]::a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles",
+  "noriba-gui[test:messaging_host_deadlines]::a_trickling_peer_does_not_delay_a_legitimate_message",
+  "noriba-gui[test:messaging_host_deadlines]::a_trickling_peer_is_cut_at_the_absolute_deadline",
+  "noriba-gui[test:messaging_host_deadlines]::peers_beyond_the_inflight_cap_are_refused_at_once",
 ]
 
 [[item]]
