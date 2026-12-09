@@ -116,6 +116,8 @@ impl TestMirrorClient {
             host: host.into(),
             os: HostOs::Other,
             app_version: app_version.into(),
+            // A test client has no listener of its own.
+            listen_port: 0,
         });
         client
     }

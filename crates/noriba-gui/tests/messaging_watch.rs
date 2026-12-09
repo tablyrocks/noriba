@@ -500,6 +500,8 @@ impl FakePublisher {
                     host: "fake".into(),
                     os: HostOs::Other,
                     app_version: app_version.clone(),
+                    // The fake publisher is a hand-rolled test peer with no messaging listener.
+                    listen_port: 0,
                 };
                 if out.write(&mut s, &hello.encode()).is_err() {
                     continue;
@@ -803,4 +805,20 @@ fn a_hello_naming_another_instance_than_the_handshake_is_not_shown() {
             i.events
         );
     });
+}
+
+#[test]
+fn the_watcher_announces_its_own_listener_port_in_its_hello() {
+    let fake = FakePublisher::start("0.5.31");
+    let (b, _inbox) = watch(&fake);
+    let frames = fake.drain_for(Duration::from_millis(500));
+    let announced = frames.iter().find_map(|(_, f)| match f {
+        MirrorFrame::Hello { listen_port, .. } => Some(*listen_port),
+        _ => None,
+    });
+    assert_eq!(
+        announced,
+        Some(b.listener_port()),
+        "the watcher's Hello names its own host's listener: {frames:?}"
+    );
 }

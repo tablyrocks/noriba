@@ -46,8 +46,11 @@ fn dropping_the_watcher_stops_its_thread() {
     let watcher = MirrorWatcher::start(
         PeerTable::new(),
         MasterKey::derive("p", "c"),
-        [1; 16],
-        "h".into(),
+        OwnHost {
+            instance: [1; 16],
+            hostname: "h".into(),
+            listen_port: 0,
+        },
         Arc::new(|| {}),
         Arc::new(AtomicBool::new(false)),
         ProjectGuard::new(Arc::new(crate::messaging::guard::SystemClock)),
@@ -70,8 +73,11 @@ fn forgotten_peers_free_their_wants_entry_so_new_peers_always_get_one() {
     let watcher = MirrorWatcher::start(
         PeerTable::new(),
         MasterKey::derive("p", "c"),
-        [1; 16],
-        "h".into(),
+        OwnHost {
+            instance: [1; 16],
+            hostname: "h".into(),
+            listen_port: 0,
+        },
         Arc::new(|| {}),
         Arc::new(AtomicBool::new(false)),
         ProjectGuard::new(Arc::new(crate::messaging::guard::SystemClock)),

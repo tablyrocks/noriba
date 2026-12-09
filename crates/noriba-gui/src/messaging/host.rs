@@ -29,7 +29,7 @@ use super::guard::ProjectGuard;
 use super::host_cleanup::{self, CleanupEvent, CleanupSeams};
 use super::host_parts::HostParts;
 use super::mirror_publish::{MirrorGate, MirrorPublishers, hello_frame};
-use super::mirror_watch::MirrorWatcher;
+use super::mirror_watch::{MirrorWatcher, OwnHost};
 use super::registry::Registry;
 use crate::state::ids::{ProjectId, TerminalId};
 use host_serve::{ServeCtx, accept_loop};
@@ -165,7 +165,7 @@ impl MessagingHost {
         let gate = Arc::new(MirrorGate {
             publishers: publishers.clone(),
             instance,
-            hello: Mutex::new(hello_frame(instance, gethostname())),
+            hello: Mutex::new(hello_frame(instance, gethostname(), listener_port)),
             shutdown: shutdown.clone(),
             count: Arc::new(AtomicUsize::new(0)),
         });
@@ -215,8 +215,11 @@ impl MessagingHost {
         let watcher = MirrorWatcher::start(
             peers.clone(),
             watch_key,
-            instance,
-            gethostname(),
+            OwnHost {
+                instance,
+                hostname: gethostname(),
+                listen_port: listener_port,
+            },
             watch_wake,
             shutdown.clone(),
             parts.guard.clone(),

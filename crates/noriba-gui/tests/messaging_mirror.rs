@@ -105,9 +105,19 @@ fn a_mirror_client_gets_hello_then_terminals_and_counts_as_a_viewer() {
 
     let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
     match c.recv_timeout(Duration::from_secs(3)) {
-        Some(MirrorFrame::Hello { v, instance, .. }) => {
+        Some(MirrorFrame::Hello {
+            v,
+            instance,
+            listen_port,
+            ..
+        }) => {
             assert_eq!(v, MIRROR_VERSION);
             assert_eq!(instance, host.instance());
+            assert_eq!(
+                listen_port,
+                host.listener_port(),
+                "the publisher announces its own listener port"
+            );
         }
         other => panic!("expected Hello first, got {other:?}"),
     }

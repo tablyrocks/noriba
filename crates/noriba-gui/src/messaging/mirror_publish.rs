@@ -426,8 +426,8 @@ impl MirrorPublishers {
     }
 }
 
-/// Our `Hello`: who this host is.
-pub(crate) fn hello_frame(instance: [u8; 16], host: String) -> MirrorFrame {
+/// Our `Hello`: who this host is and the port its listener answers on (`listen_port`, the dial hint of Task 21b).
+pub(crate) fn hello_frame(instance: [u8; 16], host: String, listen_port: u16) -> MirrorFrame {
     let os = if cfg!(windows) {
         HostOs::Windows
     } else if cfg!(target_os = "macos") {
@@ -443,6 +443,7 @@ pub(crate) fn hello_frame(instance: [u8; 16], host: String) -> MirrorFrame {
         host,
         os,
         app_version: env!("CARGO_PKG_VERSION").to_string(),
+        listen_port,
     }
 }
 

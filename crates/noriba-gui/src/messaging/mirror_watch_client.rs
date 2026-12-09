@@ -76,7 +76,7 @@ pub(super) fn run_client(ctx: ClientCtx) -> ClientEnd {
     let mut writer: FrameWriter = session.send;
     let mut reader: FrameReader = session.recv;
 
-    let hello = hello_frame(ctx.own_instance, ctx.hostname.clone());
+    let hello = hello_frame(ctx.own_instance, ctx.hostname.clone(), ctx.listen_port);
     if writer.write(&mut write_stream, &hello.encode()).is_err() {
         return ClientEnd::Unreachable;
     }
@@ -87,6 +87,7 @@ pub(super) fn run_client(ctx: ClientCtx) -> ClientEnd {
             host,
             os,
             app_version,
+            ..
         }) if v == MIRROR_VERSION => (
             PeerKey { instance },
             clean_host(&host),

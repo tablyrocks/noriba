@@ -238,6 +238,8 @@ struct ClientCtx {
     key: MasterKey,
     own_instance: [u8; 16],
     hostname: String,
+    /// Our own host's listener port, announced in our `Hello`.
+    listen_port: u16,
     addrs: Vec<SocketAddr>,
     flags: Flags,
     /// The peer that said `Hello` on this run, for the endpoint's bookkeeping.
@@ -386,6 +388,7 @@ struct WatchCtx {
     key: MasterKey,
     own_instance: [u8; 16],
     hostname: String,
+    listen_port: u16,
     shared: Arc<Shared>,
     shutdown: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
@@ -406,6 +409,7 @@ impl WatchCtx {
             key: self.key.clone(),
             own_instance: self.own_instance,
             hostname: self.hostname.clone(),
+            listen_port: self.listen_port,
             addrs,
             flags: Flags {
                 shutdown: self.shutdown.clone(),
@@ -505,12 +509,19 @@ pub struct MirrorWatcher {
     exited: Arc<AtomicBool>,
 }
 
+/// Who the watching host is, as it announces itself in its `Hello`.
+pub struct OwnHost {
+    pub instance: [u8; 16],
+    pub hostname: String,
+    /// The port its own messaging listener answers on.
+    pub listen_port: u16,
+}
+
 impl MirrorWatcher {
     pub fn start(
         peers: Arc<PeerTable>,
         key: MasterKey,
-        own_instance: [u8; 16],
-        hostname: String,
+        own: OwnHost,
         wake: WakeFn,
         shutdown: Arc<AtomicBool>,
         guard: ProjectGuard,
@@ -528,8 +539,9 @@ impl MirrorWatcher {
             peers,
             guard,
             key,
-            own_instance,
-            hostname,
+            own_instance: own.instance,
+            hostname: own.hostname,
+            listen_port: own.listen_port,
             shared: shared.clone(),
             shutdown,
             stop: stop.clone(),

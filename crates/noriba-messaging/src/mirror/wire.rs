@@ -209,6 +209,8 @@ pub enum MirrorFrame {
         host: String,
         os: HostOs,
         app_version: String,
+        /// The sender's own messaging listener port, 0 when it has none (NRB2, ADR 0037). Last, so the other fields keep their offsets.
+        listen_port: u16,
     },
     Wants {
         terminals: Vec<TerminalUuid>,
@@ -323,6 +325,7 @@ mod tests {
                 host: "akichi".into(),
                 os: HostOs::MacOs,
                 app_version: "0.5.14".into(),
+                listen_port: 4660,
             },
             MirrorFrame::Wants {
                 terminals: vec![[1; 16], [2; 16]],
@@ -402,6 +405,33 @@ mod tests {
     }
 
     #[test]
+    fn hello_pins_its_whole_nrb2_payload_with_the_listen_port_last() {
+        let hello = |listen_port| MirrorFrame::Hello {
+            v: MIRROR_VERSION,
+            instance: [1; 16],
+            host: "h".into(),
+            os: HostOs::MacOs,
+            app_version: "0.5.16".into(),
+            listen_port,
+        };
+        let mut expected = vec![0, 1];
+        expected.extend_from_slice(&[1; 16]);
+        expected.extend_from_slice(&[1, b'h']);
+        expected.push(HostOs::MacOs as u8);
+        expected.push(6);
+        expected.extend_from_slice(b"0.5.16");
+        let mut with_port = expected.clone();
+        with_port.extend_from_slice(&[0xB4, 0x24]);
+        assert_eq!(hello(4660).encode(), with_port);
+        expected.push(0);
+        assert_eq!(hello(0).encode(), expected);
+        match MirrorFrame::decode(&with_port).unwrap() {
+            MirrorFrame::Hello { listen_port, .. } => assert_eq!(listen_port, 4660),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
     fn existing_variants_keep_their_v0_5_16_bytes() {
         assert_eq!(MirrorFrame::Heartbeat.encode(), vec![5]);
         let first = |f: MirrorFrame| f.encode()[0];
@@ -412,6 +442,7 @@ mod tests {
                 host: "h".into(),
                 os: HostOs::MacOs,
                 app_version: "0.5.16".into(),
+                listen_port: 0,
             }),
             0
         );
