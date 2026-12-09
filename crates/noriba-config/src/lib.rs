@@ -26,6 +26,7 @@ pub mod workspace_io;
 pub mod appearance;
 pub mod browser;
 pub mod color_scheme;
+pub mod passcode_policy;
 pub mod paths;
 pub mod settings;
 pub mod settings_io;
