@@ -249,6 +249,10 @@ mod budget_tests;
 mod hint_tests;
 
 #[cfg(test)]
+#[path = "tests/stop_tests.rs"]
+mod stop_tests;
+
+#[cfg(test)]
 #[path = "tests/ticket_tests.rs"]
 mod ticket_tests;
 

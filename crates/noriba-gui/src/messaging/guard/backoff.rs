@@ -98,6 +98,13 @@ impl Source {
         self.until.is_some_and(|u| u > now)
     }
 
+    /// An N3 free-close window is still running: its entry is not expired.
+    fn window_running(&self, now: Instant) -> bool {
+        self.closes
+            .back()
+            .is_some_and(|t| now.duration_since(*t) < FREE_WINDOW)
+    }
+
     fn raise(&mut self, to: Instant) {
         self.until = Some(self.until.map_or(to, |u| u.max(to)));
     }
@@ -153,11 +160,25 @@ impl Backoff {
         self.addrs.clear();
     }
 
-    /// The entry of `ip`, made when absent. A full table drops entries that are not in backoff first;
-    /// when every entry is in backoff the new source gets no entry (the budgets alone handle it).
+    /// The entry of `ip`, made when absent. A full table drops, in this order: entries with neither a running
+    /// backoff nor a running N3 window (expired), then the entry with the oldest N3 window; an entry in backoff
+    /// is never dropped, so when every entry is in backoff the new source gets no entry (the budgets alone
+    /// handle it).
     fn source(&mut self, ip: Ipv4Addr, now: Instant) -> Option<&mut Source> {
         if !self.sources.contains_key(&ip) && self.sources.len() >= SOURCE_CAP {
-            self.sources.retain(|_, s| s.in_backoff(now));
+            self.sources
+                .retain(|_, s| s.in_backoff(now) || s.window_running(now));
+            if self.sources.len() >= SOURCE_CAP {
+                let oldest = self
+                    .sources
+                    .iter()
+                    .filter(|(_, s)| !s.in_backoff(now))
+                    .min_by_key(|(_, s)| s.closes.back().copied())
+                    .map(|(ip, _)| *ip);
+                if let Some(old) = oldest {
+                    self.sources.remove(&old);
+                }
+            }
             if self.sources.len() >= SOURCE_CAP {
                 return None;
             }
@@ -336,6 +357,28 @@ impl ProjectGuard {
             }
             _ => {}
         }
+    }
+
+    /// A full CPace with `peer` ran to the end in either direction (a valid Ta, or a verified Tb): every
+    /// attempt stop on an address that is `peer`'s verified listener is lifted (spec 5.7 "試行の中止", 5.4).
+    /// The wiring calls it after any full CPace whose peer instance is known: the responder once
+    /// `Session.peer_instance` is known after a valid Ta (also for a message connection), the initiator after
+    /// any `Ok` / `tags_verified` with a known instance. A valid offer proof alone is not a full CPace. A stale
+    /// epoch changes nothing; stops at other addresses stay.
+    pub fn on_peer_proved(&self, epoch: u64, peer: InstanceId) {
+        let mut g = self.lock();
+        if g.epoch != epoch {
+            return;
+        }
+        let GuardState {
+            backoff, tickets, ..
+        } = &mut *g;
+        backoff.addrs.retain(|addr, a| {
+            if a.stop.is_some() && tickets.verified_peer_at(*addr) == Some(peer) {
+                a.stop = None;
+            }
+            a.stop.is_some() || a.until.is_some()
+        });
     }
 
     /// Until when the receiver backoff of `ip` lasts; `None` when it is not in backoff.

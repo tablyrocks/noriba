@@ -7,11 +7,11 @@ use std::io::ErrorKind;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::Duration;
 
-const SEC: Duration = Duration::from_secs(1);
-const HOUR: Duration = Duration::from_secs(60 * 60);
+pub(super) const SEC: Duration = Duration::from_secs(1);
+pub(super) const HOUR: Duration = Duration::from_secs(60 * 60);
 const SRC: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 7);
 
-fn guard() -> (ProjectGuard, Arc<FakeClock>) {
+pub(super) fn guard() -> (ProjectGuard, Arc<FakeClock>) {
     let clock = Arc::new(FakeClock::new());
     (ProjectGuard::new(clock.clone()), clock)
 }
@@ -31,17 +31,17 @@ fn fail(
 }
 
 /// A responder failure of a bare connection that got past msg1.
-fn bare(error: HandshakeError) -> Result<(), HandshakeFailure> {
+pub(super) fn bare(error: HandshakeError) -> Result<(), HandshakeFailure> {
     fail(error, false, Stage::AfterMsg1, false)
 }
 
 /// A responder failure of a connection that was offered a ticket.
-fn ticketed(error: HandshakeError) -> Result<(), HandshakeFailure> {
+pub(super) fn ticketed(error: HandshakeError) -> Result<(), HandshakeFailure> {
     fail(error, true, Stage::AfterMsg1, false)
 }
 
 /// An empty close: EOF before the first msg1 byte.
-fn empty_close() -> Result<(), HandshakeFailure> {
+pub(super) fn empty_close() -> Result<(), HandshakeFailure> {
     fail(
         HandshakeError::Io(ErrorKind::UnexpectedEof),
         false,
@@ -50,7 +50,7 @@ fn empty_close() -> Result<(), HandshakeFailure> {
     )
 }
 
-fn addr(port: u16) -> SocketAddrV4 {
+pub(super) fn addr(port: u16) -> SocketAddrV4 {
     SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 20), port)
 }
 
@@ -739,7 +739,7 @@ fn a_stale_full_cpace_does_not_clear_a_current_backoff() {
 
 // ---------- caps ----------
 
-fn ip_n(n: u32) -> Ipv4Addr {
+pub(super) fn ip_n(n: u32) -> Ipv4Addr {
     Ipv4Addr::from(0x0a00_0000 + n)
 }
 
