@@ -439,8 +439,9 @@ pub enum ModalFormView {
         generate_button: Box<ButtonView>,
         /// Inline validation message shown below the text field, e.g.
         /// when the entered name conflicts with an existing project
-        /// (spec change, Manual QA finding B7). `None` when the current
-        /// text has no conflict.
+        /// (spec change, Manual QA finding B7), or the reason the passcode
+        /// is refused by the passcode policy (#357). `None` when the current
+        /// text has neither.
         error_text: Option<String>,
         /// Where `error_text` is drawn: below the passcode field, above the
         /// footer (v0.5.4 Gate 2 re-review H — drawing it under the name

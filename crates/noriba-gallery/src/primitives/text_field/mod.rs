@@ -53,6 +53,11 @@ pub struct TextField {
     /// `MASK_CHAR`, and `copy` / `cut` hand nothing to the clipboard.
     /// An IME composition is still shown as typed until it commits.
     pub masked: bool,
+    /// Set by an owner that shows a masked field in clear on purpose (the
+    /// project dialog after Generate): a hash of the text shown. The owner puts
+    /// `masked` back as soon as the text no longer hashes to it. The field
+    /// itself never reads this.
+    pub reveal_hash: Option<u64>,
     /// Horizontal scroll offset (DIP) applied to text/caret/selection
     /// drawing. Persistent across frames — mutating the caret does NOT
     /// automatically re-scroll; call `ensure_caret_visible(font)` from
@@ -110,6 +115,7 @@ impl TextField {
             ime: None,
             max_len: Some(64),
             masked: false,
+            reveal_hash: None,
             scroll_offset_dip: 0.0,
             caret_visible: true,
         }

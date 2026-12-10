@@ -401,6 +401,7 @@ pub(super) fn draw_modal_text_field(
         ime: view.ime.clone(),
         max_len: None,
         masked: view.masked,
+        reveal_hash: None,
         scroll_offset_dip: view.scroll_offset_dip,
         caret_visible: true,
     };

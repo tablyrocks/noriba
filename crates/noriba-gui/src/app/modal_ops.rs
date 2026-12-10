@@ -555,8 +555,9 @@ impl App {
 
     /// Confirm the top modal (Enter, or the primary/destructive button).
     /// Semantics differ by form: a name-entry form (`NewProject` /
-    /// `RenameProject`) always fires its primary action on Enter, but
-    /// only when validation passes; a confirm form (`DeleteProject` /
+    /// `RenameProject`) fires its primary action on Enter, but only when
+    /// validation passes (name and passcode policy), except that Enter on its
+    /// Generate stop generates a passcode instead (#357); a confirm form (`DeleteProject` /
     /// `CloseTerminal` / `ExitApp`) fires whichever button
     /// `focused_ordinal` currently sits on — the destructive action at
     /// ordinal 1, otherwise a plain cancel.
@@ -618,7 +619,7 @@ impl App {
     /// Commit the top modal's name-entry primary action: `NewProject`
     /// creates and activates the project once the closing animation
     /// finishes; `RenameProject` renames it, or cancels if the trimmed
-    /// name is unchanged. Re-validates (empty name / conflict) rather
+    /// name is unchanged. Re-validates (empty name / conflict / passcode policy) rather
     /// than trusting `confirm_top_modal`'s
     /// `primary_enabled` gate alone — defensive because this also runs
     /// as the mouse-click path for `WidgetAction::ModalPrimary`, not just

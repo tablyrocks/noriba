@@ -290,6 +290,7 @@ impl Modal {
     }
 
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
+        self.remask_passcode_if_edited();
         let ordinal = self.focused_ordinal;
         match &mut self.form {
             ModalForm::NewProject {
@@ -413,7 +414,7 @@ impl Modal {
                     1 => WidgetId::ModalPasscodeField,
                     2 => WidgetId::ModalPrimaryButton,
                     3 => WidgetId::ModalSecondaryButton,
-                    4 => WidgetId::ModalGeneratePasscode,
+                    passcode_field::GENERATE_ORDINAL => WidgetId::ModalGeneratePasscode,
                     _ => WidgetId::ModalTextField,
                 }
             }
@@ -490,6 +491,7 @@ impl Modal {
     /// the draw walker and the hit-test walker so their child geometry
     /// never disagrees.
     pub fn build_form_view(&mut self, projects: &[Project], viewport: Rect) -> ModalFormView {
+        self.remask_passcode_if_edited();
         let title = self.title().into_owned();
         let focused_ordinal = self.focused_ordinal;
         let primary_enabled = self.primary_enabled(projects);

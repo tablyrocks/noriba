@@ -40,6 +40,14 @@ pub(super) fn generate_button(rect: Rect, focused_ordinal: usize) -> ButtonView 
     }
 }
 
+/// A hash of the shown text: enough to see an edit, and no copy of the passcode.
+fn text_hash(text: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
+}
+
 /// The line under the passcode field for each refusal.
 pub(super) fn reason(error: PolicyError) -> &'static str {
     match error {
@@ -71,9 +79,27 @@ impl Modal {
         passcode_policy::check(passcode, name).err()
     }
 
-    /// Whether the keyboard focus of a project dialog is on its Generate button.
+    /// Whether this is a project dialog whose keyboard focus is on its Generate button.
     pub(crate) fn generate_has_focus(&self) -> bool {
-        self.focused_ordinal == GENERATE_ORDINAL
+        matches!(
+            self.form,
+            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. }
+        ) && self.focused_ordinal == GENERATE_ORDINAL
+    }
+
+    /// Put the mask back on the passcode field once its text is no longer the
+    /// generated value shown by Generate (any typing, paste or delete), so only
+    /// that value is ever readable or copyable; called before every access to
+    /// the field and every view build.
+    pub(super) fn remask_passcode_if_edited(&mut self) {
+        if let ModalForm::NewProject { passcode_field, .. }
+        | ModalForm::RenameProject { passcode_field, .. } = &mut self.form
+            && let Some(shown) = passcode_field.reveal_hash
+            && text_hash(&passcode_field.text) != shown
+        {
+            passcode_field.masked = true;
+            passcode_field.reveal_hash = None;
+        }
     }
 
     /// The reason line for [`Modal::passcode_policy_error`].
@@ -113,8 +139,10 @@ impl Modal {
         let len = passcode_field.text.len();
         passcode_field.cursor_pos = len;
         passcode_field.selection = Some(0..len);
-        // A masked field would hide the one chance to copy the passcode.
+        // A masked field would hide the one chance to copy the passcode; the
+        // mask comes back on the first edit (`remask_passcode_if_edited`).
         passcode_field.masked = false;
+        passcode_field.reveal_hash = Some(text_hash(&passcode_field.text));
         passcode_field.ime = None;
         passcode_field.scroll_offset_dip = 0.0;
         true

@@ -255,3 +255,99 @@ fn tab_walks_all_five_stops_and_wraps() {
     assert_eq!(ids.first(), ids.last(), "wraps after five stops");
     assert!(ids.contains(&WidgetId::ModalGeneratePasscode));
 }
+
+fn view_masked(modal: &mut Modal) -> bool {
+    match modal.build_form_view(&[], VIEWPORT) {
+        ModalFormView::NameEntry {
+            passcode_field_view,
+            ..
+        } => passcode_field_view.masked,
+        _ => panic!("name entry"),
+    }
+}
+
+fn generated_modal() -> (Modal, String) {
+    let mut modal = new_with("Lan", "");
+    assert!(modal.generate_passcode_into_field());
+    modal.focused_ordinal = 1;
+    let text = fields(&mut modal).1.text.clone();
+    (modal, text)
+}
+
+#[test]
+fn the_generated_value_can_be_read_and_copied_until_it_is_edited() {
+    let (mut modal, text) = generated_modal();
+    assert!(!view_masked(&mut modal), "drawn in clear");
+    let field = modal.text_field_mut().expect("passcode field");
+    assert!(!field.masked);
+    assert_eq!(field.copy().as_deref(), Some(text.as_str()));
+    assert!(!view_masked(&mut modal), "reading it does not re-mask");
+}
+
+#[test]
+fn typing_re_masks_the_field_and_refuses_copy_and_cut() {
+    let (mut modal, _) = generated_modal();
+    modal.text_field_mut().unwrap().insert_char('x');
+    assert!(view_masked(&mut modal), "the view is masked again");
+    let field = modal.text_field_mut().expect("passcode field");
+    assert!(field.masked);
+    field.select_all();
+    assert_eq!(field.copy(), None);
+    assert_eq!(field.cut(), None);
+}
+
+#[test]
+fn deleting_re_masks_the_field() {
+    let (mut modal, _) = generated_modal();
+    modal.text_field_mut().unwrap().delete_backward();
+    // The very next access (here a plain view build) already masks it.
+    assert!(view_masked(&mut modal));
+    assert!(modal.text_field_mut().unwrap().masked);
+}
+
+#[test]
+fn a_cut_of_the_generated_value_masks_what_follows() {
+    let (mut modal, text) = generated_modal();
+    let field = modal.text_field_mut().unwrap();
+    assert_eq!(field.cut().as_deref(), Some(text.as_str()));
+    // Whatever is typed or pasted next is masked and not copyable.
+    modal.text_field_mut().unwrap().insert_char('y');
+    let field = modal.text_field_mut().unwrap();
+    assert!(field.masked);
+    field.select_all();
+    assert_eq!(field.copy(), None);
+}
+
+#[test]
+fn generating_again_shows_the_new_value_and_the_edit_mask_stays_off_the_name_field() {
+    let (mut modal, first) = generated_modal();
+    modal.text_field_mut().unwrap().insert_char('x');
+    assert!(modal.generate_passcode_into_field());
+    let second = fields(&mut modal).1.text.clone();
+    assert_ne!(first, second);
+    assert!(!view_masked(&mut modal), "the new value is shown");
+    assert!(
+        !fields(&mut modal).0.masked,
+        "the name field is never masked"
+    );
+}
+
+#[test]
+fn only_a_project_dialog_has_the_generate_focus() {
+    let mut modal = Modal::delete_project(crate::state::ids::ProjectId::new(), "p".into(), 0);
+    modal.focused_ordinal = 4;
+    assert!(!modal.generate_has_focus());
+    let mut modal = Modal::new_project();
+    modal.focused_ordinal = 4;
+    assert!(modal.generate_has_focus());
+}
+
+#[test]
+fn pasting_re_masks_the_field() {
+    let (mut modal, _) = generated_modal();
+    modal.text_field_mut().unwrap().paste("pasted");
+    assert!(view_masked(&mut modal));
+    let field = modal.text_field_mut().unwrap();
+    field.select_all();
+    assert_eq!(field.copy(), None);
+}
