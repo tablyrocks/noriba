@@ -451,7 +451,8 @@ Viewers: {}",
     /// `STARTING` means the host is being built off the UI thread (#74) so the
     /// caller should retry. Phase A calls this for every project with a
     /// passcode, so hosts exist from boot; a host of an ended epoch does no work
-    /// while its successor is built (spec 5.7).
+    /// while its successor is built (spec 5.7). A project whose name collides with another's answers
+    /// `NAME_COLLISION` and ends its epoch like a cleared passcode (#357).
     pub(crate) fn ensure_messaging_host(&mut self, pid: ProjectId) -> Result<(), String> {
         let project = self.state.projects.iter().find(|p| p.id == pid).map(|p| {
             (

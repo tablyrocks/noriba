@@ -12,7 +12,7 @@ use noriba_config::passcode_policy;
 use crate::attention::Attention;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalPresentation};
-use crate::state::project::{Project, TerminalSpec};
+use crate::state::project::{Project, TerminalSpec, name_conflicts};
 use crate::state::session_status::ExitInfo;
 use crate::state::tooltip::TooltipState;
 use crate::state::window_state::WindowState;
@@ -476,9 +476,7 @@ impl AppState {
     /// lowercase: the form the messaging key derivation sees). If `exclude` is
     /// `Some(pid)`, that project is skipped, allowing rename to a project's current name.
     pub fn project_name_conflict(&self, name: &str, exclude: Option<ProjectId>) -> bool {
-        self.projects
-            .iter()
-            .any(|p| Some(p.id) != exclude && passcode_policy::names_collide(&p.name, name))
+        name_conflicts(&self.projects, name, exclude)
     }
 
     /// Whether project `pid`'s name collides with another project's (same comparison as

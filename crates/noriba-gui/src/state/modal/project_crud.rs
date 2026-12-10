@@ -103,8 +103,15 @@ impl Modal {
     }
 }
 
-pub(super) fn name_conflicts(projects: &[Project], name: &str, exclude: Option<ProjectId>) -> bool {
-    projects
-        .iter()
-        .any(|p| Some(p.id) != exclude && p.name.eq_ignore_ascii_case(name))
-}
+/// The reason line under the name when another project already has the name (compared as
+/// `passcode_policy::names_collide` does).
+pub(super) const NAME_EXISTS: &str = "A project with that name already exists.";
+
+/// The reason line of the rename dialog of a project whose own, unchanged name collides with another
+/// project's (made by an older version): messaging is off for both until one is renamed (#357).
+pub(super) const OWN_NAME_COLLIDES: &str =
+    "A project with that name already exists; messaging stays off until one of them is renamed.";
+
+#[cfg(test)]
+#[path = "project_crud_tests.rs"]
+mod tests;

@@ -32,7 +32,8 @@ pub use shell_picker::PICKER_NOTE_GAP_DIP;
 pub mod terminal_settings;
 mod view_build;
 
-use project_crud::name_conflicts;
+use crate::state::project::name_conflicts;
+use project_crud::{NAME_EXISTS, OWN_NAME_COLLIDES};
 use shell_picker::handle_shell_picker_key;
 use view_build::terminal_settings_view;
 
@@ -516,14 +517,23 @@ impl Modal {
             ModalForm::NewProject { text_field, .. } => {
                 let name = text_field.text.trim();
                 (!name.is_empty() && name_conflicts(projects, name, None))
-                    .then(|| "A project with that name already exists.".to_string())
+                    .then(|| NAME_EXISTS.to_string())
             }
             ModalForm::RenameProject {
                 pid, text_field, ..
             } => {
                 let name = text_field.text.trim();
-                (!name.is_empty() && name_conflicts(projects, name, Some(*pid)))
-                    .then(|| "A project with that name already exists.".to_string())
+                // The unchanged name of a project that already collides (made by an older version): say what it costs.
+                let own = projects
+                    .iter()
+                    .any(|p| p.id == *pid && p.name.trim() == name);
+                (!name.is_empty() && name_conflicts(projects, name, Some(*pid))).then(|| {
+                    if own {
+                        OWN_NAME_COLLIDES.to_string()
+                    } else {
+                        NAME_EXISTS.to_string()
+                    }
+                })
             }
             _ => None,
         };
