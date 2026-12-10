@@ -19,7 +19,8 @@ use noriba_messaging::cpace::CI_LAN;
 use noriba_messaging::crypto::{MasterKey, project_tag};
 use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
 use noriba_messaging::handshake::{
-    Endpoints, HandshakeFailure, Kind, OfferPlan, PendingTicket, TicketCopy, initiate, respond,
+    Endpoints, HandshakeFailure, Kind, MAGIC, OfferPlan, PendingTicket, TicketCopy, initiate,
+    respond,
 };
 use noriba_messaging::mirror::wire::{TerminalState, WireStatus};
 use noriba_messaging::mirror::{HostOs, MIRROR_VERSION, MirrorFrame};
@@ -27,6 +28,7 @@ use noriba_messaging::net::SendOutcome;
 use noriba_messaging::peers::PeerEvent;
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION};
 use noriba_messaging::route::{IfaceV4, NetView, SystemNetView};
+use noriba_messaging::ticket::OFFER_EXT_LEN;
 
 pub const PROJECT: &str = "tickets-test";
 pub const PASSCODE: &str = "correct horse battery staple";
@@ -160,38 +162,57 @@ pub fn watch(watcher: &MessagingHost, target: &MessagingHost, id: &str) {
     )));
 }
 
-/// Whether `watcher` has a live mirror to `target` and both hold a ticket for each other.
-fn connected(watcher: &MessagingHost, target: &MessagingHost) -> bool {
+/// Whether `watcher` lists `target` as live.
+fn lists_live(watcher: &MessagingHost, target: &MessagingHost) -> bool {
     watcher
         .directory()
         .snapshot()
         .iter()
         .any(|row| row.instance == target.instance() && row.live)
-        && watcher.guard().has_tickets(&target.instance())
-        && target.guard().has_tickets(&watcher.instance())
+}
+
+/// Waits until `a` and `b` hold the same set of `n` tickets. Both halves of a ticket share its id, so equal sets
+/// prove that every half is installed: the publisher installs its half after it has written the first list, the
+/// watcher when it reads it, and a baseline read before both are in would miss a late ticket.
+pub fn settle(a: &MessagingHost, b: &MessagingHost, n: usize) {
+    wait_until(
+        "both halves of every ticket to be installed",
+        RECONNECT,
+        || {
+            let (mut ta, mut tb) = (tickets(a), tickets(b));
+            ta.sort();
+            tb.sort();
+            ta.len() == n && ta == tb
+        },
+    );
 }
 
 /// A mirror from `a` to `b` (`b`'s terminal `id_b`) and one from `b` to `a`.
 pub fn mirror_pair(a: &MessagingHost, b: &MessagingHost, id_a: &str, id_b: &str) {
     watch(a, b, id_b);
     watch(b, a, id_a);
-    wait_until("both mirrors to be up", Duration::from_secs(15), || {
-        connected(a, b) && connected(b, a)
-    });
+    wait_mirrors(a, b, 2);
 }
 
 /// `a` watches `b` and nothing else is told: `b` learns `a`'s listener from the `Hello` and watches it too, so a
 /// mirror runs each way (as in the app) and each side holds two tickets of the other.
 pub fn mirror_up(a: &MessagingHost, b: &MessagingHost, id_b: &str) {
     watch(a, b, id_b);
-    wait_mirrors(a, b);
+    wait_mirrors(a, b, 2);
 }
 
-/// Waits until a mirror runs each way between `a` and `b` and both sides hold tickets of the other.
-pub fn wait_mirrors(a: &MessagingHost, b: &MessagingHost) {
+/// Waits until a mirror runs each way between `a` and `b` and the two hold the same `n` tickets (see `settle`).
+pub fn wait_mirrors(a: &MessagingHost, b: &MessagingHost, n: usize) {
     wait_until("the mirrors to be up both ways", RECONNECT, || {
-        connected(a, b) && connected(b, a)
+        lists_live(a, b) && lists_live(b, a)
     });
+    settle(a, b, n);
+}
+
+/// How many tickets each side holds after a cut of every connection of a pair that held `before`: two mirrors
+/// came back, one ticket each, and a peer keeps at most 4.
+pub fn tickets_after_cut(before: usize) -> usize {
+    (before + 2).min(4)
 }
 
 /// The ids of the tickets `h` holds now.
@@ -321,6 +342,7 @@ pub struct Served {
 pub struct Forger {
     pub port: u16,
     forged: Arc<AtomicUsize>,
+    seen: Arc<AtomicUsize>,
     served: mpsc::Receiver<Served>,
     stop: Arc<AtomicBool>,
     streams: Arc<Mutex<Vec<TcpStream>>>,
@@ -328,9 +350,10 @@ pub struct Forger {
     accept: Option<thread::JoinHandle<()>>,
 }
 
-/// msg1 without and with a ticket offer (spec 5.2).
+/// msg1 without a ticket offer: magic 4 + sid 16 + AD length 1 + AD 17 + key share 32 + offer flag 1 (spec 5.2);
+/// with an offer the extension follows.
 const MSG1_BARE: usize = 71;
-const MSG1_TICKETED: usize = 127;
+const MSG1_TICKETED: usize = MSG1_BARE + OFFER_EXT_LEN;
 
 impl Forger {
     pub fn start(b: &MessagingHost, forge: Forge) -> Self {
@@ -344,6 +367,7 @@ impl Forger {
         let streams = Arc::new(Mutex::new(Vec::new()));
         let threads = Arc::new(Mutex::new(Vec::new()));
         let (guard, admission, instance) = (b.guard().clone(), b.admission().clone(), b.instance());
+        let seen_in = seen.clone();
         let accept = {
             let (forged, stop, streams, threads) = (
                 forged.clone(),
@@ -352,12 +376,18 @@ impl Forger {
                 threads.clone(),
             );
             thread::spawn(move || {
-                while let Ok((mut s, _)) = listener.accept() {
+                loop {
+                    // A transient accept error (a reset of a connection that never completed) is not the end.
+                    let mut s = match listener.accept() {
+                        Ok((s, _)) => s,
+                        Err(_) if !stop.load(Ordering::SeqCst) => continue,
+                        Err(_) => break,
+                    };
                     if stop.load(Ordering::SeqCst) {
                         break;
                     }
                     streams.lock().unwrap().push(s.try_clone().unwrap());
-                    let nth = seen.fetch_add(1, Ordering::SeqCst);
+                    let nth = seen_in.fetch_add(1, Ordering::SeqCst);
                     let forge_this = match forge {
                         Forge::First(n) => nth < n,
                         Forge::All => true,
@@ -404,6 +434,7 @@ impl Forger {
         Self {
             port,
             forged,
+            seen,
             served,
             stop,
             streams,
@@ -419,6 +450,11 @@ impl Forger {
     /// Connections answered with a forged refusal so far.
     pub fn forged(&self) -> usize {
         self.forged.load(Ordering::SeqCst)
+    }
+
+    /// Connections accepted so far, forged or not.
+    pub fn accepted(&self) -> usize {
+        self.seen.load(Ordering::SeqCst)
     }
 
     /// The next connection `b` itself served, once its body is in or its end is known.
@@ -439,7 +475,7 @@ fn refuse(s: &mut TcpStream) -> bool {
     if msg1[MSG1_BARE - 1] == 1 && s.read_exact(&mut msg1[MSG1_BARE..]).is_err() {
         return false;
     }
-    if s.write_all(b"NRB2\x03").is_err() {
+    if s.write_all(&[MAGIC.as_slice(), &[0x03]].concat()).is_err() {
         return false;
     }
     let _ = s.flush();
