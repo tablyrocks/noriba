@@ -463,9 +463,9 @@ fn creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode
     app.push_modal(Modal::new_project());
     type_into_focused(&mut app, "Lan");
     app.state_mut().modal_stack.last_mut().unwrap().focus_next();
-    type_into_focused(&mut app, "  s3cret  ");
+    type_into_focused(&mut app, "  s3cret-pass-ok  ");
     confirm_and_settle(&mut app);
-    assert_eq!(passcode_of(&app, "Lan").as_deref(), Some("s3cret"));
+    assert_eq!(passcode_of(&app, "Lan").as_deref(), Some("s3cret-pass-ok"));
     let pid = app
         .state()
         .projects
@@ -478,17 +478,17 @@ fn creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode
     app.push_modal(Modal::rename_project(
         pid,
         "Lan",
-        &ProjectPasscode::set_in_store("s3cret"),
+        &ProjectPasscode::set_in_store("s3cret-pass-ok"),
     ));
     type_into_focused(&mut app, "Lan2");
     confirm_and_settle(&mut app);
-    assert_eq!(passcode_of(&app, "Lan2").as_deref(), Some("s3cret"));
+    assert_eq!(passcode_of(&app, "Lan2").as_deref(), Some("s3cret-pass-ok"));
 
     // ... and clearing the field removes it (whitespace counts as empty).
     app.push_modal(Modal::rename_project(
         pid,
         "Lan2",
-        &ProjectPasscode::set_in_store("s3cret"),
+        &ProjectPasscode::set_in_store("s3cret-pass-ok"),
     ));
     app.state_mut().modal_stack.last_mut().unwrap().focus_next();
     type_into_focused(&mut app, "   ");

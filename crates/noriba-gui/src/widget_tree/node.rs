@@ -435,6 +435,8 @@ pub enum ModalFormView {
         /// v0.5.4: LAN messaging passcode field (optional).
         passcode_field_view: Box<TextFieldView>,
         buttons: [ButtonView; 2],
+        /// #357: the "Generate" button beside the passcode field.
+        generate_button: Box<ButtonView>,
         /// Inline validation message shown below the text field, e.g.
         /// when the entered name conflicts with an existing project
         /// (spec change, Manual QA finding B7). `None` when the current

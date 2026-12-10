@@ -11,7 +11,7 @@ use crate::state::ids::ProjectId;
 use crate::state::modal::{Modal, ModalForm};
 use crate::state::project::{PasscodeHome, ProjectPasscode};
 
-const SECRET: &str = "s3cret-332";
+const SECRET: &str = "s3cret-332-ok";
 
 fn app_with_fake() -> (App, FakeStore) {
     let mut app = App::new_test_app().expect("App::new_test_app");
@@ -320,20 +320,23 @@ fn empty_field_keeps_an_unreadable_passcode() {
 #[test]
 fn a_stale_save_outcome_is_ignored() {
     let (mut app, fake) = app_with_fake();
-    let pid = create(&mut app, "Lan", "A");
-    rename(&mut app, pid, "Lan", Some("B"));
+    let pid = create(&mut app, "Lan", "first-passcode-1");
+    rename(&mut app, pid, "Lan", Some("second-passcode-2"));
     app.test_drain_passcode_store();
-    assert_eq!(passcode_of(&app, pid), ProjectPasscode::set_in_store("B"));
+    assert_eq!(
+        passcode_of(&app, pid),
+        ProjectPasscode::set_in_store("second-passcode-2")
+    );
     assert_eq!(
         fake.entries().get(&pid.into_uuid()).map(String::as_str),
-        Some("B")
+        Some("second-passcode-2")
     );
     // A late answer of the first save (seq 1) must not touch the state.
     set_state(
         &mut app,
         pid,
         ProjectPasscode::Set {
-            value: "B".into(),
+            value: "second-passcode-2".into(),
             home: PasscodeHome::Pending,
         },
     );
@@ -354,7 +357,10 @@ fn a_stale_save_outcome_is_ignored() {
         seq: 2,
         result: Ok(()),
     });
-    assert_eq!(passcode_of(&app, pid), ProjectPasscode::set_in_store("B"));
+    assert_eq!(
+        passcode_of(&app, pid),
+        ProjectPasscode::set_in_store("second-passcode-2")
+    );
 }
 
 #[test]
@@ -402,4 +408,125 @@ fn loading_dialog_shows_the_placeholder() {
     assert_eq!(placeholder_of(&m), "Reading from the OS credential store…");
     let m = Modal::rename_project(ProjectId::new(), "Lan", &ProjectPasscode::None);
     assert_eq!(placeholder_of(&m), "Passcode (optional)");
+}
+
+/// A passcode that meets the policy (#357), for the tests above that need one.
+const GOOD_PASSCODE: &str = "tulip-garden-2026";
+
+fn field_text(app: &App) -> String {
+    match &app.state().modal_stack.last().expect("modal").form {
+        ModalForm::NewProject { passcode_field, .. }
+        | ModalForm::RenameProject { passcode_field, .. } => passcode_field.text.clone(),
+        _ => panic!("not a project dialog"),
+    }
+}
+
+#[test]
+fn a_refused_passcode_keeps_the_new_project_dialog_open() {
+    let (mut app, fake) = app_with_fake();
+    let before = app.state().projects.len();
+    app.push_modal(Modal::new_project());
+    type_into_focused(&mut app, "Lan");
+    app.state_mut().modal_stack.last_mut().unwrap().focus_next();
+    type_into_focused(&mut app, "short");
+    app.confirm_top_modal();
+    assert_eq!(app.state().modal_stack.len(), 1, "Enter did not save");
+    app.dispatch(crate::dispatch::WidgetAction::ModalPrimary);
+    assert_eq!(app.state().modal_stack.len(), 1, "the button did not save");
+    assert_eq!(app.state().projects.len(), before);
+    app.test_drain_passcode_store();
+    assert_eq!(fake.calls(), Vec::<FakeCall>::new());
+}
+
+#[test]
+fn a_refused_passcode_keeps_the_rename_dialog_open_and_the_old_one() {
+    let (mut app, fake) = app_with_fake();
+    let pid = create(&mut app, "Lan", GOOD_PASSCODE);
+    app.test_drain_passcode_store();
+    let calls = fake.calls();
+    app.push_modal(Modal::rename_project(pid, "Lan", &passcode_of(&app, pid)));
+    app.state_mut().modal_stack.last_mut().unwrap().focus_next();
+    type_into_focused(&mut app, "1234567890");
+    app.confirm_top_modal();
+    app.dispatch(crate::dispatch::WidgetAction::ModalPrimary);
+    assert_eq!(app.state().modal_stack.len(), 1);
+    app.test_drain_passcode_store();
+    assert_eq!(fake.calls(), calls);
+    assert_eq!(
+        passcode_of(&app, pid),
+        ProjectPasscode::set_in_store(GOOD_PASSCODE)
+    );
+}
+
+#[test]
+fn clicking_generate_fills_selects_and_focuses_the_passcode_field_and_it_saves() {
+    let (mut app, fake) = app_with_fake();
+    app.push_modal(Modal::new_project());
+    type_into_focused(&mut app, "Lan");
+    app.dispatch(crate::dispatch::WidgetAction::ModalGeneratePasscode);
+    let generated = field_text(&app);
+    assert_eq!(generated.chars().count(), 23, "{generated}");
+    let modal = app.state().modal_stack.last().unwrap();
+    assert_eq!(modal.focused_ordinal, 1, "the passcode field has the focus");
+    assert_eq!(
+        modal.text_field().unwrap().selection,
+        Some(0..generated.len())
+    );
+    confirm_and_settle(&mut app);
+    app.test_drain_passcode_store();
+    let pid = app
+        .state()
+        .projects
+        .iter()
+        .find(|p| p.name == "Lan")
+        .expect("created")
+        .id;
+    assert_eq!(
+        fake.entries().get(&pid.into_uuid()).map(String::as_str),
+        Some(generated.as_str())
+    );
+}
+
+#[test]
+fn enter_on_the_generate_button_generates_and_does_not_save() {
+    let (mut app, _fake) = app_with_fake();
+    let before = app.state().projects.len();
+    app.push_modal(Modal::new_project());
+    type_into_focused(&mut app, "Lan");
+    app.state_mut()
+        .modal_stack
+        .last_mut()
+        .unwrap()
+        .focused_ordinal = 4;
+    app.confirm_top_modal();
+    assert_eq!(app.state().modal_stack.len(), 1, "the dialog stays open");
+    assert_eq!(app.state().projects.len(), before);
+    assert_eq!(field_text(&app).chars().count(), 23);
+}
+
+#[test]
+fn generate_is_a_no_op_without_a_project_dialog() {
+    let (mut app, _fake) = app_with_fake();
+    app.dispatch(crate::dispatch::WidgetAction::ModalGeneratePasscode);
+    assert!(app.state().modal_stack.is_empty());
+}
+
+#[test]
+fn the_commit_itself_refuses_a_failing_passcode() {
+    // `commit_primary_action` re-validates: it is not only behind the enabled gate.
+    let (mut app, fake) = app_with_fake();
+    let before = app.state().projects.len();
+    app.push_modal(Modal::new_project());
+    type_into_focused(&mut app, "Lan");
+    app.state_mut().modal_stack.last_mut().unwrap().focus_next();
+    type_into_focused(&mut app, "short");
+    app.commit_primary_action();
+    for _ in 0..30 {
+        app.drive_modal_animation();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(app.state().modal_stack.len(), 1, "the dialog stays open");
+    assert_eq!(app.state().projects.len(), before);
+    app.test_drain_passcode_store();
+    assert_eq!(fake.calls(), Vec::<FakeCall>::new());
 }

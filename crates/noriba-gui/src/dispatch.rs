@@ -127,6 +127,8 @@ pub enum WidgetAction {
     ModalFocusTextField,
     /// The topmost modal's passcode field was clicked — moves focus onto it.
     ModalFocusPasscodeField,
+    /// The project dialog's "Generate" button: fill the passcode field with a random compliant passcode (#357).
+    ModalGeneratePasscode,
     /// Task 7 (v0.3.6): a ShellPicker button was activated (click or
     /// keyboard `1`/`2`/`3`). Carries the chosen shell so `App::dispatch`
     /// can call `spawn_terminal(shell)` after popping the modal.
@@ -293,6 +295,7 @@ pub fn widget_id_to_action(
         WidgetId::ModalStopButton => Some(WidgetAction::ModalStop),
         WidgetId::ModalTextField => Some(WidgetAction::ModalFocusTextField),
         WidgetId::ModalPasscodeField => Some(WidgetAction::ModalFocusPasscodeField),
+        WidgetId::ModalGeneratePasscode => Some(WidgetAction::ModalGeneratePasscode),
         WidgetId::ShellPickerButton(idx) => {
             // Index into the platform's picker list (macOS has 1 entry,
             // Windows 3); out-of-range ids are silently dropped.

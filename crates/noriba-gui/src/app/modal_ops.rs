@@ -566,7 +566,9 @@ impl App {
         };
         match &modal.form {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
-                if modal.primary_enabled(&self.state.projects) {
+                if modal.generate_has_focus() {
+                    self.dispatch(crate::dispatch::WidgetAction::ModalGeneratePasscode);
+                } else if modal.primary_enabled(&self.state.projects) {
                     self.commit_primary_action();
                 }
             }
@@ -625,6 +627,9 @@ impl App {
         let Some(modal) = self.state.modal_stack.last() else {
             return;
         };
+        if modal.passcode_policy_error().is_some() {
+            return;
+        }
         match &modal.form {
             ModalForm::NewProject {
                 text_field,

@@ -292,6 +292,23 @@ impl App {
                 }
                 None
             }
+            WidgetAction::ModalGeneratePasscode => {
+                // #357: the click lands the focus on the filled field, as typing there would.
+                let filled = self
+                    .state
+                    .modal_stack
+                    .last_mut()
+                    .is_some_and(|m| m.generate_passcode_into_field());
+                if filled {
+                    self.set_focused_widget(WidgetId::ModalPasscodeField);
+                    if let Some(modal) = self.state.modal_stack.last_mut() {
+                        modal.focused_ordinal = 1;
+                    }
+                    self.sync_ime_off();
+                    self.invalidate();
+                }
+                None
+            }
             WidgetAction::ShellPickerConfirm(shell) => {
                 self.confirm_shell_picker(shell);
                 None

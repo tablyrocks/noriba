@@ -23,6 +23,7 @@ mod confirm;
 mod notice;
 pub use notice::{NOTICE_LINE_CELLS, NOTICE_MAX_LINES};
 mod open_external;
+mod passcode_field;
 use noriba_gallery::target_wrap::OPEN_TARGET_FIRST_LINE;
 mod project_crud;
 mod settings_builders;
@@ -389,7 +390,7 @@ impl Modal {
 
     pub fn focusable_count(&self) -> usize {
         match &self.form {
-            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 4,
+            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 5,
             form @ ModalForm::BrowserDialog { .. } => browser::slots(form).len(),
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
@@ -412,6 +413,7 @@ impl Modal {
                     1 => WidgetId::ModalPasscodeField,
                     2 => WidgetId::ModalPrimaryButton,
                     3 => WidgetId::ModalSecondaryButton,
+                    4 => WidgetId::ModalGeneratePasscode,
                     _ => WidgetId::ModalTextField,
                 }
             }
@@ -515,6 +517,8 @@ impl Modal {
             _ => None,
         };
 
+        let error_text = name_conflict_error.or_else(|| self.passcode_error_text());
+
         match &mut self.form {
             ModalForm::NewProject {
                 text_field,
@@ -534,12 +538,7 @@ impl Modal {
                 );
                 text_field.rect = tf_rect;
 
-                let passcode_rect = Rect::new(
-                    body.x + ModalFrame::BODY_PADDING_DIP,
-                    body.y + ModalFrame::BODY_PADDING_DIP + 40.0,
-                    body.width - ModalFrame::BODY_PADDING_DIP * 2.0,
-                    32.0,
-                );
+                let (passcode_rect, generate_rect) = passcode_field::row_rects(body);
                 passcode_field.rect = passcode_rect;
 
                 // The name-conflict line goes under the last field; the
@@ -579,7 +578,11 @@ impl Modal {
                         masked: passcode_field.masked,
                         scroll_offset_dip: passcode_field.scroll_offset_dip,
                     }),
-                    error_text: name_conflict_error,
+                    generate_button: Box::new(passcode_field::generate_button(
+                        generate_rect,
+                        focused_ordinal,
+                    )),
+                    error_text,
                     error_rect,
                     buttons: [
                         // Right-most = Primary (Create/Save)
@@ -774,13 +777,17 @@ impl Modal {
         match &self.form {
             ModalForm::NewProject { text_field, .. } => {
                 let name = text_field.text.trim();
-                !name.is_empty() && !name_conflicts(projects, name, None)
+                !name.is_empty()
+                    && !name_conflicts(projects, name, None)
+                    && self.passcode_policy_error().is_none()
             }
             ModalForm::RenameProject {
                 pid, text_field, ..
             } => {
                 let name = text_field.text.trim();
-                !name.is_empty() && !name_conflicts(projects, name, Some(*pid))
+                !name.is_empty()
+                    && !name_conflicts(projects, name, Some(*pid))
+                    && self.passcode_policy_error().is_none()
             }
             _ => true,
         }
