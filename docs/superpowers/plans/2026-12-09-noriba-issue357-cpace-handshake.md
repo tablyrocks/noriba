@@ -642,10 +642,11 @@ impl Registry {
 
 **Files:** Modify `messaging/net_jobs.rs` (`NetJob::List` carries the copied same-noriba table; `format_peer_table` `*` + footers), `app/messaging.rs:135/162` (job builders), `app/tests/messaging_hosts.rs:428`
 
-- [ ] **Step 1: Write failing tests**: rows = same-noriba table + directory Usable / Stale; forged mDNS rows never appear; columns unchanged; `*` before HOST for a remote row sharing a local UUID, plus its footer line; the unauthenticated-candidates footer with the breakdown (attempt stop a, budget wait b, connecting c) and the `100+` cap, separate from the table; `LIST_DISCOVERY_WAIT` applies only when the directory has no other PC and a connecting candidate exists, and ends early on a directory change.
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests**: rows = same-noriba table + directory Usable / Stale; forged mDNS rows never appear; columns unchanged; `*` before HOST for a remote row sharing a local UUID, plus its footer line; the unauthenticated-candidates footer with the breakdown (attempt stop a, budget wait b, connecting c) and the `100+` cap, separate from the table; `LIST_DISCOVERY_WAIT` applies only when the directory has no other PC and a connecting candidate exists, and ends early on a directory change.
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): list only same-noriba and authenticated remote terminals (#357)`
+  As built: rows and `format_peer_table` live in the new `messaging/list_view.rs` (`ListRow`, `format_list` = table + footers; an empty role prints `?`); the footers are `* the terminal shares an ID with a terminal of this noriba; it cannot be addressed by ID, send by role` and `N unauthenticated candidate(s) (attempt stop a, budget wait b, connecting c)` (`100+`), after one blank line; the footer counts come from a read-only `WatchTargets::unauthenticated_summary` that skips directory-held addresses and our own listener; the wait has its own predicate (any dial in flight other than our own listener, or a `Connecting` entry with no older data) and keeps waiting to the deadline while there is no row; tests set a longer wait through `set_list_wait`; `msg send` still reads the mDNS peers until 23b.
 
 ### Task 23b: `msg send` — directory destinations, registry, offer sequence and settlement
 
