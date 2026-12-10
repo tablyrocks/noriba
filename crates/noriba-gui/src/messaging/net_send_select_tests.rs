@@ -195,6 +195,7 @@ fn ctx(directory: Arc<Directory>) -> NetContext {
         directory,
         registry: Arc::new(Registry::new()),
         wake: Arc::new(|| {}),
+        incoming: Arc::new(crate::messaging::IncomingQueue::new(Arc::new(|| {}))),
         candidates: Arc::new(Mutex::new(WatchTargets::new())),
         list_wait_ms: Arc::new(AtomicU64::new(0)),
         send_hook: Default::default(),
@@ -456,4 +457,54 @@ fn a_prefix_that_fits_two_same_noriba_terminals_is_ambiguous() {
     let sel = select(&[], &same, Some(&a[..8]), None, false, &[]);
     assert_eq!(sel.kind, SelectionKind::Ambiguous);
     assert!(sel.dests.is_empty());
+}
+
+// ---- the same-noriba terminals in a selection (Task 24) ----
+
+fn same_table() -> Vec<([u8; 16], String)> {
+    vec![
+        ([0x22; 16], "Dev".to_string()),
+        ([0x21; 16], "dev".to_string()),
+        ([0x23; 16], String::new()),
+        ([0x24; 16], "ops".to_string()),
+    ]
+}
+
+#[test]
+fn a_role_keeps_the_same_noriba_terminals_of_that_role_in_a_fixed_order() {
+    let sel = select(&[], &same_table(), None, Some("DEV"), false, &[]);
+    assert_eq!(sel.local, vec![[0x21; 16], [0x22; 16]]);
+    assert!(sel.dests.is_empty());
+    // A terminal with no role never matches an empty role either.
+    let none = select(&[], &same_table(), None, Some(""), false, &[]);
+    assert!(none.local.is_empty());
+}
+
+#[test]
+fn all_alone_keeps_every_same_noriba_terminal_and_all_with_an_id_only_the_fits() {
+    let every = select(&[], &same_table(), None, None, true, &[]);
+    assert_eq!(
+        every.local,
+        vec![[0x21; 16], [0x22; 16], [0x23; 16], [0x24; 16]]
+    );
+    let by_id = select(&[], &same_table(), Some(&uuid(0x24)), None, true, &[]);
+    assert_eq!(by_id.local, vec![[0x24; 16]]);
+    // Neither an id, a role nor `all`: nobody.
+    let nobody = select(&[], &same_table(), None, None, false, &[]);
+    assert!(nobody.local.is_empty() && nobody.dests.is_empty());
+}
+
+#[test]
+fn an_id_selects_its_one_same_noriba_terminal_and_no_remote_one() {
+    let rows = vec![row(3, true, 4003, &[(0x21, "dev")])];
+    let exact = select(&rows, &same_table(), Some(&uuid(0x21)), None, false, &[]);
+    assert_eq!(exact.kind, SelectionKind::SameNoriba);
+    assert_eq!(exact.local, vec![[0x21; 16]]);
+    assert!(
+        exact.dests.is_empty(),
+        "the same-noriba terminal wins over the row"
+    );
+    let lone = select(&[], &same_table(), Some(&uuid(0x24)[..8]), None, false, &[]);
+    assert_eq!(lone.kind, SelectionKind::SameNoriba);
+    assert_eq!(lone.local, vec![[0x24; 16]]);
 }

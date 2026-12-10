@@ -1700,3 +1700,30 @@ tests = [
   "noriba-gui[test:messaging_send_outcomes]::a_role_retry_never_dials_the_stale_copy_of_a_terminal_whose_live_row_just_failed",
   "noriba-gui[test:messaging_send_outcomes]::all_does_not_dial_the_stale_copy_of_a_live_held_terminal",
 ]
+
+[[item]]
+id = "MSG-093"
+title = "Same-noriba delivery (#357): a message for a terminal joined to the sender's own project host goes straight into that host's incoming queue with no TCP, and then through the receiver's own checks (exact id, requested role, sanitation) like a network message; a full 36-character UUID is answered on the UI thread without waiting for the worker, after a check of the job's age, and wins over a directory row with the same UUID; a prefix, a role or --all go to the worker, which delivers the same-noriba terminals first and ends its discovery wait at once for a same-noriba match; another project of the same process is never listed or reached; the incoming queue holds 256 messages, a full queue answers not delivered and is counted, every queued message wakes the UI thread, and an expired job delivers nothing"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::messaging_same_noriba::a_full_uuid_of_a_same_noriba_terminal_is_delivered_on_the_ui_thread_without_tcp",
+  "noriba-gui[lib]::app::tests::messaging_same_noriba::a_full_uuid_wins_over_a_directory_row_with_the_same_uuid",
+  "noriba-gui[lib]::app::tests::messaging_same_noriba::a_blocked_worker_does_not_delay_a_full_uuid_send",
+  "noriba-gui[lib]::app::tests::messaging_same_noriba::a_full_incoming_queue_is_not_sent_and_counted",
+  "noriba-gui[lib]::app::tests::messaging_same_noriba::an_expired_job_delivers_nothing",
+  "noriba-gui[lib]::app::tests::messaging_same_noriba::a_role_send_reaches_the_first_same_noriba_terminal_of_that_role_only",
+  "noriba-gui[lib]::app::tests::messaging_same_noriba::project_betas_terminals_are_never_reached_or_listed_from_project_alpha",
+  "noriba-gui[lib]::app::tests::messaging_same_noriba::a_prefix_of_a_same_noriba_terminal_ends_the_discovery_wait_at_once",
+  "noriba-gui[lib]::app::tests::messaging_same_noriba::received_message_needs_exact_target_id_and_role",
+  "noriba-gui[lib]::app::tests::messaging_same_noriba::delivered_text_is_sanitised_like_a_network_message",
+  "noriba-gui[lib]::messaging::host::incoming_tests::the_cap_is_256",
+  "noriba-gui[lib]::messaging::host::incoming_tests::a_full_queue_drops_counts_and_does_not_wake",
+  "noriba-gui[lib]::messaging::host::incoming_tests::every_queued_message_wakes_the_ui_thread",
+  "noriba-gui[lib]::messaging::host::incoming_tests::a_host_queues_a_local_message_and_wakes",
+  "noriba-gui[lib]::messaging::host::incoming_tests::a_host_stops_taking_local_messages_at_the_cap_and_counts_them",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::a_role_keeps_the_same_noriba_terminals_of_that_role_in_a_fixed_order",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::all_alone_keeps_every_same_noriba_terminal_and_all_with_an_id_only_the_fits",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::an_id_selects_its_one_same_noriba_terminal_and_no_remote_one",
+]

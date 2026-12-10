@@ -21,7 +21,8 @@ use super::deliveries::Enqueued;
 use super::delivery_queue::{Delivery, DeliverySource};
 use super::viewer::tid_of;
 use crate::messaging::{
-    IncomingMessage, MessagingHost, NetJob, STARTING, build_host, spawn_host_builder,
+    IncomingMessage, MessagingHost, NetJob, STARTING, SendFailure, SendReport, Sender, build_host,
+    full_uuid_match, job_expired, local_message, spawn_host_builder,
 };
 use crate::state::ids::{ProjectId, TerminalId};
 
@@ -87,7 +88,7 @@ impl App {
     /// synchronous callers. Never switches the active terminal; a document
     /// opened in the background is marked unseen by `ViewerState::open`.
     pub fn handle_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
-        match self.dispatch_ipc_request(req.clone()) {
+        match self.dispatch_ipc_request(req.clone(), Instant::now()) {
             IpcStep::Reply(resp) => resp,
             IpcStep::Parked(ticket) => {
                 // Only a page message on this thread could answer it, so
@@ -135,7 +136,11 @@ impl App {
     }
 
     /// Classify one request: answered now, or handed to the messaging worker.
-    pub(crate) fn dispatch_ipc_request(&mut self, req: IpcRequest) -> IpcStep {
+    pub(crate) fn dispatch_ipc_request(
+        &mut self,
+        req: IpcRequest,
+        accepted_at: Instant,
+    ) -> IpcStep {
         match req {
             IpcRequest::MsgList {
                 terminal,
@@ -182,6 +187,23 @@ impl App {
                     .and_then(|host| host.get_info(tid))
                     .map(|info| info.role.clone());
                 let same_noriba = self.same_noriba_table(pid);
+                // A full UUID of a terminal of this same project host is delivered here and now (spec 5.3): the
+                // UI thread only checks the job's age and queues the message, it never waits on the worker (a
+                // remote send in progress) nor advances a PTY delivery. It wins over a directory row with the
+                // same UUID, and an id decides alone (a role beside it is ignored, as `select` does).
+                if !all
+                    && let Some(target) = target_id
+                        .as_deref()
+                        .and_then(|id| full_uuid_match(id, &same_noriba))
+                {
+                    let sender = Sender {
+                        host: &crate::messaging::gethostname(),
+                        term: Some(terminal.as_str()),
+                        role: sender_role.as_deref(),
+                    };
+                    let msg = local_message(target, None, sender, &message, no_enter);
+                    return IpcStep::Reply(self.deliver_same_noriba_now(pid, msg, accepted_at));
+                }
                 IpcStep::Network(
                     pid,
                     NetJob::Send {
@@ -194,8 +216,7 @@ impl App {
                         all,
                         wait_secs,
                         same_noriba,
-                        // Task 24 plumbs the IPC acceptance time; until then the job's clock starts here.
-                        accepted_at: Instant::now(),
+                        accepted_at,
                     },
                 )
             }
@@ -214,6 +235,39 @@ impl App {
                 IpcStep::Reply(self.answer_browser_ipc(&terminal, &url))
             }
             other => IpcStep::Reply(self.answer_ipc_request(other)),
+        }
+    }
+
+    /// The answer of a full-UUID send to a terminal of project `pid`'s own host: queued into the host's bounded
+    /// incoming queue if the job has not expired and the message fits one frame; a full queue is `NotSent`.
+    fn deliver_same_noriba_now(
+        &self,
+        pid: ProjectId,
+        msg: IncomingMessage,
+        accepted_at: Instant,
+    ) -> IpcResponse {
+        if job_expired(accepted_at) {
+            return IpcResponse::err(SendFailure::NotDelivered { paused_until: None }.to_string());
+        }
+        // The same size rule as a remote send: a message too large for one frame is refused here too.
+        if msg.content.len() > noriba_messaging::frame::MAX_MESSAGE_FRAME {
+            return IpcResponse::err(
+                SendFailure::TooLarge(noriba_messaging::frame::MAX_MESSAGE_FRAME).to_string(),
+            );
+        }
+        match self.messaging.get(&pid) {
+            Some(host) if host.enqueue_local(msg) => IpcResponse::ok_with_data(
+                SendReport {
+                    written: 1,
+                    uncertain: 0,
+                    uncertain_hosts: Vec::new(),
+                }
+                .text(),
+            ),
+            Some(_) => {
+                IpcResponse::err(SendFailure::NotDelivered { paused_until: None }.to_string())
+            }
+            None => IpcResponse::err(self.no_host_reason(pid)),
         }
     }
 

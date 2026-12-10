@@ -40,7 +40,8 @@ pub use net_jobs::{NetJob, NetReply};
 pub use net_send::SendKit;
 pub use net_send::{
     Destination, ID_PREFIX_MIN, Selection, SelectionKind, SendEnv, Sender, TriedKey, deliver_plan,
-    plan_payloads, select, select_destinations, send_to,
+    full_uuid_match, job_expired, local_message, plan_payloads, select, select_destinations,
+    send_to,
 };
 pub use send_report::{Attempt, PlanReport, SendFailure, SendReport, local_hhmm};
 
@@ -110,7 +111,7 @@ pub struct MessagingHost {
     /// `None` once `Drop` has closed the queue.
     jobs: Option<SyncSender<(NetJob, NetReply)>>,
     worker_thread: Option<JoinHandle<()>>,
-    incoming_queue: Arc<Mutex<Vec<IncomingMessage>>>,
+    incoming_queue: Arc<IncomingQueue>,
     /// Random per host; a mirror peer announcing it is ourselves.
     instance: [u8; 16],
     publishers: Arc<MirrorPublishers>,
@@ -171,7 +172,7 @@ impl MessagingHost {
         listener.set_nonblocking(true)?;
 
         let shutdown = Arc::new(AtomicBool::new(false));
-        let incoming_queue = Arc::new(Mutex::new(Vec::new()));
+        let incoming_queue = Arc::new(IncomingQueue::new(wake.clone()));
         let instance = *uuid::Uuid::new_v4().as_bytes();
         // A guard that has no owner yet learns this host's instance. A guard that has one keeps it: tickets are bound
         // to the owner, and a host that is built but never installed (a rename superseded by a newer one) must not end
@@ -226,6 +227,7 @@ impl MessagingHost {
                 directory: parts.directory.clone(),
                 registry: parts.registry.clone(),
                 wake: wake.clone(),
+                incoming: incoming_queue.clone(),
                 candidates: candidates.clone(),
                 list_wait_ms: list_wait_ms.clone(),
                 #[cfg(any(test, feature = "test-support"))]
@@ -443,11 +445,19 @@ impl MessagingHost {
     }
 
     pub fn drain_incoming(&self) -> Vec<IncomingMessage> {
-        if let Ok(mut q) = self.incoming_queue.lock() {
-            std::mem::take(&mut *q)
-        } else {
-            Vec::new()
-        }
+        self.incoming_queue.drain()
+    }
+
+    /// Queue a message from a terminal of this same host (spec 5.3 same-noriba): no TCP, no crypto, and the
+    /// receiver's checks (UUID, requested role, sanitation, delivery queue) are the ones a network message
+    /// gets in `sync_messaging_incoming`. `false` when the queue is full. Never waits.
+    pub fn enqueue_local(&self, msg: IncomingMessage) -> bool {
+        self.incoming_queue.push(msg)
+    }
+
+    /// How many incoming messages were dropped because the queue was full.
+    pub fn incoming_dropped(&self) -> u64 {
+        self.incoming_queue.dropped()
     }
 }
 
@@ -596,8 +606,14 @@ pub fn gethostname() -> String {
 
 #[path = "host_mirror.rs"]
 mod host_mirror;
+#[path = "incoming.rs"]
+mod incoming;
+pub use incoming::{INCOMING_QUEUE_CAP, IncomingQueue};
 #[path = "host_serve.rs"]
 mod host_serve;
+#[cfg(test)]
+#[path = "incoming_tests.rs"]
+mod incoming_tests;
 #[path = "net_jobs.rs"]
 mod net_jobs;
 #[path = "net_send.rs"]

@@ -11,8 +11,8 @@ use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -24,7 +24,7 @@ use noriba_messaging::handshake::{
 use noriba_messaging::net::{DeadlineStream, receive_message};
 use noriba_pty::WakeFn;
 
-use super::{IncomingMessage, PEER_DEADLINE};
+use super::{IncomingQueue, PEER_DEADLINE};
 use crate::messaging::admission::{Admission, ConnGate};
 use crate::messaging::guard::ProjectGuard;
 use crate::messaging::mirror_publish::MirrorGate;
@@ -33,7 +33,7 @@ use crate::messaging::registry::Registry;
 /// What the accept loop and its peer threads share.
 pub(super) struct ServeCtx {
     pub shutdown: Arc<AtomicBool>,
-    pub queue: Arc<Mutex<Vec<IncomingMessage>>>,
+    pub queue: Arc<IncomingQueue>,
     pub key: MasterKey,
     pub own: InstanceId,
     pub wake: WakeFn,
@@ -203,17 +203,5 @@ fn serve_peer(stream: TcpStream, ip: Ipv4Addr, gate: ConnGate, ctx: &ServeCtx) {
         return;
     };
     drop(registration);
-    if let Ok(mut q) = ctx.queue.lock() {
-        q.push(IncomingMessage {
-            target_id: payload.target_id,
-            target_role: payload.target_role,
-            content: payload.content,
-            no_enter: payload.no_enter,
-            sender_host: payload.sender_host,
-            sender_term: payload.sender_term,
-            sender_role: payload.sender_role,
-        });
-        drop(q);
-        (ctx.wake)();
-    }
+    ctx.queue.push(payload.into());
 }

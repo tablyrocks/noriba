@@ -519,7 +519,9 @@ fn a_send_names_the_role_the_sending_terminal_joined_with_or_none() {
             sender_role,
             ..
         },
-    ) = f.app.dispatch_ipc_request(send(f.alpha_term))
+    ) = f
+        .app
+        .dispatch_ipc_request(send(f.alpha_term), std::time::Instant::now())
     else {
         panic!("a send is a network job");
     };
@@ -528,8 +530,9 @@ fn a_send_names_the_role_the_sending_terminal_joined_with_or_none() {
     assert_eq!(sender_role, None, "not joined: no role to name");
 
     assert!(join(&mut f.app, f.alpha_term).ok);
-    let IpcStep::Network(_, NetJob::Send { sender_role, .. }) =
-        f.app.dispatch_ipc_request(send(f.alpha_term))
+    let IpcStep::Network(_, NetJob::Send { sender_role, .. }) = f
+        .app
+        .dispatch_ipc_request(send(f.alpha_term), std::time::Instant::now())
     else {
         panic!("a send is a network job");
     };

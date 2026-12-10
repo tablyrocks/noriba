@@ -143,7 +143,7 @@ impl App {
         // v0.5.14: page requests past their deadline are answered first.
         self.expire_page_requests_at(std::time::Instant::now());
         for p in pending {
-            let step = self.dispatch_ipc_request(p.request.clone());
+            let step = self.dispatch_ipc_request(p.request.clone(), p.accepted_at);
             self.settle_ipc_step(step, p);
         }
     }

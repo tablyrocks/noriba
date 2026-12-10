@@ -591,7 +591,7 @@ impl App {
     #[doc(hidden)]
     pub fn test_park_request(&mut self, req: IpcRequest) -> std::sync::mpsc::Receiver<IpcResponse> {
         let (p, rx) = PendingRequest::pair(req.clone());
-        let step = self.dispatch_ipc_request(req);
+        let step = self.dispatch_ipc_request(req, p.accepted_at);
         self.settle_ipc_step(step, p);
         rx
     }

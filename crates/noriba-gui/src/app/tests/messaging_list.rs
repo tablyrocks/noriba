@@ -62,10 +62,13 @@ fn two_projects() -> Two {
 }
 
 fn list_job(app: &mut App, sender: TerminalId, role_filter: Option<&str>) -> NetJob {
-    let step = app.dispatch_ipc_request(IpcRequest::MsgList {
-        terminal: sender.into_uuid().to_string(),
-        role_filter: role_filter.map(str::to_string),
-    });
+    let step = app.dispatch_ipc_request(
+        IpcRequest::MsgList {
+            terminal: sender.into_uuid().to_string(),
+            role_filter: role_filter.map(str::to_string),
+        },
+        std::time::Instant::now(),
+    );
     let IpcStep::Network(_, job) = step else {
         panic!("a list goes to the worker");
     };

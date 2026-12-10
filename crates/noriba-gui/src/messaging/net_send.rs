@@ -25,6 +25,7 @@ use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION};
 use noriba_messaging::route::NetView;
 use noriba_pty::WakeFn;
 
+use super::IncomingMessage;
 use super::discovery_wait;
 use super::net_jobs::NetContext;
 use super::send_report::{Attempt, PlanReport, SendFailure, SendReport};
@@ -66,8 +67,8 @@ impl Destination {
 pub enum SelectionKind {
     /// The destinations (possibly none) are the answer.
     Remote,
-    /// An id names a terminal of the sender's own project host: delivery there is Task 24's, no remote
-    /// destination is chosen for it.
+    /// An id names a terminal of the sender's own project host: it is that terminal's alone (`Selection::local`),
+    /// no remote destination is chosen for it.
     SameNoriba,
     /// The id fits more than one terminal and nothing is chosen.
     Ambiguous,
@@ -77,6 +78,9 @@ pub enum SelectionKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selection {
     pub dests: Vec<Destination>,
+    /// The terminals of the sender's own project host the send reaches (spec 5.3), by UUID in a fixed order: they
+    /// are delivered first in the job, into the host's incoming queue, before any network I/O.
+    pub local: Vec<TerminalUuid>,
     pub kind: SelectionKind,
 }
 
@@ -106,14 +110,17 @@ pub fn select_destinations(
 ///
 /// Without `all` an id keeps one destination, and the rest is the ambiguity rule of spec 5.4, over the
 /// terminals of the sender's own project host (`same_noriba`) and the rows:
-/// - a full UUID of a same-noriba terminal is that terminal's (`SameNoriba`, whatever the rows hold: Task 24
-///   delivers it);
+/// - a full UUID of a same-noriba terminal is that terminal's (`SameNoriba`, whatever the rows hold);
 /// - a live row beats a stale copy, so one live match is chosen even if stale ones fit as well;
 /// - it is `Ambiguous` when two or more live matches fit, when a prefix fits a same-noriba terminal and a live
 ///   row, when it fits two same-noriba terminals, or when no live row fits and two or more stale ones do;
 /// - a prefix that fits a same-noriba terminal alone is that terminal's.
 ///
 /// With `all` an id keeps every remaining match.
+///
+/// The same-noriba terminals are chosen by the same rules as the rows: an id (a full UUID or a prefix) keeps the
+/// ones it fits, a role keeps the ones that joined with it (a terminal with no role never matches), and `all` alone
+/// keeps every one. They come back in `Selection::local`, sorted by UUID.
 pub fn select(
     rows: &[DirectoryRow],
     same_noriba: &[(TerminalUuid, String)],
@@ -158,12 +165,17 @@ pub fn select(
         .filter(|d| !tried.contains(&d.tried_key()))
         .filter(|d| d.live || !held_live.contains(&d.terminal))
         .collect();
-    let remote = |dests: Vec<Destination>| Selection {
+    // The same-noriba terminals in a fixed order (the join table is a hash map).
+    let mut same_sorted: Vec<TerminalUuid> = same_noriba.iter().map(|(t, _)| *t).collect();
+    same_sorted.sort();
+    let remote = |dests: Vec<Destination>, local: Vec<TerminalUuid>| Selection {
         dests,
+        local,
         kind: SelectionKind::Remote,
     };
-    let verdict = |kind| Selection {
+    let verdict = |kind, local: Vec<TerminalUuid>| Selection {
         dests: Vec::new(),
+        local,
         kind,
     };
     if let Some(id) = id.as_deref() {
@@ -177,50 +189,54 @@ pub fn select(
             .into_iter()
             .filter(|d| fits(&d.terminal))
             .collect();
+        let same: Vec<TerminalUuid> = same_sorted.iter().filter(|t| fits(t)).copied().collect();
         if all {
-            return remote(matches);
+            return remote(matches, same);
         }
-        let same: Vec<&TerminalUuid> = same_noriba
+        if let Some(exact) = same
             .iter()
-            .map(|(terminal, _)| terminal)
-            .filter(|t| fits(t))
-            .collect();
-        if same
-            .iter()
-            .any(|t| uuid::Uuid::from_bytes(**t).to_string() == id)
+            .find(|t| uuid::Uuid::from_bytes(**t).to_string() == id)
         {
-            return verdict(SelectionKind::SameNoriba);
+            return verdict(SelectionKind::SameNoriba, vec![*exact]);
         }
         let (live, stale): (Vec<Destination>, Vec<Destination>) =
             matches.into_iter().partition(|d| d.live);
         if !same.is_empty() {
-            return verdict(if !live.is_empty() || same.len() >= 2 {
-                SelectionKind::Ambiguous
+            return if !live.is_empty() || same.len() >= 2 {
+                verdict(SelectionKind::Ambiguous, Vec::new())
             } else {
-                SelectionKind::SameNoriba
-            });
+                verdict(SelectionKind::SameNoriba, same)
+            };
         }
         return match (live.len(), stale.len()) {
-            (1, _) => remote(live),
-            (0, 1) => remote(stale),
-            (0, 0) => remote(Vec::new()),
-            _ => verdict(SelectionKind::Ambiguous),
+            (1, _) => remote(live, Vec::new()),
+            (0, 1) => remote(stale, Vec::new()),
+            (0, 0) => remote(Vec::new(), Vec::new()),
+            _ => verdict(SelectionKind::Ambiguous, Vec::new()),
         };
     }
     if let Some(role) = target_role {
+        let same_role = same_noriba
+            .iter()
+            .filter(|(_, r)| !r.is_empty() && r.eq_ignore_ascii_case(role))
+            .map(|(t, _)| *t)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
         return remote(
             candidates
                 .into_iter()
                 .filter(|d| !d.role.is_empty() && d.role.eq_ignore_ascii_case(role))
                 .collect(),
+            same_role,
         );
     }
     // Everyone, only for `--all` with neither an id nor a role (an empty id is neither, and selects nobody).
-    remote(if all && target_id.is_none() {
-        candidates
+    if all && target_id.is_none() {
+        remote(candidates, same_sorted)
     } else {
-        Vec::new()
-    })
+        remote(Vec::new(), Vec::new())
+    }
 }
 
 /// Per-destination connect / handshake / write timeout: the offers of one destination share it.
@@ -270,19 +286,60 @@ pub fn plan_payloads(
     dests
         .into_iter()
         .map(|d| {
-            let payload = MessagePayload {
-                v: WIRE_VERSION,
-                sender_host: sender.host.to_string(),
-                sender_term: sender.term.map(str::to_string),
-                sender_role: sender.role.map(str::to_string),
-                target_id: Some(uuid::Uuid::from_bytes(d.terminal).to_string()),
-                target_role: requested_role.map(str::to_string),
-                content: message.to_string(),
-                no_enter,
-            };
+            let payload = payload_for(d.terminal, requested_role, sender, message, no_enter);
             (d, payload)
         })
         .collect()
+}
+
+/// The payload addressed to one terminal's exact UUID (see `plan_payloads`).
+fn payload_for(
+    terminal: TerminalUuid,
+    requested_role: Option<&str>,
+    sender: Sender<'_>,
+    message: &str,
+    no_enter: bool,
+) -> MessagePayload {
+    MessagePayload {
+        v: WIRE_VERSION,
+        sender_host: sender.host.to_string(),
+        sender_term: sender.term.map(str::to_string),
+        sender_role: sender.role.map(str::to_string),
+        target_id: Some(uuid::Uuid::from_bytes(terminal).to_string()),
+        target_role: requested_role.map(str::to_string),
+        content: message.to_string(),
+        no_enter,
+    }
+}
+
+/// What a same-noriba delivery queues: the payload a remote destination would get, as the receiver's queue holds
+/// it, so the receiver's checks (UUID, requested role, sanitation) are the ones every network message gets.
+pub fn local_message(
+    terminal: TerminalUuid,
+    requested_role: Option<&str>,
+    sender: Sender<'_>,
+    message: &str,
+    no_enter: bool,
+) -> IncomingMessage {
+    payload_for(terminal, requested_role, sender, message, no_enter).into()
+}
+
+/// Whether a job accepted at `accepted_at` is past its whole-job budget (kept under `REPLY_TIMEOUT`, after which
+/// the CLI has given up): an expired job delivers nothing, checked before each delivery.
+pub fn job_expired(accepted_at: Instant) -> bool {
+    accepted_at.elapsed() >= JOB_BUDGET
+}
+
+/// The same-noriba terminal a 36-character `id` names exactly (case-insensitively), if any.
+pub fn full_uuid_match(id: &str, same_noriba: &[(TerminalUuid, String)]) -> Option<TerminalUuid> {
+    if id.len() != 36 {
+        return None;
+    }
+    let id = id.to_ascii_lowercase();
+    same_noriba
+        .iter()
+        .map(|(t, _)| *t)
+        .find(|t| uuid::Uuid::from_bytes(*t).to_string() == id)
 }
 
 /// The addresses a plan has proved or recorded a failure at.
@@ -613,12 +670,47 @@ fn not_sent(fail: StepFail) -> SendOutcome {
 }
 
 impl NetContext {
-    /// The destinations to deliver to, from the directory only (the mDNS peer table makes none), under two
-    /// rules. A targeted send stops at the first deliverable match. A send with `--all` waits the whole window up
-    /// to `deadline`, so a PC that authenticates a little later is not left out. Terminals whose
-    /// `(instance, terminal UUID, addr)` is in `tried` are left out. Either way it answers with what the directory
+    /// The selection to deliver to: the same-noriba terminals and the directory's destinations (the mDNS peer table
+    /// makes none), under two rules. A targeted send stops at the first match, a same-noriba one included, so a
+    /// `SameNoriba` selection ends the wait at once. A send with `--all` waits the whole window up to `deadline`,
+    /// so a PC that authenticates a little later is not left out. Terminals whose
+    /// `(instance, terminal UUID, addr)` is in `tried` are left out. Either way it answers with what the selection
     /// holds at the end (possibly nothing), or at once when the host is shutting down. A change of the directory
     /// (a claim, a list, an end) wakes the wait.
+    pub(super) fn wait_for_selection(
+        &self,
+        target_id: Option<&str>,
+        target_role: Option<&str>,
+        all: bool,
+        deadline: Instant,
+        tried: &[TriedKey],
+        same_noriba: &[(TerminalUuid, String)],
+    ) -> Selection {
+        loop {
+            // The generation before the snapshot: a change in between is seen by `wait_past`, never lost.
+            let seen = self.directory.generation();
+            let rows = self.directory.snapshot();
+            let sel = select(&rows, same_noriba, target_id, target_role, all, tried);
+            let ready = !all
+                && (!sel.dests.is_empty()
+                    || !sel.local.is_empty()
+                    || sel.kind == SelectionKind::SameNoriba);
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if ready || remaining.is_zero() || self.shutdown.load(Ordering::Relaxed) {
+                return sel;
+            }
+            // Capped so a host being dropped is noticed within one turn.
+            self.directory
+                .wait_past(seen, remaining.min(Duration::from_millis(150)));
+        }
+    }
+
+    /// Queues the message for each of `local` (the terminals of this host's own project) into the host's incoming
+    /// queue and answers how many took it. No TCP and no crypto; the receiver's checks run when Phase A drains the
+    /// queue. A role send ends at the first terminal that took it, `all` goes through every one; a full queue is a
+    /// `NotSent` for that terminal (it is not counted). An expired job delivers nothing.
+    /// The destinations of `wait_for_selection` alone (the wait tests read these).
+    #[cfg(test)]
     pub(super) fn wait_for_destinations(
         &self,
         target_id: Option<&str>,
@@ -628,21 +720,35 @@ impl NetContext {
         tried: &[TriedKey],
         same_noriba: &[(TerminalUuid, String)],
     ) -> Vec<Destination> {
-        loop {
-            // The generation before the snapshot: a change in between is seen by `wait_past`, never lost.
-            let seen = self.directory.generation();
-            let rows = self.directory.snapshot();
-            let sel = select(&rows, same_noriba, target_id, target_role, all, tried);
-            let dests = sel.dests;
-            let ready = !all && !dests.is_empty();
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if ready || remaining.is_zero() || self.shutdown.load(Ordering::Relaxed) {
-                return dests;
+        self.wait_for_selection(target_id, target_role, all, deadline, tried, same_noriba)
+            .dests
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn deliver_local(
+        &self,
+        local: &[TerminalUuid],
+        requested_role: Option<&str>,
+        sender: Sender<'_>,
+        message: &str,
+        no_enter: bool,
+        all: bool,
+        accepted_at: Instant,
+    ) -> usize {
+        let mut written = 0;
+        for terminal in local {
+            if job_expired(accepted_at) {
+                break;
             }
-            // Capped so a host being dropped is noticed within one turn.
-            self.directory
-                .wait_past(seen, remaining.min(Duration::from_millis(150)));
+            let msg = local_message(*terminal, requested_role, sender, message, no_enter);
+            if self.incoming.push(msg) {
+                written += 1;
+                if !all {
+                    break;
+                }
+            }
         }
+        written
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -688,20 +794,45 @@ impl NetContext {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
+        // The same-noriba terminals are delivered once, in the first round, before any network I/O (spec 5.3).
+        let mut local_written = 0;
+        let mut local_chosen = false;
         loop {
-            let dests = self.wait_for_destinations(
-                target_id,
-                target_role,
-                all,
-                deadline,
-                &tried,
-                same_noriba,
-            );
+            let sel =
+                self.wait_for_selection(target_id, target_role, all, deadline, &tried, same_noriba);
             if self.shutdown.load(Ordering::Relaxed) {
                 return Err(SendFailure::ShuttingDown);
             }
+            if !local_chosen {
+                local_chosen = !sel.local.is_empty();
+                local_written = self.deliver_local(
+                    &sel.local,
+                    requested_role,
+                    sender,
+                    message,
+                    no_enter,
+                    all,
+                    accepted_at,
+                );
+                // A targeted send ends at the first terminal that took it.
+                if !all && local_written > 0 {
+                    return Ok(SendReport {
+                        written: local_written,
+                        uncertain: 0,
+                        uncertain_hosts: Vec::new(),
+                    });
+                }
+            }
+            let dests = sel.dests;
             if dests.is_empty() {
-                return Err(if tried.is_empty() {
+                if local_written > 0 {
+                    return Ok(SendReport {
+                        written: local_written,
+                        uncertain: 0,
+                        uncertain_hosts: Vec::new(),
+                    });
+                }
+                return Err(if tried.is_empty() && !local_chosen {
                     SendFailure::NoDestination
                 } else {
                     SendFailure::NotDelivered { paused_until }
@@ -744,7 +875,7 @@ impl NetContext {
                     });
                 }
             }
-            if report.written() > 0 || (all && !uncertain.is_empty()) {
+            if report.written() + local_written > 0 || (all && !uncertain.is_empty()) {
                 let mut uncertain_hosts: Vec<String> = Vec::new();
                 for d in &uncertain {
                     if !uncertain_hosts.contains(&d.host) {
@@ -752,7 +883,7 @@ impl NetContext {
                     }
                 }
                 return Ok(SendReport {
-                    written: report.written(),
+                    written: report.written() + local_written,
                     uncertain: uncertain.len(),
                     uncertain_hosts,
                 });

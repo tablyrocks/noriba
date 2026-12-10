@@ -13,6 +13,7 @@ use noriba_messaging::route::NetView;
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::IpcResponse;
 
+use super::IncomingQueue;
 use super::net_send::Sender;
 use crate::messaging::directory::{Directory, DirectoryRow};
 use crate::messaging::guard::ProjectGuard;
@@ -44,7 +45,6 @@ pub enum NetJob {
         /// `List`'s: the ambiguity rules of a prefix id read it (Task 23c), the worker never reads UI state.
         same_noriba: Vec<(TerminalUuid, String)>,
         /// When the IPC request was accepted: the first-job deadline (the wait, `--wait`) counts from it.
-        /// Until Task 24 plumbs the real time, `dispatch_ipc_request` fills it with the time it runs.
         accepted_at: Instant,
     },
 }
@@ -73,6 +73,8 @@ pub(super) struct NetContext {
     pub(super) registry: Arc<Registry>,
     /// Wakes the UI thread when a send's handshake end made a mismatch notice due.
     pub(super) wake: WakeFn,
+    /// The host's incoming queue: a same-noriba delivery goes straight into it (spec 5.3).
+    pub(super) incoming: Arc<IncomingQueue>,
     /// The mirror watcher's candidate table, read for the unauthenticated-candidates count only.
     pub(super) candidates: Arc<Mutex<WatchTargets>>,
     /// How long `msg list` waits for a PC that may be about to appear, in milliseconds. `LIST_DISCOVERY_WAIT`
