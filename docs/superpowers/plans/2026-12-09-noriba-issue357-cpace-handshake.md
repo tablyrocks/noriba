@@ -664,10 +664,11 @@ impl Registry {
 
 **Files:** Modify `messaging/net_jobs.rs`; `tests/messaging_host.rs:972-1018` (#40 late peer) rewritten on the directory
 
-- [ ] **Step 1: Write failing tests**: `WrongPeer` / `BadTag` / `Io` do not touch live entries or mirrors; `WrongPeer` on a stale entry removes it; `Unknown` stops single-target sends and #40 retries; `--all` continues and reports per target; `NotSent` moves on without extending the first deadline; a paused address yields the reason with `HH:MM`; ambiguity rules of spec 5.4 (live over stale, prefix on both sides, two live rows).
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests**: `WrongPeer` / `BadTag` / `Io` do not touch live entries or mirrors; `WrongPeer` on a stale entry removes it; `Unknown` stops single-target sends and #40 retries; `--all` continues and reports per target; `NotSent` moves on without extending the first deadline; a paused address yields the reason with `HH:MM`; ambiguity rules of spec 5.4 (live over stale, prefix on both sides, two live rows).
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): stop on uncertain deliveries and report per-target outcomes for msg send (#357)`
+  As built: `deliver_plan` returns a `PlanReport` of per-attempt `SendOutcome`s; a single-target send stops on `Unknown` (`SendFailure::Uncertain`, no #40 retry), `--all` goes on and answers `Message delivered to N terminal(s); delivery uncertain for M terminal(s) (<host>, <host>)`; every selection (id, role, `--all`, and the #40 retry, which computes live-held UUIDs from the unfiltered rows) drops a stale copy of a UUID a live row holds; a send's `Io` ends are recorded at that address in the watcher's `WatchTargets` (`on_unreachable` / `on_silent`, once per address per plan, never after a proof) and any end past the handshake (`Written` / `Unknown`, not `Cutover`) calls `on_proved`, all under the epoch check and without the send waiting a backoff out; a paused address's `HH:MM` reason is given for single-target sends only (`--all` with every target `NotSent` keeps the unchanged failure); exit codes and per-target IPC fields are Task 25.
 
 ### Task 24: Same-noriba delivery and bounded incoming queue
 
