@@ -125,11 +125,23 @@ fn start_with(
 }
 
 impl Run {
+    /// The next frame, waiting at most the short bound: for a read that expects nothing (the client's own socket stays
+    /// open, so an absence cannot end on EOF and has to time out).
     fn next(&mut self) -> Option<MirrorFrame> {
+        self.next_within(Duration::from_millis(700))
+    }
+
+    /// The next frame, waiting up to `d`: for a read that must produce one, where only a late-scheduled writer
+    /// thread can make it slow.
+    fn next_within(&mut self, d: Duration) -> Option<MirrorFrame> {
+        self.client.set_read_timeout(Some(d)).unwrap();
         let bytes = self.reader.read(&mut self.client).ok()?;
         MirrorFrame::decode(&bytes).ok()
     }
 }
+
+/// How long a frame that must arrive is waited for.
+const MUST_ARRIVE: Duration = Duration::from_secs(5);
 
 #[test]
 fn a_writer_whose_registry_moved_on_before_its_first_write_writes_nothing() {
@@ -152,8 +164,14 @@ fn a_writer_stops_writing_the_moment_its_registry_moves_on() {
     let mark = guard.mark();
     let mut run = start(registry.clone(), mark, guard);
     // Positive control: under a current mark the `Hello` and the first list go out.
-    assert!(matches!(run.next(), Some(MirrorFrame::Hello { .. })));
-    assert!(matches!(run.next(), Some(MirrorFrame::Terminals { .. })));
+    assert!(matches!(
+        run.next_within(MUST_ARRIVE),
+        Some(MirrorFrame::Hello { .. })
+    ));
+    assert!(matches!(
+        run.next_within(MUST_ARRIVE),
+        Some(MirrorFrame::Terminals { .. })
+    ));
     // The writer is past its commit and in its loop (so the per-write check is the one that must stop it).
     wait_until("the commit", || lock(&run.shared.alive).is_some());
     // The registry moves on (the writer's own socket is not the registered one, so only the mark tells it).
@@ -187,8 +205,14 @@ fn commit_run(cut: bool) -> Run {
         f
     });
     let mut run = start_with(registry, mark, guard, true, hook);
-    assert!(matches!(run.next(), Some(MirrorFrame::Hello { .. })));
-    assert!(matches!(run.next(), Some(MirrorFrame::Terminals { .. })));
+    assert!(matches!(
+        run.next_within(MUST_ARRIVE),
+        Some(MirrorFrame::Hello { .. })
+    ));
+    assert!(matches!(
+        run.next_within(MUST_ARRIVE),
+        Some(MirrorFrame::Terminals { .. })
+    ));
     run
 }
 
