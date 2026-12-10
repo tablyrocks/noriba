@@ -114,7 +114,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   reachable, `msg send --role <role> "text"` pastes the text into it. Agents can ask each
   other for work (for example a Windows terminal asking a Mac terminal to run a build).
 - Discovery over mDNS; each connection is authenticated with the project's passcode
-  (Argon2id-derived key, mutual HMAC handshake, ChaCha20-Poly1305 frames). Projects without
+  (Argon2id-derived key, CPace handshake with key confirmation, ChaCha20-Poly1305 frames). Projects without
   a passcode never join.
 - A delivered message is pasted after a sender line
   (`[noriba msg from <role>@<host> <id>]`, v0.5.7) so the receiving agent knows whom to
@@ -309,7 +309,10 @@ noriba-cli view close            # close it (--web / --file picks one when both 
 ### Terminal messaging
 
 1. Give the project a passcode: **Passcode (optional)** in the New Project / Rename Project
-   dialog. Use the same project name and passcode on every machine that should talk.
+   dialog. Use the same project name and passcode on every machine that should talk. The
+   passcode needs 10 or more characters and must not be a common password or contain the
+   project name; **Generate** makes a random one. `msg list` shows only terminals whose
+   machine proved it knows the passcode.
 2. In each terminal that should receive messages:
 
 ```sh
@@ -501,7 +504,7 @@ noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, t
   ├── noriba-gallery  (design tokens, primitives, composed widgets; `noriba-gallery` showcase bin)
   ├── noriba-render   (OS-neutral Canvas / FontLoader / RenderBackend; Direct2D on Windows, Metal + CoreText on macOS)
   ├── noriba-viewer   (pure Rust: Markdown to HTML, quote format, path resolution, IPC protocol, viewer page, bundled pdf.js)
-  ├── noriba-messaging (pure Rust: passcode-derived key, HMAC handshake, AEAD frames, mDNS discovery)
+  ├── noriba-messaging (pure Rust: passcode-derived key, CPace handshake, AEAD frames, mDNS discovery)
   ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; FakePty for tests)
   ├── noriba-input    (pure Rust: keyboard / mouse encoding)
   ├── noriba-config   (pure Rust: TOML settings / workspace schema, CLI overrides)

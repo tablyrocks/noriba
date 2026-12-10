@@ -11,7 +11,7 @@ noriba-gui       (bins: `noriba` + `noriba-cli`, Windows + macOS; shared App + I
   ├── noriba-render   (OS-neutral Canvas / FontLoader / RenderBackend traits + pure-Rust grid; Direct2D on Windows, Metal / CoreText on macOS)
   │     └── noriba-terminal, noriba-config
   ├── noriba-viewer   (pure Rust: viewer IPC protocol, Markdown resolve / quote, the `web` module (`WebUrl` parser and display on the `url` / `psl` crates, the link URL gate, download file-name rules), the sidebar list rows (`list`); shared by `noriba` and `noriba-cli`)
-  ├── noriba-messaging (pure Rust: Argon2id master key, HMAC handshake, AEAD frames, mDNS discovery, mirror wire)
+  ├── noriba-messaging (pure Rust: Argon2id master key, CPace handshake, AEAD frames, mDNS discovery, mirror wire)
   │     └── noriba-terminal
   ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; bounded-backpressure reader; FakePty for tests)
   │     └── noriba-terminal
@@ -29,7 +29,7 @@ The tree lists every `noriba-*` path dependency in the crates' `Cargo.toml` (`no
 - **`noriba-gallery`**: Owns the design tokens, primitives, composed widgets, and showcase binary (`cargo run -p noriba-gallery`).
 - **`noriba-render`**: Defines OS-neutral rendering abstractions (`Canvas`, `FontLoader`, `RenderBackend` traits) and the pure-Rust cell grid. Direct2D implementation for Windows; Metal and CoreText implementation for macOS.
 - **`noriba-viewer`**: Pure-Rust IPC protocol, Markdown resolution, and quote handling, plus `noriba_viewer::web` for the in-app browser: the one `WebUrl` parser (`url` and `psl` crates), the URL display split, page-title and download file-name cleaning, the executable-type list, and the link URL gate (`web/link_gate.rs`: `validate_web_url`, `validate_link_url`, `validate_link_web`, `FORBIDDEN`, `LINK_ORIGIN_MAX_CELLS`; width from `unicode-width`). `noriba_viewer::list` holds the sidebar list's row types and checks (#298). Shared between `noriba` and `noriba-cli`: the CLI must not use the `noriba_gui` library, so anything both binaries need goes here.
-- **`noriba-messaging`**: Pure-Rust terminal messaging bus: Argon2id master key derivation, HMAC handshake, AEAD encrypted frames, mDNS discovery, and the remote terminal view's mirror wire format (`mirror::MirrorFrame`, `WireStatus`, `InputKey`).
+- **`noriba-messaging`**: Pure-Rust terminal messaging bus: Argon2id master key derivation, CPace handshake, AEAD encrypted frames, mDNS discovery, and the remote terminal view's mirror wire format (`mirror::MirrorFrame`, `WireStatus`, `InputKey`).
 - **`noriba-pty`**: PTY abstraction wrapping `portable-pty` (ConPTY on Windows, openpty on macOS) with bounded backpressure reader and in-memory `FakePty` for unit tests.
 - **`noriba-input`**: Pure-Rust keyboard, mouse, and terminal escape sequence encoding.
 - **`noriba-terminal`**: Pure-Rust VT parser, screen buffer, selection state, and ANSI/VT emulation engine.

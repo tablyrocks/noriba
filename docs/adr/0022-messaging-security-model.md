@@ -1,6 +1,6 @@
 # ADR 0022: Messaging is protected by a master key derived from the passcode with Argon2id (mutual HMAC challenge, HKDF session key, ChaCha20-Poly1305, no passcode given to the CLI)
 
-**Status:** Accepted (partly narrowed by [ADR 0026](0026-passcode-in-os-credential-store.md))
+**Status:** Accepted (partly narrowed by [ADR 0026](0026-passcode-in-os-credential-store.md); the handshake and the TXT value were replaced by [ADR 0037](0037-cpace-handshake-tickets-and-guess-budgets.md) and [ADR 0038](0038-authenticated-peer-directory-and-in-process-delivery.md))
 **Date:** 2026-10-11
 **Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
 **Deciders:** Yoichiro
@@ -40,6 +40,12 @@ On the other hand, we did not want a central server or certificate distribution.
 - **Built on the same key**: the v0.5.15 mirror connection uses the same handshake with different labels (`MIRROR-CLIENT` / `MIRROR-SERVER`), derives per-direction keys from the session key with HKDF, and uses counter nonces ([ADR 0003](0003-gui-shows-remote-terminals.md)).
 - **Where the passcode is stored changed later**: v0.5.4 saved it in plain text in `workspace.toml` (§5.1). #332 (v0.13.0) moved it to the OS credential store ([ADR 0026](0026-passcode-in-os-credential-store.md)). Key derivation and the protocol did not change.
 - **Rules**: `.agents/rules/invariants.md` §13 Master Key & Passcode Security, Mirror Protocol & Transport, Passcode Store.
+
+## Later changes (added 2026-12-11, Issue #357)
+
+- **The handshake is CPace now** ([ADR 0037](0037-cpace-handshake-tickets-and-guess-budgets.md)). The mutual HMAC challenge and the HKDF session key from `MasterKey` and two nonces are gone. CPace with the passcode (ristretto255, key confirmation, endpoint binding) runs on every connection, and message frames use per-direction keys with counter nonces, like the mirror. Argon2id, the master key, ChaCha20-Poly1305 and "no passcode to the CLI" are unchanged.
+- **The "Broadcast value" is gone** ([ADR 0038](0038-authenticated-peer-directory-and-in-process-delivery.md)). TXT `project` is a hash of the project name only, so a recorded mDNS value is no offline oracle for the passcode.
+- **The passcode has a policy** (10+ characters after NFC and trimming, not a common password, not the project name; a generate button), and wrong guesses are counted per project, with tickets for peers that already proved the passcode ([ADR 0037](0037-cpace-handshake-tickets-and-guess-budgets.md)).
 
 ## References
 

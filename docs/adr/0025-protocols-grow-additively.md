@@ -1,6 +1,6 @@
 # ADR 0025: Protocols grow only by adding (IPC adds `#[serde(default)]` fields; the mirror adds variants at the end and picks what to send by the peer's `app_version`; versions are not bumped, and required fields are not made `Option`)
 
-**Status:** Accepted
+**Status:** Accepted (one exception, the mirror `Hello` field `listen_port`, in [ADR 0037](0037-cpace-handshake-tickets-and-guess-budgets.md))
 **Date:** 2026-10-27
 **Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
 **Deciders:** Yoichiro
@@ -42,6 +42,10 @@ The first example was `sender_role` in v0.5.7 (`#[serde(default)]`, `WIRE_VERSIO
 - **Exception: `WireStatus` values**: in #144 (2026-10-28, [`2026-10-28-noriba-issue144-tray-status-design.md`](../superpowers/specs/2026-10-28-noriba-issue144-tray-status-design.md) D10), Yoichiro decided: "Do not care about compatibility with older noriba (we are dogfooding). `WireStatus` may be changed freely." `AgentWorking` (#144) and `AgentIdle` (#177, [`2026-11-06-noriba-issue177-agent-standby-motion-design.md`](../superpowers/specs/2026-11-06-noriba-issue177-agent-standby-motion-design.md) D7) were added at the end, but there is no selection by `app_version`, and the current code (`app/mirror_publish.rs`) sends them to everyone.
 - The same additive idea also applies to the TOML settings files ([ADR 0008](0008-per-kind-toml-additive-schema-background-save.md)).
 - **Rules**: `.agents/rules/invariants.md` §13 Sender Header Formatting, Remote Input, Wait Kinds on the Wire, Seen, Remote Scrollback.
+
+## Later changes (added 2026-12-11, Issue #357)
+
+- **One exception to "grow only by adding".** The mirror `Hello` gained `listen_port` as its last field. `MirrorFrame` is postcard, a format decided by field order, so a field added to an existing variant cannot be made optional with `#[serde(default)]`, and an older reader would fail on the longer `Hello`. The handshake magic changed to `NRB2` in the same release, so an older version never reaches the new `Hello`: the two versions do not talk to each other at all ([ADR 0037](0037-cpace-handshake-tickets-and-guess-budgets.md)). The IPC side still grows only by additive fields (`IpcResponse.targets`, for example).
 
 ## References
 

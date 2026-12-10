@@ -109,10 +109,11 @@ noriba-cli msg …  ─→ IPC server (viewer/ipc.rs; app/viewer.rs sync_viewer_
                                 ├─ directory rows → select_destinations → deliver_plan → send_to (offer sequence: tickets, one bare try; TCP, handshake, frame)
                                 └─ reply closure → IPC response to the CLI (never the UI thread)
 
-peer ─→ listener thread (port 0, IPv4) ─→ short-lived peer thread (≤ MAX_INFLIGHT_PEERS,
+peer ─→ listener thread (port 0, IPv4; never waits: Admission decides from a table lookup,
+        no thread for a refused connection) ─→ short-lived peer thread (one per admitted connection,
                                             DeadlineStream under PEER_DEADLINE)
-                                              ├─ server_handshake + read_encrypted_frame
-                                              └─ incoming queue + WakeFn
+                                              ├─ respond (CPace + key confirmation; a ticket skips the guess budget) + Session::recv
+                                              └─ IncomingQueue (256) + WakeFn
                                                      └─ Phase A sync_messaging_incoming
                                                            → exact terminal id → format_sender_header + LF + text
                                                               (bare text for a --raw join) → enqueue_delivery

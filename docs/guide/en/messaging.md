@@ -33,7 +33,15 @@ Messaging works only in a project that has a passcode.
 2. Enter a passcode in **Passcode (optional)**. The input method (IME) is off while this field has the focus, so type the passcode in direct input; it shows as dots (since v0.13.1).
 3. Use **the same project name and the same passcode** on every machine that should talk.
 
-The encryption key is derived from the passcode and the project name, so machines whose name or passcode differ neither find nor connect to each other. A random passcode of 8 characters or more is recommended (see "9. Security").
+The encryption key is derived from the passcode and the project name, so machines whose name or passcode differ cannot connect to each other. The passcode must meet these requirements, and the dialog does not save one that does not (the reason is shown under the field):
+
+- 10 characters or more (surrounding spaces are dropped, and the text is normalized, so a Japanese passcode typed on a Mac and on Windows is the same);
+- not a commonly used password (a built-in list of 10,000, in any letter case);
+- not the project name, and not containing it when the name has 4 or more characters.
+
+The **Generate** button fills the field with a random passcode (20 characters in groups of 5 with hyphens, for example `abcde-fghjk-mnpqr-stuvw`). It stays readable until you edit the field, so you can copy it for the other machines; type the hyphens too. Two projects whose names are the same after normalization (letter case, composed and decomposed characters) cannot exist together, and messaging stays off in an existing pair until one is renamed.
+
+A passcode stored by an older noriba that does not meet the requirements stays in the credential store but messaging does not start for that project (its saved joins wait). noriba tells you once per run with an OS notification, and the project settings show the reason; change the passcode there and messaging comes back. `msg leave` still works meanwhile.
 
 noriba keeps the passcode in the OS credential store (Windows Credential Manager, macOS login keychain), not in `workspace.toml`. A passcode saved in `workspace.toml` by an older noriba is moved there at the next start.
 
@@ -148,7 +156,9 @@ When not joined, `Joined: false` and `Role: none` are printed, followed by the e
 noriba-cli msg list [--role <role>]
 ```
 
-Lists the joined terminals of the same project on the LAN in an `ID` / `ROLE` / `HOST` / `PORT` table. noriba keeps looking for them all the time, so the answer comes at once (it waits a moment only while it knows no terminal at all, for example right after noriba starts). When nobody is found, only the header lines are printed.
+Lists the joined terminals of the same project in an `ID` / `ROLE` / `HOST` / `PORT` table: the terminals of this noriba, and the terminals of other machines that **proved they know the passcode** by an authenticated connection (since v0.14.0). A machine that merely announces itself on the LAN, or one with another passcode, gets no row. noriba keeps connected to the other machines all the time, so the answer comes at once (it waits a moment only while it knows no machine at all, for example right after noriba starts). When nobody is found, only the header lines are printed.
+
+Below the table, noriba may add one line: `N unauthenticated candidate(s) (attempt stop a, budget wait b, connecting c)` counts machines it found but could not authenticate yet (another passcode, a stopped address, a connection in progress), and a line with `*` marks a terminal of another machine that has the same ID as one of this noriba, which cannot be addressed by ID (send by role).
 
 - `--role` keeps only the terminals with that role (case-insensitive).
 - It also works from a terminal that has not joined.
@@ -317,13 +327,16 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 ### How the connection works (overview)
 
 - A key is derived from the passcode and the project name with Argon2id. The passcode itself never goes over the network.
-- When connecting, each side proves that it holds that key (mutual authentication). A peer with a different passcode cannot connect.
-- The message text is encrypted (ChaCha20-Poly1305) on the wire.
+- Every connection starts with a password-authenticated key exchange (CPace) and then a key confirmation, so each side proves that it knows the passcode (mutual authentication). A peer with a different passcode cannot connect, and what an observer records on the LAN cannot be used to guess the passcode offline.
+- The message text is encrypted (ChaCha20-Poly1305) with keys of that connection, in each direction, and a replayed or reordered frame is refused.
+- Wrong passcode guesses are counted per project (about 150 a day), so guessing over the network is slow. Machines that already proved the passcode to each other connect again without using that count.
+- Every machine of a project must run the same release: this version does not talk to older ones.
 
 ### Things to know
 
-- **Some information is visible to anyone on the LAN.** The mDNS announcement that lets peers find each other carries, in plain text, the role, the machine name, the terminal ID, the description (`--desc`) and a hash derived from the project. Do not put secrets in roles or descriptions.
-- **Use a passcode that is hard to guess.** Someone who records that hash and a connection handshake on the LAN could try to guess the passcode by brute force, offline and at leisure. A random string of 8 characters or more is recommended (the dialog does not enforce a length today).
+- **Some information is visible to anyone on the LAN.** The mDNS announcement that lets peers find each other carries, in plain text, the role, the machine name, the terminal ID, the description (`--desc`) and a hash of the project name. Do not put secrets in roles or descriptions. The hash is made from the project name only, so it cannot be used to guess the passcode, but it lets someone confirm a guessed project name and follow your laptop between networks. `msg list` does not use that announcement: it shows only terminals that were authenticated.
+- **Use a passcode that is hard to guess.** The handshake leaks nothing to guess from offline, so an attacker on the LAN can only try the passcode over the network, about 150 times a day for each project. The dialog still requires 10 characters, refuses common passwords and the project name, and can generate a random passcode: use it.
+- **The first connection of a machine can be delayed.** A machine that has not talked to its peers since noriba started (or for 24 hours) spends one of those guesses on its first connection. Someone who does not know the passcode can use the guesses up and make that first connection wait; noriba then shows an OS notification about failed connections. Connections between machines that are already connected, and messages inside one noriba, are not affected.
 - **Where the passcode is kept.** In the OS credential store: the Credential Manager entry `noriba/passcode/<project UUID>` on Windows, or the login keychain item `noriba` / `project-passcodes` on macOS. `workspace.toml` holds only `passcode_in_store = true`.
 - **What that protects.** Copying or sharing `workspace.toml` no longer leaks the passcode.
 - **What it does not protect.** Other programs running as the same user can read the Windows entry, and on macOS any app the user allowed can read the keychain item.
@@ -368,9 +381,9 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 ### `msg list` does not show the other terminal
 
 1. Run `noriba-cli msg status` in the other terminal and check that it says `Joined: true`.
-2. Check that the project name and passcode are exactly the same on both sides (including letter case and spaces).
+2. Check that the project name and passcode are exactly the same on both sides (including letter case; surrounding spaces do not matter). A machine with another passcode never gets a row; `msg list` only counts it in the `unauthenticated candidate(s)` line.
 3. Check that both machines are on the same LAN and that mDNS (UDP 5353) gets through. Guest Wi-Fi and settings that isolate devices from each other (AP isolation) prevent discovery.
 4. Check that no firewall blocks incoming connections to noriba. noriba picks a free port every time, so allow the noriba application rather than a port number.
-5. A VPN or a virtual network adapter (WSL, Hyper-V, Docker) taking precedence can prevent connections. noriba tries 192.168.x.x and 10.x.x.x addresses first.
+5. A VPN or a virtual network adapter (WSL, Hyper-V, Docker) taking precedence can prevent connections. noriba connects only to addresses inside a subnet of one of this machine's own network interfaces, and only when the connection would leave through that interface; a connection whose route goes elsewhere (through a VPN tunnel, for example) is refused and shown as a `Route-Refused:` line in `msg status`.
 6. A terminal that just joined can take a few seconds to show up on the other machine. Run `msg list` again after a moment.
 7. If a terminal was missed (for example while its machine's Wi-Fi reconnected), noriba asks the LAN again every 5 minutes and right after the machine wakes from sleep, so it shows up within 5 minutes without joining again (v0.7.1, #237).
