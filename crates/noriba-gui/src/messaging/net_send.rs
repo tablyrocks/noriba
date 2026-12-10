@@ -668,6 +668,11 @@ pub fn send_to(
     if !env.registry.current(reg.mark()) {
         return SendOutcome::NotSent(NotSentReason::Cutover);
     }
+    // The step deadline ran out before the first byte: nothing can have left, so the send may go on to its
+    // next candidate (`DeadlineStream` would refuse the write, which `send_over` reports as `Unknown`).
+    if Instant::now() >= deadline {
+        return SendOutcome::NotSent(NotSentReason::Connect);
+    }
     send_over(&mut session, &mut stream, payload)
 }
 

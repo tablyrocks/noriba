@@ -1632,7 +1632,7 @@ tests = [
 
 [[item]]
 id = "MSG-091"
-title = "msg send through authenticated peers (#357): the attempt stop applies to bare tries only (tickets are still offered) and a live directory entry ignores it, a stale one needs the shared hourly retry; every end is settled into the guard (attempt stop and address backoff are recorded through on_initiator_end, send itself never waits for the backoff); a route refusal reaches record_route_refusal; every end settles with the epoch captured at dial; a full CPace lifts the stops on the peer's verified listeners; a message connection installs no ticket and records no verified listener; the body is written only while the registry still holds the epoch (cutover gives NotSent, nothing written); an oversized message is a local refusal before any connection; a restarted peer at a row's address gets nothing"
+title = "msg send through authenticated peers (#357): the attempt stop applies to bare tries only (tickets are still offered) and a live directory entry ignores it, a stale one needs the shared hourly retry; every end is settled into the guard (attempt stop and address backoff are recorded through on_initiator_end, send itself never waits for the backoff); a route refusal reaches record_route_refusal; every end settles with the epoch captured at dial; a full CPace lifts the stops on the peer's verified listeners; a message connection installs no ticket and records no verified listener; the body is written only while the registry still holds the epoch (cutover gives NotSent, nothing written); an oversized message is a local refusal before any connection; a restarted peer at a row's address gets nothing; a step deadline that ran out after the handshake is NotSent with no body written"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1647,6 +1647,7 @@ tests = [
   "noriba-gui[lib]::messaging::host::net_send::tests::a_full_cpace_lifts_the_stops_on_the_peers_verified_listeners",
   "noriba-gui[lib]::messaging::host::net_send::tests::a_message_connection_installs_no_ticket_and_records_no_verified_listener",
   "noriba-gui[lib]::messaging::host::net_send::tests::a_cutover_between_the_handshake_and_the_body_gives_not_sent_and_writes_no_body",
+  "noriba-gui[lib]::messaging::host::net_send::tests::a_deadline_that_ran_out_after_the_handshake_gives_not_sent_and_writes_no_body",
   "noriba-gui[lib]::messaging::host::net_send::tests::a_registry_cut_over_before_the_dial_gives_not_sent_and_no_body",
   "noriba-gui[lib]::messaging::host::net_send::tests::a_stream_registers_before_its_first_io_and_is_released_after_the_send",
   "noriba-gui[lib]::messaging::host::net_send::tests::an_oversized_message_is_a_local_not_sent_before_any_connection",

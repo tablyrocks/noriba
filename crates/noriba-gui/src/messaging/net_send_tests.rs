@@ -435,3 +435,20 @@ fn the_settlement_uses_the_epoch_captured_when_the_dial_started() {
     );
     assert!(k.guard().address_paused(peer.addr()).is_some());
 }
+
+/// #357 M4: the step deadline ran out between the handshake and the body. Nothing was written, so the outcome is
+/// `NotSent` (the send goes on to its next candidate), not `Unknown` (which would stop it).
+#[test]
+fn a_deadline_that_ran_out_after_the_handshake_gives_not_sent_and_writes_no_body() {
+    let peer = fake(PEER);
+    let k = kit().after_handshake(|| std::thread::sleep(Duration::from_millis(1500)));
+    let outcome = send_to(
+        &peer.dest(true),
+        &k.env(&key(), OWN, 1),
+        &payload("x"),
+        Duration::from_secs(1),
+    );
+    assert_eq!(outcome, SendOutcome::NotSent(NotSentReason::Connect));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(peer.bodies().is_empty(), "no body was written");
+}
