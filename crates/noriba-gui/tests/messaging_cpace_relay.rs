@@ -9,7 +9,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -129,13 +129,19 @@ fn receiver(role: &str) -> (MessagingHost, String) {
 }
 
 /// A byte-copying TCP relay on 127.0.0.1: every connection to it is forwarded to `target` from a source port of
-/// its own, in both directions, with a half-close passed on. It reads nothing of what it copies.
+/// its own, in both directions, with a half-close passed on. It reads nothing of what it copies. Dropping it
+/// stops the accept loop, closes every connection it carries and joins all its threads.
 struct Relay {
     port: u16,
+    source: Option<Ipv4Addr>,
     accepted: Arc<AtomicUsize>,
-    /// Copy directions that have ended (two per connection): a connection is closed on both sides of the relay
-    /// once both of its directions have.
-    ended: Arc<AtomicUsize>,
+    /// Connections of which both copy directions have ended.
+    closed: Arc<AtomicUsize>,
+    stop: Arc<AtomicBool>,
+    /// Both ends of every connection, to shut them down when the relay stops.
+    streams: Arc<Mutex<Vec<TcpStream>>>,
+    threads: Arc<Mutex<Vec<thread::JoinHandle<()>>>>,
+    accept: Option<thread::JoinHandle<()>>,
 }
 
 impl Relay {
@@ -149,31 +155,64 @@ impl Relay {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let accepted = Arc::new(AtomicUsize::new(0));
-        let counter = accepted.clone();
-        let ended = Arc::new(AtomicUsize::new(0));
-        let ended_by_threads = ended.clone();
-        thread::spawn(move || {
-            while let Ok((from_a, _)) = listener.accept() {
-                counter.fetch_add(1, Ordering::SeqCst);
-                let Ok(to_b) = connect_from(target, source) else {
-                    continue;
-                };
-                let (a_read, b_write) = (from_a.try_clone().unwrap(), to_b.try_clone().unwrap());
-                let (e1, e2) = (ended_by_threads.clone(), ended_by_threads.clone());
-                thread::spawn(move || {
-                    copy(a_read, b_write);
-                    e1.fetch_add(1, Ordering::SeqCst);
-                });
-                thread::spawn(move || {
-                    copy(to_b, from_a);
-                    e2.fetch_add(1, Ordering::SeqCst);
-                });
-            }
-        });
+        let closed = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let streams = Arc::new(Mutex::new(Vec::new()));
+        let threads = Arc::new(Mutex::new(Vec::new()));
+        let accept = {
+            let (accepted, closed, stop, streams, threads) = (
+                accepted.clone(),
+                closed.clone(),
+                stop.clone(),
+                streams.clone(),
+                threads.clone(),
+            );
+            thread::spawn(move || {
+                while let Ok((from_a, _)) = listener.accept() {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    accepted.fetch_add(1, Ordering::SeqCst);
+                    let Ok(to_b) = connect_from(target, source) else {
+                        continue;
+                    };
+                    {
+                        let mut all = streams.lock().unwrap();
+                        all.push(from_a.try_clone().unwrap());
+                        all.push(to_b.try_clone().unwrap());
+                    }
+                    let (stop1, stop2) = (stop.clone(), stop.clone());
+                    let (a_read, b_write) =
+                        (from_a.try_clone().unwrap(), to_b.try_clone().unwrap());
+                    // The second of the two directions to end counts the connection as closed.
+                    let pending = Arc::new(AtomicUsize::new(2));
+                    let (p1, p2) = (pending.clone(), pending);
+                    let (c1, c2) = (closed.clone(), closed.clone());
+                    let mut spawned = threads.lock().unwrap();
+                    spawned.push(thread::spawn(move || {
+                        copy(a_read, b_write, &stop1);
+                        if p1.fetch_sub(1, Ordering::SeqCst) == 1 {
+                            c1.fetch_add(1, Ordering::SeqCst);
+                        }
+                    }));
+                    spawned.push(thread::spawn(move || {
+                        copy(to_b, from_a, &stop2);
+                        if p2.fetch_sub(1, Ordering::SeqCst) == 1 {
+                            c2.fetch_add(1, Ordering::SeqCst);
+                        }
+                    }));
+                }
+            })
+        };
         Self {
             port,
+            source,
             accepted,
-            ended,
+            closed,
+            stop,
+            streams,
+            threads,
+            accept: Some(accept),
         }
     }
 
@@ -181,13 +220,36 @@ impl Relay {
         loopback(self.port)
     }
 
+    /// The IP the receiver sees the relay's connections come from (a relay of the host-level tests has one).
+    fn source_ip(&self) -> Ipv4Addr {
+        self.source.expect("a relay with an IP of its own")
+    }
+
     fn connections(&self) -> usize {
         self.accepted.load(Ordering::SeqCst)
     }
 
-    /// Connections that have ended in both directions.
+    /// Connections of which both directions have ended.
     fn closed_connections(&self) -> usize {
-        self.ended.load(Ordering::SeqCst) / 2
+        self.closed.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for Relay {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // Unblocks `accept`, which then sees the flag.
+        let _ = TcpStream::connect(loopback(self.port));
+        if let Some(t) = self.accept.take() {
+            let _ = t.join();
+        }
+        for s in self.streams.lock().unwrap().iter() {
+            let _ = s.shutdown(Shutdown::Both);
+        }
+        let threads: Vec<_> = self.threads.lock().unwrap().drain(..).collect();
+        for t in threads {
+            let _ = t.join();
+        }
     }
 }
 
@@ -238,10 +300,23 @@ fn relay_with_own_ip(target: SocketAddrV4) -> Option<Relay> {
     Some(Relay::start_from(target, Some(ip)))
 }
 
-fn copy(mut from: TcpStream, mut to: TcpStream) {
+/// Copies `from` to `to` until `from` ends or `stop` is set (a short read timeout lets it look at the flag: on
+/// Windows a `shutdown` does not wake a blocked `recv`).
+fn copy(mut from: TcpStream, mut to: TcpStream, stop: &AtomicBool) {
+    let _ = from.set_read_timeout(Some(Duration::from_millis(50)));
     let mut buf = [0u8; 4096];
     loop {
         match from.read(&mut buf) {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+            }
             Ok(0) | Err(_) => break,
             Ok(n) => {
                 if to.write_all(&buf[..n]).is_err() {
@@ -319,29 +394,35 @@ fn incoming(host: &MessagingHost, wait: Duration) -> Vec<String> {
     }
 }
 
-/// Everything a relayed handshake must have left no trace in, on one host: no ticket, no verified listener
-/// address, no dial hint and no directory row at `relay`, and no reserve hint at all.
-fn assert_no_trace_of(host: &MessagingHost, relay: SocketAddrV4, what: &str) {
+/// Everything a relayed handshake must have left no trace in, on one host: no verified listener address, dial hint
+/// or directory row at the address A dialled (`relay.addr()`, what A sees) or at the IP the relay's connections
+/// come from (`relay.source_ip()`, what B sees), and no reserve hint of that IP.
+fn assert_no_trace_of(host: &MessagingHost, relay: &Relay, what: &str) {
+    let (relay_addr, relay_ip) = (relay.addr(), relay.source_ip());
     assert!(
         host.guard()
             .verified_listeners()
             .iter()
-            .all(|(_, addr)| *addr != relay),
+            .all(|(_, addr)| *addr != relay_addr && *addr.ip() != relay_ip),
         "{what}: the relay's address became a verified listener"
     );
     assert!(
         host.guard()
             .dial_hints()
             .iter()
-            .all(|(_, addr)| addr.port() != relay.port()),
+            .all(|(_, addr)| addr.port() != relay_addr.port() && *addr.ip() != relay_ip),
         "{what}: the relay's address became a dial hint"
     );
     assert!(
         host.directory()
             .snapshot()
             .iter()
-            .all(|row| row.addr.port() != relay.port()),
+            .all(|row| row.addr.port() != relay_addr.port() && *row.addr.ip() != relay_ip),
         "{what}: the relay's address became a directory row"
+    );
+    assert!(
+        !host.guard().is_reserve_hinted(relay_ip),
+        "{what}: the relay's IP became a reserve hint"
     );
 }
 
@@ -388,7 +469,7 @@ fn a_relay_between_a_and_b_fails_a_bare_connection_on_both_sides_and_leaves_no_t
     let Some(relay) = relay_with_own_ip(loopback(b.listener_port())) else {
         return;
     };
-    let before_a = a.guard().budgets().0;
+    let before_a = a.guard().budget_counts().0;
     // The mirror watcher of A finds B only at the relay's address (a record of the relay's port).
     a.peers()
         .apply(PeerEvent::Resolved(record(&id, "worker", relay.port)));
@@ -401,7 +482,7 @@ fn a_relay_between_a_and_b_fails_a_bare_connection_on_both_sides_and_leaves_no_t
     wait_until(
         "A to count the failed guess",
         Duration::from_secs(10),
-        || a.guard().budgets().0 < before_a,
+        || a.guard().budget_counts().0 == (before_a.0 - 1, 0),
     );
     wait_until(
         "B to count the failed handshake",
@@ -418,17 +499,12 @@ fn a_relay_between_a_and_b_fails_a_bare_connection_on_both_sides_and_leaves_no_t
     );
     assert!(a.guard().ticket_ids().is_empty(), "A holds no ticket");
     assert!(b.guard().ticket_ids().is_empty(), "B holds no ticket");
-    assert_no_trace_of(&a, relay.addr(), "A");
-    assert_no_trace_of(&b, relay.addr(), "B");
-    let relay_ip = other_local_ip().unwrap();
     assert!(
-        !a.guard().is_reserve_hinted(relay_ip),
-        "the relay's IP is no reserve hint of A"
+        paused(&a, relay.addr()),
+        "the watcher path pauses the relay's address after a bare BadTag"
     );
-    assert!(
-        !b.guard().is_reserve_hinted(relay_ip),
-        "the relay's IP is no reserve hint of B"
-    );
+    assert_no_trace_of(&a, &relay, "A");
+    assert_no_trace_of(&b, &relay, "B");
     assert_eq!(a.guard().status().reserve_hints, 0, "A has no reserve hint");
     assert_eq!(b.guard().status().reserve_hints, 0, "B has no reserve hint");
 }
@@ -461,8 +537,8 @@ fn a_bare_send_through_a_relay_is_not_sent_and_b_receives_nothing() {
         incoming(&b, Duration::from_millis(500)).is_empty(),
         "B was given no message"
     );
-    assert_no_trace_of(&a, relay.addr(), "A");
-    assert_no_trace_of(&b, relay.addr(), "B");
+    assert_no_trace_of(&a, &relay, "A");
+    assert_no_trace_of(&b, &relay, "B");
 }
 
 #[test]
@@ -481,6 +557,7 @@ fn a_relay_fails_a_ticketed_connection_and_a_still_reaches_b_directly_afterwards
     };
     let budget_before = a.guard().budgets().0;
     let b_before = b.guard().budget_counts();
+    let backoffs_before = a.guard().status().address_backoffs;
     let outcome = send(&a, &destination(&b, relay.addr(), &id), "ticketed, relayed");
     assert!(
         matches!(outcome, SendOutcome::NotSent(NotSentReason::Handshake(_))),
@@ -500,8 +577,8 @@ fn a_relay_fails_a_ticketed_connection_and_a_still_reaches_b_directly_afterwards
         "a ticketed connection stays outside B's receive budget"
     );
     assert!(
-        a.guard().status().address_backoffs >= 1,
-        "a ticketed failure is a wait (an address backoff)"
+        a.guard().status().address_backoffs > backoffs_before,
+        "a ticketed failure is a wait (an address backoff): it grew"
     );
     assert!(
         !paused(&a, relay.addr()),
@@ -516,17 +593,8 @@ fn a_relay_fails_a_ticketed_connection_and_a_still_reaches_b_directly_afterwards
         budget_before,
         "a ticketed failure spends no send budget"
     );
-    assert_no_trace_of(&a, relay.addr(), "A");
-    assert_no_trace_of(&b, relay.addr(), "B");
-    let relay_ip = other_local_ip().unwrap();
-    assert!(
-        !a.guard().is_reserve_hinted(relay_ip),
-        "the relay's IP is no reserve hint of A"
-    );
-    assert!(
-        !b.guard().is_reserve_hinted(relay_ip),
-        "the relay's IP is no reserve hint of B"
-    );
+    assert_no_trace_of(&a, &relay, "A");
+    assert_no_trace_of(&b, &relay, "B");
     assert!(
         b.guard().is_reserve_hinted(Ipv4Addr::LOCALHOST),
         "B's hint of the direct session is still there"
@@ -581,59 +649,110 @@ fn a_bare_attempt_through_a_relay_does_not_stop_a_direct_bare_send_afterwards() 
 
 // ---- the binding, at the handshake level ----
 
-/// What a raw responder saw: the end of each connection it answered.
-type Seen = mpsc::Receiver<Result<(), HandshakeFailure>>;
-
-/// A responder on `bind` that answers each connection with `respond` and reports its end; the listener is
-/// held by the serving thread for the life of the test process.
-fn raw_responder(bind: &str, instance: [u8; 16]) -> (u16, Seen) {
-    let listener = TcpListener::bind(bind).unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = mpsc::channel();
-    let guard = ProjectGuard::with_budget_cap(Arc::new(SystemClock), 64);
-    guard.set_own_instance(instance);
-    let key = key();
-    thread::spawn(move || {
-        while let Ok((mut s, _)) = listener.accept() {
-            // One thread per connection: a silent connection (a socket the test only reads endpoints from)
-            // must not hold up the next one.
-            let (tx, guard, key) = (tx.clone(), guard.clone(), key.clone());
-            thread::spawn(move || {
-                let ends = Endpoints::of_responder(&s).unwrap();
-                let admission = Admission::new(AdmissionLimits {
-                    per_ip: 64,
-                    normal: 64,
-                    handshake: 64,
-                    threads: 128,
-                    ..AdmissionLimits::default()
-                });
-                let ip = match s.peer_addr().unwrap() {
-                    std::net::SocketAddr::V4(v4) => *v4.ip(),
-                    std::net::SocketAddr::V6(_) => unreachable!("an IPv4 listener"),
-                };
-                let Some(mut gate) = admission.admit(ip, &guard) else {
-                    return;
-                };
-                let end = respond(
-                    &mut s,
-                    ends,
-                    &key,
-                    CI_LAN,
-                    &[Kind::Message],
-                    instance,
-                    &guard,
-                    &mut gate,
-                )
-                .map(|_| ());
-                let _ = tx.send(end);
-            });
-        }
-    });
-    (port, rx)
+/// A responder on `bind` that answers each connection with `respond` and reports its end. Dropping it stops
+/// the accept loop (so the listener is closed when its test ends), closes every connection it holds and joins
+/// all its threads.
+struct RawResponder {
+    port: u16,
+    seen: mpsc::Receiver<Result<(), HandshakeFailure>>,
+    stop: Arc<AtomicBool>,
+    streams: Arc<Mutex<Vec<TcpStream>>>,
+    threads: Arc<Mutex<Vec<thread::JoinHandle<()>>>>,
+    accept: Option<thread::JoinHandle<()>>,
 }
 
-/// The initiator of one bare connection over `stream`, the endpoints taken from `ends_from` (the socket the
-/// handshake runs on, or another one).
+impl RawResponder {
+    fn start(bind: &str, instance: [u8; 16]) -> Self {
+        let listener = TcpListener::bind(bind).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, seen) = mpsc::channel();
+        let guard = ProjectGuard::with_budget_cap(Arc::new(SystemClock), 64);
+        guard.set_own_instance(instance);
+        let key = key();
+        let stop = Arc::new(AtomicBool::new(false));
+        let streams = Arc::new(Mutex::new(Vec::new()));
+        let threads = Arc::new(Mutex::new(Vec::new()));
+        let accept = {
+            let (stop, streams, threads) = (stop.clone(), streams.clone(), threads.clone());
+            thread::spawn(move || {
+                while let Ok((mut s, _)) = listener.accept() {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    streams.lock().unwrap().push(s.try_clone().unwrap());
+                    // One thread per connection: a silent connection (a socket the test only reads endpoints
+                    // from) must not hold up the next one.
+                    let (tx, guard, key) = (tx.clone(), guard.clone(), key.clone());
+                    threads.lock().unwrap().push(thread::spawn(move || {
+                        let ends = Endpoints::of_responder(&s).unwrap();
+                        let admission = Admission::new(AdmissionLimits {
+                            per_ip: 64,
+                            normal: 64,
+                            handshake: 64,
+                            threads: 128,
+                            ..AdmissionLimits::default()
+                        });
+                        let ip = match s.peer_addr().unwrap() {
+                            std::net::SocketAddr::V4(v4) => *v4.ip(),
+                            std::net::SocketAddr::V6(_) => unreachable!("an IPv4 listener"),
+                        };
+                        let Some(mut gate) = admission.admit(ip, &guard) else {
+                            return;
+                        };
+                        let end = respond(
+                            &mut s,
+                            ends,
+                            &key,
+                            CI_LAN,
+                            &[Kind::Message],
+                            instance,
+                            &guard,
+                            &mut gate,
+                        )
+                        .map(|_| ());
+                        let _ = tx.send(end);
+                    }));
+                }
+            })
+        };
+        Self {
+            port,
+            seen,
+            stop,
+            streams,
+            threads,
+            accept: Some(accept),
+        }
+    }
+
+    /// The end of the next connection that finished its handshake (or failed it).
+    fn next_end(&self) -> Result<(), HandshakeFailure> {
+        self.seen
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the responder's end")
+    }
+}
+
+impl Drop for RawResponder {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // Unblocks `accept` (also on a 0.0.0.0 listener), which then sees the flag and closes the listener.
+        let _ = TcpStream::connect(loopback(self.port));
+        if let Some(t) = self.accept.take() {
+            let _ = t.join();
+        }
+        for s in self.streams.lock().unwrap().iter() {
+            let _ = s.shutdown(Shutdown::Both);
+        }
+        let threads: Vec<_> = self.threads.lock().unwrap().drain(..).collect();
+        for t in threads {
+            let _ = t.join();
+        }
+    }
+}
+
+/// The initiator of one bare connection over `stream`, the endpoints `ends` (taken from the socket the
+/// handshake runs on, or from another one).
 fn raw_initiate(
     stream: &mut TcpStream,
     ends: Endpoints,
@@ -664,7 +783,8 @@ fn a_guard() -> ProjectGuard {
 #[test]
 fn a_relay_that_keeps_bs_address_towards_a_but_not_as_source_port_towards_b_fails_on_both_sides() {
     let instance = [0xBB; 16];
-    let (b_port, seen) = raw_responder("127.0.0.1:0", instance);
+    let b = RawResponder::start("127.0.0.1:0", instance);
+    let b_port = b.port;
     let b_addr = loopback(b_port);
     let relay = Relay::start(b_addr);
     let guard = a_guard();
@@ -688,7 +808,7 @@ fn a_relay_that_keeps_bs_address_towards_a_but_not_as_source_port_towards_b_fail
     // A failed on B's tag and never sent its own, so B ends when the relayed connection closes: it started
     // msg2 and got no valid Ta, which is the failure (and the counted guess) of a relayed connection.
     drop(via_relay);
-    let b_end = seen.recv_timeout(Duration::from_secs(10)).expect("B's end");
+    let b_end = b.next_end();
     let b_failure = b_end.expect_err("B's side fails");
     assert_eq!(b_failure.stage, Stage::AfterMsg1);
     assert!(!b_failure.tags_verified, "B never verified a tag of A");
@@ -699,14 +819,13 @@ fn a_relay_that_keeps_bs_address_towards_a_but_not_as_source_port_towards_b_fail
 fn the_same_handshake_without_a_relay_passes_when_the_views_agree() {
     // The control of the case above: the endpoints read from the very socket the handshake runs on.
     let instance = [0xBB; 16];
-    let (b_port, seen) = raw_responder("127.0.0.1:0", instance);
+    let b = RawResponder::start("127.0.0.1:0", instance);
+    let b_port = b.port;
     let guard = a_guard();
     let mut s = TcpStream::connect(loopback(b_port)).unwrap();
     let ends = Endpoints::of_initiator(&s).unwrap();
     raw_initiate(&mut s, ends, &guard, instance).expect("A passes");
-    seen.recv_timeout(Duration::from_secs(10))
-        .expect("B's end")
-        .expect("B passes");
+    b.next_end().expect("B passes");
 }
 
 #[test]
@@ -727,32 +846,16 @@ fn a_responder_with_several_ips_passes_when_dialled_on_the_one_the_initiator_use
     // The listener is bound to every address; the endpoints of both sides come from the accepted socket, so
     // the IP the initiator dialled is the one the responder reports. `dial_lan` maps every 127.x to
     // 127.0.0.1, hence the raw sockets here.
-    let ip = if cfg!(windows) {
-        Ipv4Addr::new(127, 0, 0, 2)
-    } else {
-        // macOS: another address of this PC, when it has one besides loopback.
-        match SystemNetView
-            .interfaces()
-            .ok()
-            .and_then(|all| all.into_iter().map(|i| i.ip).find(|ip| !ip.is_loopback()))
-        {
-            Some(ip) => ip,
-            None => {
-                eprintln!(
-                    "no non-loopback IPv4 address on this host: the multi-IP case is not run"
-                );
-                return;
-            }
-        }
+    let Some(ip) = other_local_ip() else {
+        return;
     };
     let instance = [0xBB; 16];
-    let (b_port, seen) = raw_responder("0.0.0.0:0", instance);
+    let b = RawResponder::start("0.0.0.0:0", instance);
+    let b_port = b.port;
     let guard = a_guard();
     let mut s = TcpStream::connect(SocketAddrV4::new(ip, b_port)).unwrap();
     assert_eq!(s.peer_addr().unwrap().ip(), std::net::IpAddr::V4(ip));
     let ends = Endpoints::of_initiator(&s).unwrap();
     raw_initiate(&mut s, ends, &guard, instance).expect("A passes");
-    seen.recv_timeout(Duration::from_secs(10))
-        .expect("B's end")
-        .expect("B passes");
+    b.next_end().expect("B passes");
 }
