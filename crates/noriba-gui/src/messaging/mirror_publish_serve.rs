@@ -456,6 +456,11 @@ fn write_loop(
         tracing::debug!("mirror: a newer connection of the instance replaced this one");
         return;
     }
+    // The epoch may have been cut over since the last write: the guard may already belong to the host that replaced
+    // this one, and the peer bound its ticket to the old instance, so a stale commit records nothing (spec 5.2, 5.7).
+    if !registry.current(mark) {
+        return;
+    }
     let (epoch, peer, ip) = who;
     *lock(&shared.alive) = Some(record_commit(
         &guard,

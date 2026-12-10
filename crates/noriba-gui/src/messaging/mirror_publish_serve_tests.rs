@@ -27,6 +27,8 @@ struct Run {
     client: TcpStream,
     reader: FrameReader,
     shared: Arc<Shared>,
+    /// The guard the writer records into.
+    ids: ProjectGuard,
     /// Keeps the writer's registry (and so its mark) alive.
     _registry: Arc<EpochRegistry>,
     _guard: RegistrationGuard,
@@ -37,6 +39,17 @@ struct Run {
 
 /// Starts a writer whose epoch is `registry` under `mark`, and tells it the peer's `Hello` was good.
 fn start(registry: Arc<EpochRegistry>, mark: u64, guard: RegistrationGuard) -> Run {
+    start_with(registry, mark, guard, None, None)
+}
+
+/// `start` with the ticket the connection made and a hook that runs inside its commit.
+fn start_with(
+    registry: Arc<EpochRegistry>,
+    mark: u64,
+    guard: RegistrationGuard,
+    ticket: Option<noriba_messaging::handshake::PendingTicket>,
+    commit_hook: Option<Arc<dyn Fn() + Send + Sync>>,
+) -> Run {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (server, _) = listener.accept().unwrap();
@@ -56,6 +69,7 @@ fn start(registry: Arc<EpochRegistry>, mark: u64, guard: RegistrationGuard) -> R
         _registration: holder.register(&server).unwrap(),
     });
     let publishers = Arc::new(MirrorPublishers::new(Arc::new(|| {})));
+    *lock(&publishers.commit_hook) = commit_hook;
     let reservation = publishers.reserve([5; 16], &shared).unwrap();
     let (hello_tx, hello_rx) = mpsc::sync_channel(1);
     let (commit_tx, commit_rx) = mpsc::sync_channel(1);
@@ -75,7 +89,7 @@ fn start(registry: Arc<EpochRegistry>, mark: u64, guard: RegistrationGuard) -> R
         guard: ids.clone(),
         net: Arc::new(NoNet),
         who: (ids.epoch(), [5; 16], Ipv4Addr::LOCALHOST),
-        ticket: None,
+        ticket,
     };
     let mut stream = server;
     let thread = thread::spawn(move || {
@@ -92,6 +106,7 @@ fn start(registry: Arc<EpochRegistry>, mark: u64, guard: RegistrationGuard) -> R
         client,
         reader: FrameReader::new(&[9u8; 32], 1 << 20),
         shared,
+        ids,
         _registry: registry,
         _guard: guard,
         _thread: thread,
@@ -137,4 +152,41 @@ fn a_writer_stops_writing_the_moment_its_registry_moves_on() {
         kinds: Vec::new(),
     });
     assert!(run.next().is_none(), "a list went out after the cutover");
+}
+
+/// Spec 5.2 / 5.7: a writer whose epoch is cut over between its last write and its commit must record nothing; the
+/// guard may already belong to the host that replaced it, and the peer bound the ticket to the old instance.
+#[test]
+fn a_commit_after_a_cutover_records_no_ticket_and_no_mirror() {
+    let registry = Arc::new(EpochRegistry::new());
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dummy = TcpStream::connect(other.local_addr().unwrap()).unwrap();
+    let guard = registry.register(&dummy).unwrap();
+    let mark = guard.mark();
+    let cut = registry.clone();
+    let ticket = noriba_messaging::handshake::PendingTicket {
+        id: [1; 16],
+        secret: zeroize::Zeroizing::new([2; 32]),
+        peer: [5; 16],
+        epoch: 0,
+    };
+    // The cutover lands inside the commit: both writes before it passed their check.
+    let mut run = start_with(
+        registry,
+        mark,
+        guard,
+        Some(ticket),
+        Some(Arc::new(move || cut.cutover())),
+    );
+    assert!(matches!(run.next(), Some(MirrorFrame::Hello { .. })));
+    assert!(matches!(run.next(), Some(MirrorFrame::Terminals { .. })));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !run.ids.has_tickets(&[5; 16]),
+        "a ticket was installed after the cutover"
+    );
+    assert!(
+        lock(&run.shared.alive).is_none(),
+        "a mirror was counted after the cutover"
+    );
 }

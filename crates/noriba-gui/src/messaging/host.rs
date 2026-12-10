@@ -468,8 +468,8 @@ struct CleanupWork {
 }
 
 impl CleanupWork {
-    /// On the cleanup thread: join the accept thread, say Goodbye for each terminal, then let the
-    /// daemon shut down.
+    /// On the cleanup thread: let the subscribers' farewell leave (at most `FAREWELL_FLUSH_WAIT`), cut the
+    /// epoch over, join the accept thread, say Goodbye for each terminal, then let the daemon shut down.
     fn run(self) {
         let probe = |ev: CleanupEvent| {
             if let Some(p) = &self.seams.probe {

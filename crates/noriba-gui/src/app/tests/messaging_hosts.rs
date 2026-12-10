@@ -767,3 +767,100 @@ fn terminal_open_with_a_role_reports_the_store_state() {
     );
     assert_eq!(f.project().terminals.len(), count);
 }
+
+/// A connected subscriber of Beta's host that has taken the list every subscriber is sent on registration.
+fn subscriber_with_a_list(
+    f: &mut Fixture,
+) -> crate::messaging::mirror_test_client::TestMirrorClient {
+    use noriba_messaging::mirror::MirrorFrame;
+    assert!(join(&mut f.app, f.beta_term).ok);
+    f.app.sync_mirror_publish(std::time::Instant::now());
+    let host = &f.app.messaging_hosts()[&f.beta];
+    let key = noriba_messaging::crypto::MasterKey::derive(host.project_name(), "beta-pass");
+    let mut c = crate::messaging::mirror_test_client::TestMirrorClient::connect_with_version(
+        host.listener_port(),
+        &key,
+        [9; 16],
+        "0.5.25",
+    );
+    match c.wait_for(std::time::Duration::from_secs(3), |f| {
+        matches!(f, MirrorFrame::TerminalsV2 { .. })
+    }) {
+        Some(MirrorFrame::TerminalsV2 { .. }) => {}
+        other => panic!("expected the registration list, got {other:?}"),
+    }
+    c
+}
+
+/// The lists a subscriber is sent until its connection ends (or `within` passes).
+fn lists_until_closed(
+    c: &mut crate::messaging::mirror_test_client::TestMirrorClient,
+    within: std::time::Duration,
+) -> Vec<usize> {
+    use noriba_messaging::mirror::MirrorFrame;
+    let end = std::time::Instant::now() + within;
+    let mut lists = Vec::new();
+    while std::time::Instant::now() < end && !c.is_closed() {
+        if let Some(MirrorFrame::TerminalsV2 { all, .. }) =
+            c.recv_timeout(std::time::Duration::from_millis(100))
+        {
+            lists.push(all.len());
+        }
+    }
+    lists
+}
+
+/// #357 D11: a deleted project says goodbye (the empty list) to its subscribers before its epoch ends.
+#[test]
+fn deleting_a_project_says_goodbye_to_its_subscribers() {
+    let mut f = fixture();
+    let mut c = subscriber_with_a_list(&mut f);
+
+    f.app.state_mut().delete_project_cascade(f.beta);
+    f.app.sync_messaging_hosts();
+
+    let lists = lists_until_closed(&mut c, std::time::Duration::from_secs(3));
+    assert_eq!(lists, vec![0], "the farewell is the empty list: {lists:?}");
+}
+
+/// #357 D11: a cleared passcode ends the epoch first; its peers may no longer hold the passcode, so no goodbye.
+#[test]
+fn clearing_the_passcode_ends_the_epoch_without_a_goodbye() {
+    let mut f = fixture();
+    let mut c = subscriber_with_a_list(&mut f);
+
+    set_passcode(&mut f.app, f.beta, None);
+    f.app.sync_messaging_hosts();
+
+    let lists = lists_until_closed(&mut c, std::time::Duration::from_secs(3));
+    assert!(lists.is_empty(), "nothing after the cutover: {lists:?}");
+    assert!(c.is_closed());
+}
+
+/// #357 spec 5.2: the tickets of a project belong to the installed host. A rebuilt host takes the guard over when it
+/// is installed, so the tickets the peers bound to the old instance end then.
+#[test]
+fn installing_a_rebuilt_host_ends_the_tickets_bound_to_the_old_instance() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+    let guard = f.app.messaging_nets[&f.beta].guard.clone();
+    guard.install_ticket(noriba_messaging::handshake::PendingTicket {
+        id: [1; 16],
+        secret: zeroize::Zeroizing::new([2; 32]),
+        peer: [7; 16],
+        epoch: guard.epoch(),
+    });
+    assert!(guard.has_tickets(&[7; 16]));
+
+    f.app
+        .state_mut()
+        .rename_project(f.beta, "Beta2".into())
+        .unwrap();
+    f.app.sync_messaging_hosts();
+
+    assert_eq!(f.app.messaging_hosts()[&f.beta].project_name(), "Beta2");
+    assert!(
+        guard.ticket_ids().is_empty(),
+        "the old instance's tickets ended at the install"
+    );
+}

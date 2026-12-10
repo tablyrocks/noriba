@@ -11,7 +11,8 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// How long app exit waits for the cleanups still running. A cleanup is one accept-thread join
+/// How long app exit waits for the cleanups still running. A cleanup is the farewell flush (up to
+/// `FAREWELL_FLUSH_WAIT`, 500 ms, only while a subscriber's writer is stuck), one accept-thread join
 /// (the listener polls every 50 ms) plus unregisters that each give up after `DAEMON_REPLY_WAIT`
 /// (1 s) and the daemon shutdown wait; 2 s lets the common case (one or two hosts) say Goodbye
 /// before the process ends, yet a wedged daemon never holds the exit longer. Past it the cleanup
