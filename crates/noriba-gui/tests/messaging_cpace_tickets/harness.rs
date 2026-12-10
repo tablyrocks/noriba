@@ -39,8 +39,12 @@ pub fn loopback(port: u16) -> SocketAddrV4 {
     SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)
 }
 
+/// The project key, derived once (Argon2id): every handshake of a test reuses it, so no derivation runs inside a
+/// timed section (a msg1 deadline, a send timeout).
 pub fn key() -> MasterKey {
-    MasterKey::derive(PROJECT, PASSCODE)
+    static KEY: std::sync::OnceLock<MasterKey> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| MasterKey::derive(PROJECT, PASSCODE))
+        .clone()
 }
 
 pub fn wait_until(what: &str, d: Duration, mut f: impl FnMut() -> bool) {
@@ -330,6 +334,7 @@ const MSG1_TICKETED: usize = 127;
 
 impl Forger {
     pub fn start(b: &MessagingHost, forge: Forge) -> Self {
+        let _ = key();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let (tx, served) = mpsc::channel();
@@ -475,6 +480,7 @@ pub struct Subscriber {
 
 impl Subscriber {
     pub fn new(instance: [u8; 16]) -> Self {
+        let _ = key();
         let guard = ProjectGuard::with_budget_cap(Arc::new(SystemClock), 64);
         guard.set_own_instance(instance);
         Self { instance, guard }

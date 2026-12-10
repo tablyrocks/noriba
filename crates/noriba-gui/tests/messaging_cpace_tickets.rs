@@ -51,6 +51,7 @@ fn two_forged_refusals_inside_one_send_then_the_next_send_is_ticketed() {
     a.guard().drain_send_budget();
     let held = tickets(&a);
     let (a_before, b_before) = (a.guard().budget_counts(), b.guard().budget_counts());
+    let backoffs_before = a.guard().status().address_backoffs;
     assert_eq!(a_before.0, (0, 0), "A's send budget is empty");
 
     // The first two connections of the send are answered with a forged refusal; the third reaches b's tables.
@@ -62,10 +63,15 @@ fn two_forged_refusals_inside_one_send_then_the_next_send_is_ticketed() {
         served.ticketed && served.body,
         "the third offer was b's own, a ticket"
     );
+    wait_until(
+        "both forged refusals to be counted",
+        Duration::from_secs(10),
+        || forger.forged() == 2,
+    );
     assert_eq!(
-        forger.forged(),
-        2,
-        "two refusals were forged inside the one send"
+        a.guard().status().address_backoffs,
+        backoffs_before,
+        "a refusal leaves no address backoff"
     );
     assert_eq!(tickets(&a), held, "a refusal costs A no ticket");
     assert_eq!(
@@ -99,6 +105,7 @@ fn a_squatter_refusing_forever_on_bs_old_address_does_not_stop_a_from_reaching_b
     let held = tickets(&a);
     let offers = held.len().min(4);
     let (a_before, b_before) = (a.guard().budget_counts(), b.guard().budget_counts());
+    let backoffs_before = a.guard().status().address_backoffs;
 
     let squatter = Forger::start(&b, Forge::All);
     let outcome = send(
@@ -121,6 +128,11 @@ fn a_squatter_refusing_forever_on_bs_old_address_does_not_stop_a_from_reaching_b
     );
     assert_eq!(b.guard().budget_counts(), b_before);
     assert!(!paused(&a, squatter.addr()), "a refusal pauses no address");
+    assert_eq!(
+        a.guard().status().address_backoffs,
+        backoffs_before,
+        "refusals that never ended in a session leave no address backoff"
+    );
 
     // B's current address: still ticketed, with the budget still empty.
     let outcome = send(
@@ -369,8 +381,11 @@ fn a_ticketed_mirror_reconnect_gets_in_under_a_flood_of_bare_attempts_with_the_r
     let peak_before = b.admission().counts().peak_reserve;
 
     cut(&a);
-    wait_for_new_tickets("A to make a ticket again", &a, &before_a, 1);
-    wait_for_new_tickets("B to make a ticket again", &b, &before_b, 1);
+    // Both directions must be back (two new tickets each side, both rows live): the B->A reconnect alone makes
+    // one ticket on each side, and only the A->B one goes through B's flooded admission.
+    wait_for_new_tickets("A to make its tickets again", &a, &before_a, 2);
+    wait_for_new_tickets("B to make its tickets again", &b, &before_b, 2);
+    wait_mirrors(&a, &b);
     let counts = b.admission().counts();
     assert!(
         counts.peak_reserve > peak_before,
