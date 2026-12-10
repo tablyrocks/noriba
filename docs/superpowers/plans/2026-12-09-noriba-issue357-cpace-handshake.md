@@ -704,10 +704,11 @@ impl Registry {
 
 **Files:** Create `crates/noriba-gui/src/state/modal/passcode_field.rs`; modify `state/modal/project_crud.rs`, the dialog view builder (error line under the field, "Generate" button that inserts and selects), one-line calls in `state/modal/mod.rs` / `app/modal_ops.rs`
 
-- [ ] **Step 1: Tests**: save blocked with the reason under the field for each `PolicyError`; Generate fills a compliant passcode and selects it; an empty field still means "no passcode".
-- [ ] **Step 2–4**: run → fail → implement → pass; `wc -l` shows `mod.rs` / `modal_ops.rs` grew by call lines only.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Tests**: save blocked with the reason under the field for each `PolicyError`; Generate fills a compliant passcode and selects it; an empty field still means "no passcode".
+- [x] **Step 2–4**: run → fail → implement → pass; `wc -l` shows `mod.rs` / `modal_ops.rs` grew by call lines only.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): enforce the passcode policy in the project dialog with a passcode generator (#357)`
+  As built: `state/modal/passcode_field.rs` holds the logic; `Modal::passcode_policy_error` runs `passcode_policy::check` on the dialog's own text and Save is blocked (both `primary_enabled` and `commit_primary_action`) with a distinct reason line under the field per `PolicyError`; an empty field is `NoPasscode`; Generate is a fifth focus stop (`GENERATE_ORDINAL`; focus trap tests updated) that rolls `generate_passcode()` until it passes for the typed name, zeroizes the old text, inserts, selects all and focuses the field; the generated value is shown in clear (spec 5.8 'easy to copy') and any edit re-masks the field and refuses copy / cut again (ruling, progress.md), with the reveal state kept on the dialog, not on the shared `TextField`; a click-path test goes through the hit map and the router.
 
 ### Task 27b: Project names that collide after normalization
 
