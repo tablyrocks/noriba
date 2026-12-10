@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use noriba_messaging::crypto::normalize_secret_input;
 use zeroize::Zeroizing;
 
 use super::delivery_queue::DeliverySource;
@@ -59,22 +60,17 @@ impl super::App {
         name: &str,
         passcode: &Zeroizing<String>,
     ) {
-        let same = self
-            .messaging_epochs
-            .creds
-            .get(&pid)
-            .is_some_and(|c| c.name == name && c.passcode == *passcode);
-        if same {
+        // The pair is compared as the key derivation sees it (trimmed, NFC): a re-save that differs only in the
+        // Unicode form derives the same key and is the same epoch (spec 5.7).
+        let cred = EpochCred {
+            name: normalize_secret_input(name),
+            passcode: Zeroizing::new(normalize_secret_input(passcode)),
+        };
+        if self.messaging_epochs.creds.get(&pid) == Some(&cred) {
             return;
         }
         self.end_messaging_epoch(pid, false);
-        self.messaging_epochs.creds.insert(
-            pid,
-            EpochCred {
-                name: name.to_string(),
-                passcode: passcode.clone(),
-            },
-        );
+        self.messaging_epochs.creds.insert(pid, cred);
     }
 
     /// End `pid`'s credential epoch, if one is live, in this order (spec 5.7 "区切り"):
@@ -93,10 +89,7 @@ impl super::App {
             return;
         }
         self.note_epoch_step(pid, EpochStep::OldHostTakenOut);
-        let mut discarded = 0;
         if let Some(old) = &old {
-            // What the old host had received and nobody applied yet belongs to the old epoch.
-            discarded += old.drain_incoming().len() + old.take_remote_inputs().len();
             if !farewell {
                 old.registry().cutover();
             }
@@ -106,6 +99,12 @@ impl super::App {
             net.guard.advance_epoch();
             self.note_epoch_step(pid, EpochStep::GuardAdvanced);
         }
+        // What the old host had received and nobody applied yet belongs to the old epoch. Drained only now, with
+        // the guard already moved on: a push that raced the switch either got in before it (and is counted here) or
+        // is refused and counted by the queue / the reader.
+        let mut discarded = old.as_ref().map_or(0, |h| {
+            h.drain_incoming().len() + h.take_remote_inputs().len()
+        });
         if old.is_some() {
             drop(old);
             self.forget_remote_project(pid);

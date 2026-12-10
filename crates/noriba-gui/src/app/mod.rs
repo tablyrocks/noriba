@@ -119,10 +119,10 @@ pub struct App {
     /// created when the project's first host starts and removed with the project (spec 5.7).
     messaging_nets:
         std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::ProjectNet>,
-    /// Whether new hosts announce on mDNS; test apps keep it off so nothing
-    /// leaves the machine.
     /// #357: the credential of each project's live messaging epoch (spec 5.7), and the order-probe test seam.
     messaging_epochs: messaging_epoch::MessagingEpochs,
+    /// Whether new hosts announce on mDNS; test apps keep it off so nothing
+    /// leaves the machine.
     messaging_mdns: bool,
     /// Test seam (`test_fail_messaging_host`): when set, creating a host fails
     /// with this reason, as a daemon or listener that cannot start would.
@@ -139,7 +139,7 @@ pub struct App {
     messaging_starting:
         std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::HostBuilder>,
     /// Why the last build for a project failed (name, passcode, reason),
-    /// kept until its name or passcode changes: no retry every frame.
+    /// kept until its credential epoch ends (the name or passcode changes, spec 5.7): no retry every frame.
     messaging_failed: std::collections::HashMap<
         crate::state::ids::ProjectId,
         (String, zeroize::Zeroizing<String>, String),

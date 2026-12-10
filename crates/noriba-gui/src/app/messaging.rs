@@ -431,8 +431,9 @@ Viewers: {}",
     }
 
     /// Make the host of project `pid` match the project: none without a
-    /// passcode, a fresh one after a rename or passcode change (carrying every
-    /// join over to it). `Err` says why no host is usable right now, in the
+    /// passcode, a fresh one after a rename or passcode change (a new credential
+    /// epoch: the old host leaves service first, and the joins come back from the
+    /// persisted join state). `Err` says why no host is usable right now, in the
     /// words `noriba-cli` shows: a missing passcode is the user's to fix in
     /// the project modal (`NO_PASSCODE`; a loading or unreadable passcode of the
     /// OS credential store answers `MSG_PASSCODE_LOADING` /
@@ -440,8 +441,8 @@ Viewers: {}",
     /// listener that cannot start is not, and
     /// `STARTING` means the host is being built off the UI thread (#74) so the
     /// caller should retry. Phase A calls this for every project with a
-    /// passcode, so hosts exist from boot; a replaced host stays in service
-    /// until its successor is ready.
+    /// passcode, so hosts exist from boot; a host of an ended epoch does no work
+    /// while its successor is built (spec 5.7).
     pub(crate) fn ensure_messaging_host(&mut self, pid: ProjectId) -> Result<(), String> {
         let project = self.state.projects.iter().find(|p| p.id == pid).map(|p| {
             (
@@ -524,8 +525,9 @@ Viewers: {}",
         }
     }
 
-    /// Put `host` in service for `pid`. A rebuilt host keeps the joins of the
-    /// one it replaces; the old one unregisters its instances when it drops,
+    /// Put `host` in service for `pid`. A host that replaces another one still in
+    /// service (not the epoch path, which takes the old one out first) keeps its
+    /// joins; otherwise the joins come back from the persisted join state. The old one unregisters its instances when it drops,
     /// before the new registrations go out.
     fn install_messaging_host(&mut self, pid: ProjectId, mut host: MessagingHost) {
         // A host built in an epoch that has ended since is not wanted (spec 5.7: a result of the old epoch is ignored).

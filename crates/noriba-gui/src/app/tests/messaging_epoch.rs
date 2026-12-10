@@ -421,8 +421,11 @@ fn a_cutover_drops_undelivered_messages_and_replies_keeps_the_enter_of_a_pasted_
     let q = f.app.deliveries.entry(f.tid).or_default();
     // One paste already written, whose Enter is still due.
     assert!(q.push(delivery(DeliverySource::Message)));
-    let pasted = delivery(DeliverySource::Message);
-    q.pasted(&pasted, Instant::now());
+    let now = Instant::now();
+    let crate::app::delivery_queue::Step::Paste(pasted) = q.step(now, true, true) else {
+        panic!("the first delivery is pasted");
+    };
+    q.pasted(&pasted, now);
     assert!(q.push(delivery(DeliverySource::Message)));
     assert!(q.push(delivery(DeliverySource::RemoteReply)));
     f.save(Some(SECOND));
@@ -438,7 +441,7 @@ fn a_cutover_drops_undelivered_messages_and_replies_keeps_the_enter_of_a_pasted_
         "the Enter of the paste already written is still pressed"
     );
     let text = f.status();
-    assert!(text.contains("Epoch-Discards: 3"), "{text}");
+    assert!(text.contains("Epoch-Discards: 2"), "{text}");
 }
 
 #[test]
@@ -588,4 +591,44 @@ fn a_passcode_change_leaves_a_live_mirror_subscriber_with_nothing_more_written()
             .any(|fr| matches!(fr, MirrorFrame::TerminalsV2 { .. })),
         "no list after the cutover: {frames:?}"
     );
+}
+
+/// Spec 5.7 line 333: the epoch is the pair of the NORMALIZED passcode and name. A re-save whose text differs only
+/// in the Unicode form derives the same key, so it is the same epoch: nothing is cut over, refilled or dropped.
+#[test]
+fn a_resave_that_differs_only_in_unicode_normalization_is_the_same_epoch() {
+    let nfc = "pa\u{00e4}ss-w\u{00f6}rd-4567";
+    let nfd = "pa\u{0061}\u{0308}ss-wo\u{0308}rd-4567";
+    assert_ne!(nfc, nfd);
+    let mut f = fixture();
+    f.rename("Caf\u{00e9}");
+    f.save(Some(nfc));
+    f.sync();
+    let epoch = f.live_epoch();
+    let instance = f.app.messaging_hosts()[&f.pid].instance();
+    f.rename("Cafe\u{0301}");
+    f.save(Some(nfd));
+    f.sync();
+    assert_eq!(f.live_epoch(), epoch, "the same key is the same epoch");
+    assert_eq!(f.app.messaging_hosts()[&f.pid].instance(), instance);
+    // A different passcode still is another epoch.
+    f.save(Some("other-pass-89ab"));
+    f.sync();
+    assert_eq!(f.live_epoch(), epoch + 1);
+}
+
+/// A message the old host's reader pushed between the drain and the advance must not vanish uncounted: the drain
+/// comes after the guard moved on, so every push either got in before it (and is drained and counted) or is
+/// refused and counted. The window itself cannot be hit deterministically from outside; the order of the steps is
+/// what closes it (`OldHostTakenOut`, cutover, `GuardAdvanced`, then the drain: see the order test), and this
+/// pins the count of what was queued at the switch.
+#[test]
+fn what_is_queued_at_the_switch_is_counted_once_after_the_guard_moved_on() {
+    let mut f = fixture();
+    let host = &f.app.messaging_hosts()[&f.pid];
+    assert!(host.enqueue_local(msg(&f)));
+    assert!(host.enqueue_local(msg(&f)));
+    f.save(Some(SECOND));
+    f.sync();
+    assert!(f.status().contains("Epoch-Discards: 2"), "{}", f.status());
 }
