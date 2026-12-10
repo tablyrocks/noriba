@@ -120,6 +120,21 @@ impl Registry {
     pub fn registered(&self) -> usize {
         lock(&self.state).transports.len()
     }
+
+    /// Shuts down every transport registered now and nothing else: the registry stays open and the mark does
+    /// not move. A network drop that ends the connections of a host but not its credential epoch (a cutover
+    /// would also close the registry for good), for tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn sever_transports(&self) {
+        let clones: Vec<TcpStream> = lock(&self.state)
+            .transports
+            .iter()
+            .filter_map(|(_, t)| t.try_clone().ok())
+            .collect();
+        for t in clones {
+            let _ = t.shutdown(Shutdown::Both);
+        }
+    }
 }
 
 impl Default for Registry {

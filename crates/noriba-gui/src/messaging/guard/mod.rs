@@ -243,6 +243,13 @@ impl ProjectGuard {
         let now = self.clock.now();
         self.lock().send.drain(now);
     }
+
+    /// Empties the receive budget (the guesses a bare connection to this PC would use), for tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn drain_receive_budget(&self) {
+        let now = self.clock.now();
+        self.lock().receive.drain(now);
+    }
 }
 
 #[cfg(test)]

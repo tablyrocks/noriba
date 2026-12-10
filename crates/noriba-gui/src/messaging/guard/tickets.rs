@@ -435,6 +435,17 @@ impl ProjectGuard {
             .map(|t| t.used)
     }
 
+    /// The counter the next offer of ticket `id` takes; `None` when it is not held.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn send_counter(&self, id: &[u8; 16]) -> Option<u64> {
+        self.lock()
+            .tickets
+            .list
+            .iter()
+            .find(|t| t.id == *id)
+            .map(|t| t.next_counter)
+    }
+
     /// Sets the counter the next offer of ticket `id` takes.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_send_counter(&self, id: &[u8; 16], next: u64) {
