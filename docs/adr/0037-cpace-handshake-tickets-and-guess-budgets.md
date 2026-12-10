@@ -4,7 +4,7 @@
 **Date:** 2026-12-09
 **Deciders:** Yoichiro
 **Consulted:** Claude Code (design spec, security reviews, implementation), Antigravity and Codex (ten rounds of security review of the design spec)
-**Supersedes:** The mutual HMAC challenge, the HKDF session key and the master-key-derived TXT value of [ADR 0022](0022-messaging-security-model.md) (in part: the Argon2id master key, ChaCha20-Poly1305 and "no passcode given to the CLI" stay)
+**Supersedes:** The mutual HMAC challenge, the HKDF session key and the master-key-derived TXT value of [ADR 0022](0022-messaging-security-model.md) (in part: the Argon2id master key, ChaCha20-Poly1305 and "no passcode given to the CLI" stay); the "grow only by adding" rule of [ADR 0025](0025-protocols-grow-additively.md) for the mirror Hello (in part: one exception, `listen_port`)
 
 ## Context
 

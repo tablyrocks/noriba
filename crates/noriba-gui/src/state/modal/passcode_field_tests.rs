@@ -351,3 +351,16 @@ fn pasting_re_masks_the_field() {
     field.select_all();
     assert_eq!(field.copy(), None);
 }
+
+#[test]
+fn the_rename_dialog_also_has_five_focus_stops_with_generate_last() {
+    let modal = Modal::rename_project(
+        crate::state::ids::ProjectId::new(),
+        "Lan",
+        &ProjectPasscode::None,
+    );
+    assert_eq!(modal.focusable_count(), 5);
+    let mut modal = modal;
+    modal.focused_ordinal = 4;
+    assert_eq!(modal.focused_widget_id(), WidgetId::ModalGeneratePasscode);
+}

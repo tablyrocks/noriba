@@ -302,6 +302,8 @@ tests = [
   "noriba-gui[lib]::messaging::guard::notify::notify_tests::the_interval_holds_across_rebuilt_hosts_that_share_the_guard",
   "noriba-gui[lib]::messaging::guard::notify::notify_tests::two_abandoned_are_not_enough_and_three_are_unverified",
   "noriba-gui[lib]::os_notify::tests::a_click_on_a_project_key_only_brings_the_window_forward",
+  "noriba-gui[lib]::os_notify::tests::a_notification_is_possible_when_the_setting_is_on_and_the_os_does_not_refuse",
+  "noriba-gui[lib]::app::frame_deadlines::tests::messaging_notice_deadline_is_armed_reported_and_disarmed",
   "noriba-gui[lib]::os_notify::tests::a_terminal_key_keeps_its_bare_uuid_identifier",
   "noriba-gui[lib]::os_notify::tests::parse_refuses_what_is_not_an_identifier",
   "noriba-gui[lib]::os_notify::tests::project_keys_never_equal_a_terminal_key_nor_each_other",

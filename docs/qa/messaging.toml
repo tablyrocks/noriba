@@ -121,6 +121,7 @@ tests = [
   "noriba-gui[test:modal_render_test]::a_native_name_entry_modal_registers_its_field_and_buttons_in_client_coordinates",
   "noriba-gui[lib]::state::modal::passcode_field::tests::the_generate_button_is_a_fifth_stop_after_cancel",
   "noriba-gui[lib]::state::modal::passcode_field::tests::tab_walks_all_five_stops_and_wraps",
+  "noriba-gui[lib]::state::modal::passcode_field::tests::the_rename_dialog_also_has_five_focus_stops_with_generate_last",
   "noriba-gui[lib]::state::modal::passcode_field::tests::the_generated_value_can_be_read_and_copied_until_it_is_edited",
   "noriba-gui[lib]::state::modal::passcode_field::tests::typing_re_masks_the_field_and_refuses_copy_and_cut",
 ]
