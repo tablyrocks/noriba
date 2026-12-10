@@ -28,7 +28,7 @@ use noriba_terminal::Row;
 
 use super::host_parts::HostParts;
 use super::mirror_outbox::{Conn, Outbox, QueuedInput};
-use super::watch_targets::WatchTargets;
+use super::watch_targets::{LocalPc, WatchTargets};
 
 #[path = "mirror_watch_client.rs"]
 mod mirror_watch_client;
@@ -51,6 +51,8 @@ const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 const WATCH_TURN: Duration = Duration::from_millis(500);
 /// How often the guard's tickets and hints are swept for expiry (spec 5.2 "期限").
 const GUARD_SWEEP: Duration = Duration::from_secs(60);
+/// How often the watcher reads this PC's interface addresses again (for `WatchTargets::set_local`).
+const LOCAL_REFRESH: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Upper bound of one writer turn, so stop flags and `Wants` are noticed.
 const WRITER_TURN: Duration = Duration::from_millis(100);
@@ -346,6 +348,7 @@ impl WatchCtx {
         let live = Arc::new(AtomicUsize::new(0));
         let mut running: Vec<JoinHandle<()>> = Vec::new();
         let mut last_guard_sweep = Instant::now();
+        let mut last_local: Option<Instant> = None;
         while !self.stopping() {
             let seen = self.peers.generation();
             let (finished, still): (Vec<_>, Vec<_>) =
@@ -362,9 +365,24 @@ impl WatchCtx {
             }
             let rows = self.parts.directory.snapshot();
             let mdns = self.peers.snapshot();
+            // Which PC this is, for a record of a peer on it: read when the first record shows up and every
+            // `LOCAL_REFRESH` after, so an idle watcher does not walk the interface table.
+            let local = (!mdns.is_empty()
+                && last_local.is_none_or(|at| at.elapsed() >= LOCAL_REFRESH))
+            .then(|| {
+                last_local = Some(now);
+                LocalPc {
+                    host: self.hostname.clone(),
+                    listen_port: self.listen_port,
+                    addrs: noriba_messaging::route::own_ip_addrs(),
+                }
+            });
             // The dials are chosen under the targets lock and started after it is released.
             let dials = {
                 let mut t = lock(&targets);
+                if let Some(local) = local {
+                    t.set_local(local);
+                }
                 t.refresh(&rows, &self.parts.guard, &mdns);
                 t.next_dials(now, &self.parts.guard, live.load(Ordering::Acquire))
             };

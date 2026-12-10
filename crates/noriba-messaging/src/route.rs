@@ -74,6 +74,14 @@ impl NetView for SystemNetView {
     }
 }
 
+/// Every IP address of this PC's interfaces, IPv4 and IPv6 (the interface table, `if-addrs`): what an mDNS record
+/// names when its peer runs on this very PC (spec 5.4 "つなぐアドレスの範囲"). Empty when the table cannot be read.
+pub fn own_ip_addrs() -> std::collections::HashSet<std::net::IpAddr> {
+    if_addrs::get_if_addrs()
+        .map(|all| all.into_iter().map(|e| e.ip()).collect())
+        .unwrap_or_default()
+}
+
 /// Where a candidate is dialled: another PC of the LAN, or a noriba on this PC (reached through
 /// `127.0.0.1`, whatever address the candidate named).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

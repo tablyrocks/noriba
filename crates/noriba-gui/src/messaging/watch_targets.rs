@@ -338,6 +338,35 @@ pub struct WatchTargets {
     others: HashMap<SocketAddrV4, InstanceId>,
     /// The IP of the last dial handed out: the next call starts after it.
     cursor: Option<Ipv4Addr>,
+    /// This PC as an mDNS record can name it (host name, own addresses, own listener port); empty until set.
+    local: LocalPc,
+}
+
+/// This PC as an mDNS record can name it: what `WatchTargets::refresh` needs to tell a record of a peer on this
+/// very PC from one of another PC (spec 5.4 "つなぐアドレスの範囲": a candidate that points at this PC is dialled at
+/// `127.0.0.1`; restores the rule of `host.rs:382-384` on main).
+#[derive(Clone, Debug, Default)]
+pub struct LocalPc {
+    /// This PC's host name, as it goes into the TXT `host` of its records and into its `Hello`.
+    pub host: String,
+    /// The port of this host's own messaging listener: a record on it is this host itself.
+    pub listen_port: u16,
+    /// The addresses of this PC's interfaces, IPv4 and IPv6 (loopback is recognised without being listed).
+    pub addrs: HashSet<IpAddr>,
+}
+
+impl LocalPc {
+    /// Whether `ip` is this PC: loopback or one of its interface addresses.
+    fn owns(&self, ip: &IpAddr) -> bool {
+        ip.is_loopback() || self.addrs.contains(ip)
+    }
+
+    /// Whether `peer`'s record names this PC: its TXT host equals ours (a same-PC peer may list only adapters we
+    /// cannot route to), or any of its addresses, IPv4 or IPv6, is one of ours.
+    fn names(&self, peer: &DiscoveredPeer) -> bool {
+        (!self.host.is_empty() && peer.host.eq_ignore_ascii_case(&self.host))
+            || peer.addresses.iter().any(|a| self.owns(a))
+    }
 }
 
 impl Default for WatchTargets {
@@ -382,7 +411,15 @@ impl WatchTargets {
             live: HashMap::new(),
             others: HashMap::new(),
             cursor: None,
+            local: LocalPc::default(),
         }
+    }
+
+    /// Tells the table which PC it runs on, so that `refresh` can dial a record of a peer on this PC at
+    /// `127.0.0.1` (spec 5.4 "つなぐアドレスの範囲", `今と同じ: host.rs:382-384`; spec 6). The watcher renews it as
+    /// the interfaces change.
+    pub fn set_local(&mut self, local: LocalPc) {
+        self.local = local;
     }
 
     fn lock_slots(&self) -> std::sync::MutexGuard<'_, Slots> {
@@ -392,6 +429,12 @@ impl WatchTargets {
     /// Rebuilds the candidates from the four sources: the roster's `addr`, the guard's verified listeners
     /// (24 h with tickets), its dial hints and the IPv4 addresses of the mDNS records (without a port 0,
     /// unspecified, multicast and broadcast ones). The scope check is made at dial time.
+    ///
+    /// An mDNS record that names this PC (its TXT host is ours, or any address of it, IPv4 or IPv6, is loopback or
+    /// one of our interface addresses, see `set_local`) gives the one candidate `127.0.0.1:port` instead of its
+    /// own addresses, so a same-PC peer whose record lists only IPv6 or adapters we cannot route to is still
+    /// reached (spec 5.4 "つなぐアドレスの範囲", `今と同じ: host.rs:382-384`, and spec 6); a record on our own
+    /// listener port gives nothing. This refines source (4) "the IPv4 addresses of the record" of spec 5.4.
     ///
     /// When the sources name more than `MAX_CANDIDATES` addresses, the evicted ones come back with the next
     /// refresh as the newest, so the kept set rotates; memory stays bounded and protected candidates stay.
@@ -434,9 +477,29 @@ impl WatchTargets {
             if peer.port == 0 {
                 continue;
             }
+            // A record that names this PC is dialled at 127.0.0.1 once (`LocalPc::names`); its own listener's
+            // record is this host itself and gives nothing. A loopback IPv4 address of the record already is that
+            // candidate and stays as it is; an interface address of this PC is replaced by it; addresses of the
+            // record that are not this PC's stay candidates.
+            let on_this_pc = self.local.names(peer);
+            let loopback_named = peer
+                .addresses
+                .iter()
+                .any(|a| matches!(a, IpAddr::V4(v4) if v4.is_loopback()));
+            if on_this_pc && peer.port == self.local.listen_port {
+                continue;
+            }
+            if on_this_pc && !loopback_named {
+                add(
+                    SocketAddrV4::new(Ipv4Addr::LOCALHOST, peer.port),
+                    Sources::MDNS,
+                    None,
+                );
+            }
             for ip in &peer.addresses {
                 if let IpAddr::V4(v4) = ip
                     && !undialable(*v4)
+                    && !(on_this_pc && !v4.is_loopback() && self.local.addrs.contains(ip))
                 {
                     add(SocketAddrV4::new(*v4, peer.port), Sources::MDNS, None);
                 }
@@ -775,3 +838,7 @@ mod tests;
 #[cfg(test)]
 #[path = "watch_targets_summary_tests.rs"]
 mod summary_tests;
+
+#[cfg(test)]
+#[path = "watch_targets_local_tests.rs"]
+mod local_tests;
