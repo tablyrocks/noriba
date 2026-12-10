@@ -6,8 +6,8 @@
 //! newest used one first, then newest first, four at most) each on a fresh connection, then one bare try on a
 //! send lease, `NoBudget` when there is none. Every connection goes through `dial_step::run_step` (route check,
 //! registry, handshake, settlement), and the body is written only while the registry still says the epoch is
-//! current. No ticket is installed and no verified listener recorded by a message connection: spec 5.2 "メッセージ
-//! の接続 ... では足されない" (only a mirror session, with its Hello and first list, makes either).
+//! current. No ticket is installed and no verified listener recorded by a message connection: spec 5.4 "メッセージ
+//! の接続 (hello がない) からは覚えない" (only a mirror session, with its Hello and first list, makes either).
 
 use std::net::SocketAddrV4;
 #[cfg(any(test, feature = "test-support"))]
@@ -54,7 +54,7 @@ impl Destination {
     }
 }
 
-/// Per-destination connect/// The destinations a send picks from the directory's rows, `live` rows before `stale` ones, then by host and
+/// The destinations a send picks from the directory's rows, `live` rows before `stale` ones, then by host and
 /// instance (a fixed order).
 ///
 /// `all` alone (no id, no role) is a broadcast to every terminal. `target_id` is the exact terminal UUID

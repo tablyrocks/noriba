@@ -349,8 +349,8 @@ fn a_full_cpace_lifts_the_stops_on_the_peers_verified_listeners() {
 
 #[test]
 fn a_message_connection_installs_no_ticket_and_records_no_verified_listener() {
-    // Spec 5.3: "メッセージの接続 (hello がない) からは覚えない" for hints and 5.2 "メッセージの接続 ... では足されない"
-    // for tickets: only a mirror session (Hello and first list) makes either.
+    // Spec 5.4 (~296): "メッセージの接続 (hello がない) からは覚えない": a message connection leaves no ticket, hint
+    // or verified listener; only a mirror session (Hello and first list) makes them.
     let peer = fake(PEER);
     let k = kit();
     let tickets = k.guard().ticket_ids();

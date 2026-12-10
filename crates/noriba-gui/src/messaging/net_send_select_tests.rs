@@ -137,6 +137,7 @@ fn the_payload_is_addressed_to_the_exact_uuid_and_names_the_requested_role() {
     assert_eq!(plan[0].1.target_role.as_deref(), Some("dev"));
     assert_eq!(plan[0].1.sender_role.as_deref(), Some("boss"));
     assert!(plan[0].1.no_enter);
+    assert_eq!(plan[0].1.sender_host, "ME");
     let by_id = plan_payloads(
         select_destinations(&rows(), Some(&uuid(0x12)), None, false),
         None,
@@ -145,6 +146,22 @@ fn the_payload_is_addressed_to_the_exact_uuid_and_names_the_requested_role() {
         false,
     );
     assert_eq!(by_id[0].1.target_role, None, "an id send names no role");
+    let unjoined = plan_payloads(
+        select_destinations(&rows(), Some(&uuid(0x12)), None, false),
+        None,
+        Sender {
+            host: "ME",
+            term: None,
+            role: None,
+        },
+        "hi",
+        false,
+    );
+    assert_eq!(
+        unjoined[0].1.sender_role, None,
+        "an unjoined sender names no role"
+    );
+    assert_eq!(unjoined[0].1.sender_term, None);
 }
 
 // ---- the wait ----
