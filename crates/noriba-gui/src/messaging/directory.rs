@@ -431,6 +431,14 @@ impl Directory {
     }
 
     /// Another PC is known: a `Usable` or `Stale` entry exists.
+    /// A `Connecting` entry that has no older data: a PC whose first list is about to arrive (not yet a row).
+    pub fn has_connecting_without_data(&self) -> bool {
+        self.lock()
+            .entries
+            .values()
+            .any(|e| e.state == EntryState::Connecting && !e.is_row())
+    }
+
     pub fn has_other_pc(&self) -> bool {
         self.lock().entries.values().any(DirectoryEntry::is_row)
     }

@@ -633,3 +633,23 @@ fn holds_addr_names_the_entry_and_the_claim_addresses() {
     assert!(d.holds_addr(addr(1)) && d.holds_addr(addr(2)));
     assert!(!d.holds_addr(addr(3)));
 }
+
+#[test]
+fn a_connecting_entry_without_older_data_is_pending_but_a_stale_one_under_a_claim_is_not() {
+    let (d, _clock) = dir();
+    assert!(!d.has_connecting_without_data());
+    let s = d.claim(inst(1), addr(1), "A").unwrap();
+    assert!(d.has_connecting_without_data());
+    assert!(d.set_terminals(inst(1), s, vec![]));
+    assert!(!d.has_connecting_without_data(), "Usable");
+    d.end(inst(1), s);
+    let s2 = d.claim(inst(1), addr(1), "A").unwrap();
+    assert!(
+        !d.has_connecting_without_data(),
+        "it still carries stale data (a row)"
+    );
+    d.end(inst(1), s2);
+    let s3 = d.claim(inst(2), addr(2), "B").unwrap();
+    d.end(inst(2), s3);
+    assert!(!d.has_connecting_without_data(), "a released claim");
+}

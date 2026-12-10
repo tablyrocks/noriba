@@ -18,7 +18,7 @@ use noriba_messaging::route::{NetView, dial_lan};
 use noriba_viewer::protocol::IpcResponse;
 
 use super::{LIST_DISCOVERY_WAIT, discovery_wait};
-use crate::messaging::directory::Directory;
+use crate::messaging::directory::{Directory, DirectoryRow};
 use crate::messaging::guard::ProjectGuard;
 use crate::messaging::list_view::{format_list, list_rows};
 use crate::messaging::watch_targets::CandidateSummary;
@@ -77,22 +77,59 @@ pub(super) struct NetContext {
 }
 
 impl NetContext {
-    /// The unauthenticated candidates now. This host's own listener (its own mDNS record) and every address the
-    /// directory holds are not counted. Lock order: the candidate table, then the directory, then the guard.
-    fn candidate_summary(&self) -> CandidateSummary {
+    /// Whether `a` is this host's own listener: its port is ours and its IP is loopback or one of our
+    /// interfaces. If the interface table cannot be read, an own mDNS record on a LAN IP is not recognised
+    /// here and counts as one unauthenticated candidate (acceptable: a count in a footer, nothing is hidden).
+    fn own_listener(&self) -> impl Fn(SocketAddrV4) -> bool + '_ {
         let own_ips: Vec<Ipv4Addr> = self
             .net
             .interfaces()
             .map(|ifaces| ifaces.into_iter().map(|i| i.ip).collect())
             .unwrap_or_default();
-        let own = |a: SocketAddrV4| {
+        move |a: SocketAddrV4| {
             a.port() == self.listener_port && (a.ip().is_loopback() || own_ips.contains(a.ip()))
-        };
+        }
+    }
+
+    /// The unauthenticated candidates now. This host's own listener (its own mDNS record) and every address the
+    /// directory holds are not counted. Lock order: the candidate table, then the directory, then the guard.
+    fn candidate_summary(&self) -> CandidateSummary {
+        let own = self.own_listener();
         let skip = |a: SocketAddrV4| own(a) || self.directory.holds_addr(a);
         self.candidates
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .unauthenticated_summary(&self.guard, &skip)
+    }
+
+    /// Whether a PC may be about to appear in the directory (spec 5.4): any dial in flight except one to our own
+    /// listener, whoever claims its address, or a `Connecting` directory entry that has no older data yet. This is
+    /// not the footer's count: a dial past its claim or a ticketed redial is pending though not unauthenticated.
+    fn list_wait_pending(&self) -> bool {
+        let own = self.own_listener();
+        let dials = self
+            .candidates
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .dials_in_flight(&own);
+        dials > 0 || self.directory.has_connecting_without_data()
+    }
+
+    /// The directory rows for `msg list`. With none and a PC pending, it keeps waiting up to
+    /// `LIST_DISCOVERY_WAIT` in all: a directory change that produced no row (a claim, a released claim) does not
+    /// end the wait, only a row or the end of the pending state does.
+    fn list_directory_rows(&self) -> Vec<DirectoryRow> {
+        let deadline = Instant::now() + LIST_DISCOVERY_WAIT;
+        loop {
+            // The generation before the snapshot: a change in between is seen by `wait_past`, never lost.
+            let seen = self.directory.generation();
+            let rows = self.directory.snapshot();
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if !rows.is_empty() || remaining.is_zero() || !self.list_wait_pending() {
+                return rows;
+            }
+            self.directory.wait_past(seen, remaining);
+        }
     }
 
     pub(super) fn run(&self, job: NetJob) -> IpcResponse {
@@ -102,17 +139,8 @@ impl NetContext {
                 same_noriba,
             } => {
                 // Rows come from the copied same-noriba table and the authenticated directory only; the mDNS
-                // table never makes one. With another PC already in the directory the answer is immediate; with
-                // none, a dial in flight to a candidate may still produce one, so the list waits a moment, and
-                // a change of the directory ends that wait at once.
-                let seen = self.directory.generation();
-                let mut rows = self.directory.snapshot();
-                if rows.is_empty()
-                    && self.candidate_summary().connecting > 0
-                    && self.directory.wait_past(seen, LIST_DISCOVERY_WAIT)
-                {
-                    rows = self.directory.snapshot();
-                }
+                // table never makes one. With another PC already in the directory the answer is immediate.
+                let rows = self.list_directory_rows();
                 let rows = list_rows(
                     &same_noriba,
                     &self.hostname,

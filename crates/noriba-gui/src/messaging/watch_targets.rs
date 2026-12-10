@@ -697,6 +697,13 @@ impl WatchTargets {
         self.lock_slots().connecting
     }
 
+    /// Dials in flight to an address `skip` does not name (the host's own listener): every one counts, whoever
+    /// claims the address, because the list grace waits for any of them (spec 5.4).
+    pub fn dials_in_flight(&self, skip: &dyn Fn(SocketAddrV4) -> bool) -> usize {
+        let in_flight = self.lock_slots().addrs.clone();
+        in_flight.into_iter().filter(|a| !skip(*a)).count()
+    }
+
     /// The candidates nobody has authenticated, for the footer of `msg list` (spec 5.4). Read-only: it takes no
     /// lease, no slot and no hourly right. A candidate counts unless `skip` names its address (the roster holds
     /// it, or it is this host's own listener) or a source proved it (the roster or the guard's verified

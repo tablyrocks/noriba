@@ -269,7 +269,7 @@ fn a_host_with_another_passcode_is_never_delivered_to() {
         );
         if footers
             .iter()
-            .any(|f| f.contains("unauthenticated candidates"))
+            .any(|f| f.contains("unauthenticated candidate(s)"))
         {
             break;
         }

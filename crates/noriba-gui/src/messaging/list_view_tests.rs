@@ -204,7 +204,7 @@ fn the_candidates_footer_is_a_separate_line_after_a_blank_line() {
     assert!(text.starts_with(&table), "the table is untouched: {text}");
     assert_eq!(
         &text[table.len()..],
-        "\n\n7 unauthenticated candidates (attempt stop 1, budget wait 2, connecting 3)"
+        "\n\n7 unauthenticated candidate(s) (attempt stop 1, budget wait 2, connecting 3)"
     );
 }
 
@@ -213,17 +213,17 @@ fn the_candidate_count_is_capped_at_100_plus() {
     let got: Vec<ListRow> = Vec::new();
     let at = |n: usize| format_list(&got, &summary(n));
     assert!(
-        at(100).contains("\n100 unauthenticated candidates"),
+        at(100).contains("\n100 unauthenticated candidate(s)"),
         "{}",
         at(100)
     );
     assert!(
-        at(101).contains("\n100+ unauthenticated candidates"),
+        at(101).contains("\n100+ unauthenticated candidate(s)"),
         "{}",
         at(101)
     );
     assert!(
-        at(5000).contains("\n100+ unauthenticated candidates"),
+        at(5000).contains("\n100+ unauthenticated candidate(s)"),
         "{}",
         at(5000)
     );

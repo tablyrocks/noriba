@@ -170,3 +170,33 @@ fn the_total_counts_every_candidate_so_the_caller_can_cap_it() {
     t.refresh(&[], &g, &recs);
     assert_eq!(t.unauthenticated_summary(&g, &none).total, 150);
 }
+
+#[test]
+fn every_dial_in_flight_counts_for_the_wait_whoever_claims_its_address() {
+    let (g, clock) = guard();
+    // A ticketed redial of a verified listener: not an unauthenticated candidate, but a dial in flight.
+    g.install_ticket(PendingTicket {
+        id: [1; 16],
+        secret: Zeroizing::new([0x81; 32]),
+        peer: [1; 16],
+        epoch: g.epoch(),
+    });
+    let verified = a(5, 4000);
+    g.record_verified_listener(g.epoch(), [1; 16], verified);
+    let mut t = WatchTargets::new();
+    t.refresh(&[], &g, &[]);
+    let dials = t.next_dials(clock.now(), &g, 0);
+    assert_eq!(dials.len(), 1);
+    assert_eq!(t.unauthenticated_summary(&g, &none).connecting, 0);
+    assert_eq!(
+        t.dials_in_flight(&none),
+        1,
+        "a ticketed redial still counts"
+    );
+    // The directory holding the address (the dial is past its claim) changes nothing for the wait.
+    assert_eq!(t.dials_in_flight(&|x| x != verified && false), 1);
+    // Only the host's own listener is left out.
+    assert_eq!(t.dials_in_flight(&|x| x == verified), 0);
+    drop(dials);
+    assert_eq!(t.dials_in_flight(&none), 0);
+}

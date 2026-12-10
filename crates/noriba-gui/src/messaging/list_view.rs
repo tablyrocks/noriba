@@ -121,7 +121,7 @@ pub fn format_list(rows: &[ListRow], candidates: &CandidateSummary) -> String {
             candidates.total.to_string()
         };
         footers.push(format!(
-            "{n} unauthenticated candidates (attempt stop {}, budget wait {}, connecting {})",
+            "{n} unauthenticated candidate(s) (attempt stop {}, budget wait {}, connecting {})",
             candidates.attempt_stop, candidates.budget_wait, candidates.connecting
         ));
     }

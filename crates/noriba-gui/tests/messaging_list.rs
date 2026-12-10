@@ -264,7 +264,7 @@ fn unauthenticated_candidates_get_a_footer_with_the_breakdown() {
     );
     assert_eq!(
         footers(&text),
-        vec!["2 unauthenticated candidates (attempt stop 1, budget wait 0, connecting 1)"],
+        vec!["2 unauthenticated candidate(s) (attempt stop 1, budget wait 0, connecting 1)"],
         "{text}"
     );
     assert!(
@@ -308,30 +308,126 @@ fn no_discovery_wait_when_the_directory_already_has_another_pc() {
     assert!(text.contains("LIVE"), "{text}");
 }
 
+/// Runs `steps` (millisecond offset, action) on a thread while the list is asked once; returns the answer
+/// and how long it took.
+fn list_while(
+    host: &MessagingHost,
+    steps: Vec<(u64, Box<dyn FnOnce() + Send>)>,
+) -> (String, Duration) {
+    let filler = std::thread::spawn(move || {
+        let t0 = Instant::now();
+        for (at, step) in steps {
+            std::thread::sleep(Duration::from_millis(at).saturating_sub(t0.elapsed()));
+            step();
+        }
+    });
+    let started = Instant::now();
+    let text = table(host, Vec::new());
+    let took = started.elapsed();
+    filler.join().unwrap();
+    (text, took)
+}
+
 #[test]
-fn the_discovery_wait_ends_early_when_the_directory_changes() {
+fn a_row_that_arrives_after_the_claim_is_in_the_answer_and_ends_the_wait() {
     let (host, _) = host();
     let silent = silent_listener();
     until_connecting(&host, &silent);
-    let dir = host.directory().clone();
-    let filler = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(150));
-        let s = dir
-            .claim([2; 16], "192.168.1.2:4002".parse().unwrap(), "LATE")
-            .unwrap();
-        assert!(dir.set_terminals([2; 16], s, vec![([0x21; 16], "worker".into())]));
-    });
-    let started = Instant::now();
-    let text = table(&host, Vec::new());
-    filler.join().unwrap();
-    let took = started.elapsed();
-    assert!(
-        took < LIST_DISCOVERY_WAIT - Duration::from_millis(100),
-        "the change ended the wait, took {took:?}"
+    let (d1, d2) = (host.directory().clone(), host.directory().clone());
+    let (text, took) = list_while(
+        &host,
+        vec![
+            (
+                50,
+                Box::new(move || {
+                    d1.claim([2; 16], "192.168.1.2:4002".parse().unwrap(), "LATE")
+                        .unwrap();
+                }),
+            ),
+            (
+                250,
+                Box::new(move || {
+                    assert!(d2.set_terminals([2; 16], 1, vec![([0x21; 16], "worker".into())]));
+                }),
+            ),
+        ],
     );
     assert!(
         text.contains("LATE"),
-        "the row that arrived is in the answer: {text}"
+        "the first list's row is in the answer: {text}"
+    );
+    assert!(
+        took >= Duration::from_millis(200)
+            && took < LIST_DISCOVERY_WAIT - Duration::from_millis(50),
+        "the claim did not end the wait, the row did: {took:?}"
+    );
+}
+
+#[test]
+fn a_claim_that_ends_without_a_list_gives_no_row_within_the_wait() {
+    let (host, _) = host();
+    let silent = silent_listener();
+    until_connecting(&host, &silent);
+    let (d1, d2) = (host.directory().clone(), host.directory().clone());
+    let (text, took) = list_while(
+        &host,
+        vec![
+            (
+                50,
+                Box::new(move || {
+                    d1.claim([2; 16], "192.168.1.2:4002".parse().unwrap(), "GONE")
+                        .unwrap();
+                }),
+            ),
+            (150, Box::new(move || d2.end([2; 16], 1))),
+        ],
+    );
+    assert!(!text.contains("GONE"), "{text}");
+    assert!(
+        took < Duration::from_millis(1500),
+        "the wait is bounded by LIST_DISCOVERY_WAIT: {took:?}"
+    );
+}
+
+#[test]
+fn a_connecting_directory_entry_without_data_holds_the_list_for_its_first_list() {
+    // No dial at all: the claim alone ("connecting", spec 5.4) is what the list waits for.
+    let (host, _) = host();
+    let (d1, d2) = (host.directory().clone(), host.directory().clone());
+    let session = d1
+        .claim([2; 16], "192.168.1.2:4002".parse().unwrap(), "LATE")
+        .unwrap();
+    let (text, took) = list_while(
+        &host,
+        vec![(
+            200,
+            Box::new(move || {
+                assert!(d2.set_terminals([2; 16], session, vec![([0x21; 16], "worker".into())]));
+            }),
+        )],
+    );
+    assert!(text.contains("LATE"), "{text}");
+    assert!(
+        took >= Duration::from_millis(150)
+            && took < LIST_DISCOVERY_WAIT - Duration::from_millis(50),
+        "{took:?}"
+    );
+}
+
+#[test]
+fn a_data_less_claim_that_never_lists_does_not_outlast_the_wait() {
+    let (host, _) = host();
+    host.directory()
+        .claim([2; 16], "192.168.1.2:4002".parse().unwrap(), "STUCK")
+        .unwrap();
+    let started = Instant::now();
+    let text = table(&host, Vec::new());
+    let took = started.elapsed();
+    assert!(!text.contains("STUCK"), "{text}");
+    assert!(
+        took >= LIST_DISCOVERY_WAIT - Duration::from_millis(100)
+            && took < Duration::from_millis(1500),
+        "{took:?}"
     );
 }
 
