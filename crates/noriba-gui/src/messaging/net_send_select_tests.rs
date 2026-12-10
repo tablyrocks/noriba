@@ -323,7 +323,7 @@ fn a_host_being_dropped_ends_the_wait_at_once() {
 
 fn pick(rows: &[DirectoryRow], same: &[u8], id: &str) -> Selection {
     let same: Vec<_> = same.iter().map(|n| ([*n; 16], "dev".to_string())).collect();
-    select(rows, &same, Some(id), None, false)
+    select(rows, &same, Some(id), None, false, &[])
 }
 
 fn live_and_stale_copy() -> Vec<DirectoryRow> {
@@ -409,7 +409,7 @@ fn a_prefix_on_a_same_noriba_terminal_and_a_live_entry_is_ambiguous() {
 fn a_role_never_selects_a_stale_copy_of_a_uuid_a_live_entry_holds() {
     let mut rows = live_and_stale_copy();
     rows.push(row(6, false, 4006, &[(0x41, "dev")]));
-    let dests = select(&rows, &[], None, Some("dev"), false).dests;
+    let dests = select(&rows, &[], None, Some("dev"), false, &[]).dests;
     let picked: Vec<_> = dests.iter().map(|d| (d.terminal[0], d.live)).collect();
     assert_eq!(
         picked,
@@ -417,6 +417,32 @@ fn a_role_never_selects_a_stale_copy_of_a_uuid_a_live_entry_holds() {
         "the live 0x31, then the stale-only 0x41 (a stale entry nobody holds is still tried)"
     );
     // The same under --all with a role.
-    let all = select(&rows, &[], None, Some("dev"), true).dests;
+    let all = select(&rows, &[], None, Some("dev"), true, &[]).dests;
     assert_eq!(all.iter().filter(|d| d.terminal[0] == 0x31).count(), 1);
+}
+
+// ---- live over stale in every selection (Task 23c round 1) ----
+
+#[test]
+fn all_drops_the_stale_copy_of_a_uuid_a_live_entry_holds_with_or_without_an_id() {
+    let rows = live_and_stale_copy();
+    let everyone = select(&rows, &[], None, None, true, &[]).dests;
+    assert_eq!(everyone.len(), 1, "{everyone:?}");
+    assert!(everyone[0].live);
+    let by_id = select(&rows, &[], Some(&uuid(0x31)), None, true, &[]).dests;
+    assert_eq!(by_id.len(), 1);
+    assert!(by_id[0].live);
+}
+
+#[test]
+fn a_terminal_already_tried_does_not_bring_back_its_stale_copy() {
+    // The #40 retry: the live copy of 0x31 was tried and ended NotSent, so it is out of the candidates, and its
+    // stale copy (another instance) must not take its place.
+    let rows = live_and_stale_copy();
+    let tried = vec![([3; 16], [0x31; 16], "127.0.0.3:4003".parse().unwrap())];
+    assert!(
+        select(&rows, &[], None, Some("dev"), false, &tried)
+            .dests
+            .is_empty()
+    );
 }

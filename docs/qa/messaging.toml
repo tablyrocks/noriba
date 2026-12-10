@@ -1652,7 +1652,7 @@ tests = [
 
 [[item]]
 id = "MSG-092"
-title = "msg send outcomes (#357): an uncertain delivery (the frame may have left) stops a single-target send, so the next candidate of a role gets nothing and the #40 retry never sends to a late peer, and it answers 'delivery uncertain' naming the host; --all goes on past an uncertain or unsent peer and answers per-target counts; a NotSent moves on to the next candidate within the one deadline of the job; a too-large message ends every plan before any connection; a WrongPeer at a stale row removes that row's data only (a live row, a BadTag or an unreachable address change no entry and no live mirror), and a failed TCP connect records nothing in the guard; a live row's bare try leaves the shared hourly retry alone; a paused address answers with its resume time as HH:MM; an id held by two live rows is ambiguous, a live row beats a stale copy of the same UUID, two stale-only copies are ambiguous, a full UUID of a same-noriba terminal is that terminal's, a prefix on a same-noriba terminal and a live row is ambiguous, and a role never selects a stale copy of a UUID a live row holds"
+title = "msg send outcomes (#357): an uncertain delivery (the frame may have left) stops a single-target send, so the next candidate of a role gets nothing and the #40 retry never sends to a late peer, and it answers 'delivery uncertain' naming the host; --all goes on past an uncertain or unsent peer and answers per-target counts; a NotSent moves on to the next candidate within the one deadline of the job; a too-large message ends every plan before any connection; a WrongPeer at a stale row removes that row's data only (a live row, a BadTag or an unreachable address change no entry and no live mirror), and a send's Io end is recorded for the watcher on the connection backoff (unreachable for a failed connect or EOF, silent for a timeout, nothing for a route refusal or an older credential epoch) and adds nothing to the guard; a live row's bare try leaves the shared hourly retry alone; a paused address answers with its resume time as HH:MM; an id held by two live rows is ambiguous, a live row beats a stale copy of the same UUID, two stale-only copies are ambiguous, a full UUID of a same-noriba terminal is that terminal's, a prefix on a same-noriba terminal and a live row is ambiguous, and neither a role nor --all selects a stale copy of a UUID a live row holds, also on the #40 retry"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1665,7 +1665,10 @@ tests = [
   "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_wrong_peer_at_a_live_entry_changes_nothing",
   "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_wrong_peer_at_a_stale_entry_removes_that_entry_and_only_for_its_own_data",
   "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_bad_tag_and_an_io_end_leave_live_entries_and_live_mirrors_alone",
-  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_tcp_connect_failure_records_nothing_in_the_guard",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_tcp_connect_failure_leaves_an_unreachable_record_for_the_watcher_and_nothing_in_the_guard",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::an_eof_before_msg2_is_unreachable_and_a_silent_peer_is_silent_for_the_watcher",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_route_refusal_records_nothing_at_the_address",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::an_io_end_of_an_older_credential_epoch_is_not_recorded",
   "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_live_rows_bare_try_leaves_the_shared_hourly_right_untouched",
   "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_paused_address_yields_not_sent_and_its_resume_time_as_hh_mm",
   "noriba-gui[lib]::messaging::host::net_send::outcome_tests::hh_mm_is_two_digits_each",
@@ -1676,6 +1679,8 @@ tests = [
   "noriba-gui[lib]::messaging::host::net_send::select_tests::a_full_uuid_of_a_same_noriba_terminal_goes_there_even_if_a_live_entry_has_it",
   "noriba-gui[lib]::messaging::host::net_send::select_tests::a_prefix_on_a_same_noriba_terminal_and_a_live_entry_is_ambiguous",
   "noriba-gui[lib]::messaging::host::net_send::select_tests::a_role_never_selects_a_stale_copy_of_a_uuid_a_live_entry_holds",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::all_drops_the_stale_copy_of_a_uuid_a_live_entry_holds_with_or_without_an_id",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::a_terminal_already_tried_does_not_bring_back_its_stale_copy",
   "noriba-gui[test:messaging_send_outcomes]::a_role_send_stops_at_an_uncertain_peer_and_the_next_candidate_gets_nothing",
   "noriba-gui[test:messaging_send_outcomes]::a_late_peer_of_the_role_is_not_sent_to_after_an_uncertain_delivery",
   "noriba-gui[test:messaging_send_outcomes]::a_send_by_id_to_an_uncertain_peer_says_so_in_the_same_words",
@@ -1686,4 +1691,6 @@ tests = [
   "noriba-gui[test:messaging_send_outcomes]::a_too_large_message_makes_no_connection_whatever_the_target",
   "noriba-gui[test:messaging_send_outcomes]::a_wrong_peer_at_a_stale_row_removes_it_and_at_a_live_row_changes_nothing",
   "noriba-gui[test:messaging_send_outcomes]::an_id_held_by_two_live_rows_is_ambiguous_and_a_live_row_beats_a_stale_copy",
+  "noriba-gui[test:messaging_send_outcomes]::a_role_retry_never_dials_the_stale_copy_of_a_terminal_whose_live_row_just_failed",
+  "noriba-gui[test:messaging_send_outcomes]::all_does_not_dial_the_stale_copy_of_a_live_held_terminal",
 ]

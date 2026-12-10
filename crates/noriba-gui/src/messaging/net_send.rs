@@ -14,6 +14,7 @@ use std::net::SocketAddrV4;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
@@ -31,6 +32,7 @@ use crate::messaging::dial_step::{BareDenied, DialEnv, Open, Step, StepFail, bar
 use crate::messaging::directory::{Directory, DirectoryRow};
 use crate::messaging::guard::ProjectGuard;
 use crate::messaging::registry::Registry;
+use crate::messaging::watch_targets::WatchTargets;
 use crate::viewer::ipc::REPLY_TIMEOUT;
 
 /// Shortest `target_id` accepted as a prefix of a terminal id.
@@ -86,7 +88,7 @@ pub fn select_destinations(
     target_role: Option<&str>,
     all: bool,
 ) -> Vec<Destination> {
-    select(rows, same_noriba, target_id, target_role, all).dests
+    select(rows, same_noriba, target_id, target_role, all, &[]).dests
 }
 
 /// The destinations a send picks from the directory's rows, `live` rows before `stale` ones, then by host and
@@ -114,6 +116,7 @@ pub fn select(
     target_id: Option<&str>,
     target_role: Option<&str>,
     all: bool,
+    tried: &[TriedKey],
 ) -> Selection {
     let id = target_id
         .map(str::to_ascii_lowercase)
@@ -125,7 +128,7 @@ pub fn select(
             .then_with(|| a.host.cmp(&b.host))
             .then_with(|| a.instance.cmp(&b.instance))
     });
-    let candidates: Vec<Destination> = ordered
+    let unfiltered: Vec<Destination> = ordered
         .into_iter()
         .flat_map(|row| {
             row.terminals.iter().map(|(terminal, role)| Destination {
@@ -138,6 +141,18 @@ pub fn select(
                 session: row.session,
             })
         })
+        .collect();
+    // The UUIDs a live row holds, from every row: a terminal already tried (#40) is out of the candidates, but a
+    // stale copy of it stays out too. Live over stale in every selection (spec 5.4 ~287).
+    let held_live: Vec<TerminalUuid> = unfiltered
+        .iter()
+        .filter(|d| d.live)
+        .map(|d| d.terminal)
+        .collect();
+    let candidates: Vec<Destination> = unfiltered
+        .into_iter()
+        .filter(|d| !tried.contains(&d.tried_key()))
+        .filter(|d| d.live || !held_live.contains(&d.terminal))
         .collect();
     let remote = |dests: Vec<Destination>| Selection {
         dests,
@@ -189,17 +204,10 @@ pub fn select(
         };
     }
     if let Some(role) = target_role {
-        // A role never selects the stale copy of a UUID that a live row holds.
-        let held_live: Vec<TerminalUuid> = candidates
-            .iter()
-            .filter(|d| d.live)
-            .map(|d| d.terminal)
-            .collect();
         return remote(
             candidates
                 .into_iter()
                 .filter(|d| !d.role.is_empty() && d.role.eq_ignore_ascii_case(role))
-                .filter(|d| d.live || !held_live.contains(&d.terminal))
                 .collect(),
         );
     }
@@ -273,6 +281,33 @@ pub fn plan_payloads(
         .collect()
 }
 
+/// Records a send's `Io` end at `addr` in the watcher's candidate table, on the connection backoff (spec 5.4 ~280
+/// "そのアドレスの調子を記録し", 5.7 ~373 "`Io` ... は今の接続の待ち時間 (`BACKOFF`) を使う"): a connect failure other than a
+/// route or scope refusal, and an EOF-type `Io`, are `on_unreachable`; `TimedOut` / `WouldBlock` (no msg2) are
+/// `on_silent`, as `classify_failure` has it for the watcher. The send never waits the backoff out. Only the epoch the
+/// send started in is recorded. The candidate table is locked alone, for the one call (lock order: targets, slots,
+/// guard; targets, directory).
+fn record_io_end(env: &SendEnv<'_>, addr: SocketAddrV4, epoch: u64, outcome: SendOutcome) {
+    let silent = match outcome {
+        SendOutcome::NotSent(NotSentReason::Connect) => false,
+        SendOutcome::NotSent(NotSentReason::Handshake(HandshakeError::Io(kind))) => matches!(
+            kind,
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+        ),
+        _ => return,
+    };
+    if env.guard.epoch() != epoch {
+        return;
+    }
+    let mut targets = env.targets.lock().unwrap_or_else(PoisonError::into_inner);
+    let now = Instant::now();
+    if silent {
+        targets.on_silent(addr, now);
+    } else {
+        targets.on_unreachable(addr, now);
+    }
+}
+
 /// Delivers a plan in order within `budget`, and answers what each attempt came to (spec 5.3).
 ///
 /// Without `all` the first destination whose connection authenticates and takes the frame is the one, and the
@@ -298,7 +333,9 @@ pub fn deliver_plan(
         if remaining.is_zero() {
             break;
         }
+        let epoch = env.guard.epoch();
         let outcome = send_to(dest, env, payload, CONNECT_TIMEOUT.min(remaining));
+        record_io_end(env, dest.addr, epoch, outcome);
         report.attempts.push(Attempt {
             dest: dest.clone(),
             outcome,
@@ -341,6 +378,9 @@ pub struct SendEnv<'a> {
     pub guard: &'a ProjectGuard,
     /// The project's authenticated directory: a `WrongPeer` at a stale row removes that row's data.
     pub directory: &'a Directory,
+    /// The watcher's candidate table: a send's `Io` ends are recorded there on the connection backoff (spec 5.4 ~280, 5.7 ~373).
+    /// Lock order: this, then the slots, then the guard; this, then the directory.
+    pub targets: &'a Mutex<WatchTargets>,
     /// The interface table the dial scope reads.
     pub net: &'a dyn NetView,
     /// The registry of the guard's credential epoch: a cutover shuts the registered streams down.
@@ -359,6 +399,7 @@ pub struct SendEnv<'a> {
 pub struct SendKit {
     guard: ProjectGuard,
     directory: Arc<Directory>,
+    targets: Arc<Mutex<WatchTargets>>,
     net: Arc<dyn NetView>,
     registry: Arc<Registry>,
     wake: WakeFn,
@@ -383,6 +424,7 @@ impl SendKit {
             directory: Arc::new(Directory::new(Arc::new(
                 crate::messaging::guard::SystemClock,
             ))),
+            targets: Arc::new(Mutex::new(WatchTargets::new())),
             net,
             registry: Arc::new(Registry::new()),
             wake: Arc::new(|| {}),
@@ -409,6 +451,11 @@ impl SendKit {
         &self.directory
     }
 
+    /// The candidate table a send records its `Io` ends in.
+    pub fn targets(&self) -> &Arc<Mutex<WatchTargets>> {
+        &self.targets
+    }
+
     pub fn env<'a>(
         &'a self,
         key: &'a MasterKey,
@@ -421,6 +468,7 @@ impl SendKit {
             listener_port,
             guard: &self.guard,
             directory: &self.directory,
+            targets: &self.targets,
             net: self.net.as_ref(),
             registry: &self.registry,
             wake: &self.wake,
@@ -548,13 +596,8 @@ impl NetContext {
         loop {
             // The generation before the snapshot: a change in between is seen by `wait_past`, never lost.
             let seen = self.directory.generation();
-            let mut rows = self.directory.snapshot();
-            for row in &mut rows {
-                let (instance, addr) = (row.instance, row.addr);
-                row.terminals
-                    .retain(|(terminal, _)| !tried.contains(&(instance, *terminal, addr)));
-            }
-            let sel = select(&rows, same_noriba, target_id, target_role, all);
+            let rows = self.directory.snapshot();
+            let sel = select(&rows, same_noriba, target_id, target_role, all, tried);
             let dests = sel.dests;
             let ready = !all && !dests.is_empty();
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -636,6 +679,7 @@ impl NetContext {
                 listener_port: self.listener_port,
                 guard: &self.guard,
                 directory: &self.directory,
+                targets: &self.candidates,
                 net: self.net.as_ref(),
                 registry: &self.registry,
                 wake: &self.wake,

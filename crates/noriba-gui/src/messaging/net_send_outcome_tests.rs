@@ -303,14 +303,26 @@ fn a_bad_tag_and_an_io_end_leave_live_entries_and_live_mirrors_alone() {
     assert_eq!(k.directory().generation(), before);
 }
 
+fn is_unreachable(k: &SendKit, addr: SocketAddrV4) -> bool {
+    k.targets()
+        .lock()
+        .unwrap()
+        .is_unreachable(addr, Instant::now())
+}
+
+fn is_silent(k: &SendKit, addr: SocketAddrV4) -> bool {
+    k.targets().lock().unwrap().is_silent(addr, Instant::now())
+}
+
 #[test]
-fn a_tcp_connect_failure_records_nothing_in_the_guard() {
-    // Spec 5.7 (~373): `Io` (no connection, EOF) uses the connection's own wait (the watcher's `BACKOFF`),
-    // which a send has no part of, and the send side settles a send that never connected by giving the lease
-    // back (~349 "つながらない ... → 返す"): the guard has no record to make for it.
+fn a_tcp_connect_failure_leaves_an_unreachable_record_for_the_watcher_and_nothing_in_the_guard() {
+    // Spec 5.4 ~280: a send's `Io` records the address's state (5.7 ~373: `Io` uses the connection backoff,
+    // `mirror_watch::BACKOFF`, which is the watcher's `WatchTargets` state). The guard adds nothing for `Io`
+    // (5.7 ~349 gives the lease back), and the send does not wait the backoff out.
     let addr = closed_addr();
     let k = kit();
     let before = k.guard().budgets();
+    let started = Instant::now();
     let outcome = deliver_plan(
         &plan(&[&Destination::at(addr, PEER)], "x"),
         &k.env(&key(), OWN, 1),
@@ -321,9 +333,65 @@ fn a_tcp_connect_failure_records_nothing_in_the_guard() {
         outcomes(&outcome),
         vec![SendOutcome::NotSent(NotSentReason::Connect)]
     );
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "the send does not wait out the 5 s backoff it just recorded"
+    );
+    assert!(
+        is_unreachable(&k, addr),
+        "the watcher will back off this address"
+    );
+    assert!(!is_silent(&k, addr));
     assert!(k.guard().address_backoff(addr).is_none());
     assert!(k.guard().address_paused(addr).is_none());
     assert_eq!(k.guard().budgets(), before, "the budget is untouched");
+}
+
+#[test]
+fn an_eof_before_msg2_is_unreachable_and_a_silent_peer_is_silent_for_the_watcher() {
+    let eof = closing(PEER);
+    let k = kit();
+    run(&k, &[&eof.dest(true)], false);
+    assert!(is_unreachable(&k, eof.addr()));
+    let silent = fake_peer(THIRD, Mode::Normal, key(), Duration::from_secs(5));
+    run(&k, &[&silent.dest(true)], false);
+    assert!(is_silent(&k, silent.addr()), "a connect that got no msg2");
+    assert!(!is_unreachable(&k, silent.addr()));
+}
+
+#[test]
+fn a_route_refusal_records_nothing_at_the_address() {
+    let peer = fake(PEER);
+    let k = SendKit::with_net(
+        crate::messaging::guard::ProjectGuard::new(Arc::new(crate::messaging::guard::SystemClock)),
+        Arc::new(LeakyNet),
+    );
+    let outcome = run(&k, &[&peer.dest(true)], false);
+    assert!(matches!(
+        outcomes(&outcome)[0],
+        SendOutcome::NotSent(NotSentReason::Route(_))
+    ));
+    assert!(!is_unreachable(&k, peer.addr()) && !is_silent(&k, peer.addr()));
+}
+
+#[test]
+fn an_io_end_of_an_older_credential_epoch_is_not_recorded() {
+    let silent = fake_peer(PEER, Mode::Normal, key(), Duration::from_secs(5));
+    let k = kit();
+    let guard = k.guard().clone();
+    // The epoch ends once the peer has accepted the connection, so the dial is in flight when it does.
+    let accepted = silent.connection_count();
+    let advancer = std::thread::spawn(move || {
+        wait_until("the connection", Duration::from_secs(3), || accepted() >= 1);
+        guard.advance_epoch();
+    });
+    let report = run(&k, &[&silent.dest(true)], false);
+    advancer.join().unwrap();
+    assert!(
+        !is_silent(&k, silent.addr()) && !is_unreachable(&k, silent.addr()),
+        "{:?}",
+        outcomes(&report)
+    );
 }
 
 #[test]

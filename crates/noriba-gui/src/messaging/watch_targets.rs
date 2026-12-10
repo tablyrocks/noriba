@@ -676,6 +676,16 @@ impl WatchTargets {
         );
     }
 
+    /// Whether `addr` waits on the connection backoff after an `Io` end (`on_unreachable`) at `now`.
+    pub fn is_unreachable(&self, addr: SocketAddrV4, now: Instant) -> bool {
+        self.unreachable.get(&addr).is_some_and(|u| u.until > now)
+    }
+
+    /// Whether `addr` waits after a connect that got no msg2 (`on_silent`) at `now`.
+    pub fn is_silent(&self, addr: SocketAddrV4, now: Instant) -> bool {
+        self.silent.get(&addr).is_some_and(|s| s.until > now)
+    }
+
     /// A CPace succeeded at `addr`: its silence and unreachable records are forgotten.
     pub fn on_proved(&mut self, addr: SocketAddrV4) {
         self.silent.remove(&addr);

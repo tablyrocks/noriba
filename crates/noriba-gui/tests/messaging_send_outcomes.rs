@@ -516,3 +516,65 @@ fn an_id_held_by_two_live_rows_is_ambiguous_and_a_live_row_beats_a_stale_copy() 
         vec!["echo live wins"]
     );
 }
+
+// ---- live over stale on the #40 retry (Task 23c round 1) ----
+
+#[test]
+fn a_role_retry_never_dials_the_stale_copy_of_a_terminal_whose_live_row_just_failed() {
+    let sender = host();
+    let reachable_old_instance = host();
+    // The live row of terminal A is unreachable (NotSent); the stale row of the same UUID (another instance)
+    // points at a host that would accept the message.
+    add_row(
+        &sender,
+        [0x01; 16],
+        loopback(closed_port()),
+        A,
+        "worker",
+        true,
+    );
+    row_at(&sender, &reachable_old_instance, A, "worker");
+    let dir = sender.directory();
+    let stale_instance = reachable_old_instance.instance();
+    let session = dir
+        .snapshot()
+        .iter()
+        .find(|r| r.instance == stale_instance)
+        .unwrap()
+        .session;
+    dir.end(stale_instance, session);
+    let resp = run(
+        &sender,
+        send_job(None, Some("worker"), false, "echo copy", 2),
+    );
+    assert!(!resp.ok, "{resp:?}");
+    assert!(
+        delivered(&reachable_old_instance, Duration::from_millis(500)).is_empty(),
+        "the stale copy of a live-held UUID is never chosen, not even on the retry"
+    );
+}
+
+#[test]
+fn all_does_not_dial_the_stale_copy_of_a_live_held_terminal() {
+    let sender = host();
+    let live = host();
+    let old = host();
+    row_at(&sender, &live, A, "worker");
+    row_at(&sender, &old, A, "worker");
+    let dir = sender.directory();
+    let session = dir
+        .snapshot()
+        .iter()
+        .find(|r| r.instance == old.instance())
+        .unwrap()
+        .session;
+    dir.end(old.instance(), session);
+    let resp = run(&sender, send_job(None, None, true, "echo once", 1));
+    assert_eq!(
+        resp.data.as_deref(),
+        Some("Message delivered to 1 terminal(s)"),
+        "{resp:?}"
+    );
+    assert_eq!(delivered(&live, Duration::from_secs(3)), vec!["echo once"]);
+    assert!(delivered(&old, Duration::from_millis(300)).is_empty());
+}
