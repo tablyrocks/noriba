@@ -696,8 +696,60 @@ impl WatchTargets {
     pub fn connecting(&self) -> usize {
         self.lock_slots().connecting
     }
+
+    /// The candidates nobody has authenticated, for the footer of `msg list` (spec 5.4). Read-only: it takes no
+    /// lease, no slot and no hourly right. A candidate counts unless `skip` names its address (the roster holds
+    /// it, or it is this host's own listener) or a source proved it (the roster or the guard's verified
+    /// listeners). Each counted candidate falls in at most one bucket, first match wins: a dial in flight
+    /// (`connecting`), an attempt stop (`attempt_stop`), or an empty send budget that no stop explains
+    /// (`budget_wait`); the rest are only in `total`.
+    ///
+    /// Lock order: the slots lock is released before the guard is asked.
+    pub fn unauthenticated_summary(
+        &self,
+        guard: &ProjectGuard,
+        skip: &dyn Fn(SocketAddrV4) -> bool,
+    ) -> CandidateSummary {
+        let in_flight = self.lock_slots().addrs.clone();
+        let budget_empty = guard.send_budget_empty();
+        let mut s = CandidateSummary::default();
+        for c in self.candidates.values() {
+            if c.sources.contains(Sources::DIRECTORY)
+                || c.sources.contains(Sources::VERIFIED)
+                || skip(c.addr)
+            {
+                continue;
+            }
+            s.total += 1;
+            if in_flight.contains(&c.addr) {
+                s.connecting += 1;
+            } else if guard.address_paused(c.addr).is_some() {
+                s.attempt_stop += 1;
+            } else if budget_empty {
+                s.budget_wait += 1;
+            }
+        }
+        s
+    }
+}
+
+/// What `unauthenticated_summary` counted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CandidateSummary {
+    /// Candidates no one has authenticated.
+    pub total: usize,
+    /// Of them: the address has an attempt stop.
+    pub attempt_stop: usize,
+    /// Of them: waiting for the send budget.
+    pub budget_wait: usize,
+    /// Of them: a dial is in flight.
+    pub connecting: usize,
 }
 
 #[cfg(test)]
 #[path = "watch_targets_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "watch_targets_summary_tests.rs"]
+mod summary_tests;

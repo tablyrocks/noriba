@@ -2,14 +2,14 @@
 //! target selection and delivery planning (split out of `host.rs`; `host.rs`
 //! re-exports the public items so callers are unchanged).
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use noriba_messaging::cpace::CI_LAN;
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::discovery::{DiscoveredPeer, txt_value};
+use noriba_messaging::discovery::DiscoveredPeer;
 use noriba_messaging::handshake::{Endpoints, InstanceId, Kind, OfferPlan, initiate};
 use noriba_messaging::net::{DeadlineStream, NotSentReason, SendOutcome, send_over};
 use noriba_messaging::peers::PeerTable;
@@ -18,8 +18,13 @@ use noriba_messaging::route::{NetView, dial_lan};
 use noriba_viewer::protocol::IpcResponse;
 
 use super::{LIST_DISCOVERY_WAIT, discovery_wait};
+use crate::messaging::directory::Directory;
 use crate::messaging::guard::ProjectGuard;
+use crate::messaging::list_view::{format_list, list_rows};
+use crate::messaging::watch_targets::CandidateSummary;
+use crate::messaging::watch_targets::WatchTargets;
 use crate::viewer::ipc::REPLY_TIMEOUT;
+use noriba_messaging::mirror::wire::TerminalUuid;
 
 /// Per-peer connect / handshake / write timeout.
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -31,6 +36,9 @@ const JOB_BUDGET: Duration = REPLY_TIMEOUT.saturating_sub(Duration::from_millis(
 pub enum NetJob {
     List {
         role_filter: Option<String>,
+        /// The terminals joined to the sender's own project host (UUID, role), copied on the UI thread like
+        /// `sender_role`: the worker never reads UI state (spec 5.4). Another project's terminals are not in it.
+        same_noriba: Vec<(TerminalUuid, String)>,
     },
     Send {
         sender_term: Option<String>,
@@ -62,29 +70,57 @@ pub(super) struct NetContext {
     pub(super) guard: ProjectGuard,
     /// The interface table the dial scope reads.
     pub(super) net: Arc<dyn NetView>,
+    /// The project's authenticated directory: the rows of `msg list`.
+    pub(super) directory: Arc<Directory>,
+    /// The mirror watcher's candidate table, read for the unauthenticated-candidates count only.
+    pub(super) candidates: Arc<Mutex<WatchTargets>>,
 }
 
 impl NetContext {
+    /// The unauthenticated candidates now. This host's own listener (its own mDNS record) and every address the
+    /// directory holds are not counted. Lock order: the candidate table, then the directory, then the guard.
+    fn candidate_summary(&self) -> CandidateSummary {
+        let own_ips: Vec<Ipv4Addr> = self
+            .net
+            .interfaces()
+            .map(|ifaces| ifaces.into_iter().map(|i| i.ip).collect())
+            .unwrap_or_default();
+        let own = |a: SocketAddrV4| {
+            a.port() == self.listener_port && (a.ip().is_loopback() || own_ips.contains(a.ip()))
+        };
+        let skip = |a: SocketAddrV4| own(a) || self.directory.holds_addr(a);
+        self.candidates
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .unauthenticated_summary(&self.guard, &skip)
+    }
+
     pub(super) fn run(&self, job: NetJob) -> IpcResponse {
         match job {
-            NetJob::List { role_filter } => {
-                // The table is fed by a browse that never stops, so a list
-                // answers from it at once; only an empty table (a host just
-                // created, nothing resolved yet) is given a short grace.
-                let seen = self.peers.generation();
-                let mut peers = self.peers.snapshot();
-                if peers.is_empty() && self.peers.wait_past(seen, LIST_DISCOVERY_WAIT) {
-                    peers = self.peers.snapshot();
+            NetJob::List {
+                role_filter,
+                same_noriba,
+            } => {
+                // Rows come from the copied same-noriba table and the authenticated directory only; the mDNS
+                // table never makes one. With another PC already in the directory the answer is immediate; with
+                // none, a dial in flight to a candidate may still produce one, so the list waits a moment, and
+                // a change of the directory ends that wait at once.
+                let seen = self.directory.generation();
+                let mut rows = self.directory.snapshot();
+                if rows.is_empty()
+                    && self.candidate_summary().connecting > 0
+                    && self.directory.wait_past(seen, LIST_DISCOVERY_WAIT)
+                {
+                    rows = self.directory.snapshot();
                 }
-                let filtered: Vec<DiscoveredPeer> = peers
-                    .into_iter()
-                    .filter(|p| {
-                        role_filter
-                            .as_deref()
-                            .is_none_or(|rf| p.role.eq_ignore_ascii_case(rf))
-                    })
-                    .collect();
-                IpcResponse::ok_with_data(format_peer_table(&filtered))
+                let rows = list_rows(
+                    &same_noriba,
+                    &self.hostname,
+                    self.listener_port,
+                    &rows,
+                    role_filter.as_deref(),
+                );
+                IpcResponse::ok_with_data(format_list(&rows, &self.candidate_summary()))
             }
             NetJob::Send {
                 sender_term,
@@ -533,28 +569,4 @@ pub fn send_to(
         Err(f) => return SendOutcome::NotSent(f.into()),
     };
     send_over(&mut session, &mut stream, payload)
-}
-
-/// The `msg list` table. The cells are TXT values of records anyone on the
-/// LAN can publish; discovery already cleans them (`txt_value`) and this
-/// cleans them once more, so no control character ever reaches the
-/// operator's terminal through `noriba-cli`.
-pub fn format_peer_table(peers: &[DiscoveredPeer]) -> String {
-    const ID_WIDTH: usize = 36; // a full UUID
-    let mut lines = Vec::with_capacity(peers.len() + 2);
-    lines.push(format!(
-        "{:<ID_WIDTH$} {:<15} {:<15} {:<6}",
-        "ID", "ROLE", "HOST", "PORT"
-    ));
-    lines.push("-".repeat(ID_WIDTH + 1 + 15 + 1 + 15 + 1 + 6));
-    for p in peers {
-        lines.push(format!(
-            "{:<ID_WIDTH$} {:<15} {:<15} {:<6}",
-            txt_value(&p.terminal_id),
-            txt_value(&p.role),
-            txt_value(&p.host),
-            p.port
-        ));
-    }
-    lines.join("\n")
 }

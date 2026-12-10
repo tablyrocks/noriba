@@ -134,7 +134,24 @@ impl App {
                 if let Err(reason) = self.ensure_messaging_host(pid) {
                     return IpcStep::Reply(IpcResponse::err(reason));
                 }
-                IpcStep::Network(pid, NetJob::List { role_filter })
+                // The same-noriba rows are the terminals joined to this sender's own project host (another
+                // project of this process never appears), copied here because the worker never reads UI state.
+                let same_noriba = self
+                    .messaging
+                    .get(&pid)
+                    .map(|host| {
+                        host.joined()
+                            .map(|(tid, info)| (*tid.into_uuid().as_bytes(), info.role.clone()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                IpcStep::Network(
+                    pid,
+                    NetJob::List {
+                        role_filter,
+                        same_noriba,
+                    },
+                )
             }
             IpcRequest::MsgSend {
                 terminal,

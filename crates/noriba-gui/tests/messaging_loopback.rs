@@ -53,26 +53,30 @@ fn run(host: &MessagingHost, job: NetJob) -> IpcResponse {
         .expect("the worker answers inside the IPC budget")
 }
 
-/// `msg list` as the CLI would see it. A list right after a join falls inside
-/// mdns-sd's probe (~750 ms), during which the record is not announced and
-/// answers no query, and the browse is 500 ms, so this asks up to ten times
-/// (v0.5.5 Gate 2 C1 wanted the first answer asserted; the probe forbids it).
-fn list_rows(host: &MessagingHost) -> Vec<String> {
-    for _ in 0..10 {
-        let resp = run(host, NetJob::List { role_filter: None });
-        assert!(resp.ok, "{:?}", resp.error);
-        let rows: Vec<String> = resp
-            .data
-            .unwrap_or_default()
-            .lines()
-            .skip(2)
-            .map(str::to_string)
-            .collect();
-        if !rows.is_empty() {
-            return rows;
-        }
-    }
-    Vec::new()
+/// `msg list` as the CLI would see it: the data rows of the table and its footer lines. Since Task 23a the
+/// list shows the same-noriba table and the authenticated directory only, never an mDNS record, so a terminal
+/// that another host joined is not listed here until a mirror session authenticated it.
+fn list_text(host: &MessagingHost) -> (Vec<String>, Vec<String>) {
+    let resp = run(
+        host,
+        NetJob::List {
+            role_filter: None,
+            same_noriba: Vec::new(),
+        },
+    );
+    assert!(resp.ok, "{:?}", resp.error);
+    let data = resp.data.unwrap_or_default();
+    let mut lines = data.lines().skip(2);
+    let rows = lines
+        .by_ref()
+        .take_while(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect();
+    let footers = lines
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect();
+    (rows, footers)
 }
 
 fn send(host: &MessagingHost, job: NetJob) -> IpcResponse {
@@ -114,11 +118,11 @@ fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_a
         .expect("join");
     let id = tid.into_uuid().to_string();
 
-    let rows = list_rows(&sender);
+    // Discovery alone never makes a list row (Task 23a); the send below finds the terminal through mDNS.
+    let (rows, _) = list_text(&sender);
     assert!(
-        rows.iter()
-            .any(|r| r.starts_with(&id) && r.contains("worker")),
-        "the joined terminal is discovered through mDNS: {rows:?}"
+        !rows.iter().any(|r| r.starts_with(&id)),
+        "an mDNS record is no row: {rows:?}"
     );
 
     let resp = send(&sender, send_to_role("worker", "echo loopback", true));
@@ -199,11 +203,10 @@ fn a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later
     std::thread::sleep(Duration::from_secs(4));
 
     let (sender, _) = real_host(PROJECT, PASSCODE);
-    let rows = list_rows(&sender);
+    let (rows, _) = list_text(&sender);
     assert!(
-        rows.iter()
-            .any(|r| r.starts_with(&id) && r.contains("worker")),
-        "a daemon started after the announcements still discovers the terminal: {rows:?}"
+        !rows.iter().any(|r| r.starts_with(&id)),
+        "an mDNS record is no row: {rows:?}"
     );
 
     let resp = send(&sender, send_to_role("worker", "echo late", true));
@@ -252,15 +255,27 @@ fn a_host_with_another_passcode_is_never_delivered_to() {
         "the wrong project key does not pass the handshake"
     );
 
-    // The tag is of the project NAME only, so the other-passcode terminal is
-    // still listed here; the authenticated roster of Task 17 hides it, and
-    // that task flips this one assertion deliberately.
-    let rows = list_rows(&sender);
-    assert!(
-        rows.iter()
-            .any(|r| r.starts_with(&tid.into_uuid().to_string()) && r.contains("worker")),
-        "listed until the authenticated roster hides it: {rows:?}"
-    );
+    // The tag is of the project NAME only, so mDNS shows the other-passcode terminal to the browse; the
+    // authenticated directory never holds it (Task 23a flips the old "listed until" assertion): no row, and the
+    // address is counted in the unauthenticated-candidates footer once the watcher has it as a candidate.
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let (rows, footers) = list_text(&sender);
+        assert!(
+            !rows
+                .iter()
+                .any(|r| r.contains(&tid.into_uuid().to_string())),
+            "never listed: {rows:?}"
+        );
+        if footers
+            .iter()
+            .any(|f| f.contains("unauthenticated candidates"))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the candidate was never counted");
+        std::thread::sleep(Duration::from_millis(200));
+    }
 
     let resp = send(&sender, send_to_role("worker", "echo nope", false));
     assert!(!resp.ok, "{resp:?}");

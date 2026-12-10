@@ -303,6 +303,8 @@ struct WatchCtx {
     stop: Arc<AtomicBool>,
     exited: Arc<AtomicBool>,
     timings: WatchTimings,
+    /// The candidate table, shared with `msg list` (read-only there: `unauthenticated_summary`).
+    targets: Arc<Mutex<WatchTargets>>,
 }
 
 impl WatchCtx {
@@ -340,7 +342,7 @@ impl WatchCtx {
     }
 
     fn run(self) {
-        let targets = Arc::new(Mutex::new(WatchTargets::new()));
+        let targets = self.targets.clone();
         let live = Arc::new(AtomicUsize::new(0));
         let mut running: Vec<JoinHandle<()>> = Vec::new();
         let mut last_guard_sweep = Instant::now();
@@ -441,6 +443,23 @@ impl MirrorWatcher {
         parts: HostParts,
         timings: WatchTimings,
     ) -> Self {
+        let targets = Arc::new(Mutex::new(WatchTargets::new()));
+        Self::start_with_targets(peers, key, own, wake, shutdown, parts, timings, targets)
+    }
+
+    /// `start_with_timings` over a candidate table the caller keeps a handle to (the host gives it to its
+    /// worker, which only reads counts from it).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn start_with_targets(
+        peers: Arc<PeerTable>,
+        key: MasterKey,
+        own: OwnHost,
+        wake: WakeFn,
+        shutdown: Arc<AtomicBool>,
+        parts: HostParts,
+        timings: WatchTimings,
+        targets: Arc<Mutex<WatchTargets>>,
+    ) -> Self {
         let shared = Arc::new(Shared {
             inbox: Arc::new(Mutex::new(RemoteInbox::default())),
             desired: Mutex::new(HashMap::new()),
@@ -462,6 +481,7 @@ impl MirrorWatcher {
             stop: stop.clone(),
             exited: exited.clone(),
             timings,
+            targets,
         };
         if let Err(e) = thread::Builder::new()
             .name("noriba-mirror-watch".into())

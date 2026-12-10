@@ -29,8 +29,9 @@ use super::guard::ProjectGuard;
 use super::host_cleanup::{self, CleanupEvent, CleanupSeams};
 use super::host_parts::HostParts;
 use super::mirror_publish::{MirrorGate, MirrorPublishers, hello_frame};
-use super::mirror_watch::{MirrorWatcher, OwnHost};
+use super::mirror_watch::{MirrorWatcher, OwnHost, WatchTimings};
 use super::registry::Registry;
+use super::watch_targets::WatchTargets;
 use crate::state::ids::{ProjectId, TerminalId};
 use host_serve::{ServeCtx, accept_loop};
 use net_jobs::NetContext;
@@ -38,7 +39,7 @@ use net_jobs::NetContext;
 pub use net_jobs::SendKit;
 pub use net_jobs::{
     ID_PREFIX_MIN, NetJob, NetReply, SendEnv, Sender, candidate_addrs, deliver_first_reachable,
-    deliver_plan, format_peer_table, plan_deliveries, select_targets, send_can_stop, send_to,
+    deliver_plan, plan_deliveries, select_targets, send_can_stop, send_to,
 };
 
 /// How long `msg list` waits when the peer table is still empty.
@@ -199,6 +200,8 @@ impl MessagingHost {
             .name("noriba-messaging-listener".into())
             .spawn(move || accept_loop(listener, serve))?;
 
+        // The watcher fills this candidate table; the worker only reads counts from it (`msg list` footer).
+        let candidates = Arc::new(Mutex::new(WatchTargets::new()));
         let (jobs, job_rx) = mpsc::sync_channel::<(NetJob, NetReply)>(JOB_QUEUE_DEPTH);
         let worker_thread = {
             let ctx = NetContext {
@@ -210,6 +213,8 @@ impl MessagingHost {
                 shutdown: shutdown.clone(),
                 guard: parts.guard.clone(),
                 net: parts.net.clone(),
+                directory: parts.directory.clone(),
+                candidates: candidates.clone(),
             };
             thread::Builder::new()
                 .name("noriba-messaging-net".into())
@@ -221,7 +226,7 @@ impl MessagingHost {
         };
 
         // Last, so a failed spawn above never leaves a watcher without a host.
-        let watcher = MirrorWatcher::start(
+        let watcher = MirrorWatcher::start_with_targets(
             peers.clone(),
             watch_key,
             OwnHost {
@@ -232,6 +237,8 @@ impl MessagingHost {
             watch_wake,
             shutdown.clone(),
             parts.clone(),
+            WatchTimings::default(),
+            candidates,
         );
 
         Ok(Self {

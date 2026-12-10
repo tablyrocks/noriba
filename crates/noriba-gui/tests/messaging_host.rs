@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use noriba_gui::messaging::{MessagingHost, NetJob, discovery_wait};
+use noriba_gui::messaging::{LIST_DISCOVERY_WAIT, MessagingHost, NetJob, discovery_wait};
 use noriba_gui::viewer::ipc::REPLY_TIMEOUT;
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::DiscoveryService;
@@ -74,7 +74,10 @@ fn submit_returns_at_once_and_the_reply_arrives_later() {
 
     let started = Instant::now();
     host.submit(
-        NetJob::List { role_filter: None },
+        NetJob::List {
+            role_filter: None,
+            same_noriba: Vec::new(),
+        },
         Box::new(move |resp| {
             let _ = tx.send(resp);
         }),
@@ -614,18 +617,28 @@ fn sanitize_content_drops_bidi_and_zero_width_format_characters() {
     assert_eq!(sanitize_content("日本語\t✓\r\n"), "日本語\t✓\r\n");
 }
 
-use noriba_gui::messaging::format_peer_table;
+use noriba_gui::messaging::{ListRow, format_peer_table};
+
+fn list_row(id: &str, role: &str, host: &str) -> ListRow {
+    ListRow {
+        id: id.into(),
+        role: role.into(),
+        host: host.into(),
+        port: 4000,
+        shadowed: false,
+    }
+}
 
 /// Gate 2 re-review C: the table goes through `noriba-cli` to the operator's
-/// terminal, and its cells come from mDNS TXT records anyone on the LAN can
-/// publish. A record that bypassed the discovery-side cleaning (built in
-/// process, as here) is cleaned again here, and a 36-char UUID gets a
-/// column of its own width.
+/// terminal, and its cells can carry peer-supplied text. A row built without
+/// any earlier cleaning (as here) is cleaned when printed, and a 36-char UUID
+/// gets a column of its own width.
 #[test]
 fn the_peer_table_strips_control_characters_and_fits_a_full_uuid() {
-    let mut hostile = peer(A, "wor\x1b]0;owned\x07ker", &["192.168.1.9"]);
-    hostile.host = "mac\u{9b}31m".into();
-    let table = format_peer_table(&[hostile, peer(B, "manager", &["192.168.1.10"])]);
+    let table = format_peer_table(&[
+        list_row(A, "wor\x1b]0;owned\x07ker", "mac\u{9b}31m"),
+        list_row(B, "manager", "other"),
+    ]);
     assert!(
         !table
             .chars()
@@ -730,6 +743,13 @@ fn loopback_peer(id: &str, role: &str, receiver: &MessagingHost) -> DiscoveredPe
     p
 }
 
+fn list_job() -> NetJob {
+    NetJob::List {
+        role_filter: None,
+        same_noriba: Vec::new(),
+    }
+}
+
 fn send_by_id(id: &str, wait_secs: Option<u64>) -> NetJob {
     NetJob::Send {
         sender_term: None,
@@ -744,33 +764,45 @@ fn send_by_id(id: &str, wait_secs: Option<u64>) -> NetJob {
 }
 
 #[test]
-fn list_answers_from_the_peer_table_without_waiting() {
+fn list_answers_from_the_directory_without_waiting() {
+    // Task 23a: the premise of the old test (rows from the mDNS peer table) no longer holds. `msg list`
+    // answers from the authenticated directory, and a forged mDNS record never adds a row.
     let (host, _) = host();
     host.peers()
-        .apply(PeerEvent::Resolved(peer(A, "worker", &["127.0.0.1"])));
+        .apply(PeerEvent::Resolved(peer(A, "forged", &["127.0.0.1"])));
+    let dir = host.directory();
+    let session = dir
+        .claim([7; 16], "192.168.1.7:4007".parse().unwrap(), "PEER")
+        .unwrap();
+    assert!(dir.set_terminals([7; 16], session, vec![([0x42; 16], "worker".into())]));
 
     let started = Instant::now();
-    let resp = run_job(&host, NetJob::List { role_filter: None });
+    let resp = run_job(&host, list_job());
     assert!(
-        started.elapsed() < Duration::from_millis(250),
-        "a table with peers is answered at once, took {:?}",
+        started.elapsed() < LIST_DISCOVERY_WAIT,
+        "a directory with another PC is answered without the discovery wait, took {:?}",
         started.elapsed()
     );
     assert!(resp.ok, "{:?}", resp.error);
     let table = resp.data.expect("table");
-    assert!(table.contains("worker") && table.contains(A), "{table}");
+    assert!(
+        table.contains("worker") && table.contains("PEER"),
+        "{table}"
+    );
+    assert!(!table.contains("forged") && !table.contains(A), "{table}");
 }
 
 #[test]
-fn an_empty_table_makes_list_wait_at_most_the_list_wait() {
+fn an_empty_directory_with_no_candidate_makes_list_answer_at_once() {
+    // Task 23a: the discovery wait is for a connecting candidate only (spec 5.4), not for an empty table.
     let (host, _) = host();
     let started = Instant::now();
-    let resp = run_job(&host, NetJob::List { role_filter: None });
+    let resp = run_job(&host, list_job());
     let took = started.elapsed();
     assert!(resp.ok, "{:?}", resp.error);
     assert!(
-        took >= Duration::from_millis(400) && took <= Duration::from_millis(1200),
-        "an empty table waits LIST_DISCOVERY_WAIT once, took {took:?}"
+        took < LIST_DISCOVERY_WAIT,
+        "nothing to wait for, took {took:?}"
     );
     let table = resp.data.expect("table");
     assert_eq!(table.lines().skip(2).count(), 0, "{table}");

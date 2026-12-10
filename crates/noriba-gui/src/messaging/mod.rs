@@ -7,6 +7,7 @@ pub mod header;
 pub mod host;
 pub mod host_cleanup;
 pub mod host_parts;
+pub mod list_view;
 pub(crate) mod mirror_outbox;
 pub mod mirror_publish;
 #[doc(hidden)]
@@ -22,6 +23,7 @@ pub mod watch_targets;
 pub use header::*;
 pub use host::*;
 pub use host_parts::{HostParts, ProjectNet};
+pub use list_view::{CANDIDATE_COUNT_CAP, ListRow, format_list, format_peer_table, list_rows};
 pub use sanitize::*;
 pub use sender_header::*;
 pub(crate) use startup::{HostBuilder, STARTING, build_host, spawn_host_builder};

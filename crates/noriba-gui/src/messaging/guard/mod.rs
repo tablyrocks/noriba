@@ -171,6 +171,12 @@ impl ProjectGuard {
         Some(Box::new(SendHold::new(&self.inner, &self.clock, g.epoch)))
     }
 
+    /// Whether the send budget has nothing left to give a bare try now (after regeneration); takes nothing.
+    pub fn send_budget_empty(&self) -> bool {
+        let now = self.clock.now();
+        self.lock().send.available(now) == 0
+    }
+
     /// Only for `admission::ConnGate`: a hold taken outside the two-tier slot swap would bypass the handshake-slot limit.
     /// `None` when the receive budget is empty or `epoch` is not the current one.
     pub fn hold_receive(&self, epoch: u64) -> Option<ReceiveHold> {

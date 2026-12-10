@@ -24,6 +24,7 @@ mod list_ops;
 mod list_pane_input;
 mod messaging_hosts;
 mod messaging_inject;
+mod messaging_list;
 mod mirror_publish;
 mod mouse_route;
 mod open_external;
