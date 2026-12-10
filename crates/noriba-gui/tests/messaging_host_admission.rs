@@ -617,8 +617,7 @@ fn authenticated_message_peer(
         OfferPlan::Bare(lease),
         &sender,
     )
-    .ok()
-    .expect("a handshake with a known passcode");
+    .unwrap_or_else(|f| panic!("a handshake with a known passcode failed: {}", f.error));
     (session, raw)
 }
 
