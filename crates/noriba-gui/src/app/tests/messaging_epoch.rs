@@ -657,3 +657,23 @@ fn what_is_queued_at_the_switch_is_counted_once_after_the_guard_moved_on() {
     f.sync();
     assert_eq!(discards(&f.status()), 2);
 }
+
+/// #357 M1: a passcode change drops the roster the old credentials authenticated, so `msg list` and the dial
+/// candidates (both read the directory) never carry an old-epoch row.
+#[test]
+fn a_passcode_change_drops_the_roster_of_the_old_epoch() {
+    let mut f = fixture();
+    let dir = f.app.messaging_hosts()[&f.pid].directory().clone();
+    let addr: std::net::SocketAddrV4 = "127.0.0.1:9".parse().unwrap();
+    let session = dir.claim([7; 16], addr, "OTHERPC").unwrap();
+    assert!(dir.set_terminals([7; 16], session, vec![([1; 16], "dev".into())]));
+    assert_eq!(dir.snapshot().len(), 1, "the row exists before the change");
+    f.save(Some(SECOND));
+    f.sync();
+    assert!(dir.snapshot().is_empty(), "no old-epoch row after it");
+    assert!(!dir.has_other_pc());
+    assert!(
+        dir.claim_in(0, [7; 16], addr, "OTHERPC").is_err(),
+        "a dial of the old epoch cannot write a row"
+    );
+}

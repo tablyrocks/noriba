@@ -653,3 +653,36 @@ fn a_connecting_entry_without_older_data_is_pending_but_a_stale_one_under_a_clai
     d.end(inst(2), s3);
     assert!(!d.has_connecting_without_data(), "a released claim");
 }
+
+#[test]
+fn a_new_epoch_clears_every_row_and_refuses_a_claim_of_the_old_one() {
+    let (d, _) = dir();
+    let s = usable(&d, A, 1, vec![term(1, "dev")]);
+    let stale = usable(&d, B, 2, vec![term(2, "ops")]);
+    d.end(B, stale);
+    assert_eq!(rows(&d).len(), 2, "a live and a stale row of epoch 0");
+    let before = d.generation();
+    d.begin_epoch(1);
+    assert!(d.snapshot().is_empty(), "no old-epoch row is listed");
+    assert!(!d.has_other_pc() && !d.holds_addr(addr(1)));
+    assert!(d.generation() > before, "the waiters are woken");
+    assert!(
+        !d.is_current(A, s),
+        "the old session is no longer the entry's"
+    );
+    assert!(
+        !d.set_terminals(A, s, vec![term(9, "late")]),
+        "a late write of the old session changes nothing"
+    );
+    assert!(d.snapshot().is_empty());
+    assert!(
+        d.claim_in(0, A, addr(1), "pc").is_err(),
+        "a dial that began in the old epoch cannot claim"
+    );
+    assert!(d.snapshot().is_empty() && !d.has_connecting_without_data());
+    let s = d
+        .claim_in(1, A, addr(1), "pc")
+        .expect("the new epoch claims");
+    assert!(d.set_terminals(A, s, vec![term(1, "dev")]));
+    assert_eq!(rows(&d).len(), 1);
+}

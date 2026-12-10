@@ -150,7 +150,7 @@ pub(super) fn run_session(
     // mark and the claim are made under one hold of the table, so a racing second dial sees both.
     let session_no = {
         let mut targets = lock(&ctx.targets);
-        match ctx.parts.directory.claim(peer_instance, addr, "") {
+        match ctx.parts.directory.claim_in(epoch, peer_instance, addr, "") {
             Ok(n) => {
                 targets.set_live(peer_instance, true);
                 // An mDNS-only address names no instance, so the session's own address is remembered too.

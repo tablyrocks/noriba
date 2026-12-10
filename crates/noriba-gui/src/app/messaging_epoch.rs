@@ -99,7 +99,9 @@ impl super::App {
         // to be installed, and the host it finishes is stale at once (its handle is pinned).
         drop(starting);
         if let Some(net) = self.messaging_nets.get(&pid) {
-            net.guard.advance_epoch();
+            let epoch = net.guard.advance_epoch();
+            // The roster the old credentials authenticated goes with the epoch, in the same step.
+            net.directory.begin_epoch(epoch);
             self.note_epoch_step(pid, EpochStep::GuardAdvanced);
         }
         // What the old host had received and nobody applied yet belongs to the old epoch. Drained only now, with

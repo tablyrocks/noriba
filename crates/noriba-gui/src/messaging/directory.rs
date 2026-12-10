@@ -21,6 +21,10 @@
 //!   claim and the release of one leave it alone, and `DirectoryRow.session` is that value. A `WrongPeer`
 //!   about a row therefore removes exactly the data it was about: a stale entry is removed, stale data under
 //!   a claim is dropped (the claim stays), and data of a newer session is never touched.
+//! - **Epochs.** The directory follows the project guard's credential epoch. `begin_epoch` (called when the
+//!   guard advances) drops every entry, so a row the old credentials authenticated is neither listed nor a
+//!   dial candidate, and `claim_in` refuses a claim of an earlier epoch (a dial that began before the switch
+//!   and finished after it). The old sessions' late writes find no entry and change nothing.
 //! - **Deadlines.** The 10 s "first list after hello" deadline is enforced by the connection (Task 21b)
 //!   from `connecting_since`; this type closes nothing. `sweep` only drops entries (150 s stale, 64 cap).
 //! - **Wake-ups.** `generation` rises on every change of rows or states; `wait_past` sleeps on a condvar and
@@ -73,7 +77,8 @@ pub struct DirectoryEntry {
     data_session: u64,
 }
 
-/// `claim` was refused: a `Connecting` or `Usable` connection to this instance exists.
+/// `claim` was refused: a `Connecting` or `Usable` connection to this instance exists, or the claim's epoch
+/// is over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlreadyConnected;
 
@@ -95,6 +100,8 @@ struct State {
     entries: HashMap<InstanceId, DirectoryEntry>,
     next_session: u64,
     generation: u64,
+    /// The guard's credential epoch this directory belongs to.
+    epoch: u64,
 }
 
 pub struct Directory {
@@ -137,6 +144,7 @@ impl Directory {
                 entries: HashMap::new(),
                 next_session: 1,
                 generation: 0,
+                epoch: 0,
             }),
             changed: Condvar::new(),
         }
@@ -157,9 +165,35 @@ impl Directory {
         self.lock().entries.get(&peer).cloned()
     }
 
-    /// Hold `peer` as `Connecting` before our hello goes out; the session is the key of every later write.
+    /// The credential epoch moved on to `epoch`: every entry of the old one goes (no old-epoch row is listed
+    /// or dialled) and the waiters wake. A call with the epoch already current changes nothing.
+    pub fn begin_epoch(&self, epoch: u64) {
+        let mut s = self.lock();
+        if s.epoch == epoch {
+            return;
+        }
+        s.epoch = epoch;
+        s.entries.clear();
+        self.bump(&mut s);
+    }
+
+    /// `claim_in` for the directory's current epoch (tests and callers that hold no epoch of their own).
     pub fn claim(
         &self,
+        peer: InstanceId,
+        addr: SocketAddrV4,
+        host: &str,
+    ) -> Result<u64, AlreadyConnected> {
+        let epoch = self.lock().epoch;
+        self.claim_in(epoch, peer, addr, host)
+    }
+
+    /// Hold `peer` as `Connecting` before our hello goes out; the session is the key of every later write.
+    /// Refused (as `AlreadyConnected`) also when `epoch` is not the directory's: the connection was made under
+    /// credentials that have since ended.
+    pub fn claim_in(
+        &self,
+        epoch: u64,
         peer: InstanceId,
         addr: SocketAddrV4,
         host: &str,
@@ -167,6 +201,9 @@ impl Directory {
         let now = self.clock.now();
         let host = clean_host(host);
         let mut s = self.lock();
+        if s.epoch != epoch {
+            return Err(AlreadyConnected);
+        }
         let session = s.next_session;
         match s.entries.get_mut(&peer) {
             Some(e) if e.state != EntryState::Stale => return Err(AlreadyConnected),
