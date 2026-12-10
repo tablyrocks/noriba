@@ -17,6 +17,8 @@ mod messaging_cpace_common;
 mod mirror;
 #[path = "messaging_cpace_common/second_ip.rs"]
 mod second_ip;
+#[path = "messaging_cpace_common/settle.rs"]
+mod settle;
 
 use std::net::TcpStream;
 use std::sync::Arc;
@@ -28,6 +30,7 @@ use noriba_gui::messaging::admission::AdmissionLimits;
 use noriba_gui::messaging::guard::FakeClock;
 use noriba_messaging::net::{NotSentReason, SendOutcome};
 use second_ip::{connect_from, other_local_ip};
+use settle::*;
 
 /// Cuts `a`'s connections `times` times, each time waiting until the mirror of each direction has come back and
 /// made its ticket on both sides (so each side ends with up to 4 tickets of the other).
