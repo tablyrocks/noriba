@@ -456,6 +456,18 @@ impl ProjectGuard {
         g.backoff.addrs.get(&addr)?.until.filter(|u| *u > now)
     }
 
+    /// Whether `take_hourly_retry` would grant its right now, without taking it (the watcher's selection looks;
+    /// the dial takes the right when it is about to connect, so a dial cancelled earlier burns nothing).
+    pub fn hourly_retry_due(&self, addr: SocketAddrV4) -> bool {
+        let (now, wall) = (self.clock.now(), self.clock.wall());
+        self.lock()
+            .backoff
+            .addrs
+            .get(&addr)
+            .and_then(|a| a.stop)
+            .is_some_and(|stop| stop.retry_due(now, wall))
+    }
+
     /// The one retry right of a stopped address per hour, shared by `MirrorWatcher` and `msg send`: true for
     /// the first caller once the hour is over (and the next right comes an hour later), false for the second.
     /// A stop is never lifted by this alone, nor by an mDNS change (there is no call for it).

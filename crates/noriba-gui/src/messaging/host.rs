@@ -505,6 +505,7 @@ impl MessagingHost {
 
     /// Test seam: queues `msg` under an explicit credential epoch stamp, as a producer of that epoch would have.
     #[doc(hidden)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn test_push_incoming_at(&self, mut msg: IncomingMessage, epoch: u64) -> bool {
         msg.epoch = epoch;
         self.incoming_queue.push_stamped(msg)

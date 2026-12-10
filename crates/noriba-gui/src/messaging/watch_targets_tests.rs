@@ -497,9 +497,36 @@ fn a_stopped_address_is_not_dialled_bare_without_the_hourly_right() {
     assert!(retry[0].hourly_retry);
     assert!(retry[0].lease.is_some());
     drop(retry);
+    assert_eq!(
+        dial_now(&mut t, &g, &clock, 0).len(),
+        1,
+        "a dial dropped before it connected burnt nothing"
+    );
+}
+
+/// #357 nit: the shared hourly right is taken when the dial connects (`bare_step`), not when it is selected.
+#[test]
+fn the_hourly_right_is_taken_at_connect_not_at_selection() {
+    let (g, clock) = guard();
+    let x = a(8, 4000);
+    let mut t = WatchTargets::new();
+    t.refresh(&[], &g, &[mdns("192.168.1.8", 4000)]);
+    bare_fail(&g, x, HandshakeError::BadTag, false);
+    clock.advance(HOUR + SEC);
+    let mut dials = dial_now(&mut t, &g, &clock, 0);
+    assert_eq!(dials.len(), 1);
     assert!(
-        dial_now(&mut t, &g, &clock, 0).is_empty(),
-        "the shared right was taken: one retry an hour"
+        dials[0].hourly_retry && g.hourly_retry_due(x),
+        "selected, right still there"
+    );
+    let mut lease = dials[0].lease.take();
+    let step = crate::messaging::dial_step::bare_step(&g, x, &mut lease, true, None, false);
+    assert!(step.is_ok(), "the connect takes it");
+    assert!(!g.hourly_retry_due(x), "and now it is taken");
+    let mut again = Some(g.try_send_lease().unwrap());
+    assert!(
+        crate::messaging::dial_step::bare_step(&g, x, &mut again, true, None, false).is_err(),
+        "a second dial selected in the same hour gets no right at connect"
     );
 }
 

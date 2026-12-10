@@ -147,6 +147,11 @@ pub(crate) fn bare_step(
     ignore_stop: bool,
 ) -> Result<Step, BareDenied> {
     if let Some(lease) = selected.take() {
+        // A selected hourly retry takes its right now, when the dial is about to connect.
+        if selected_hourly && !guard.take_hourly_retry(addr) {
+            drop(lease);
+            return Err(BareDenied::Paused);
+        }
         return Ok(Step {
             plan: OfferPlan::Bare(lease),
             expect,

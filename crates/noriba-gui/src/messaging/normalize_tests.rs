@@ -70,3 +70,15 @@ fn a_japanese_nfd_pair_collides_and_a_different_kana_does_not() {
         );
     }
 }
+
+/// #357 nit: NFC can grow the text (U+0344 is 2 bytes and becomes 4, U+FB2A 3 bytes and becomes 6), so both
+/// forms reserve three times the input at once and never regrow, which would leave an unwiped partial copy.
+#[test]
+fn both_forms_reserve_for_the_growth_of_nfc_up_front() {
+    for x in ["\u{0344}\u{0344}\u{0344}", "\u{FB2A}\u{FB2A}", "plain"] {
+        let (k, n) = (key_form(x), normalize_secret_input(x));
+        assert!(k.capacity() >= x.len() * 3, "key_form {x:?}");
+        assert!(n.capacity() >= x.len() * 3, "normalize {x:?}");
+        assert_eq!(k, n);
+    }
+}

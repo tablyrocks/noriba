@@ -11,6 +11,8 @@ use std::io::Write;
 /// send lease is spent only when the responder's tag does not match (the one counted guess); every other end
 /// drops it, which refunds. A ticketed plan holds no lease: it offers its ticket copy and counter, and every
 /// failure on that path reports `ticketed: true`.
+/// `ends` must be taken from the same socket as `stream` (`Endpoints::of_initiator`): the handshake binds the
+/// transcript to them, and `Endpoints` is `Copy`, so nothing but the caller keeps the two together.
 #[allow(clippy::too_many_arguments)]
 pub fn initiate<S: Read + Write>(
     stream: &mut S,
@@ -79,7 +81,7 @@ fn run<S: Read + Write>(
     let ticketed = offer.is_some();
     let early = |e| failure(e, false, ticketed);
     let mut sid = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut sid);
+    rand::rngs::OsRng.fill_bytes(&mut sid);
     let mut ad_a = [0u8; AD_LEN];
     ad_a[0] = kind as u8;
     ad_a[1..].copy_from_slice(&own);

@@ -52,7 +52,9 @@ pub enum PolicyVerdict {
 /// the two lines are duplicated here and the cross-crate test added with the
 /// passcode generator (plan Task 12) pins them equal.
 pub fn key_form(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
+    // NFC can grow the text (UAX #15 bounds it at three times), so one allocation holds it and a regrow never
+    // leaves an unwiped partial copy of a passcode.
+    let mut out = String::with_capacity(s.len() * 3);
     out.extend(s.trim_matches(char::is_whitespace).nfc());
     out
 }

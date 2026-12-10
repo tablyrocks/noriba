@@ -12,6 +12,7 @@ pub mod list_view;
 pub(crate) mod mirror_outbox;
 pub mod mirror_publish;
 #[doc(hidden)]
+#[cfg(any(test, feature = "test-support"))]
 pub mod mirror_test_client;
 pub mod mirror_watch;
 pub mod registry;

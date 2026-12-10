@@ -55,6 +55,8 @@ fn check_offer(
 /// when nothing could be written), refunded on a valid Ta, and never taken when msg1 is refused earlier or
 /// the offered ticket is refused (type 0x03: no Yb, no Tb, no gate call).
 /// No encrypted frame is written here at all: the caller writes the first one after a valid Ta.
+/// `ends` must be taken from the same socket as `stream` (`Endpoints::of_responder`): the handshake binds the
+/// transcript to them, and `Endpoints` is `Copy`, so nothing but the caller keeps the two together.
 #[allow(clippy::too_many_arguments)]
 pub fn respond<S: Read + Write>(
     stream: &mut S,

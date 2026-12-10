@@ -305,7 +305,8 @@ impl Round<'_> {
                 return Verdict::Skip;
             };
             if paused {
-                if !self.guard.take_hourly_retry(addr) {
+                // Only looked at here: the dial takes the right when it connects (`bare_step`).
+                if !self.guard.hourly_retry_due(addr) {
                     drop(l); // refunds the lease
                     return Verdict::Skip;
                 }
