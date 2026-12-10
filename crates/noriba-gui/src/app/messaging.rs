@@ -30,17 +30,26 @@ use crate::messaging::{
 };
 use crate::state::ids::{ProjectId, TerminalId};
 
+/// The reply when the terminal's project has a name that another project's name equals once trimmed,
+/// NFC-normalized and lowercased: the two would be one group on the network, so messaging runs for neither
+/// (#357; renaming one of them brings it back).
+pub(crate) const NAME_COLLISION: &str = "the project name matches another project's name once case and Unicode forms are ignored; rename one of them in the project settings";
+
 /// The reply when the terminal's project has no passcode (the user sets one
 /// in the project modal).
 pub(crate) const NO_PASSCODE: &str = "no passcode configured for this project";
 
 /// Why project `pid` has no messaging host for want of a usable passcode: the
 /// store is still being read, the store could not give it back, or there is
-/// none (also a blank one, or an unknown project). #332
+/// none (also a blank one, or an unknown project). #332 A name that collides with another project's comes
+/// first: whatever the passcode, that project runs no messaging until it is renamed (#357).
 pub(crate) fn no_host_reason_of(
     state: &crate::state::app_state::AppState,
     pid: ProjectId,
 ) -> &'static str {
+    if state.project_name_collides(pid) {
+        return NAME_COLLISION;
+    }
     match state
         .projects
         .iter()
@@ -454,6 +463,9 @@ Viewers: {}",
             )
         });
         let project_gone = project.is_none();
+        // A project whose name collides with another's has no messaging, whatever its passcode: its epoch ends the
+        // way a cleared passcode's does, and renaming it makes the next one (#357, spec 5.8).
+        let project = project.filter(|_| !self.state.project_name_collides(pid));
         let Some((project_name, Some(passcode))) = project else {
             // A deleted project says goodbye before its epoch ends; a cleared passcode ends the epoch first, because
             // its peers may no longer hold the passcode.

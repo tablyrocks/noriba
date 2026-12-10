@@ -30,6 +30,7 @@ mod messaging_same_noriba;
 mod messaging_status;
 mod mirror_publish;
 mod mouse_route;
+mod name_collision;
 mod open_external;
 mod passcode_dialog;
 mod passcode_ime;

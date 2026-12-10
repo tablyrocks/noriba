@@ -414,6 +414,7 @@ impl App {
         self.flush_pending_notices();
         self.sync_messaging_hosts();
         self.sync_messaging_notices(Instant::now());
+        self.sync_name_collision_notices();
         self.sync_viewer_requests();
         self.sync_messaging_incoming();
         self.sync_remote_input();

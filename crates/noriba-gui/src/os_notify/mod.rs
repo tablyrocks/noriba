@@ -4,6 +4,7 @@
 
 pub mod mismatch;
 pub mod planner;
+pub mod policy;
 pub mod text;
 
 pub use planner::{

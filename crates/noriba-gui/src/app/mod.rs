@@ -121,6 +121,9 @@ pub struct App {
         std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::ProjectNet>,
     /// #357: the credential of each project's live messaging epoch (spec 5.7), and the order-probe test seam.
     messaging_epochs: messaging_epoch::MessagingEpochs,
+    /// #357: the projects whose "messaging is off" policy notification (`NotifyKey::PasscodePolicy`) was already
+    /// taken this run, so each is told about once per app run (spec 5.8).
+    policy_notified: std::collections::HashSet<crate::state::ids::ProjectId>,
     /// Whether new hosts announce on mDNS; test apps keep it off so nothing
     /// leaves the machine.
     messaging_mdns: bool,
@@ -445,6 +448,7 @@ mod list_ops;
 mod messaging;
 mod messaging_epoch;
 mod messaging_notice;
+mod name_collision;
 mod passcodes;
 mod shell_probe;
 mod terminal_ipc;

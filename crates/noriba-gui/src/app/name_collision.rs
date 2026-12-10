@@ -1,0 +1,34 @@
+//! #357: the notice for projects whose name collides with another project's (spec 5.8 "プロジェクト名の重なり").
+//!
+//! Such projects run no messaging (`ensure_messaging_host` refuses them and ends a running epoch); the user is told
+//! once per project and app run, in Phase A on the UI thread, under `NotifyKey::PasscodePolicy(project)`, when OS
+//! notifications are on and the OS will show them. A notice that cannot be shown is dropped, not kept for later,
+//! like the mismatch notice. Renaming one of the projects ends the collision; nothing here restores messaging, the
+//! next Phase A starts it through the epoch path.
+
+use super::App;
+use crate::os_notify::policy::name_collision_command;
+use crate::os_notify::{OsNotifyCommand, can_post};
+
+impl App {
+    /// Phase A: post the not-yet-told collision notices, once per project and run.
+    pub(crate) fn sync_name_collision_notices(&mut self) {
+        let colliding = self.state.colliding_project_ids();
+        if colliding.is_empty() {
+            return;
+        }
+        let post = can_post(
+            self.settings.notification.os_notifications,
+            self.window().os_notify_availability(),
+        );
+        let mut cmds: Vec<OsNotifyCommand> = Vec::new();
+        for project in &self.state.projects {
+            if colliding.contains(&project.id) && self.policy_notified.insert(project.id) && post {
+                cmds.push(name_collision_command(project.id, &project.name));
+            }
+        }
+        if !cmds.is_empty() {
+            self.window().apply_os_notifications(cmds);
+        }
+    }
+}

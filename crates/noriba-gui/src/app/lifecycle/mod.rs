@@ -309,6 +309,7 @@ impl App {
             messaging: std::collections::HashMap::new(),
             messaging_nets: std::collections::HashMap::new(),
             messaging_epochs: Default::default(),
+            policy_notified: Default::default(),
             messaging_mdns: true,
             messaging_test_failure: None,
             passcode_store: passcode_worker,
