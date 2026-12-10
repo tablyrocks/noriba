@@ -685,4 +685,14 @@ fn a_new_epoch_clears_every_row_and_refuses_a_claim_of_the_old_one() {
         .expect("the new epoch claims");
     assert!(d.set_terminals(A, s, vec![term(1, "dev")]));
     assert_eq!(rows(&d).len(), 1);
+    // A claim of a newer epoch than the directory knows (a guard that advanced alone) adopts it.
+    let s2 = d
+        .claim_in(2, B, addr(2), "pc")
+        .expect("a newer epoch claims");
+    assert!(
+        d.snapshot().is_empty(),
+        "the epoch-1 row went with the adoption"
+    );
+    assert!(d.set_terminals(B, s2, vec![term(2, "ops")]));
+    assert!(d.claim_in(1, A, addr(1), "pc").is_err());
 }

@@ -189,8 +189,9 @@ impl Directory {
     }
 
     /// Hold `peer` as `Connecting` before our hello goes out; the session is the key of every later write.
-    /// Refused (as `AlreadyConnected`) also when `epoch` is not the directory's: the connection was made under
-    /// credentials that have since ended.
+    /// Refused (as `AlreadyConnected`) also when `epoch` is older than the directory's: the connection was made
+    /// under credentials that have since ended. A newer `epoch` makes the directory adopt it, dropping the
+    /// entries of the older one.
     pub fn claim_in(
         &self,
         epoch: u64,
@@ -201,8 +202,14 @@ impl Directory {
         let now = self.clock.now();
         let host = clean_host(host);
         let mut s = self.lock();
-        if s.epoch != epoch {
+        if epoch < s.epoch {
             return Err(AlreadyConnected);
+        }
+        if epoch > s.epoch {
+            // A cutover that did not call `begin_epoch` (the guard advanced on its own): adopt the new epoch.
+            s.epoch = epoch;
+            s.entries.clear();
+            self.bump(&mut s);
         }
         let session = s.next_session;
         match s.entries.get_mut(&peer) {
