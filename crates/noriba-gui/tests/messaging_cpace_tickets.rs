@@ -6,8 +6,9 @@
 //! pause an address or cost a ticket. Several `MessagingHost`s of one process (a guard, directory and
 //! loopback-only `NetView` of their own each), `FakeClock` for the 24 h cases, raw peers for what a host cannot
 //! be made to do. Ephemeral ports (loopback; the flood test also uses another IP of this PC), every helper
-//! listener and thread of a test stopped and joined when it drops (a host's own threads end on its cleanup thread). The "empty budgets" cases prove a ticket was used by the fact that the connection came at
-//! all: a bare try needs a guess.
+//! listener and thread of a test stopped and joined when it drops (a host's own threads end on its cleanup
+//! thread). The "empty budgets" cases prove a ticket was used by the fact that the connection came at all: a
+//! bare try needs a guess.
 
 #[path = "messaging_cpace_tickets/harness.rs"]
 mod harness;
@@ -36,7 +37,7 @@ fn grow_tickets(
         // Each direction's mirror comes back and makes one ticket on each side.
         wait_for_new_tickets("A to make its tickets again", a, &before_a, 2);
         wait_for_new_tickets("B to make its tickets again", b, &before_b, 2);
-        wait_mirrors(a, b, expected);
+        wait_mirrors(a, b, &before_a, &before_b, expected);
     }
 }
 
@@ -173,7 +174,7 @@ fn simultaneous_reconnects_both_ways_then_empty_budgets_still_reconnect_with_tic
         // Each direction makes one ticket on each side.
         wait_for_new_tickets("A to hold both new tickets", a, &before_a, 2);
         wait_for_new_tickets("B to hold both new tickets", b, &before_b, 2);
-        wait_mirrors(a, b, expected);
+        wait_mirrors(a, b, &before_a, &before_b, expected);
     }
     // The second round ran with every budget empty: only tickets can have brought the mirrors back.
     assert_eq!(a.guard().budgets(), (0, 0));
@@ -328,7 +329,13 @@ fn a_mirror_that_lasted_over_24_hours_and_was_then_dropped_reconnects_with_ticke
     cut(a);
     wait_for_new_tickets("A to make tickets again", a, &before_a, 2);
     wait_for_new_tickets("B to make tickets again", b, &before_b, 2);
-    wait_mirrors(a, b, tickets_after_cut(before_a.len()));
+    wait_mirrors(
+        a,
+        b,
+        &before_a,
+        &before_b,
+        tickets_after_cut(before_a.len()),
+    );
     assert!(a.guard().is_reserve_hinted(std::net::Ipv4Addr::LOCALHOST));
     assert!(b.guard().is_reserve_hinted(std::net::Ipv4Addr::LOCALHOST));
     for h in [a, b] {
@@ -377,7 +384,13 @@ fn a_ticketed_mirror_reconnect_gets_in_under_a_flood_of_bare_attempts_with_the_r
     // one ticket on each side, and only the A->B one goes through B's flooded admission.
     wait_for_new_tickets("A to make its tickets again", &a, &before_a, 2);
     wait_for_new_tickets("B to make its tickets again", &b, &before_b, 2);
-    wait_mirrors(&a, &b, tickets_after_cut(before_a.len()));
+    wait_mirrors(
+        &a,
+        &b,
+        &before_a,
+        &before_b,
+        tickets_after_cut(before_a.len()),
+    );
     let counts = b.admission().counts();
     assert!(
         counts.peak_reserve > peak_before,

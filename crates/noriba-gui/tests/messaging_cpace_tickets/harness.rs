@@ -171,18 +171,32 @@ fn lists_live(watcher: &MessagingHost, target: &MessagingHost) -> bool {
         .any(|row| row.instance == target.instance() && row.live)
 }
 
-/// Waits until `a` and `b` hold the same set of `n` tickets. Both halves of a ticket share its id, so equal sets
-/// prove that every half is installed: the publisher installs its half after it has written the first list, the
-/// watcher when it reads it, and a baseline read before both are in would miss a late ticket.
-pub fn settle(a: &MessagingHost, b: &MessagingHost, n: usize) {
+/// The ids in `now` that are not in `before`, sorted.
+fn new_since(now: Vec<[u8; 16]>, before: &[[u8; 16]]) -> Vec<[u8; 16]> {
+    let mut fresh: Vec<_> = now.into_iter().filter(|t| !before.contains(t)).collect();
+    fresh.sort();
+    fresh
+}
+
+/// Waits until each side holds `n` tickets and both hold the same ones among those made since its own baseline
+/// (`before_a`, `before_b`; empty for a pair that has just come up). Both halves of a ticket share its id, so the
+/// same new ids on both sides prove that every half of the round's tickets is installed: the publisher installs
+/// its half after it has written the first list, the watcher when it reads it, and a baseline read before both
+/// are in would miss a late ticket. The full sets are not compared: at the cap of 4 each side evicts by its own
+/// install order, which can differ for two tickets installed in opposite orders.
+pub fn settle(
+    a: &MessagingHost,
+    b: &MessagingHost,
+    before_a: &[[u8; 16]],
+    before_b: &[[u8; 16]],
+    n: usize,
+) {
     wait_until(
-        "both halves of every ticket to be installed",
+        "both halves of every new ticket to be installed",
         RECONNECT,
         || {
-            let (mut ta, mut tb) = (tickets(a), tickets(b));
-            ta.sort();
-            tb.sort();
-            ta.len() == n && ta == tb
+            let (ta, tb) = (tickets(a), tickets(b));
+            ta.len() == n && tb.len() == n && new_since(ta, before_a) == new_since(tb, before_b)
         },
     );
 }
@@ -191,22 +205,29 @@ pub fn settle(a: &MessagingHost, b: &MessagingHost, n: usize) {
 pub fn mirror_pair(a: &MessagingHost, b: &MessagingHost, id_a: &str, id_b: &str) {
     watch(a, b, id_b);
     watch(b, a, id_a);
-    wait_mirrors(a, b, 2);
+    wait_mirrors(a, b, &[], &[], 2);
 }
 
 /// `a` watches `b` and nothing else is told: `b` learns `a`'s listener from the `Hello` and watches it too, so a
 /// mirror runs each way (as in the app) and each side holds two tickets of the other.
 pub fn mirror_up(a: &MessagingHost, b: &MessagingHost, id_b: &str) {
     watch(a, b, id_b);
-    wait_mirrors(a, b, 2);
+    wait_mirrors(a, b, &[], &[], 2);
 }
 
-/// Waits until a mirror runs each way between `a` and `b` and the two hold the same `n` tickets (see `settle`).
-pub fn wait_mirrors(a: &MessagingHost, b: &MessagingHost, n: usize) {
+/// Waits until a mirror runs each way between `a` and `b` and `settle` holds (the baselines are the tickets
+/// each side held before the round).
+pub fn wait_mirrors(
+    a: &MessagingHost,
+    b: &MessagingHost,
+    before_a: &[[u8; 16]],
+    before_b: &[[u8; 16]],
+    n: usize,
+) {
     wait_until("the mirrors to be up both ways", RECONNECT, || {
         lists_live(a, b) && lists_live(b, a)
     });
-    settle(a, b, n);
+    settle(a, b, before_a, before_b, n);
 }
 
 /// How many tickets each side holds after a cut of every connection of a pair that held `before`: two mirrors
