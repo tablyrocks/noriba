@@ -6,8 +6,9 @@
 //! newest used one first, then newest first, four at most) each on a fresh connection, then one bare try on a
 //! send lease, `NoBudget` when there is none. Every connection goes through `dial_step::run_step` (route check,
 //! registry, handshake, settlement), and the body is written only while the registry still says the epoch is
-//! current. No ticket is installed and no verified listener recorded by a message connection: spec 5.4 "メッセージ
-//! の接続 (hello がない) からは覚えない" (only a mirror session, with its Hello and first list, makes either).
+//! current. A message connection installs no ticket (spec 5.2 "作るのはミラーの接続だけ") and
+//! records no hint or verified listener (spec 5.4, ~296: "メッセージの接続 (hello がない) からは覚えない"); only a
+//! mirror session, with its Hello and first list, makes them.
 
 use std::net::SocketAddrV4;
 #[cfg(any(test, feature = "test-support"))]
@@ -185,8 +186,8 @@ pub fn plan_payloads(
 }
 
 /// Delivers a plan in order within `budget`. Without `all` the first destination that takes the frame is the
-/// destination and the rest are left alone, so a stale row nobody answers at is skipped; with `all` every
-/// reachable one gets it. Answers how many took it.
+/// destination and the rest are left alone, so a stale row nobody answers at (or that a peer without the
+/// passcode answers at) is skipped; with `all` every reachable one gets it. Answers how many took it.
 ///
 /// A frame that may have left (`SendOutcome::Unknown`) is not counted and not repeated on that destination;
 /// the outcomes and the stop at an uncertain delivery are Task 23c.
@@ -213,7 +214,9 @@ pub fn deliver_plan(
     sent_count
 }
 
-/// Who a send is from, as the payload names it.
+/// Who a send is from, as the payload names it: this host, the sending terminal's id and the role it joined with.
+/// The role is resolved on the UI thread (`App::dispatch_ipc_request`, from the host's join table); the worker
+/// only carries it.
 #[derive(Debug, Clone, Copy)]
 pub struct Sender<'a> {
     pub host: &'a str,
@@ -221,15 +224,22 @@ pub struct Sender<'a> {
     pub role: Option<&'a str>,
 }
 
-/// What one sender dials and handshakes with.
+/// What one sender dials and handshakes with: the project key, this host's instance and its own listener port
+/// (the dial scope refuses to connect to it), plus the epoch's registry every connection registers with before
+/// its first read or write.
 #[derive(Clone, Copy)]
 pub struct SendEnv<'a> {
     pub key: &'a MasterKey,
     pub instance: InstanceId,
     pub listener_port: u16,
+    /// The project's guard: the tickets offered first, a bare try takes a send-budget lease from it (none left:
+    /// `NoBudget`), and every end of a connection settles into it.
     pub guard: &'a ProjectGuard,
+    /// The interface table the dial scope reads.
     pub net: &'a dyn NetView,
+    /// The registry of the guard's credential epoch: a cutover shuts the registered streams down.
     pub registry: &'a Registry,
+    /// Wakes the UI thread when a handshake end made a mismatch notice due.
     pub wake: &'a WakeFn,
     /// Runs between the handshake and the registry check that precedes the body (a test makes the cutover happen
     /// exactly there).
@@ -237,7 +247,8 @@ pub struct SendEnv<'a> {
     pub after_handshake: Option<&'a (dyn Fn() + Send + Sync)>,
 }
 
-/// A sender of its own for tests.
+/// A sender of its own for tests: a project guard nobody else uses (the default budgets, the real clock), a fresh
+/// registry and the real interface table unless `with_net` gives another, so a test that plays a peer needs no host.
 #[cfg(any(test, feature = "test-support"))]
 pub struct SendKit {
     guard: ProjectGuard,
@@ -319,7 +330,9 @@ impl Default for SendKit {
 /// (`NoBudget`); an address with an attempt stop is tried only through the shared hourly retry, and a live
 /// directory entry ignores the stop (spec 5.4). The body is written only if the registry still holds the
 /// epoch the connection was made in (`NotSent(Cutover)` otherwise, nothing written). A message that cannot fit
-/// one frame is refused first, before any connection.
+/// one frame is refused first, before any connection. The endpoints come from the dialled socket itself. After
+/// `SendOutcome::Unknown` the connection is dropped here and never written to again, because its writer is
+/// poisoned.
 #[doc(hidden)]
 pub fn send_to(
     dest: &Destination,

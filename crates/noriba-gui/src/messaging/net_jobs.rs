@@ -59,7 +59,7 @@ pub(super) struct NetContext {
     pub(super) instance: InstanceId,
     pub(super) listener_port: u16,
     pub(super) hostname: String,
-    /// Set by the host's `Drop`: a send waiting for the table ends at its
+    /// Set by the host's `Drop`: a send waiting for the directory ends at its
     /// next poll and the worker answers at once.
     pub(super) shutdown: Arc<AtomicBool>,
     /// The project's guard: the send budget a bare try takes, the tickets offered first, the attempt stops.
