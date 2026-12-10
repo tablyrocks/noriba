@@ -192,8 +192,10 @@ fn a_sweep_removes_expired_hints() {
     let (g, clock) = guard();
     cpace(&g, IP);
     clock.advance(DAY);
+    // `status` expires hints itself, so the raw count is what tells the sweep's work.
+    assert_eq!(g.reserve_hints_unexpired(), 1, "expired but not yet swept");
     g.sweep();
-    assert_eq!(g.status().reserve_hints, 0);
+    assert_eq!(g.reserve_hints_unexpired(), 0);
 }
 
 // ---------- dial hints ----------

@@ -174,6 +174,25 @@ fn a_second_viewer_is_sent_the_age_at_its_own_registration() {
 }
 
 #[test]
+fn no_screen_reaches_a_viewer_for_output_made_while_nobody_watched() {
+    let (mut app, _tid, fake) = fixture();
+    for i in 0..3 {
+        fake.lock()
+            .unwrap()
+            .push_incoming(format!("unwatched{i}\n").as_bytes());
+        app.test_pump_all_sessions();
+        app.sync_mirror_publish(Instant::now());
+    }
+    let mut c = connect_raw(&app);
+    wait_for_viewer(&app);
+    app.sync_mirror_publish(Instant::now());
+    assert!(
+        c.wait_for(Duration::from_millis(700), is_screen).is_none(),
+        "a screen was published although the viewer never sent wants"
+    );
+}
+
+#[test]
 fn the_last_list_is_kept_for_a_viewer_that_connects_later() {
     let (mut app, tid, _fake) = fixture();
     // Phase A runs with nobody watching; the publisher still keeps what it was last given.

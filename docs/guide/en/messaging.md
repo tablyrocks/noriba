@@ -158,7 +158,7 @@ noriba-cli msg list [--role <role>]
 
 Lists the joined terminals of the same project in an `ID` / `ROLE` / `HOST` / `PORT` table: the terminals of this noriba, and the terminals of other machines that **proved they know the passcode** by an authenticated connection (since v0.14.0). A machine that merely announces itself on the LAN, or one with another passcode, gets no row. noriba keeps connected to the other machines all the time, so the answer comes at once (it waits a moment only while it knows no machine at all, for example right after noriba starts). When nobody is found, only the header lines are printed.
 
-Below the table, noriba may add one line: `N unauthenticated candidate(s) (attempt stop a, budget wait b, connecting c)` counts machines it found but could not authenticate yet (another passcode, a stopped address, a connection in progress), and a `*` before the HOST of a row marks a terminal of another machine that has the same ID as one of this noriba (a footer line under the table says so): it cannot be addressed by ID, so send to it by role. An empty role prints as `?`.
+Below the table, noriba may add one or two footer lines: `N unauthenticated candidate(s) (attempt stop a, budget wait b, connecting c)` counts machines it found but could not authenticate yet (another passcode, a stopped address, a connection in progress), and a `*` before the HOST of a row marks a terminal of another machine that has the same ID as one of this noriba (a footer line under the table says so): it cannot be addressed by ID, so send to it by role. An empty role prints as `?`.
 
 - `--role` keeps only the terminals with that role (case-insensitive).
 - It also works from a terminal that has not joined.

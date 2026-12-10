@@ -457,6 +457,7 @@ tests = [
   "noriba-gui[lib]::app::tests::mirror_publish::the_first_viewer_is_sent_the_list_once_after_phase_a_ran_with_no_viewers",
   "noriba-gui[lib]::app::tests::mirror_publish::a_viewer_that_registers_after_a_wait_began_is_sent_its_true_age",
   "noriba-gui[lib]::app::tests::mirror_publish::a_second_viewer_is_sent_the_age_at_its_own_registration",
+  "noriba-gui[lib]::app::tests::mirror_publish::no_screen_reaches_a_viewer_for_output_made_while_nobody_watched",
   "noriba-gui[lib]::app::tests::mirror_publish::a_screen_follows_the_session_output_at_most_every_100ms",
   "noriba-gui[lib]::app::tests::mirror_publish::a_wait_publishes_one_epoch_with_its_text_and_age_changes_do_not_republish",
   "noriba-gui[lib]::app::tests::mirror_publish::a_terminal_that_does_not_share_its_screen_publishes_a_wait_without_text",
@@ -497,6 +498,7 @@ tests = [
   "noriba-gui[lib]::messaging::mirror_watch::session_tests::a_live_session_at_an_mdns_only_address_is_not_dialled_again",
   "noriba-gui[lib]::messaging::mirror_watch::dial_tests::a_silent_address_waits_before_it_is_dialled_again",
   "noriba-gui[lib]::messaging::watch_targets::tests::a_silent_address_waits_five_seconds_then_doubles_to_ten_minutes",
+  "noriba-gui[lib]::messaging::watch_targets::tests::a_proved_address_forgets_its_silence",
   "noriba-gui[lib]::messaging::mirror_watch::tests::a_newer_terminal_list_replaces_an_undrained_one_of_the_same_peer",
   "noriba-gui[test:messaging_watch]::terminals_v2_reaches_the_inbox_with_its_kinds",
   "noriba-gui[test:messaging_watch]::a_plain_terminals_frame_has_no_kinds",
@@ -2027,7 +2029,7 @@ tests = [
 
 [[item]]
 id = "MSG-105"
-title = "Ticket store (memory only): the offer plan is the newest used ticket first and then the rest newest first, each plan takes the next counter of every ticket starting at one and sixteen concurrent plans never share one, a ticket whose counter reached the maximum is never offered and never wraps, accept_offer checks presence, epoch and the window and marks the ticket used (which protects it), sixteen threads racing one counter get exactly one acceptance, a refused offer marks nothing and removes nothing, a ticket installs only for the current epoch and with an owner and installing the same id twice keeps one; a peer keeps at most four tickets (the fifth evicts the oldest unused one, never the newest used) and a project has a limit too (evicting a not-live peer's oldest first, never a peer's newest used), another peer's tickets do not count against the per-peer limit, and when nothing can be evicted the new ticket is dropped; a ticket lives until 24 hours after the last mirror of its peer ends (a mirror that is alive keeps it, a new mirror restarts the clock at the end of the first one, a clock set back only lets a ticket live longer and never revives a removed one); verified listeners live as long as the peer's tickets, with a cap that evicts not-live peers first; an epoch change drops tickets, listeners and mirror counts and a changed own instance drops tickets and listeners; a stale handle (a host's pinned epoch) is given no send lease, offers, accepts and marks no ticket of the live epoch and what it reports is ignored; a new host gives the guard its instance so an installed ticket is kept, and a rebuilt host replaces the instance and the old tickets end"
+title = "Ticket store (memory only): the offer plan is the newest used ticket first and then the rest newest first, each plan takes the next counter of every ticket starting at one and sixteen concurrent plans never share one, a ticket whose counter reached the maximum is never offered and never wraps, accept_offer checks presence, epoch and the window and marks the ticket used (which protects it), sixteen threads racing one counter get exactly one acceptance, a refused offer marks nothing and removes nothing, a ticket installs only for the current epoch and with an owner and installing the same id twice keeps one; a peer keeps at most four tickets (the fifth evicts the oldest unused one, never the newest used) and a project has a limit too (evicting a not-live peer's oldest first, never a peer's newest used), another peer's tickets do not count against the per-peer limit, and when nothing can be evicted the new ticket is dropped; a ticket lives until 24 hours after the last mirror of its peer ends (a mirror that is alive keeps it, a new mirror restarts the clock (measured from the first mirror's end), a clock set back only lets a ticket live longer and never revives a removed one); verified listeners live as long as the peer's tickets, with a cap that evicts not-live peers first; an epoch change drops tickets, listeners and mirror counts and a changed own instance drops tickets and listeners; a stale handle (a host's pinned epoch) is given no send lease, offers, accepts and marks no ticket of the live epoch and what it reports is ignored; a new host gives the guard its instance so an installed ticket is kept, and a rebuilt host replaces the instance and the old tickets end"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -2535,6 +2537,7 @@ tests = [
   "noriba-gui[test:messaging_list]::a_row_that_arrives_after_the_claim_is_in_the_answer_and_ends_the_wait",
   "noriba-gui[test:messaging_list]::an_empty_stored_role_prints_a_question_mark_and_never_matches_a_role_filter",
   "noriba-gui[lib]::app::tests::messaging_list::the_job_carries_the_joined_terminals_of_the_senders_project_only",
+  "noriba-gui[lib]::app::tests::messaging_list::each_project_lists_exactly_its_own_table_from_one_app",
   "noriba-gui[test:messaging_list]::no_discovery_wait_when_the_directory_already_has_another_pc",
   "noriba-gui[test:messaging_list]::the_discovery_wait_applies_with_a_connecting_candidate_and_no_other_pc",
   "noriba-gui[test:messaging_list]::the_rows_are_the_same_noriba_table_and_the_usable_and_stale_directory_entries",

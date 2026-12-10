@@ -131,3 +131,17 @@ fn the_role_filter_is_left_to_the_worker() {
         "the copy is not filtered on the UI thread"
     );
 }
+
+#[test]
+fn each_project_lists_exactly_its_own_table_from_one_app() {
+    // One App, both senders: any pick of a single host (whatever the map order) fails one of the two calls.
+    let mut t = two_projects();
+    let mut alpha = vec![
+        (*t.alpha_a.into_uuid().as_bytes(), "dev".to_string()),
+        (*t.alpha_b.into_uuid().as_bytes(), "tester".to_string()),
+    ];
+    alpha.sort();
+    let beta = vec![(*t.beta_term.into_uuid().as_bytes(), "secret".to_string())];
+    assert_eq!(same_noriba(list_job(&mut t.app, t.alpha_a, None)), alpha);
+    assert_eq!(same_noriba(list_job(&mut t.app, t.beta_term, None)), beta);
+}

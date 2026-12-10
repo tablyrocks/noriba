@@ -217,6 +217,13 @@ impl ProjectGuard {
         g.hints.epoch_discards = g.hints.epoch_discards.saturating_add(n as u64);
     }
 
+    /// The number of reserve hints held right now, read without expiring anything (`status` expires first, so it
+    /// cannot tell a sweep from a read).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn reserve_hints_unexpired(&self) -> usize {
+        self.lock().hints.reserve.len()
+    }
+
     pub fn status(&self) -> GuardStatus {
         let (now, wall) = (self.clock.now(), self.clock.wall());
         let mut g = self.lock();

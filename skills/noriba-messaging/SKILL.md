@@ -89,7 +89,7 @@ ambiguous prefix fails with `no matching destination terminals found`.
 A terminal with no role prints `?` in the `ROLE` column (it never matches a
 role filter).
 
-Two marks below the table matter:
+Two things in the output matter:
 
 - A `*` before the `HOST` of a row means that terminal shares its ID with a
   terminal of this noriba. A footer line says so: it **cannot be addressed by

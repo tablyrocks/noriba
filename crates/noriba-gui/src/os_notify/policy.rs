@@ -89,6 +89,10 @@ mod tests {
             shown.chars().count() <= PROJECT_MAX_GRAPHEMES,
             "the project name is cut to {PROJECT_MAX_GRAPHEMES}: {shown:?}"
         );
+        assert!(
+            body.ends_with("Rename one of them in the project settings"),
+            "the way out stays whole: {body}"
+        );
     }
 
     #[test]
