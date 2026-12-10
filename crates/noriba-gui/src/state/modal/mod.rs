@@ -289,6 +289,12 @@ impl Modal {
         browser::slot_at(&self.form, self.focused_ordinal)
     }
 
+    /// The text field the focus is on. Not a pure getter: it first puts the mask
+    /// back on the passcode field if its text was edited after Generate
+    /// (`remask_passcode_if_edited`), so copy / cut and every edit go through
+    /// that check. The reveal hash lives on the field (`TextField::reveal_hash`)
+    /// because moving it onto the dialog would touch every `NewProject` /
+    /// `RenameProject` pattern and `Modal` literal.
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
         self.remask_passcode_if_edited();
         let ordinal = self.focused_ordinal;
@@ -326,6 +332,9 @@ impl Modal {
         }
     }
 
+    /// Read-only view of the focused field. It cannot re-mask, so for a passcode
+    /// field edited after Generate its `masked` may be stale (false) until the
+    /// next `text_field_mut` or `build_form_view`; nothing reads `masked` here.
     pub fn text_field(&self) -> Option<&TextField> {
         let ordinal = self.focused_ordinal;
         match &self.form {

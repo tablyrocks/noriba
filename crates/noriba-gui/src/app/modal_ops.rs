@@ -557,8 +557,8 @@ impl App {
     /// Semantics differ by form: a name-entry form (`NewProject` /
     /// `RenameProject`) fires its primary action on Enter, but only when
     /// validation passes (name and passcode policy), except that Enter on its
-    /// Generate stop generates a passcode instead (#357); a confirm form (`DeleteProject` /
-    /// `CloseTerminal` / `ExitApp`) fires whichever button
+    /// Generate stop generates a passcode instead (#357); a confirm form
+    /// (`DeleteProject` / `CloseTerminal` / `ExitApp`) fires whichever button
     /// `focused_ordinal` currently sits on — the destructive action at
     /// ordinal 1, otherwise a plain cancel.
     pub fn confirm_top_modal(&mut self) {

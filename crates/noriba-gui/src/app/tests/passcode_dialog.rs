@@ -410,7 +410,7 @@ fn loading_dialog_shows_the_placeholder() {
     assert_eq!(placeholder_of(&m), "Passcode (optional)");
 }
 
-/// A passcode that meets the policy (#357), for the tests above that need one.
+/// A passcode that meets the policy (#357), for the tests below that need one.
 const GOOD_PASSCODE: &str = "tulip-garden-2026";
 
 fn field_text(app: &App) -> String {

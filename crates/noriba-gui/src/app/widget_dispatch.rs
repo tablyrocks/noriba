@@ -300,12 +300,8 @@ impl App {
                     .last_mut()
                     .is_some_and(|m| m.generate_passcode_into_field());
                 if filled {
-                    self.set_focused_widget(WidgetId::ModalPasscodeField);
-                    if let Some(modal) = self.state.modal_stack.last_mut() {
-                        modal.focused_ordinal = 1;
-                    }
-                    self.sync_ime_off();
-                    self.invalidate();
+                    // The same move as a click on the field, so the #354 IME sync stays in one arm.
+                    self.dispatch(WidgetAction::ModalFocusPasscodeField);
                 }
                 None
             }

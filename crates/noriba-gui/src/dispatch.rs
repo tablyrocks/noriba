@@ -127,7 +127,8 @@ pub enum WidgetAction {
     ModalFocusTextField,
     /// The topmost modal's passcode field was clicked — moves focus onto it.
     ModalFocusPasscodeField,
-    /// The project dialog's "Generate" button: fill the passcode field with a random compliant passcode (#357).
+    /// The project dialog's "Generate" button: fill the passcode field with a
+    /// random compliant passcode (#357).
     ModalGeneratePasscode,
     /// Task 7 (v0.3.6): a ShellPicker button was activated (click or
     /// keyboard `1`/`2`/`3`). Carries the chosen shell so `App::dispatch`
