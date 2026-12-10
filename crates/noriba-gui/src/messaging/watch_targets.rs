@@ -52,6 +52,9 @@ pub const TICKETED_RESERVE: usize = MAX_CONNECTING / 2;
 pub const MAX_SESSIONS: usize = 32;
 /// Candidates kept.
 pub const MAX_CANDIDATES: usize = 256;
+/// `127.0.0.1:port` candidates one refresh makes from records that name this PC (the per-IP record cap of the
+/// peer table does not count them: they carry no address of the record).
+pub const MAX_SYNTHESIZED_LOOPBACK: usize = 16;
 /// Claimants kept per candidate address.
 const MAX_CLAIMS: usize = 4;
 /// A silent address (connected, no msg2) waits this long first, then doubles up to `SILENT_MAX`.
@@ -463,6 +466,7 @@ impl WatchTargets {
             }
         };
         let mut prio = 0u32;
+        let mut synthesized: HashSet<u16> = HashSet::new();
         for row in directory {
             add(row.addr, Sources::DIRECTORY, Some((row.instance, prio)));
             prio += 1;
@@ -488,10 +492,21 @@ impl WatchTargets {
                 .addresses
                 .iter()
                 .any(|a| matches!(a, IpAddr::V4(v4) if v4.is_loopback()));
-            if on_this_pc && peer.port == self.local.listen_port {
+            if on_this_pc
+                && (peer.port == self.local.listen_port
+                    || noriba_messaging::route::is_other_project_listener(
+                        self.local.listen_port,
+                        peer.port,
+                    ))
+            {
                 continue;
             }
-            if on_this_pc && !loopback_named {
+            if on_this_pc
+                && !loopback_named
+                && (synthesized.contains(&peer.port)
+                    || synthesized.len() < MAX_SYNTHESIZED_LOOPBACK)
+            {
+                synthesized.insert(peer.port);
                 add(
                     SocketAddrV4::new(Ipv4Addr::LOCALHOST, peer.port),
                     Sources::MDNS,

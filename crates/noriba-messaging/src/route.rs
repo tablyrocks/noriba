@@ -14,6 +14,7 @@
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// One IPv4 address of this PC with the prefix length of its subnet.
@@ -149,10 +150,50 @@ fn scope_of(ip: Ipv4Addr, ifaces: &[IfaceV4]) -> Result<Scope, ScopeRefusal> {
     Err(ScopeRefusal::OutsideOwnSubnets)
 }
 
+/// The listeners of this process, one entry per registration: the port and the project it serves. A port can
+/// only be bound once at a time, but a hand-over may register the next before the old one is gone.
+static OWN_LISTENERS: Mutex<Vec<(u16, String)>> = Mutex::new(Vec::new());
+
+/// A listener of this process in the process-wide set; it leaves the set when this drops.
+#[derive(Debug)]
+pub struct OwnListenerPort(u16, String);
+
+/// Registers `port`, the listener of `project`, as one of this process's: `resolve_dial` refuses, for a host
+/// of another project of the process, the port of every such listener on the own PC (a forged record could
+/// make it dial one). Hosts of one project are not refused among themselves: a process never has two
+/// (project names are unique), so such a host is a peer like any other.
+pub fn register_own_listener(port: u16, project: &str) -> OwnListenerPort {
+    OWN_LISTENERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((port, project.to_string()));
+    OwnListenerPort(port, project.to_string())
+}
+
+impl Drop for OwnListenerPort {
+    fn drop(&mut self) {
+        let mut all = OWN_LISTENERS.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(i) = all.iter().position(|e| e.0 == self.0 && e.1 == self.1) {
+            all.swap_remove(i);
+        }
+    }
+}
+
+/// Whether `port` is a listener of this process that serves another project than the host listening on
+/// `own_listen_port` does. `false` when `own_listen_port` is not registered (a caller with no host here).
+pub fn is_other_project_listener(own_listen_port: u16, port: u16) -> bool {
+    let all = OWN_LISTENERS.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some((_, mine)) = all.iter().find(|e| e.0 == own_listen_port) else {
+        return false;
+    };
+    all.iter().any(|e| e.0 == port && e.1 != *mine)
+}
+
 /// Classifies a candidate: a unicast address of an own subnet is a LAN target (a 169.254/16
 /// address only when an interface has one too, which falls out of the subnet test); an own IP or
 /// a loopback address is the own PC, dialled through `127.0.0.1`, unless it names the own
-/// listener port.
+/// listener port or the listener port of another project's host of this process
+/// (`register_own_listener`).
 pub fn resolve_dial(
     candidate: SocketAddrV4,
     own_listen_port: u16,
@@ -160,7 +201,12 @@ pub fn resolve_dial(
 ) -> Result<DialTarget, ScopeRefusal> {
     match scope_of(*candidate.ip(), ifaces)? {
         Scope::Lan => Ok(DialTarget::Lan(candidate)),
-        Scope::OwnPc if candidate.port() == own_listen_port => Err(ScopeRefusal::OwnListener),
+        Scope::OwnPc
+            if candidate.port() == own_listen_port
+                || is_other_project_listener(own_listen_port, candidate.port()) =>
+        {
+            Err(ScopeRefusal::OwnListener)
+        }
         Scope::OwnPc => Ok(DialTarget::OwnPc(SocketAddrV4::new(
             Ipv4Addr::LOCALHOST,
             candidate.port(),

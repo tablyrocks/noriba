@@ -467,3 +467,52 @@ fn a_netmask_converts_to_a_prefix_and_a_non_contiguous_one_is_rejected() {
     assert_eq!(prefix_of(ip(0, 0, 0, 0)), Some(0));
     assert_eq!(prefix_of(ip(255, 0, 255, 0)), None);
 }
+
+// ---- the listener ports of this process (#357 M2) ---------------------------------
+
+#[test]
+fn another_projects_listener_port_of_the_process_is_refused_on_the_own_pc_only() {
+    let t = lan_table();
+    let (mine, theirs, same) = (53110, 53111, 53113);
+    let _own = register_own_listener(mine, "alpha");
+    let _other = register_own_listener(theirs, "beta");
+    let _sibling = register_own_listener(same, "alpha");
+    for addr in [sa(127, 0, 0, 1, theirs), sa(192, 168, 1, 5, theirs)] {
+        assert_eq!(
+            resolve_dial(addr, mine, &t),
+            Err(ScopeRefusal::OwnListener),
+            "{addr}"
+        );
+    }
+    assert_eq!(
+        resolve_dial(sa(192, 168, 1, 20, theirs), mine, &t),
+        Ok(DialTarget::Lan(sa(192, 168, 1, 20, theirs))),
+        "another PC's port is its own business"
+    );
+    assert!(resolve_dial(sa(127, 0, 0, 1, theirs + 5), mine, &t).is_ok());
+    assert!(
+        resolve_dial(sa(127, 0, 0, 1, same), mine, &t).is_ok(),
+        "a listener of the same project is a peer"
+    );
+    assert!(
+        resolve_dial(sa(127, 0, 0, 1, theirs), 0, &t).is_ok(),
+        "a caller with no host here has no project"
+    );
+}
+
+#[test]
+fn a_port_leaves_the_set_when_its_registration_drops_and_stays_while_one_is_left() {
+    let t = lan_table();
+    let _own = register_own_listener(53120, "alpha");
+    let (a, b) = (
+        register_own_listener(53122, "beta"),
+        register_own_listener(53122, "beta"),
+    );
+    drop(a);
+    assert_eq!(
+        resolve_dial(sa(127, 0, 0, 1, 53122), 53120, &t),
+        Err(ScopeRefusal::OwnListener)
+    );
+    drop(b);
+    assert!(resolve_dial(sa(127, 0, 0, 1, 53122), 53120, &t).is_ok());
+}

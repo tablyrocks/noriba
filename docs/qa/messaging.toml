@@ -1966,7 +1966,7 @@ tests = [
 
 [[item]]
 id = "MSG-103"
-title = "LAN dial scope and route check: a peer inside an own subnet is a LAN target; an address outside every own subnet, multicast, broadcast, unspecified and a subnet's network address (for prefixes up to /30) are refused; link-local needs an interface with a link-local address; an own IP or a loopback address dials loopback and the own listener port is never dialled; Wi-Fi and Ethernet on one subnet accept either source; a VPN subnet equal to the LAN is accepted (a documented limit) while a VPN route with a wider prefix, a source on an interface without the destination's subnet and no route at all leave the LAN; no refusal opens a TCP connection, an unreadable interface table refuses without connecting, a changed source after connecting resets the connection, a passed deadline is a timeout without connecting and the connect gets the remaining time; a netmask converts to a prefix and a non-contiguous one is rejected; the system view reports IPv4 interfaces with valid prefixes and dial_lan reaches a loopback listener with it"
+title = "LAN dial scope and route check: a peer inside an own subnet is a LAN target; an address outside every own subnet, multicast, broadcast, unspecified and a subnet's network address (for prefixes up to /30) are refused; link-local needs an interface with a link-local address; an own IP or a loopback address dials loopback and the own listener port is never dialled; Wi-Fi and Ethernet on one subnet accept either source; a VPN subnet equal to the LAN is accepted (a documented limit) while a VPN route with a wider prefix, a source on an interface without the destination's subnet and no route at all leave the LAN; no refusal opens a TCP connection, an unreadable interface table refuses without connecting, a changed source after connecting resets the connection, a passed deadline is a timeout without connecting and the connect gets the remaining time; a netmask converts to a prefix and a non-contiguous one is rejected; the system view reports IPv4 interfaces with valid prefixes and dial_lan reaches a loopback listener with it, the listener port of another project of this process is refused on the own PC only (not a sibling's, not another PC's, not without a host) and a port stays refused until its last registration drops"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1984,6 +1984,8 @@ tests = [
   "noriba-messaging[lib]::route::tests::an_own_pc_target_must_use_loopback",
   "noriba-messaging[lib]::route::tests::an_unreadable_interface_table_refuses_without_connecting",
   "noriba-messaging[lib]::route::tests::dial_lan_never_dials_its_own_listener_port",
+  "noriba-messaging[lib]::route::tests::another_projects_listener_port_of_the_process_is_refused_on_the_own_pc_only",
+  "noriba-messaging[lib]::route::tests::a_port_leaves_the_set_when_its_registration_drops_and_stays_while_one_is_left",
   "noriba-messaging[lib]::route::tests::dial_lan_reaches_a_loopback_listener_with_the_system_view",
   "noriba-messaging[lib]::route::tests::link_local_needs_an_interface_with_a_link_local_address",
   "noriba-messaging[lib]::route::tests::link_local_with_a_link_local_interface_is_accepted",
@@ -2391,7 +2393,7 @@ tests = [
 
 [[item]]
 id = "MSG-114"
-title = "Watcher candidates: the four sources (roster, verified listeners, dial hints, mDNS) merge by socket address and mDNS records that can never be a peer are not candidates (a loopback record stays one for dial_lan to judge); a live instance is not dialled at its roster, verified or hint address and without a ticket is not dialled bare and costs no budget; a ticketed instance gets one dial, newest verified address first, which names its instance and takes no lease, and a stopped address is still dialled with a ticket and not bare without the hourly right; a bare dial expects no instance and holds one send lease, a candidate with no send budget is skipped and takes no slot; at most sixteen connecting with half the slots kept for ticketed candidates, never two dials to one socket address, one dial per IP and one more for a ticketed candidate, IPs served round robin and the freshest claims first, silent addresses wait five seconds doubling to ten minutes without filling the slots and an unreachable one follows the connection backoff ladder without spending the hourly right or a lease, a flood of mDNS records never pushes out a ticketed candidate and the table keeps 256 sparing ticketed and directory addresses; a record that names this PC (by host name, an own IPv4 or IPv6 address) is dialled once over loopback, a foreign record keeps its IPv4 candidates, a foreign IPv6-only record gives none, the loopback of the interface table is not folded away and our own listener port is never dialled; the summary counts each candidate once in the bucket that explains it, takes no lease, slot or hourly right and keeps the total uncapped for its caller; the peer table spares the addresses of the roster"
+title = "Watcher candidates: the four sources (roster, verified listeners, dial hints, mDNS) merge by socket address and mDNS records that can never be a peer are not candidates (a loopback record stays one for dial_lan to judge); a live instance is not dialled at its roster, verified or hint address and without a ticket is not dialled bare and costs no budget; a ticketed instance gets one dial, newest verified address first, which names its instance and takes no lease, and a stopped address is still dialled with a ticket and not bare without the hourly right; a bare dial expects no instance and holds one send lease, a candidate with no send budget is skipped and takes no slot; at most sixteen connecting with half the slots kept for ticketed candidates, never two dials to one socket address, one dial per IP and one more for a ticketed candidate, IPs served round robin and the freshest claims first, silent addresses wait five seconds doubling to ten minutes without filling the slots and an unreachable one follows the connection backoff ladder without spending the hourly right or a lease, a flood of mDNS records never pushes out a ticketed candidate and the table keeps 256 sparing ticketed and directory addresses; a record that names this PC (by host name, an own IPv4 or IPv6 address) is dialled once over loopback, a foreign record keeps its IPv4 candidates, a foreign IPv6-only record gives none, the loopback of the interface table is not folded away and our own listener port is never dialled; the summary counts each candidate once in the bucket that explains it, takes no lease, slot or hourly right and keeps the total uncapped for its caller; the peer table spares the addresses of the roster, a record on another project's listener port of this process gives no candidate, and the synthesized loopback candidates are capped"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -2403,6 +2405,8 @@ tests = [
   "noriba-gui[lib]::messaging::watch_targets::local_tests::a_loopback_record_on_our_own_listener_port_gives_no_candidate",
   "noriba-gui[lib]::messaging::watch_targets::local_tests::a_record_naming_the_local_host_gives_the_loopback_candidate_whatever_its_addresses",
   "noriba-gui[lib]::messaging::watch_targets::local_tests::a_record_on_our_own_listener_port_gives_no_candidate",
+  "noriba-gui[lib]::messaging::watch_targets::local_tests::a_record_on_another_listener_port_of_this_process_gives_no_candidate",
+  "noriba-gui[lib]::messaging::watch_targets::local_tests::synthesized_loopback_candidates_are_capped",
   "noriba-gui[lib]::messaging::watch_targets::local_tests::a_record_with_only_own_ipv6_addresses_gives_the_loopback_candidate",
   "noriba-gui[lib]::messaging::watch_targets::local_tests::a_record_with_only_the_ipv6_loopback_gives_the_loopback_candidate",
   "noriba-gui[lib]::messaging::watch_targets::local_tests::an_own_ipv4_address_is_dialled_once_through_loopback_not_as_a_second_candidate",
@@ -2599,12 +2603,12 @@ tests = [
 
 [[item]]
 id = "MSG-122"
-title = "Limits seen from outside: fake peers on many ports of one IP do not block a ticketed reconnect to B, and a forged record that points at B's other project pauses that address and not A to B"
+title = "Limits seen from outside: fake peers on many ports of one IP do not block a ticketed reconnect to B, and a forged record that points at another project of this process is never dialled and costs A to B nothing"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[test:messaging_cpace_limits]::a_forged_record_that_points_at_bs_other_project_pauses_that_address_and_not_a_to_b",
+  "noriba-gui[test:messaging_cpace_limits]::a_forged_record_that_points_at_another_project_of_this_process_is_never_dialled_and_costs_a_to_b_nothing",
   "noriba-gui[test:messaging_cpace_limits]::fake_peers_on_many_ports_of_one_ip_do_not_block_a_ticketed_reconnect_to_b",
 ]
 

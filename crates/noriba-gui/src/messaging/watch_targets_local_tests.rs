@@ -131,3 +131,45 @@ fn the_loopback_address_of_the_interface_table_is_not_folded_away() {
     let got = candidates_of(l, record("my-pc", 4000, &["127.0.0.1"]));
     assert_eq!(got, vec![loopback(4000)]);
 }
+
+/// #357 M2: another host of this process (another project) listens on 4731; a record that names this PC and
+/// carries that port gives no candidate, as one on our own port does.
+#[test]
+fn a_record_on_another_listener_port_of_this_process_gives_no_candidate() {
+    use noriba_messaging::route::register_own_listener;
+    let _own = register_own_listener(OWN_PORT, "alpha");
+    let other = register_own_listener(4731, "beta");
+    let kept = candidates_of(local(), record("my-pc", 4732, &["fe80::1"]));
+    assert_eq!(
+        kept,
+        vec![loopback(4732)],
+        "a port nobody here owns is kept"
+    );
+    let got = candidates_of(local(), record("my-pc", 4731, &["fe80::1", "192.168.0.12"]));
+    assert!(got.is_empty(), "{got:?}");
+    let got = candidates_of(local(), record("my-pc", 4731, &["127.0.0.1"]));
+    assert!(got.is_empty(), "{got:?}");
+    drop(other);
+    let got = candidates_of(local(), record("my-pc", 4731, &["fe80::1"]));
+    assert_eq!(got, vec![loopback(4731)], "the port is free again");
+}
+
+/// #357 M3: forged records of this PC's host name on many ports synthesize at most `MAX_SYNTHESIZED_LOOPBACK`
+/// loopback candidates; the same refresh still keeps a foreign record's own addresses.
+#[test]
+fn synthesized_loopback_candidates_are_capped() {
+    let mut t = WatchTargets::new();
+    t.set_local(local());
+    let mut recs: Vec<_> = (0..40)
+        .map(|i| record("my-pc", 6000 + i, &["fe80::1"]))
+        .collect();
+    recs.push(record("elsewhere", 7000, &["192.168.0.77"]));
+    t.refresh(&[], &guard(), &recs);
+    let loop_n = t.candidates.keys().filter(|a| a.ip().is_loopback()).count();
+    assert_eq!(loop_n, MAX_SYNTHESIZED_LOOPBACK, "capped, and not fewer");
+    assert!(
+        t.candidates
+            .contains_key(&"192.168.0.77:7000".parse().unwrap()),
+        "an address that is not synthesized is not counted"
+    );
+}

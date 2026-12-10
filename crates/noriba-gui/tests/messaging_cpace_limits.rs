@@ -174,7 +174,8 @@ fn closed_within(s: &mut TcpStream, within: Duration) -> bool {
 // ---- the scenarios ----
 
 #[test]
-fn a_forged_record_that_points_at_bs_other_project_pauses_that_address_and_not_a_to_b() {
+fn a_forged_record_that_points_at_another_project_of_this_process_is_never_dialled_and_costs_a_to_b_nothing()
+ {
     let (b, id_b) = receiver("worker");
     let a = host();
     let other = OtherProject::start();
@@ -183,22 +184,29 @@ fn a_forged_record_that_points_at_bs_other_project_pauses_that_address_and_not_a
     let (before_a, before_b) = (tickets(&a), tickets(&b));
     assert_eq!(before_a.len(), 2, "A holds the tickets of both mirrors");
 
-    // A record with B's own terminal id and host, at the port of B's other project.
+    // A record with B's own terminal id and host, at the port of B's other project (a host of this process).
     a.peers().apply(PeerEvent::Resolved(record(
         &id_b,
         "worker",
         other.addr().port(),
     )));
-    wait_until(
-        "A's one bare try at the other project's port to end in a pause",
-        RECONNECT,
-        || paused(&a, other.addr()),
-    );
+    // The positive signal: A handles a second forged record, at a listener that is not of this process, and
+    // dials it; only then does the absence of a dial of the other project mean something (#357 M2).
+    let silent = SilentPeers::start(1);
+    a.peers().apply(PeerEvent::Resolved(record(
+        &uuid::Uuid::new_v4().to_string(),
+        "worker",
+        silent.ports[0],
+    )));
+    wait_until("A to dial the silent peer", RECONNECT, || {
+        silent.accepted() >= 1
+    });
     assert_eq!(
         other.host.peer_threads_spawned(),
-        1,
-        "the other project was dialled once"
+        0,
+        "another project of this process is never dialled"
     );
+    assert!(!paused(&a, other.addr()), "nothing paused its address");
     assert!(!paused(&a, b_addr), "B's own address is not paused");
     assert!(lists_live(&a, &b), "the mirror to B is still up");
 
@@ -229,8 +237,8 @@ fn a_forged_record_that_points_at_bs_other_project_pauses_that_address_and_not_a
     );
     assert_eq!(
         other.host.peer_threads_spawned(),
-        1,
-        "the paused address was not tried again"
+        0,
+        "the other project was never tried"
     );
 }
 

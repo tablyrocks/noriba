@@ -248,9 +248,14 @@ impl MessagingHost {
             stall: host_cleanup::seams().listener_stall,
             spawned: peer_threads.clone(),
         });
+        let own_port = noriba_messaging::route::register_own_listener(listener_port, project_name);
         let listener_thread = thread::Builder::new()
             .name("noriba-messaging-listener".into())
-            .spawn(move || accept_loop(listener, serve))?;
+            .spawn(move || {
+                // Registered for as long as the accept loop (and so the bound port) lives.
+                let _own_port = own_port;
+                accept_loop(listener, serve)
+            })?;
 
         // The watcher fills this candidate table; the worker only reads counts from it (`msg list` footer).
         let candidates = Arc::new(Mutex::new(WatchTargets::new()));
