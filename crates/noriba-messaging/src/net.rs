@@ -99,8 +99,9 @@ pub enum NotSentReason {
     Paused,
     /// The encoded payload does not fit one message frame (`MAX_MESSAGE_FRAME`); nothing was written.
     TooLarge,
-    /// The credential epoch ended between the handshake and the body (the registry was cut over): the body
-    /// was not written, so nothing can have reached the peer.
+    /// The registry was cut over (the credential epoch ended) before the body was written: after the handshake, or
+    /// earlier when the stream could not be registered. The body was not written, so nothing can have reached the
+    /// peer; the end proves nothing about the address.
     Cutover,
 }
 

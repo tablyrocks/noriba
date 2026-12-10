@@ -47,6 +47,7 @@ struct ResettingPeer {
     port: u16,
     instance: InstanceId,
     accepted: Arc<AtomicUsize>,
+    resets: Arc<AtomicUsize>,
 }
 
 impl ResettingPeer {
@@ -57,11 +58,13 @@ impl ResettingPeer {
         let guard = ProjectGuard::with_budget_cap(Arc::new(SystemClock), 64);
         guard.set_own_instance(instance);
         let key = MasterKey::derive(PROJECT, PASSCODE);
+        let resets = Arc::new(AtomicUsize::new(0));
         let counter = accepted.clone();
+        let reset_count = resets.clone();
         thread::spawn(move || {
             while let Ok((mut s, _)) = listener.accept() {
                 counter.fetch_add(1, Ordering::SeqCst);
-                let (guard, key) = (guard.clone(), key.clone());
+                let (guard, key, reset_count) = (guard.clone(), key.clone(), reset_count.clone());
                 thread::spawn(move || {
                     let Ok(ends) = Endpoints::of_responder(&s) else {
                         return;
@@ -89,6 +92,8 @@ impl ResettingPeer {
                     .is_ok()
                     {
                         let _ = socket2::SockRef::from(&s).set_linger(Some(Duration::ZERO));
+                        drop(s);
+                        reset_count.fetch_add(1, Ordering::SeqCst);
                     }
                 });
             }
@@ -97,7 +102,13 @@ impl ResettingPeer {
             port,
             instance,
             accepted,
+            resets,
         }
+    }
+
+    /// The count of connections it has reset (after the reset was sent), to wait on from another thread.
+    fn resets_handle(&self) -> Arc<AtomicUsize> {
+        self.resets.clone()
     }
 
     fn connections(&self) -> usize {
@@ -135,12 +146,18 @@ fn row_at(sender: &MessagingHost, receiver: &MessagingHost, id: &str, role: &str
     );
 }
 
+/// Sockets bound to a loopback port and never listening, kept for the life of the test process: nobody else can
+/// take the port, and a connect to it is refused (or times out), whatever else runs in parallel.
+static HELD: std::sync::Mutex<Vec<socket2::Socket>> = std::sync::Mutex::new(Vec::new());
+
+/// A port that is held but not listening.
 fn closed_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    let s = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    s.bind(&SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0).into())
+        .unwrap();
+    let port = s.local_addr().unwrap().as_socket_ipv4().unwrap().port();
+    HELD.lock().unwrap().push(s);
+    port
 }
 
 fn send_job(
@@ -189,16 +206,23 @@ fn delivered(host: &MessagingHost, wait: Duration) -> Vec<String> {
     got
 }
 
-/// A sender that lets a peer's reset arrive before the first write of the body, and counts the send connections
-/// that got as far as the body (the hook runs once for each). The peer's own accept count is not used for this:
-/// the host's mirror watcher may dial the address of a directory row too.
-fn sender() -> (MessagingHost, Arc<AtomicUsize>) {
+/// A sender whose first send that gets as far as the body is to `broken` (in every test that uses this, `broken`
+/// sorts first): the hook waits, bounded at 5 s, until `broken` has reset that connection, so the first write of
+/// the frame meets the reset whatever the load. It also counts the send connections that got as far as the body
+/// (the hook runs once for each). The peer's own accept count is not used for this: the host's mirror watcher
+/// may dial the address of a directory row too.
+fn sender(broken: &ResettingPeer) -> (MessagingHost, Arc<AtomicUsize>) {
     let s = host();
     let bodies = Arc::new(AtomicUsize::new(0));
     let seen = bodies.clone();
+    let broken_resets = broken.resets_handle();
     s.set_send_hook(move || {
-        seen.fetch_add(1, Ordering::SeqCst);
-        thread::sleep(Duration::from_millis(300));
+        if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+            let end = Instant::now() + Duration::from_secs(5);
+            while broken_resets.load(Ordering::SeqCst) < 1 && Instant::now() < end {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
     });
     (s, bodies)
 }
@@ -209,8 +233,8 @@ const UNCERTAIN: &str = "delivery uncertain: the connection to another-host brok
 
 #[test]
 fn a_role_send_stops_at_an_uncertain_peer_and_the_next_candidate_gets_nothing() {
-    let (sender, reached_body) = sender();
     let broken = ResettingPeer::start([0x01; 16]);
+    let (sender, reached_body) = sender(&broken);
     let healthy = host();
     add_row(
         &sender,
@@ -243,8 +267,8 @@ fn a_role_send_stops_at_an_uncertain_peer_and_the_next_candidate_gets_nothing() 
 #[test]
 fn a_late_peer_of_the_role_is_not_sent_to_after_an_uncertain_delivery() {
     // The #40 retry looks again for a peer that joined late; after an `Unknown` it must not.
-    let (sender, reached_body) = sender();
     let broken = ResettingPeer::start([0x01; 16]);
+    let (sender, reached_body) = sender(&broken);
     let late = host();
     add_row(
         &sender,
@@ -283,8 +307,8 @@ fn a_late_peer_of_the_role_is_not_sent_to_after_an_uncertain_delivery() {
 
 #[test]
 fn a_send_by_id_to_an_uncertain_peer_says_so_in_the_same_words() {
-    let (sender, _) = sender();
     let broken = ResettingPeer::start([0x01; 16]);
+    let (sender, _) = sender(&broken);
     add_row(
         &sender,
         broken.instance,
@@ -302,8 +326,8 @@ fn a_send_by_id_to_an_uncertain_peer_says_so_in_the_same_words() {
 
 #[test]
 fn all_goes_on_past_an_uncertain_peer_and_reports_both_counts() {
-    let (sender, reached_body) = sender();
     let broken = ResettingPeer::start([0x01; 16]);
+    let (sender, reached_body) = sender(&broken);
     let healthy = host();
     add_row(
         &sender,
@@ -459,10 +483,27 @@ fn a_wrong_peer_at_a_stale_row_removes_it_and_at_a_live_row_changes_nothing() {
     // Rows that say another instance is at `actual`'s address.
     let addr = loopback(actual.listener_port());
     add_row(&sender, [0x0A; 16], addr, A, "worker", false);
-    let resp = run(&sender, send_job(Some(A), None, false, "echo stale", 1));
-    assert!(!resp.ok);
+    // The host under test may be busy with its own watcher dialling the same address when the send arrives (under
+    // load): such a send ends in `Io` and removes nothing, so it is repeated; the one that meets the wrong peer
+    // removes the row.
+    let mut tries = 0;
+    while sender
+        .directory()
+        .snapshot()
+        .iter()
+        .any(|r| r.instance == [0x0A; 16])
+        && tries < 5
+    {
+        let resp = run(&sender, send_job(Some(A), None, false, "echo stale", 1));
+        assert!(!resp.ok);
+        tries += 1;
+    }
     assert!(
-        sender.directory().snapshot().is_empty(),
+        !sender
+            .directory()
+            .snapshot()
+            .iter()
+            .any(|r| r.instance == [0x0A; 16]),
         "the stale row of another instance is gone"
     );
     assert!(delivered(&actual, Duration::from_millis(300)).is_empty());
@@ -470,10 +511,12 @@ fn a_wrong_peer_at_a_stale_row_removes_it_and_at_a_live_row_changes_nothing() {
     add_row(&sender, [0x0B; 16], addr, B, "worker", true);
     let resp = run(&sender, send_job(Some(B), None, false, "echo live", 1));
     assert!(!resp.ok);
+    // The watcher of the host under test may learn the real host at that address as a row of its own, so the
+    // claim is about the live row the send was made to.
     let rows = sender.directory().snapshot();
     assert!(
-        rows.len() == 1 && rows[0].live,
-        "a live row is never removed by a send"
+        rows.iter().any(|r| r.instance == [0x0B; 16] && r.live),
+        "a live row is never removed by a send: {rows:?}"
     );
 }
 

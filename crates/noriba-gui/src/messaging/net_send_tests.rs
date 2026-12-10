@@ -52,6 +52,10 @@ fn the_offer_sequence_is_newest_used_first_then_newest_first_four_at_most_then_o
         vec![[2; 16], [5; 16], [4; 16], [3; 16]],
         "the used one first, then newest first, four at most"
     );
+    // The peer marks a connection `ok` on its own thread, a moment after the sender has its answer.
+    wait_until("the bare try is recorded", Duration::from_secs(5), || {
+        peer.conns().get(4).is_some_and(|c| c.ok)
+    });
     let conns = peer.conns();
     assert_eq!(conns.len(), 5, "four tickets and one bare try: {conns:?}");
     assert!(

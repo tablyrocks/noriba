@@ -285,28 +285,35 @@ pub fn plan_payloads(
         .collect()
 }
 
+/// The addresses a plan has proved or recorded a failure at.
+#[derive(Default)]
+struct IoRecords {
+    proved: Vec<SocketAddrV4>,
+    failed: Vec<SocketAddrV4>,
+}
+
 /// Records a send's `Io` end at `addr` in the watcher's candidate table, on the connection backoff (spec 5.4 ~280
 /// "そのアドレスの調子を記録し", 5.7 ~373 "`Io` ... は今の接続の待ち時間 (`BACKOFF`) を使う"): a connect failure other than a
 /// route or scope refusal, and an EOF-type `Io`, are `on_unreachable`; `TimedOut` / `WouldBlock` (no msg2) are
 /// `on_silent`, as `classify_failure` has it for the watcher. The send never waits the backoff out. Only the epoch the
 /// send started in is recorded. The candidate table is locked alone, for the one call (lock order: targets, slots,
-/// guard; targets, directory). A plan records an address once (`deliver_plan`): one terminal per entry, so several
-/// terminals at one dead address are one failure, not several.
-fn record_io_end(env: &SendEnv<'_>, addr: SocketAddrV4, epoch: u64, outcome: SendOutcome) {
+/// guard; targets, directory).
+///
+/// A send that got as far as writing the body (`Written`, `Unknown`) went through a full handshake, so it proves the
+/// address (`on_proved`: its silence and unreachable records go), as the watcher's own full CPace does; a proof
+/// always clears. A failure is recorded at most once per address per plan (one terminal per entry, so several
+/// terminals at one dead address are one failure) and never after a proof in the same plan. `NotSent(Cutover)`
+/// records nothing: it can end before any handshake (the stream could not be registered).
+fn record_io_end(
+    env: &SendEnv<'_>,
+    addr: SocketAddrV4,
+    epoch: u64,
+    outcome: SendOutcome,
+    seen: &mut IoRecords,
+) {
+    let proof = matches!(outcome, SendOutcome::Written | SendOutcome::Unknown);
     let silent = match outcome {
-        // A handshake that went through proves the address (`on_proved`: its silence and unreachable records go),
-        // as the watcher's own full CPace does.
-        SendOutcome::Written
-        | SendOutcome::Unknown
-        | SendOutcome::NotSent(NotSentReason::Cutover) => {
-            if env.guard.epoch() == epoch {
-                env.targets
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .on_proved(addr);
-            }
-            return;
-        }
+        SendOutcome::Written | SendOutcome::Unknown => false,
         SendOutcome::NotSent(NotSentReason::Connect) => false,
         SendOutcome::NotSent(NotSentReason::Handshake(HandshakeError::Io(kind))) => matches!(
             kind,
@@ -318,6 +325,15 @@ fn record_io_end(env: &SendEnv<'_>, addr: SocketAddrV4, epoch: u64, outcome: Sen
         return;
     }
     let mut targets = env.targets.lock().unwrap_or_else(PoisonError::into_inner);
+    if proof {
+        targets.on_proved(addr);
+        seen.proved.push(addr);
+        return;
+    }
+    if seen.proved.contains(&addr) || seen.failed.contains(&addr) {
+        return;
+    }
+    seen.failed.push(addr);
     let now = Instant::now();
     if silent {
         targets.on_silent(addr, now);
@@ -346,7 +362,7 @@ pub fn deliver_plan(
 ) -> PlanReport {
     let started = Instant::now();
     let mut report = PlanReport::default();
-    let mut recorded: Vec<SocketAddrV4> = Vec::new();
+    let mut io_records = IoRecords::default();
     for (dest, payload) in plan {
         let remaining = budget.saturating_sub(started.elapsed());
         if remaining.is_zero() {
@@ -354,10 +370,7 @@ pub fn deliver_plan(
         }
         let epoch = env.guard.epoch();
         let outcome = send_to(dest, env, payload, CONNECT_TIMEOUT.min(remaining));
-        if !recorded.contains(&dest.addr) {
-            recorded.push(dest.addr);
-            record_io_end(env, dest.addr, epoch, outcome);
-        }
+        record_io_end(env, dest.addr, epoch, outcome, &mut io_records);
         report.attempts.push(Attempt {
             dest: dest.clone(),
             outcome,

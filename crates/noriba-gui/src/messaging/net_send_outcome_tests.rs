@@ -20,10 +20,16 @@ use crate::messaging::guard::FakeClock;
 
 const BUDGET: Duration = Duration::from_secs(10);
 
-/// A kit whose sends wait a moment between the handshake and the body, so the reset of a
-/// `ResetAfterHandshake` peer has arrived when the first write is made.
-fn slow_kit() -> SendKit {
-    kit().after_handshake(|| std::thread::sleep(Duration::from_millis(300)))
+/// A kit whose first send that reaches the body waits, bounded at 5 s, until `broken` has reset that connection,
+/// so the first write of the frame meets the reset whatever the load.
+fn slow_kit(broken: &FakePeer) -> SendKit {
+    let resets = broken.reset_count();
+    let first = std::sync::atomic::AtomicBool::new(true);
+    kit().after_handshake(move || {
+        if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            wait_until("the reset", Duration::from_secs(5), || resets() >= 1);
+        }
+    })
 }
 
 fn plan(dests: &[&Destination], content: &str) -> Vec<(Destination, MessagePayload)> {
@@ -73,9 +79,18 @@ const THIRD: InstanceId = [0xC3; 16];
 fn an_uncertain_delivery_stops_a_single_target_plan_and_the_next_peer_gets_nothing() {
     let a = resetting(PEER);
     let b = fake(THIRD);
-    let k = slow_kit();
+    let k = slow_kit(&a);
+    // A record of the address from an earlier failed send: the frame that may have left proves the address.
+    k.targets()
+        .lock()
+        .unwrap()
+        .on_silent(a.addr(), Instant::now());
     let report = run(&k, &[&a.dest(true), &b.dest(true)], false);
     assert_eq!(outcomes(&report), vec![SendOutcome::Unknown]);
+    assert!(
+        !is_silent(&k, a.addr()),
+        "an Unknown send clears the record"
+    );
     assert_eq!(report.written(), 0);
     assert_eq!(report.uncertain().len(), 1);
     assert!(b.conns().is_empty(), "the next peer is not even dialled");
@@ -86,7 +101,7 @@ fn an_uncertain_delivery_stops_a_single_target_plan_and_the_next_peer_gets_nothi
 fn all_goes_on_after_an_uncertain_delivery_and_reports_each_target() {
     let a = resetting(PEER);
     let b = fake(THIRD);
-    let k = slow_kit();
+    let k = slow_kit(&a);
     let report = run(&k, &[&a.dest(true), &b.dest(true)], true);
     assert_eq!(
         outcomes(&report),
@@ -123,10 +138,10 @@ fn all_goes_on_after_a_not_sent_and_a_single_target_moves_on_to_the_next_candida
 
 #[test]
 fn a_not_sent_moves_on_without_extending_the_first_deadline() {
-    // Two peers that never answer, then a healthy one, within 2 s: the first takes its 1.5 s, the second
-    // only the 0.5 s that are left, and the third is never dialled. With steps of CONNECT_TIMEOUT (1.5 s)
-    // a margin of 1 s on both sides is not possible: a stretched deadline ends at 3 s, a correct one at 2 s.
-    // So the assertion is 2.6 s, 0.6 s from each.
+    // Two peers that never answer, then a healthy one, within 3 s: the first takes its CONNECT_TIMEOUT (1.5 s),
+    // the second the 1.5 s that are left, and the third is never dialled. A NotSent that extended the first
+    // deadline would leave budget for the third, so what pins the rule is the third not being dialled and the
+    // two attempts; the time bound only has to hold under load (a correct run ends at 3 s, so 4.5 s leaves 1.5 s).
     let stall = Duration::from_secs(5);
     let a = fake_peer(PEER, Mode::Normal, key(), stall);
     let b = fake_peer(THIRD, Mode::Normal, key(), stall);
@@ -136,7 +151,7 @@ fn a_not_sent_moves_on_without_extending_the_first_deadline() {
     let report = deliver_plan(
         &plan(&[&a.dest(true), &b.dest(true), &c.dest(true)], "x"),
         &k.env(&key(), OWN, 1),
-        Duration::from_secs(2),
+        Duration::from_secs(3),
         false,
     );
     let took = started.elapsed();
@@ -148,7 +163,7 @@ fn a_not_sent_moves_on_without_extending_the_first_deadline() {
             .all(|t| matches!(t.outcome, SendOutcome::NotSent(_)))
     );
     assert!(
-        took < Duration::from_millis(2600),
+        took < Duration::from_millis(4500),
         "the budget of the plan was not stretched, took {took:?}"
     );
     assert!(c.conns().is_empty(), "no budget left for the third");
@@ -200,12 +215,18 @@ fn destination_of(row: &DirectoryRow) -> Destination {
     }
 }
 
+/// Sockets bound to a loopback port and never listening, kept for the life of the test process: nobody else can
+/// take the port, and a connect to it is refused (or times out), whatever else runs in parallel.
+static HELD: std::sync::Mutex<Vec<socket2::Socket>> = std::sync::Mutex::new(Vec::new());
+
+/// An address that is held but not listening.
 fn closed_addr() -> SocketAddrV4 {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    match l.local_addr().unwrap() {
-        std::net::SocketAddr::V4(a) => a,
-        std::net::SocketAddr::V6(_) => panic!("IPv4 only"),
-    }
+    let s = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    s.bind(&SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 0).into())
+        .unwrap();
+    let addr = s.local_addr().unwrap().as_socket_ipv4().unwrap();
+    HELD.lock().unwrap().push(s);
+    addr
 }
 
 #[test]
@@ -527,4 +548,44 @@ fn several_terminals_at_one_dead_address_are_one_failure() {
         1,
         "one record per address per plan"
     );
+}
+
+#[test]
+fn a_proof_at_an_address_in_the_same_plan_wins_over_an_earlier_failure() {
+    // Two terminals of one peer: the first connection stalls (silent), the second is answered and written.
+    let peer = fake_peer(PEER, Mode::Normal, key(), Duration::from_secs(2));
+    let k = kit();
+    let report = run(&k, &[&peer.dest(true), &peer.dest(true)], false);
+    assert_eq!(
+        outcomes(&report),
+        vec![
+            SendOutcome::NotSent(NotSentReason::Handshake(HandshakeError::Io(
+                std::io::ErrorKind::TimedOut
+            ))),
+            SendOutcome::Written
+        ]
+    );
+    assert!(
+        !is_silent(&k, peer.addr()) && !is_unreachable(&k, peer.addr()),
+        "the proof clears what the first terminal's failure recorded"
+    );
+}
+
+#[test]
+fn a_cutover_records_nothing_and_clears_nothing() {
+    // `NotSent(Cutover)` can end before any handshake, so it proves nothing: a record already there stays.
+    let peer = fake(PEER);
+    let base = kit();
+    let registry = base.registry().clone();
+    let k = base.after_handshake(move || registry.cutover());
+    k.targets()
+        .lock()
+        .unwrap()
+        .on_silent(peer.addr(), Instant::now());
+    let report = run(&k, &[&peer.dest(true)], false);
+    assert_eq!(
+        outcomes(&report),
+        vec![SendOutcome::NotSent(NotSentReason::Cutover)]
+    );
+    assert!(is_silent(&k, peer.addr()), "a cutover is not a proof");
 }

@@ -45,6 +45,8 @@ pub(super) struct ConnRec {
     pub(super) ok: bool,
     /// The message body that arrived.
     pub(super) body: Option<MessagePayload>,
+    /// The connection was reset (`ResetAfterHandshake`), after the reset was sent.
+    pub(super) reset: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -125,6 +127,8 @@ fn serve(mut s: TcpStream, mode: Mode, key: MasterKey, me: Recording, instance: 
     seen.lock().unwrap_or_else(PoisonError::into_inner)[idx].ok = true;
     if mode == Mode::ResetAfterHandshake {
         let _ = socket2::SockRef::from(&s).set_linger(Some(Duration::ZERO));
+        drop(s);
+        seen.lock().unwrap_or_else(PoisonError::into_inner)[idx].reset = true;
         return;
     }
     if let Ok(body) = receive_message(&mut session, &mut s) {
@@ -195,6 +199,18 @@ impl FakePeer {
     pub(super) fn connection_count(&self) -> impl Fn() -> usize + Send + 'static {
         let seen = self.seen.clone();
         move || seen.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    /// A counter of the connections reset so far that can move to another thread.
+    pub(super) fn reset_count(&self) -> impl Fn() -> usize + Send + 'static {
+        let seen = self.seen.clone();
+        move || {
+            seen.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .filter(|c| c.reset)
+                .count()
+        }
     }
 
     /// The tickets offered, in connection order.
