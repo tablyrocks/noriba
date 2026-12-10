@@ -674,10 +674,11 @@ impl Registry {
 
 **Files:** Modify `crates/noriba-gui/src/viewer/ipc.rs` (`PendingRequest` gets `accepted_at: Instant`), `app/viewer.rs` (passes it on), `app/messaging.rs` (`dispatch_ipc_request(&mut self, req, accepted_at: Instant)`: a full UUID of a same-noriba terminal → deliver on the UI thread; `NetJob::Send` carries `accepted_at`), `messaging/host.rs` (`incoming_queue` cap 256 + dropped counter)
 
-- [ ] **Step 1: Write failing tests** (on `AppState`, the App cannot be built in `cargo test`): delivered without TCP through the same UUID / role / sanitation checks, `wake()` called; project Y terminals never listed or reached from project X (`--all` and `msg list`); a full UUID wins over a directory row with the same UUID; a blocked remote send does not delay it; a full queue → `NotSent`; an expired job is not delivered; a named invariant test `received_message_needs_exact_target_id_and_role`.
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post review**
+- [x] **Step 1: Write failing tests** (on `AppState`, the App cannot be built in `cargo test`): delivered without TCP through the same UUID / role / sanitation checks, `wake()` called; project Y terminals never listed or reached from project X (`--all` and `msg list`); a full UUID wins over a directory row with the same UUID; a blocked remote send does not delay it; a full queue → `NotSent`; an expired job is not delivered; a named invariant test `received_message_needs_exact_target_id_and_role`.
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post review**
   Commit: `feat(gui): deliver same-noriba messages straight into the project queue (#357)`
+  As built: `IncomingQueue` (cap 256, drop counter, wake on success, logs counts only) is the one receive path for network and same-noriba messages; a full UUID of a same-noriba terminal is delivered on the UI thread by `deliver_same_noriba_now` (deadline from `PendingRequest.accepted_at`, `payload_fits`, enqueue only); prefix / role / `--all` go to the worker, whose `select` returns `SameNoriba` / local targets that end the discovery wait at once and are queued by `deliver_local` before any dial; the sender's own joined terminal is reached by role / `--all` as on `main`; `--all` with a full UUID reaches both the local terminal and a remote row with that UUID.
 
 ### Task 25: IPC per-target results, `noriba-cli` exit 3, status reasons
 
