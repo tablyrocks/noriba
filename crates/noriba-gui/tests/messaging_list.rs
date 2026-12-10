@@ -297,16 +297,21 @@ fn no_discovery_wait_when_the_directory_already_has_another_pc() {
     let (host, _) = host();
     let silent = silent_listener();
     until_connecting(&host, &silent);
+    host.set_list_wait(LONG_WAIT);
     usable(&host, 2, "LIVE", 4002, &[(0x21, "worker")]);
     let started = Instant::now();
     let text = table(&host, Vec::new());
     assert!(
-        started.elapsed() < LIST_DISCOVERY_WAIT - Duration::from_millis(100),
+        started.elapsed() < LONG_WAIT - Duration::from_secs(1),
         "another PC is known, nothing to wait for, took {:?}",
         started.elapsed()
     );
     assert!(text.contains("LIVE"), "{text}");
 }
+
+/// The list wait the timing tests run with, so "answered at the row" (<= 0.5 s) and "answered at the wait's end"
+/// are more than a second apart. One test keeps the production `LIST_DISCOVERY_WAIT`.
+const LONG_WAIT: Duration = Duration::from_secs(3);
 
 /// Runs `steps` (millisecond offset, action) on a thread while the list is asked once; returns the answer
 /// and how long it took.
@@ -333,19 +338,20 @@ fn a_row_that_arrives_after_the_claim_is_in_the_answer_and_ends_the_wait() {
     let (host, _) = host();
     let silent = silent_listener();
     until_connecting(&host, &silent);
+    host.set_list_wait(LONG_WAIT);
     let (d1, d2) = (host.directory().clone(), host.directory().clone());
     let (text, took) = list_while(
         &host,
         vec![
             (
-                50,
+                100,
                 Box::new(move || {
                     d1.claim([2; 16], "192.168.1.2:4002".parse().unwrap(), "LATE")
                         .unwrap();
                 }),
             ),
             (
-                250,
+                500,
                 Box::new(move || {
                     assert!(d2.set_terminals([2; 16], 1, vec![([0x21; 16], "worker".into())]));
                 }),
@@ -357,8 +363,7 @@ fn a_row_that_arrives_after_the_claim_is_in_the_answer_and_ends_the_wait() {
         "the first list's row is in the answer: {text}"
     );
     assert!(
-        took >= Duration::from_millis(200)
-            && took < LIST_DISCOVERY_WAIT - Duration::from_millis(50),
+        took >= Duration::from_millis(400) && took < LONG_WAIT - Duration::from_secs(1),
         "the claim did not end the wait, the row did: {took:?}"
     );
 }
@@ -368,24 +373,26 @@ fn a_claim_that_ends_without_a_list_gives_no_row_within_the_wait() {
     let (host, _) = host();
     let silent = silent_listener();
     until_connecting(&host, &silent);
+    host.set_list_wait(LONG_WAIT);
     let (d1, d2) = (host.directory().clone(), host.directory().clone());
     let (text, took) = list_while(
         &host,
         vec![
             (
-                50,
+                100,
                 Box::new(move || {
                     d1.claim([2; 16], "192.168.1.2:4002".parse().unwrap(), "GONE")
                         .unwrap();
                 }),
             ),
-            (150, Box::new(move || d2.end([2; 16], 1))),
+            (300, Box::new(move || d2.end([2; 16], 1))),
         ],
     );
     assert!(!text.contains("GONE"), "{text}");
     assert!(
-        took < Duration::from_millis(1500),
-        "the wait is bounded by LIST_DISCOVERY_WAIT: {took:?}"
+        took >= LONG_WAIT - Duration::from_millis(200)
+            && took < LONG_WAIT + Duration::from_millis(1500),
+        "the pending dial keeps the wait going to its end and no longer: {took:?}"
     );
 }
 
@@ -400,7 +407,7 @@ fn a_connecting_directory_entry_without_data_holds_the_list_for_its_first_list()
     let (text, took) = list_while(
         &host,
         vec![(
-            200,
+            500,
             Box::new(move || {
                 assert!(d2.set_terminals([2; 16], session, vec![([0x21; 16], "worker".into())]));
             }),
@@ -408,8 +415,7 @@ fn a_connecting_directory_entry_without_data_holds_the_list_for_its_first_list()
     );
     assert!(text.contains("LATE"), "{text}");
     assert!(
-        took >= Duration::from_millis(150)
-            && took < LIST_DISCOVERY_WAIT - Duration::from_millis(50),
+        took >= Duration::from_millis(400) && took < LONG_WAIT - Duration::from_secs(1),
         "{took:?}"
     );
 }
@@ -417,6 +423,7 @@ fn a_connecting_directory_entry_without_data_holds_the_list_for_its_first_list()
 #[test]
 fn a_data_less_claim_that_never_lists_does_not_outlast_the_wait() {
     let (host, _) = host();
+    host.set_list_wait(LONG_WAIT);
     host.directory()
         .claim([2; 16], "192.168.1.2:4002".parse().unwrap(), "STUCK")
         .unwrap();
@@ -425,8 +432,8 @@ fn a_data_less_claim_that_never_lists_does_not_outlast_the_wait() {
     let took = started.elapsed();
     assert!(!text.contains("STUCK"), "{text}");
     assert!(
-        took >= LIST_DISCOVERY_WAIT - Duration::from_millis(100)
-            && took < Duration::from_millis(1500),
+        took >= LONG_WAIT - Duration::from_millis(200)
+            && took < LONG_WAIT + Duration::from_millis(1500),
         "{took:?}"
     );
 }

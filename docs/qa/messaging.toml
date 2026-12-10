@@ -325,7 +325,7 @@ os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-messaging[test:discovery]::a_terminal_registered_by_another_daemon_is_browsed",
-  "noriba-gui[test:messaging_loopback]::a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later",
+  "noriba-gui[test:messaging_loopback]::a_terminal_that_joined_long_ago_is_reached_by_a_host_started_later_and_not_listed_from_mdns",
 ]
 
 [[item]]

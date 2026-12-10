@@ -8,7 +8,7 @@
 //! that point), so `--wait` is clamped to `MAX_DISCOVERY_WAIT`.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -120,6 +120,9 @@ pub struct MessagingHost {
     peer_threads: Arc<AtomicUsize>,
     /// Connects to the other noriba processes in `peers` (`None` only for a host built without one).
     watcher: Option<MirrorWatcher>,
+    /// Shared with the worker: how long `msg list` waits for a PC that may be about to appear.
+    #[cfg(any(test, feature = "test-support"))]
+    list_wait_ms: Arc<AtomicU64>,
     pub(crate) terminals: HashMap<TerminalId, TerminalMessagingInfo>,
 }
 
@@ -202,6 +205,7 @@ impl MessagingHost {
 
         // The watcher fills this candidate table; the worker only reads counts from it (`msg list` footer).
         let candidates = Arc::new(Mutex::new(WatchTargets::new()));
+        let list_wait_ms = Arc::new(AtomicU64::new(LIST_DISCOVERY_WAIT.as_millis() as u64));
         let (jobs, job_rx) = mpsc::sync_channel::<(NetJob, NetReply)>(JOB_QUEUE_DEPTH);
         let worker_thread = {
             let ctx = NetContext {
@@ -215,6 +219,7 @@ impl MessagingHost {
                 net: parts.net.clone(),
                 directory: parts.directory.clone(),
                 candidates: candidates.clone(),
+                list_wait_ms: list_wait_ms.clone(),
             };
             thread::Builder::new()
                 .name("noriba-messaging-net".into())
@@ -259,6 +264,8 @@ impl MessagingHost {
             mirror_gate: gate,
             parts,
             peer_threads,
+            #[cfg(any(test, feature = "test-support"))]
+            list_wait_ms,
             watcher: Some(watcher),
             terminals: HashMap::new(),
         })
@@ -314,6 +321,14 @@ impl MessagingHost {
     }
 
     /// The project's peers as the continuous browse last saw them.
+    /// Test seam: the `msg list` wait for a PC that may be about to appear (default `LIST_DISCOVERY_WAIT`), so a
+    /// timing test can keep its outcomes a second apart.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_list_wait(&self, wait: Duration) {
+        self.list_wait_ms
+            .store(wait.as_millis() as u64, Ordering::Relaxed);
+    }
+
     pub fn peers(&self) -> Arc<PeerTable> {
         self.peers.clone()
     }

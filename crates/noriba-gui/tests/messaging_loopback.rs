@@ -190,7 +190,7 @@ fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_a
 /// peer's probe and both announcements are over, so it has nothing cached
 /// and can only learn of the peer from a query reply.
 #[test]
-fn a_terminal_that_joined_long_ago_is_listed_and_reached_by_a_host_started_later() {
+fn a_terminal_that_joined_long_ago_is_reached_by_a_host_started_later_and_not_listed_from_mdns() {
     const PROJECT: &str = "loopback-latecomer";
     let (mut receiver, _) = real_host(PROJECT, PASSCODE);
     let tid = TerminalId::new();

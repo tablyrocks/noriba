@@ -3,7 +3,7 @@
 //! re-exports the public items so callers are unchanged).
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -17,7 +17,7 @@ use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION};
 use noriba_messaging::route::{NetView, dial_lan};
 use noriba_viewer::protocol::IpcResponse;
 
-use super::{LIST_DISCOVERY_WAIT, discovery_wait};
+use super::discovery_wait;
 use crate::messaging::directory::{Directory, DirectoryRow};
 use crate::messaging::guard::ProjectGuard;
 use crate::messaging::list_view::{format_list, list_rows};
@@ -74,27 +74,33 @@ pub(super) struct NetContext {
     pub(super) directory: Arc<Directory>,
     /// The mirror watcher's candidate table, read for the unauthenticated-candidates count only.
     pub(super) candidates: Arc<Mutex<WatchTargets>>,
+    /// How long `msg list` waits for a PC that may be about to appear, in milliseconds. `LIST_DISCOVERY_WAIT`
+    /// unless a test sets it through `MessagingHost::set_list_wait`.
+    pub(super) list_wait_ms: Arc<AtomicU64>,
 }
 
 impl NetContext {
     /// Whether `a` is this host's own listener: its port is ours and its IP is loopback or one of our
     /// interfaces. If the interface table cannot be read, an own mDNS record on a LAN IP is not recognised
     /// here and counts as one unauthenticated candidate (acceptable: a count in a footer, nothing is hidden).
-    fn own_listener(&self) -> impl Fn(SocketAddrV4) -> bool + '_ {
-        let own_ips: Vec<Ipv4Addr> = self
-            .net
-            .interfaces()
-            .map(|ifaces| ifaces.into_iter().map(|i| i.ip).collect())
-            .unwrap_or_default();
+    fn own_listener<'a>(&'a self, own_ips: &'a [Ipv4Addr]) -> impl Fn(SocketAddrV4) -> bool + 'a {
         move |a: SocketAddrV4| {
             a.port() == self.listener_port && (a.ip().is_loopback() || own_ips.contains(a.ip()))
         }
     }
 
+    /// The IPv4 addresses of this PC, read once per `msg list` (an OS adapter enumeration on the real `NetView`).
+    fn own_ips(&self) -> Vec<Ipv4Addr> {
+        self.net
+            .interfaces()
+            .map(|ifaces| ifaces.into_iter().map(|i| i.ip).collect())
+            .unwrap_or_default()
+    }
+
     /// The unauthenticated candidates now. This host's own listener (its own mDNS record) and every address the
     /// directory holds are not counted. Lock order: the candidate table, then the directory, then the guard.
-    fn candidate_summary(&self) -> CandidateSummary {
-        let own = self.own_listener();
+    fn candidate_summary(&self, own_ips: &[Ipv4Addr]) -> CandidateSummary {
+        let own = self.own_listener(own_ips);
         let skip = |a: SocketAddrV4| own(a) || self.directory.holds_addr(a);
         self.candidates
             .lock()
@@ -105,8 +111,8 @@ impl NetContext {
     /// Whether a PC may be about to appear in the directory (spec 5.4): any dial in flight except one to our own
     /// listener, whoever claims its address, or a `Connecting` directory entry that has no older data yet. This is
     /// not the footer's count: a dial past its claim or a ticketed redial is pending though not unauthenticated.
-    fn list_wait_pending(&self) -> bool {
-        let own = self.own_listener();
+    fn list_wait_pending(&self, own_ips: &[Ipv4Addr]) -> bool {
+        let own = self.own_listener(own_ips);
         let dials = self
             .candidates
             .lock()
@@ -118,14 +124,15 @@ impl NetContext {
     /// The directory rows for `msg list`. With none and a PC pending, it keeps waiting up to
     /// `LIST_DISCOVERY_WAIT` in all: a directory change that produced no row (a claim, a released claim) does not
     /// end the wait, only a row or the end of the pending state does.
-    fn list_directory_rows(&self) -> Vec<DirectoryRow> {
-        let deadline = Instant::now() + LIST_DISCOVERY_WAIT;
+    fn list_directory_rows(&self, own_ips: &[Ipv4Addr]) -> Vec<DirectoryRow> {
+        let deadline =
+            Instant::now() + Duration::from_millis(self.list_wait_ms.load(Ordering::Relaxed));
         loop {
             // The generation before the snapshot: a change in between is seen by `wait_past`, never lost.
             let seen = self.directory.generation();
             let rows = self.directory.snapshot();
             let remaining = deadline.saturating_duration_since(Instant::now());
-            if !rows.is_empty() || remaining.is_zero() || !self.list_wait_pending() {
+            if !rows.is_empty() || remaining.is_zero() || !self.list_wait_pending(own_ips) {
                 return rows;
             }
             self.directory.wait_past(seen, remaining);
@@ -140,7 +147,8 @@ impl NetContext {
             } => {
                 // Rows come from the copied same-noriba table and the authenticated directory only; the mDNS
                 // table never makes one. With another PC already in the directory the answer is immediate.
-                let rows = self.list_directory_rows();
+                let own_ips = self.own_ips();
+                let rows = self.list_directory_rows(&own_ips);
                 let rows = list_rows(
                     &same_noriba,
                     &self.hostname,
@@ -148,7 +156,7 @@ impl NetContext {
                     &rows,
                     role_filter.as_deref(),
                 );
-                IpcResponse::ok_with_data(format_list(&rows, &self.candidate_summary()))
+                IpcResponse::ok_with_data(format_list(&rows, &self.candidate_summary(&own_ips)))
             }
             NetJob::Send {
                 sender_term,
