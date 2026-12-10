@@ -763,8 +763,9 @@ impl Registry {
 - Modify: `.agents/rules/invariants.md` (spec 5.10 list), `.claude/skills/noriba-messaging/SKILL.md` error table (policy error; delivery uncertain, exit 3), then sync to `~/.dotfiles/claude/skills/` (`cp` + `diff`, no push)
 - Modify: user docs on `msg list` / passcodes (`grep -rn "passcode\|msg list" docs/*.md README*.md`)
 
-- [ ] **Step 1: Write** the ADRs and notes; **Step 2: Run** `cargo xtask qa lint` and fix every reference.
-- [ ] **Step 3: Run** `cargo xtask qa run --gates lint,build,test,link` (no WebView tests in parallel; check C: free space first) and `cargo tree -p noriba-gui -e features --no-dev-dependencies | grep test-support` (prints nothing: the release build does not enable it).
-- [ ] **Step 4: Commit, push, post review**
+- [x] **Step 1: Write** the ADRs and notes; **Step 2: Run** `cargo xtask qa lint` and fix every reference.
+- [x] **Step 3: Run** `cargo xtask qa run --gates lint,build,test,link` (no WebView tests in parallel; check C: free space first) and `cargo tree -p noriba-gui -e features --no-dev-dependencies | grep test-support` (prints nothing: the release build does not enable it).
+- [x] **Step 4: Commit, push, post review**
   Commit: `docs: add ADRs 0037 and 0038, QA items and rule updates for the CPace handshake (#357)`
+  As built: also `refactor(gui)` b3322c6e (the producer-less `InboxEvent::PeerGone` removed, the gallery NameEntry gains Generate); QA items MSG-096..126 and OSNOTIFY-016 / 017 at v0.14.0 (MSG-119 / 121 Windows-only with a NOTE, the two-PC IPv4-at-cap case a NOTE above MSG-104); every Task 29 carry-over of the SDD ledger handled; `qa run --gates lint,build,test,link` on Windows: 521 items pass, 0 fail.
 - [ ] **Step 5: Hand off** to `noriba-doc-sync` (PR Ready after a final whole-branch security review) and later `noriba-release-gate` when 洋一郎さん decides the release (every PC must be upgraded together: NRB2 does not talk to older versions).
