@@ -759,3 +759,49 @@ fn flipping_any_byte_of_msg1_with_an_offer_never_gives_two_sessions() {
         assert!(pol_r.would_accept(2), "msg1 byte {i}: window");
     }
 }
+
+/// A real responder on its own thread, which also answers how many CPace computations that thread started.
+fn spawn_counting_resp(pol: &Arc<FakeTickets>, glog: &Log) -> (End, thread::JoinHandle<usize>) {
+    let (peer, mut b) = pipe();
+    let (pol, gl) = (pol.clone(), glog.clone());
+    let c = Cfg::new();
+    let h = thread::spawn(move || {
+        let mut g = FakeGate {
+            log: gl,
+            refuse: c.refuse,
+        };
+        let _ = respond(
+            &mut b,
+            c.ends_r,
+            &key(c.pass_r),
+            CI_LAN,
+            c.accept,
+            c.own_r,
+            &*pol,
+            &mut g,
+        );
+        crate::cpace::responder_computations()
+    });
+    (peer, h)
+}
+
+/// #357 M6: a refused offer costs the responder no CPace computation; an accepted one does.
+#[test]
+fn a_refused_offer_runs_no_cpace_computation_and_an_accepted_one_runs_one() {
+    // The positive control: a good offer gets a msg2 (its magic is read) and the run was done once.
+    let glog = log();
+    let pol = FakeTickets::holding(log(), A);
+    let (mut peer, h) = spawn_counting_resp(&pol, &glog);
+    peer.write_all(&raw_offer(&SECRET, 1).0).unwrap();
+    assert_eq!(read_n(&mut peer, 4), MAGIC.to_vec(), "msg2 came");
+    drop(peer);
+    assert_eq!(h.join().unwrap(), 1, "an accepted offer runs CPace once");
+
+    // A garbage proof: the refusal comes, and no computation was started.
+    let glog = log();
+    let pol = FakeTickets::holding(log(), A);
+    let (mut peer, h) = spawn_counting_resp(&pol, &glog);
+    peer.write_all(&raw_offer(&[0x34; 32], 1).0).unwrap();
+    assert_eq!(read_n(&mut peer, 5), refusal(), "the refusal came");
+    assert_eq!(h.join().unwrap(), 0, "no CPace computation for a refusal");
+}

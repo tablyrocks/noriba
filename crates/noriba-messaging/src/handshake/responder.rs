@@ -106,13 +106,9 @@ pub fn respond<S: Read + Write>(
     }
     let bad = |e| failure(e, count, full, false, false);
 
-    // 2. Ya: decoded and checked inside CPace.
-    let mut ad_b = [0u8; AD_LEN];
-    ad_b[0] = kind as u8;
-    ad_b[1..].copy_from_slice(&own);
-    let (yb, isk) = CpaceResponder::respond(ya, key.as_bytes(), ci, &sid, ad_a, &ad_b)
-        .map_err(|_| bad(HandshakeError::Protocol))?;
-    let keys = derive_keys(&isk);
+    // 2. Ya is decoded here (a cheap check), the run itself comes after the offer: an offer that is refused
+    // costs the responder no hash to curve and no scalar multiplication.
+    CpaceResponder::check_ya(ya).map_err(|_| bad(HandshakeError::Protocol))?;
 
     // 3. An offered ticket: accepted, or refused with a 5-byte type 0x03 and a close. Nothing of the CPace
     // answer (Yb, Tb) leaves the process, so a refusal gives a guesser nothing, and nothing in the policy
@@ -131,7 +127,14 @@ pub fn respond<S: Read + Write>(
     } else {
         None
     };
+    // 4. The CPace run and the keys.
+    let mut ad_b = [0u8; AD_LEN];
+    ad_b[0] = kind as u8;
+    ad_b[1..].copy_from_slice(&own);
     let bad = |e| failure(e, count, full, offered, false);
+    let (yb, isk) = CpaceResponder::respond(ya, key.as_bytes(), ci, &sid, ad_a, &ad_b)
+        .map_err(|_| bad(HandshakeError::Protocol))?;
+    let keys = derive_keys(&isk);
     let ack = secret
         .as_ref()
         .map(|s| ack_proof(s, ci, &ext_bytes, &sid, ad_a, ya, &ad_b, &yb));
@@ -148,12 +151,12 @@ pub fn respond<S: Read + Write>(
         ack_proof: ack.as_ref().map_or(&[][..], |a| &a[..]),
     };
 
-    // 4. Handshake slot (and receive-budget hold unless ticketed); refused means nothing is written.
+    // 5. Handshake slot (and receive-budget hold unless ticketed); refused means nothing is written.
     let mut lease = gate
         .begin(offered)
         .map_err(|()| bad(HandshakeError::Refused))?;
 
-    // 5. msg2: from here on every error is a failure, even a partial write.
+    // 6. msg2: from here on every error is a failure, even a partial write.
     let mut msg2 = Vec::with_capacity(5 + AD_LEN + 3 * SHARE_LEN);
     msg2.extend_from_slice(MAGIC);
     msg2.push(msg2_type);
@@ -171,7 +174,7 @@ pub fn respond<S: Read + Write>(
         .and_then(|()| stream.flush())
         .map_err(|_| bad(HandshakeError::Abandoned))?;
 
-    // 6. Ta: whatever stops it from arriving is `Abandoned`; a wrong one is `BadTag`. Dropping the lease on
+    // 7. Ta: whatever stops it from arriving is `Abandoned`; a wrong one is `BadTag`. Dropping the lease on
     // either path spends it.
     let mut ta = [0u8; 32];
     read_counted(stream, &mut ta, &mut 0).map_err(|_| bad(HandshakeError::Abandoned))?;
@@ -179,7 +182,7 @@ pub fn respond<S: Read + Write>(
         return Err(bad(HandshakeError::BadTag));
     }
 
-    // 7. Valid Ta: the guess is settled (refund); only then the peer's instance.
+    // 8. Valid Ta: the guess is settled (refund); only then the peer's instance.
     lease.succeed();
     let mut peer = [0u8; 16];
     peer.copy_from_slice(&ad_a[1..]);
@@ -192,7 +195,7 @@ pub fn respond<S: Read + Write>(
             true,
         ));
     }
-    // 8. No frame was written above; the session's writer is the caller's to use.
+    // 9. No frame was written above; the session's writer is the caller's to use.
     let mut session = make_session(&keys, false, kind, peer, epoch);
     session.ticketed = offered;
     Ok(session)

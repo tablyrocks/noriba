@@ -246,6 +246,8 @@ fn respond_with(
     scalar: Zeroizing<Scalar>,
 ) -> Result<([u8; 32], Isk), CpaceError> {
     let ya_point = decode_point(ya)?;
+    #[cfg(test)]
+    RESPONDER_COMPUTATIONS.with(|n| n.set(n.get() + 1));
     let g = generator(prs, ci, sid)?;
     // Explicit trait call: both operands by reference, so no unzeroized copy of the secret scalar or generator
     // is made; `&a * &b` trips clippy `op_ref`, and `*g * *scalar` would bring the by-value copies back.
@@ -255,7 +257,26 @@ fn respond_with(
     Ok((yb, isk))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many responder computations (hash to curve, scalar multiplications) this thread has started.
+    static RESPONDER_COMPUTATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The responder computations this thread has started (tests: work skipped by an early refusal shows here).
+#[cfg(test)]
+pub(crate) fn responder_computations() -> usize {
+    RESPONDER_COMPUTATIONS.with(std::cell::Cell::get)
+}
+
 impl Responder {
+    /// The cheap part of `respond`: whether `ya` is a valid point (32 bytes, canonical, not the identity). It
+    /// does no hash to curve and no scalar multiplication, so a caller can refuse on other grounds first
+    /// without paying for the run.
+    pub fn check_ya(ya: &[u8]) -> Result<(), CpaceError> {
+        decode_point(ya).map(|_| ())
+    }
+
     /// Answers the initiator's Ya: returns the message Yb to send and the ISK.
     pub fn respond(
         ya: &[u8],
