@@ -363,7 +363,9 @@ Viewers: {}",
             .filter(|p| !p.trim().is_empty());
         let project_gone = project.is_none();
         let (Some((project_name, _)), Some(passcode)) = (project, passcode) else {
-            self.drop_messaging_host(pid);
+            // A deleted project says goodbye before its epoch ends; a cleared passcode ends the epoch first, because
+            // its peers may no longer hold the passcode.
+            self.drop_messaging_host(pid, project_gone);
             if project_gone {
                 // The project's guard, admission and directory go with it.
                 self.messaging_nets.remove(&pid);
@@ -400,7 +402,7 @@ Viewers: {}",
         if let Some(reason) = &self.messaging_test_failure {
             let reason = format!("messaging could not start: {reason}");
             tracing::warn!("{reason}");
-            self.drop_messaging_host(pid);
+            self.drop_messaging_host(pid, false);
             return Err(reason);
         }
         // The project's state is made with its first host and kept across rebuilds; the registry is the new
@@ -425,19 +427,23 @@ Viewers: {}",
             }
             Err(e) => {
                 tracing::warn!("failed to initialize messaging host: {e}");
-                self.drop_messaging_host(pid);
+                self.drop_messaging_host(pid, false);
                 Err(format!("messaging could not start: {e}"))
             }
         }
     }
 
     /// Take `pid`'s host out of service; the remote terminals its watcher
-    /// found go with it (#87).
-    fn drop_messaging_host(&mut self, pid: ProjectId) {
+    /// found go with it (#87). With `farewell` the host's subscribers hear the empty list before their connections
+    /// end: the epoch is then cut over by the dropped host's own cleanup, after the farewell is flushed (a write after
+    /// a cutover is refused). Without it the epoch ends now, and nothing more is written under its credential.
+    fn drop_messaging_host(&mut self, pid: ProjectId, farewell: bool) {
         if let Some(host) = self.messaging.remove(&pid) {
-            // The host's credential epoch is over: its live connections are shut down now, not when the
-            // host's threads notice.
-            host.registry().cutover();
+            if !farewell {
+                // The host's credential epoch is over: its live connections are shut down now, not when the
+                // host's threads notice.
+                host.registry().cutover();
+            }
             self.forget_remote_project(pid);
         }
     }
@@ -484,6 +490,12 @@ Viewers: {}",
                 }
             }
         }
+        // The guard's tickets belong to the installed host: its instance becomes the owner (a host that was built and
+        // discarded never did), and the new publisher has been given no list yet.
+        host.adopt_instance();
+        for (tid, _) in host.joined() {
+            self.mirror_forget_published(tid);
+        }
         self.messaging.insert(pid, host);
     }
 
@@ -521,7 +533,7 @@ Viewers: {}",
                 Ok(host) => self.install_messaging_host(pid, host),
                 Err(e) => {
                     tracing::warn!("failed to initialize messaging host: {e}");
-                    self.drop_messaging_host(pid);
+                    self.drop_messaging_host(pid, false);
                     self.messaging_failed.insert(
                         pid,
                         (name, passcode, format!("messaging could not start: {e}")),

@@ -35,22 +35,6 @@ pub(super) struct Connected {
     pub(super) mark: u64,
 }
 
-/// The name of a frame, the only thing that is logged of an unexpected one (spec 5.3).
-fn frame_kind(f: &MirrorFrame) -> &'static str {
-    match f {
-        MirrorFrame::Hello { .. } => "Hello",
-        MirrorFrame::Wants { .. } => "Wants",
-        MirrorFrame::Terminals { .. } => "Terminals",
-        MirrorFrame::TerminalsV2 { .. } => "TerminalsV2",
-        MirrorFrame::Gone { .. } => "Gone",
-        MirrorFrame::Screen { .. } => "Screen",
-        MirrorFrame::Heartbeat => "Heartbeat",
-        MirrorFrame::Input { .. } => "Input",
-        MirrorFrame::InputResult { .. } => "InputResult",
-        MirrorFrame::Seen { .. } => "Seen",
-    }
-}
-
 /// What a session holds in the project's state while it lives: the roster claim, the instance's `live` mark in
 /// the candidate table, the live-session count and, once the first list arrived, the mirror-alive count of the
 /// guard. Dropping it undoes all of it (also when the session thread unwinds).
@@ -244,7 +228,7 @@ pub(super) fn run_session(
         Ok(other) => {
             tracing::debug!(
                 "mirror: a {} frame came where the peer's Hello was due",
-                frame_kind(&other)
+                other.kind_name()
             );
             return DialEnd::Rejected;
         }
@@ -483,7 +467,7 @@ fn read_loop(
             | MirrorFrame::Seen { .. }) => {
                 tracing::debug!(
                     "mirror: unexpected {} frame from the peer",
-                    frame_kind(&other)
+                    other.kind_name()
                 );
             }
         }

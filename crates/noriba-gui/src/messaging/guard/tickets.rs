@@ -307,6 +307,15 @@ impl ProjectGuard {
         g.tickets.set_own(own);
     }
 
+    /// Sets this host's own instance only when the guard has none yet: a host that is built but not installed
+    /// must not end the tickets of the installed one (see `set_own_instance`, which the install uses).
+    pub fn set_own_instance_if_unset(&self, own: InstanceId) {
+        let mut g = self.lock();
+        if g.tickets.own.is_none() {
+            g.tickets.set_own(own);
+        }
+    }
+
     /// Adds the ticket a mirror connection made. Dropped unless it was made in the current epoch and an
     /// own instance is set.
     pub fn install_ticket(&self, t: PendingTicket) {

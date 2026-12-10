@@ -1,39 +1,81 @@
 //! The per-subscriber serving of the mirror publisher: its reader and writer
 //! threads and the frames they build (split out of `mirror_publish.rs`).
+//!
+//! Order of one connection (spec 5.4): the slot is reserved by the authenticated instance before anything is read;
+//! the reader takes the peer's `Hello` (it must name the instance the handshake proved) and tells the writer; the
+//! writer says our `Hello` and the first list, then commits the slot (and the ticket, dial hint and mirror count
+//! with it) in one table hold; only then does the reader follow the peer's frames. Every write checks the epoch's
+//! registry first.
 
 use std::collections::{HashMap, HashSet};
-use std::net::TcpStream;
+use std::net::{Ipv4Addr, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
-use noriba_messaging::handshake::Session;
+use noriba_messaging::handshake::{PendingTicket, Session};
 use noriba_messaging::mirror::{
-    FrameReader, FrameWriter, InputAction, InputOutcome, MIRROR_VERSION, MirrorFrame, TerminalUuid,
-    WireCursor, diff_rows, supports_wait_kind,
+    FrameReader, FrameWriter, InputAction, InputOutcome, MIRROR_VERSION, MirrorFrame,
+    TerminalState, TerminalUuid, WaitKinds, WireCursor, diff_rows, supports_wait_kind,
 };
+use noriba_messaging::route::NetView;
 use noriba_terminal::Row;
 
+use crate::messaging::guard::ProjectGuard;
 use crate::messaging::mirror_watch::clean_host;
+use crate::messaging::registry::{RegistrationGuard, Registry as EpochRegistry};
 use crate::messaging::remote_input::{IncomingInput, IncomingSeen, InputRateLimit};
 
 use super::{
-    HELLO_WAIT, MIRROR_HEARTBEAT, MIRROR_STALE, MirrorPublishers, MirrorSlot, PublishCmd,
-    QUEUE_DEPTH, ScreenSnapshot, Shared, WRITE_TIMEOUT, WRITER_TURN, lock,
+    HELLO_WAIT, MIRROR_HEARTBEAT, MIRROR_STALE, MirrorPublishers, PublishCmd, QUEUE_DEPTH,
+    Reservation, ScreenSnapshot, Shared, WRITE_TIMEOUT, WRITER_TURN, WriterCount, lock,
+    record_commit,
 };
 
-/// Starts the two threads of one subscriber and returns at once.
-pub(super) fn serve_subscriber(
-    stream: TcpStream,
-    session: Session,
-    publishers: Arc<MirrorPublishers>,
-    our_instance: [u8; 16],
-    hello: MirrorFrame,
+/// What `serve_subscriber` needs besides the stream and the session.
+pub(super) struct Serve {
+    pub(super) publishers: Arc<MirrorPublishers>,
+    pub(super) our_instance: [u8; 16],
+    pub(super) hello: MirrorFrame,
+    pub(super) shutdown: Arc<AtomicBool>,
+    pub(super) registry: Arc<EpochRegistry>,
+    pub(super) registration: RegistrationGuard,
+    /// The IPv4 address the peer connected from.
+    pub(super) ip: Ipv4Addr,
+    pub(super) guard: ProjectGuard,
+    pub(super) net: Arc<dyn NetView>,
+}
+
+/// What the reader learned from the peer's `Hello` and hands to the writer.
+struct HelloInfo {
+    wait_kinds: bool,
+    listen_port: u16,
+}
+
+/// What the writer thread owns.
+struct Writer {
+    shared: Arc<Shared>,
+    wants: Arc<Mutex<HashSet<TerminalUuid>>>,
     shutdown: Arc<AtomicBool>,
-    slot: MirrorSlot,
-) {
+    hello: MirrorFrame,
+    registry: Arc<EpochRegistry>,
+    /// The mark the connection registered under: checked before every write.
+    mark: u64,
+    publishers: Arc<MirrorPublishers>,
+    reservation: Reservation,
+    hello_rx: Receiver<HelloInfo>,
+    commit_tx: SyncSender<()>,
+    guard: ProjectGuard,
+    net: Arc<dyn NetView>,
+    /// (credential epoch, peer instance, source IP) of the connection.
+    who: (u64, [u8; 16], Ipv4Addr),
+    ticket: Option<PendingTicket>,
+}
+
+/// Starts the two threads of one subscriber and returns at once.
+pub(super) fn serve_subscriber(stream: TcpStream, session: Session, serve: Serve) {
     let setup = (|| -> std::io::Result<_> {
         stream.set_nonblocking(false)?;
         stream.set_nodelay(true).ok();
@@ -53,8 +95,22 @@ pub(super) fn serve_subscriber(
         send: frame_writer,
         recv: frame_reader,
         peer_instance,
+        epoch,
+        ticket,
         ..
     } = session;
+    let Serve {
+        publishers,
+        our_instance,
+        hello,
+        shutdown,
+        registry,
+        registration,
+        ip,
+        guard,
+        net,
+    } = serve;
+    let mark = registration.mark();
     let (tx, rx) = mpsc::sync_channel::<PublishCmd>(QUEUE_DEPTH);
     let shared = Arc::new(Shared {
         closed: AtomicBool::new(false),
@@ -62,28 +118,46 @@ pub(super) fn serve_subscriber(
         tx,
         screens_queued: AtomicUsize::new(0),
         wait_kinds: AtomicBool::new(false),
-        _slot: slot,
+        alive: Mutex::new(None),
+        _registration: registration,
     });
+    // The slot is taken before the peer's `Hello` is read: with none left the connection ends here, and the slot
+    // cannot run out later.
+    let Some(reservation) = publishers.reserve(peer_instance, &shared) else {
+        shared.signal_close();
+        return;
+    };
+    let id = reservation.id;
     let wants = Arc::new(Mutex::new(HashSet::new()));
+    let (hello_tx, hello_rx) = mpsc::sync_channel::<HelloInfo>(1);
+    let (commit_tx, commit_rx) = mpsc::sync_channel::<()>(1);
 
     let writer = {
-        let shared = shared.clone();
-        let wants = wants.clone();
-        let shutdown = shutdown.clone();
+        let w = Writer {
+            shared: shared.clone(),
+            wants: wants.clone(),
+            shutdown: shutdown.clone(),
+            hello,
+            registry,
+            mark,
+            publishers: publishers.clone(),
+            reservation,
+            hello_rx,
+            commit_tx,
+            guard,
+            net,
+            who: (epoch, peer_instance, ip),
+            ticket,
+        };
         let mut stream = tx_stream;
         let mut frames = frame_writer;
+        let count = WriterCount::start(&publishers);
         thread::Builder::new()
             .name("noriba-mirror-pub-tx".into())
             .spawn(move || {
-                write_loop(
-                    &mut stream,
-                    &mut frames,
-                    hello,
-                    &rx,
-                    &wants,
-                    &shared,
-                    &shutdown,
-                );
+                let _count = count;
+                let shared = w.shared.clone();
+                write_loop(w, &mut stream, &mut frames, &rx);
                 shared.signal_close();
             })
     };
@@ -100,18 +174,19 @@ pub(super) fn serve_subscriber(
         thread::Builder::new()
             .name("noriba-mirror-pub-rx".into())
             .spawn(move || {
-                let id = read_loop(
-                    &mut stream,
-                    &mut frames,
-                    (our_instance, peer_instance),
-                    &publishers,
-                    &shared,
-                    &wants,
-                    &shutdown,
-                );
-                if let Some(id) = id {
-                    publishers.unregister(id);
-                }
+                let ctx = ReadCtx {
+                    our_instance,
+                    peer_instance,
+                    id,
+                    publishers: &publishers,
+                    shared: &shared,
+                    wants: &wants,
+                    shutdown: &shutdown,
+                    hello_tx,
+                    commit_rx,
+                };
+                read_loop(&mut stream, &mut frames, ctx);
+                publishers.unregister(id);
                 // On host shutdown the writer ends the connection once it has
                 // flushed the farewell; closing here could cut that short.
                 if !shutdown.load(Ordering::Relaxed) {
@@ -125,44 +200,78 @@ pub(super) fn serve_subscriber(
     }
 }
 
-/// Reads the peer's `Hello`, registers, then follows `Wants` until the peer
-/// goes silent for `MIRROR_STALE` or anything fails. Answers the registered id.
-fn read_loop(
-    stream: &mut TcpStream,
-    frames: &mut FrameReader,
-    (our_instance, peer_instance): ([u8; 16], [u8; 16]),
-    publishers: &MirrorPublishers,
-    shared: &Arc<Shared>,
-    wants: &Arc<Mutex<HashSet<TerminalUuid>>>,
-    shutdown: &AtomicBool,
-) -> Option<u64> {
+/// What the reader thread borrows.
+struct ReadCtx<'a> {
+    our_instance: [u8; 16],
+    peer_instance: [u8; 16],
+    /// The subscriber id of the reservation.
+    id: u64,
+    publishers: &'a MirrorPublishers,
+    shared: &'a Arc<Shared>,
+    wants: &'a Arc<Mutex<HashSet<TerminalUuid>>>,
+    shutdown: &'a AtomicBool,
+    hello_tx: SyncSender<HelloInfo>,
+    commit_rx: Receiver<()>,
+}
+
+/// Reads the peer's `Hello` and tells the writer, waits for the writer's commit, then follows `Wants` until the
+/// peer goes silent for `MIRROR_STALE` or anything fails.
+fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
+    let ReadCtx {
+        our_instance,
+        peer_instance,
+        id,
+        publishers,
+        shared,
+        wants,
+        shutdown,
+        hello_tx,
+        commit_rx,
+    } = ctx;
     let read = |stream: &mut TcpStream, frames: &mut FrameReader| {
         frames
             .read(stream)
             .ok()
             .and_then(|b| MirrorFrame::decode(&b).ok())
     };
-    let (instance, peer_host, wait_kinds) = match read(stream, frames)? {
+    let Some(first) = read(stream, frames) else {
+        return;
+    };
+    let (peer_host, info) = match first {
         MirrorFrame::Hello {
             v,
             instance,
             host,
             app_version,
+            listen_port,
             ..
         } if v == MIRROR_VERSION && instance != our_instance && instance == peer_instance => (
-            instance,
             clean_host(&host),
-            supports_wait_kind(&app_version),
+            HelloInfo {
+                wait_kinds: supports_wait_kind(&app_version),
+                listen_port,
+            },
         ),
+        // Only the kind of a frame is logged, never what it carries (spec 5.3).
         other => {
-            tracing::debug!("mirror: peer refused, bad Hello ({other:?})");
-            return None;
+            tracing::debug!(
+                "mirror: peer refused, a {} frame was no usable Hello",
+                other.kind_name()
+            );
+            return;
         }
     };
-    stream.set_read_timeout(Some(MIRROR_STALE)).ok()?;
-    let id = publishers.register(instance, shared.clone(), wants.clone(), wait_kinds);
-    // #154: the list `register` replayed is the one last published while anyone watched; Phase A publishes the current one.
-    (publishers.wake)();
+    if hello_tx.send(info).is_err() {
+        return;
+    }
+    // The writer commits the slot after our `Hello` and the first list are out; nothing the peer sends is read
+    // before that. A failed commit (a newer connection replaced this one) drops the sender.
+    if commit_rx.recv().is_err() {
+        return;
+    }
+    if stream.set_read_timeout(Some(MIRROR_STALE)).is_err() {
+        return;
+    }
     let mut rate = InputRateLimit::new();
     let mut seen_rate = InputRateLimit::new();
     while !shared.is_closed() && !shutdown.load(Ordering::Relaxed) {
@@ -239,13 +348,15 @@ fn read_loop(
                 }
             }
             Some(other) => {
-                tracing::debug!("mirror: unexpected frame from a subscriber: {other:?}");
+                tracing::debug!(
+                    "mirror: unexpected {} frame from a subscriber",
+                    other.kind_name()
+                );
                 break;
             }
             None => break,
         }
     }
-    Some(id)
 }
 
 /// Takes `first` plus everything already queued behind it, keeping only the
@@ -286,21 +397,75 @@ pub(super) fn coalesce_screens(batch: Vec<PublishCmd>) -> Vec<PublishCmd> {
         .collect()
 }
 
-/// Sends our `Hello`, then everything queued; a `Heartbeat` after
-/// `MIRROR_HEARTBEAT` without any write. On host shutdown it flushes what is
-/// already queued (the farewell list) and ends.
+/// The list frame for a peer that does (`wait_kinds`) or does not read `TerminalsV2`.
+fn list_frame(all: Vec<TerminalState>, kinds: WaitKinds, wait_kinds: bool) -> MirrorFrame {
+    if wait_kinds {
+        MirrorFrame::TerminalsV2 { all, kinds }
+    } else {
+        MirrorFrame::Terminals { all }
+    }
+}
+
+/// Waits for the reader to say the peer's `Hello` was good, then says our `Hello` and the first list (made from a
+/// versioned copy of the current list, empty when there is none) and commits the slot, one sequence on this one
+/// thread. After the commit the connection records its ticket, dial hint and mirror count, and everything queued is
+/// sent; a `Heartbeat` after `MIRROR_HEARTBEAT` without any write. Every write is checked against the epoch's
+/// registry first. On host shutdown it flushes what is already queued (the farewell list) and ends.
 fn write_loop(
+    w: Writer,
     stream: &mut TcpStream,
     frames: &mut FrameWriter,
-    hello: MirrorFrame,
     rx: &Receiver<PublishCmd>,
-    wants: &Mutex<HashSet<TerminalUuid>>,
-    shared: &Shared,
-    shutdown: &AtomicBool,
 ) {
-    let mut send =
-        |stream: &mut TcpStream, f: &MirrorFrame| frames.write(stream, &f.encode()).is_ok();
+    let Writer {
+        shared,
+        wants,
+        shutdown,
+        hello,
+        registry,
+        mark,
+        publishers,
+        reservation,
+        hello_rx,
+        commit_tx,
+        guard,
+        net,
+        who,
+        ticket,
+    } = w;
+    // Nothing is said before the peer's `Hello` is in (a refused peer drops the sender).
+    let Ok(info) = hello_rx.recv() else {
+        return;
+    };
+    let mut send = |stream: &mut TcpStream, f: &MirrorFrame| {
+        registry.current(mark) && frames.write(stream, &f.encode()).is_ok()
+    };
     if !send(stream, &hello) {
+        return;
+    }
+    // Stored before the first list is framed so the writer frames every list for this peer.
+    shared.wait_kinds.store(info.wait_kinds, Ordering::Release);
+    let (version, all, kinds) = publishers.list_copy();
+    if !send(stream, &list_frame(all, kinds, info.wait_kinds)) {
+        return;
+    }
+    if publishers
+        .commit(reservation, version, &shared, &wants)
+        .is_err()
+    {
+        tracing::debug!("mirror: a newer connection of the instance replaced this one");
+        return;
+    }
+    let (epoch, peer, ip) = who;
+    *lock(&shared.alive) = Some(record_commit(
+        &guard,
+        &*net,
+        (epoch, peer, ip, info.listen_port),
+        ticket,
+    ));
+    // #154: the list sent is the one last published while anyone watched; Phase A publishes the current one.
+    (publishers.wake)();
+    if commit_tx.send(()).is_err() {
         return;
     }
     let mut last_write = Instant::now();
@@ -327,21 +492,19 @@ fn write_loop(
                 }
             }
         };
-        for cmd in take_batch(first, rx, shared) {
+        for cmd in take_batch(first, rx, &shared) {
             let frame = match cmd {
                 PublishCmd::Close => return,
-                PublishCmd::Terminals { all, kinds } => {
-                    if shared.wait_kinds.load(Ordering::Acquire) {
-                        Some(MirrorFrame::TerminalsV2 { all, kinds })
-                    } else {
-                        Some(MirrorFrame::Terminals { all })
-                    }
-                }
+                PublishCmd::Terminals { all, kinds } => Some(list_frame(
+                    all,
+                    kinds,
+                    shared.wait_kinds.load(Ordering::Acquire),
+                )),
                 PublishCmd::Gone(terminal) => {
                     last_sent.remove(&terminal);
                     Some(MirrorFrame::Gone { terminal })
                 }
-                PublishCmd::Screen(snap) => screen_frame(&snap, wants, &mut last_sent),
+                PublishCmd::Screen(snap) => screen_frame(&snap, &wants, &mut last_sent),
                 PublishCmd::InputResult { seq, outcome } => {
                     Some(MirrorFrame::InputResult { seq, outcome })
                 }
@@ -407,3 +570,7 @@ struct Sent {
     rows: Vec<Row>,
     cursor: WireCursor,
 }
+
+#[cfg(test)]
+#[path = "mirror_publish_serve_tests.rs"]
+mod tests;

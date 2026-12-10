@@ -194,9 +194,9 @@ fn serve_peer(stream: TcpStream, ip: Ipv4Addr, gate: ConnGate, ctx: &ServeCtx) {
     };
     let mut stream = stream;
     if session.kind == Kind::Mirror {
-        // A subscriber lives on its own threads. Task 22 registers its streams in the epoch's registry.
-        drop(registration);
-        ctx.mirror_gate.accept(stream.into_inner(), session);
+        // A subscriber lives on its own threads and keeps this connection's registration in the epoch's registry.
+        ctx.mirror_gate
+            .accept(stream.into_inner(), session, ip, registration);
         return;
     }
     let Ok(payload) = receive_message(&mut session, &mut stream) else {

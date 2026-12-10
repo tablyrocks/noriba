@@ -47,6 +47,8 @@ pub const LIST_DISCOVERY_WAIT: Duration = Duration::from_millis(500);
 pub const DEFAULT_DISCOVERY_WAIT: Duration = Duration::from_secs(2);
 /// Upper bound of `--wait`: discovery plus one delivery must fit in `REPLY_TIMEOUT`.
 pub const MAX_DISCOVERY_WAIT: Duration = Duration::from_secs(3);
+/// How long a dropped host's cleanup waits for the subscriber writers to flush the farewell before it ends the epoch.
+const FAREWELL_FLUSH_WAIT: Duration = Duration::from_millis(500);
 /// Jobs queued beyond this are refused at once instead of piling up.
 const JOB_QUEUE_DEPTH: usize = 16;
 /// Absolute budget for one peer's handshake plus its single frame, counted from the accept: a peer
@@ -162,15 +164,19 @@ impl MessagingHost {
         let shutdown = Arc::new(AtomicBool::new(false));
         let incoming_queue = Arc::new(Mutex::new(Vec::new()));
         let instance = *uuid::Uuid::new_v4().as_bytes();
-        // The guard learns each new host's instance: tickets are bound to it, so a rebuilt host ends the old ones.
-        parts.guard.set_own_instance(instance);
+        // A guard that has no owner yet learns this host's instance. A guard that has one keeps it: tickets are bound
+        // to the owner, and a host that is built but never installed (a rename superseded by a newer one) must not end
+        // the installed host's tickets. The App hands the instance over when it installs the host (`adopt_instance`).
+        parts.guard.set_own_instance_if_unset(instance);
         let publishers = Arc::new(MirrorPublishers::new(wake.clone()));
         let gate = Arc::new(MirrorGate {
             publishers: publishers.clone(),
             instance,
             hello: Mutex::new(hello_frame(instance, gethostname(), listener_port)),
             shutdown: shutdown.clone(),
-            count: Arc::new(AtomicUsize::new(0)),
+            guard: parts.guard.clone(),
+            net: parts.net.clone(),
+            registry: parts.registry.clone(),
         });
 
         let watch_wake = wake.clone();
@@ -439,6 +445,8 @@ impl Drop for MessagingHost {
                 &mut self.discovery,
                 Arc::new(DiscoveryService::disabled()),
             ),
+            publishers: self.publishers.clone(),
+            registry: self.parts.registry.clone(),
             seams: host_cleanup::seams(),
         };
         host_cleanup::tracker().spawn(work, CleanupWork::run, CleanupWork::detach);
@@ -452,6 +460,10 @@ struct CleanupWork {
     instances: Vec<String>,
     /// The last reference normally; dropping it shuts the daemon down (with its wait).
     discovery: Arc<DiscoveryService>,
+    /// The subscribers the farewell went to, and the registry of this host's credential epoch: the epoch is cut over
+    /// once the farewell is flushed (a host dropped after a cutover finds nothing to flush).
+    publishers: Arc<MirrorPublishers>,
+    registry: Arc<Registry>,
     seams: CleanupSeams,
 }
 
@@ -464,6 +476,11 @@ impl CleanupWork {
                 let _ = p.send(ev);
             }
         };
+        // The farewell leaves before the epoch ends: a write after a cutover is refused, so a host dropped for an
+        // exit or a deleted project says goodbye first (a passcode change cuts over before the drop and says none).
+        // The wait is bounded; the cutover then ends every transport of the epoch whatever is left.
+        self.publishers.wait_writers_idle(FAREWELL_FLUSH_WAIT);
+        self.registry.cutover();
         if let Some(handle) = self.listener {
             let _ = handle.join();
             probe(CleanupEvent::Joined(thread::current().id()));
@@ -482,6 +499,8 @@ impl CleanupWork {
     /// The accept thread is detached (it ends at its next poll, the shutdown flag is up) and the
     /// daemon is told to stop without waiting for its confirmation.
     fn detach(self) {
+        // No thread to wait on: the epoch ends at once and the farewell may not have gone out.
+        self.registry.cutover();
         drop(self.listener);
         if let Ok(mut discovery) = Arc::try_unwrap(self.discovery) {
             discovery.shutdown_without_wait();

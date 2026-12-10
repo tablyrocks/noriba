@@ -438,7 +438,7 @@ tests = [
   "noriba-gui[test:messaging_mirror]::a_screen_is_sent_only_for_wanted_terminals_and_first_as_full",
   "noriba-gui[test:messaging_mirror]::a_late_wants_from_a_second_subscriber_gets_the_cached_screen",
   "noriba-gui[test:messaging_mirror]::a_no_screen_terminal_never_reaches_a_subscriber_even_if_published",
-  "noriba-gui[test:messaging_mirror]::the_ninth_mirror_peer_is_refused_and_message_peers_are_unaffected",
+  "noriba-gui[test:messaging_mirror]::the_33rd_mirror_peer_is_refused_and_message_peers_are_unaffected",
   "noriba-gui[test:messaging_mirror]::the_mirror_cap_holds_under_concurrent_accepts",
   "noriba-gui[test:messaging_mirror]::a_second_connection_from_the_same_instance_replaces_the_first",
   "noriba-gui[test:messaging_mirror]::a_silent_subscriber_is_dropped_after_mirror_stale",

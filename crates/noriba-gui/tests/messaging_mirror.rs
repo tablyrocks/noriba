@@ -290,20 +290,20 @@ fn a_second_connection_from_the_same_instance_replaces_the_first() {
 }
 
 #[test]
-fn the_ninth_mirror_peer_is_refused_and_message_peers_are_unaffected() {
+fn the_33rd_mirror_peer_is_refused_and_message_peers_are_unaffected() {
     let (host, _) = host();
-    let mut clients: Vec<TestMirrorClient> = (0..8u8)
+    let mut clients: Vec<TestMirrorClient> = (0..32u8)
         .map(|i| TestMirrorClient::connect(host.listener_port(), &key(), [i + 1; 16]))
         .collect();
-    wait_until("eight viewers", Duration::from_secs(5), || {
-        host.viewers() == 8
+    wait_until("32 viewers", Duration::from_secs(15), || {
+        host.viewers() == 32
     });
-    let mut ninth = TestMirrorClient::connect(host.listener_port(), &key(), [99; 16]);
+    let mut extra = TestMirrorClient::connect(host.listener_port(), &key(), [99; 16]);
     assert!(
-        ninth.recv_timeout(Duration::from_secs(2)).is_none(),
-        "the ninth peer is closed before any frame"
+        extra.recv_timeout(Duration::from_secs(2)).is_none(),
+        "the 33rd peer is closed before any frame"
     );
-    assert_eq!(host.viewers(), 8);
+    assert_eq!(host.viewers(), 32);
 
     let addr: SocketAddr = format!("127.0.0.1:{}", host.listener_port())
         .parse()
@@ -334,22 +334,32 @@ fn the_ninth_mirror_peer_is_refused_and_message_peers_are_unaffected() {
 
 #[test]
 fn the_mirror_cap_holds_under_concurrent_accepts() {
+    // Eight at a time is what may be pending at once, so five waves of eight instances race for the 32 slots:
+    // each wave is accepted together, and the fifth finds the table full.
     let (host, _) = host();
     let port = host.listener_port();
-    let barrier = Arc::new(std::sync::Barrier::new(16));
-    let threads: Vec<_> = (0..16u8)
-        .map(|i| {
-            let barrier = barrier.clone();
-            std::thread::spawn(move || {
-                barrier.wait();
-                TestMirrorClient::connect(port, &key(), [i + 1; 16])
+    let mut clients: Vec<TestMirrorClient> = Vec::new();
+    for wave in 0..5u8 {
+        let barrier = Arc::new(std::sync::Barrier::new(8));
+        let threads: Vec<_> = (0..8u8)
+            .map(|i| {
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    TestMirrorClient::connect(port, &key(), [wave * 8 + i + 1; 16])
+                })
             })
-        })
-        .collect();
-    let mut clients: Vec<TestMirrorClient> =
-        threads.into_iter().map(|t| t.join().unwrap()).collect();
+            .collect();
+        clients.extend(threads.into_iter().map(|t| t.join().unwrap()));
+        let expect = ((wave as usize + 1) * 8).min(32);
+        if wave < 4 {
+            wait_until("the wave", Duration::from_secs(10), || {
+                host.viewers() == expect
+            });
+        }
+        assert!(host.viewers() <= 32, "viewers = {}", host.viewers());
+    }
     std::thread::sleep(Duration::from_millis(500));
-    assert!(host.viewers() <= 8, "viewers = {}", host.viewers());
     let mut hellos = 0;
     for c in &mut clients {
         if matches!(
@@ -359,8 +369,8 @@ fn the_mirror_cap_holds_under_concurrent_accepts() {
             hellos += 1;
         }
     }
-    assert_eq!(hellos, 8, "exactly the cap gets served");
-    assert_eq!(host.viewers(), 8);
+    assert_eq!(hellos, 32, "exactly the cap gets served");
+    assert_eq!(host.viewers(), 32);
 }
 
 #[test]

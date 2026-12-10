@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::cpace::CI_LAN;
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::handshake::{Endpoints, Kind, OfferPlan, initiate};
+use noriba_messaging::handshake::{
+    Endpoints, HandshakeFailure, Kind, OfferPlan, PendingTicket, TicketCopy, initiate,
+};
 use noriba_messaging::mirror::{FrameReader, FrameWriter, HostOs, MIRROR_VERSION, MirrorFrame};
 
 use crate::messaging::guard::{ProjectGuard, SystemClock};
@@ -20,6 +22,10 @@ pub struct TestMirrorClient {
     writer: FrameWriter,
     frames: Receiver<MirrorFrame>,
     paused: Arc<AtomicBool>,
+    /// Raised when the reading thread ends: the host closed the connection.
+    closed: Arc<AtomicBool>,
+    /// The ticket the handshake made (a mirror connection creates one on both sides).
+    ticket: Option<PendingTicket>,
 }
 
 impl TestMirrorClient {
@@ -58,28 +64,93 @@ impl TestMirrorClient {
         app_version: &str,
         host: &str,
     ) -> Self {
-        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect to the host");
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .expect("handshake timeout");
-        let ends = Endpoints::of_initiator(&stream).expect("endpoints of the dialled socket");
+        let mut client = Self::connect_silent(port, key, session_instance);
+        client.send(&MirrorFrame::Hello {
+            v: MIRROR_VERSION,
+            instance: hello_instance,
+            host: host.into(),
+            os: HostOs::Other,
+            app_version: app_version.into(),
+            // A test client has no listener of its own.
+            listen_port: 0,
+        });
+        client
+    }
+
+    /// `connect` whose `Hello` announces `listen_port` as the port its listener answers on.
+    pub fn connect_listening_on(
+        port: u16,
+        key: &MasterKey,
+        instance: [u8; 16],
+        listen_port: u16,
+    ) -> Self {
+        let mut client = Self::connect_silent(port, key, instance);
+        client.send_hello(instance, listen_port);
+        client
+    }
+
+    /// Authenticates as a mirror peer of `instance` and stops there: no `Hello` is sent until
+    /// [`TestMirrorClient::send_hello`] (the publisher reads it before it says anything).
+    pub fn connect_silent(port: u16, key: &MasterKey, instance: [u8; 16]) -> Self {
         // Each test client is a peer of its own: a guard of its own, whose send budget it never exhausts.
         let guard = ProjectGuard::new(Arc::new(SystemClock));
         let lease = guard
             .try_send_lease()
             .expect("a fresh guard has a send budget");
+        Self::connect_planned(port, key, instance, None, OfferPlan::Bare(lease), &guard)
+            .expect("mirror handshake")
+    }
+
+    /// The ticket the handshake of this connection made, once (the peer holds the same one).
+    pub fn take_ticket(&mut self) -> Option<PendingTicket> {
+        self.ticket.take()
+    }
+
+    /// A reconnect that offers `ticket` (made by an earlier connection to `expect`) with its first counter, and
+    /// stops after the handshake like `connect_silent`.
+    pub fn connect_ticketed(
+        port: u16,
+        key: &MasterKey,
+        instance: [u8; 16],
+        expect: [u8; 16],
+        ticket: &PendingTicket,
+    ) -> Result<Self, HandshakeFailure> {
+        let guard = ProjectGuard::new(Arc::new(SystemClock));
+        let plan = OfferPlan::Ticketed {
+            ticket: TicketCopy {
+                id: ticket.id,
+                secret: ticket.secret.clone(),
+                peer: ticket.peer,
+            },
+            counter: 1,
+        };
+        Self::connect_planned(port, key, instance, Some(expect), plan, &guard)
+    }
+
+    fn connect_planned(
+        port: u16,
+        key: &MasterKey,
+        instance: [u8; 16],
+        expect: Option<[u8; 16]>,
+        plan: OfferPlan,
+        guard: &ProjectGuard,
+    ) -> Result<Self, HandshakeFailure> {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect to the host");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("handshake timeout");
+        let ends = Endpoints::of_initiator(&stream).expect("endpoints of the dialled socket");
         let session = initiate(
             &mut stream,
             ends,
             key,
             CI_LAN,
             Kind::Mirror,
-            session_instance,
-            None,
-            OfferPlan::Bare(lease),
-            &guard,
-        )
-        .expect("mirror handshake");
+            instance,
+            expect,
+            plan,
+            guard,
+        )?;
         stream.set_read_timeout(None).expect("clear timeout");
         let mut reader: FrameReader = session.recv;
         let mut read_stream = stream.try_clone().expect("clone");
@@ -88,6 +159,8 @@ impl TestMirrorClient {
         let (tx, frames) = mpsc::channel();
         let paused = Arc::new(AtomicBool::new(false));
         let gate = paused.clone();
+        let closed = Arc::new(AtomicBool::new(false));
+        let ended = closed.clone();
         std::thread::spawn(move || {
             loop {
                 while gate.load(Ordering::Acquire) {
@@ -103,23 +176,28 @@ impl TestMirrorClient {
                     break;
                 }
             }
+            ended.store(true, Ordering::Release);
         });
-        let mut client = Self {
+        Ok(Self {
             stream,
             writer: session.send,
             frames,
             paused,
-        };
-        client.send(&MirrorFrame::Hello {
+            closed,
+            ticket: session.ticket,
+        })
+    }
+
+    /// Sends a plain `Hello` for `instance` announcing `listen_port`.
+    pub fn send_hello(&mut self, instance: [u8; 16], listen_port: u16) {
+        self.send(&MirrorFrame::Hello {
             v: MIRROR_VERSION,
-            instance: hello_instance,
-            host: host.into(),
+            instance,
+            host: "test".into(),
             os: HostOs::Other,
-            app_version: app_version.into(),
-            // A test client has no listener of its own.
-            listen_port: 0,
+            app_version: "test".into(),
+            listen_port,
         });
-        client
     }
 
     /// Sends one frame; a connection the host already closed is ignored.
@@ -131,6 +209,11 @@ impl TestMirrorClient {
     /// A frame already being read is still delivered.
     pub fn pause_reading(&self, paused: bool) {
         self.paused.store(paused, Ordering::Release);
+    }
+
+    /// Whether the host ended the connection (frames it sent before may still be unread).
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
     }
 
     /// The next frame, or `None` after `d` or once the connection ended.

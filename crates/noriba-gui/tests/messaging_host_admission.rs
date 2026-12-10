@@ -578,8 +578,15 @@ fn a_rebuilt_host_replaces_the_instance_and_the_old_tickets_end() {
     assert_eq!(net.guard.ticket_ids().len(), 1);
     first.registry().cutover();
     drop(first);
-    // The new host has an instance of its own: the peers bound their tickets to the old one (spec 5.2).
+    // Building the new host changes nothing: it may yet be discarded. Installing it hands the guard its instance,
+    // and the peers bound their tickets to the old one (spec 5.2), so the old tickets end then.
     let (second, _) = host_on(net.host_parts());
+    assert_eq!(
+        net.guard.ticket_ids().len(),
+        1,
+        "a build alone keeps the tickets"
+    );
+    second.adopt_instance();
     assert!(net.guard.ticket_ids().is_empty(), "the old tickets ended");
     net.guard.install_ticket(ticket(&net.guard, 2));
     assert_eq!(net.guard.ticket_ids(), vec![[2; 16]]);

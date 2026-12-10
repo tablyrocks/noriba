@@ -1,9 +1,12 @@
 //! Publishing side of terminal mirroring (#87): long-lived subscribers on the
 //! messaging port that receive the terminal list and screen frames.
 //!
+//! A connection holds a slot of the subscriber table per authenticated instance from before its `Hello` is read.
 //! Per subscriber two threads run: a reader (`noriba-mirror-pub-rx`) that takes
-//! the peer's `Hello`, registers the subscriber and then follows its `Wants`,
-//! and a writer (`noriba-mirror-pub-tx`) that turns queued `PublishCmd`s into
+//! the peer's `Hello` first (our own is not said before it) and, once the writer
+//! has committed the subscriber, follows its `Wants`; and a writer
+//! (`noriba-mirror-pub-tx`) that says our `Hello` and the first terminal list,
+//! commits the slot together with them and then turns queued `PublishCmd`s into
 //! frames (screens as diffs against what that subscriber already got) and
 //! sends a `Heartbeat` when idle. Nothing here blocks the UI thread: the
 //! `MirrorPublishers` API only checks and `try_send`s.
@@ -17,30 +20,38 @@
 //! it starts over from the current list when it reconnects.
 
 use std::collections::{HashMap, HashSet};
-use std::net::{Shutdown, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use noriba_messaging::handshake::Session;
+use noriba_messaging::handshake::{InstanceId, PendingTicket, Session};
 use noriba_messaging::mirror::{
     HostOs, InputOutcome, MIRROR_VERSION, MirrorFrame, TerminalState, TerminalUuid, WaitKinds,
     WireCursor,
 };
+use noriba_messaging::route::NetView;
 use noriba_pty::WakeFn;
 use noriba_terminal::Row;
 
+use super::guard::ProjectGuard;
+use super::registry::{RegistrationGuard, Registry as EpochRegistry};
 use super::remote_input::{IncomingInput, IncomingSeen, MAX_PENDING_INPUTS};
 
 #[path = "mirror_publish_serve.rs"]
 mod mirror_publish_serve;
 #[cfg(test)]
 use mirror_publish_serve::coalesce_screens;
-use mirror_publish_serve::serve_subscriber;
+use mirror_publish_serve::{Serve, serve_subscriber};
 
-/// Mirror subscribers served at the same time (message peers are counted apart).
-pub const MAX_MIRROR_PEERS: usize = 8;
+/// Authenticated instances that hold a mirror slot at the same time, committed or pending (message peers are
+/// counted apart). One slot per instance: a reconnect of an instance that holds one needs no further slot.
+pub const MAX_MIRROR_PEERS: usize = 32;
+/// Connections between the reservation of a slot and its commit (waiting for the peer's `Hello`, or writing ours and
+/// the first list), counted apart from the subscribers; a connection of an instance that already has a pending one
+/// replaces it and does not add to this.
+pub const MAX_PENDING_MIRROR: usize = 8;
 /// A writer with nothing to send says so this often.
 pub const MIRROR_HEARTBEAT: Duration = Duration::from_secs(5);
 /// A subscriber silent for this long is dropped.
@@ -83,28 +94,6 @@ pub(crate) enum PublishCmd {
     Close,
 }
 
-/// Counts one mirror subscriber; released when its last thread ends.
-pub(crate) struct MirrorSlot(Arc<AtomicUsize>);
-
-impl MirrorSlot {
-    /// Takes a slot unless `max` are held; the check and the increment are one
-    /// atomic step, so concurrent accepts cannot pass the cap.
-    pub(crate) fn try_take(counter: &Arc<AtomicUsize>, max: usize) -> Option<Self> {
-        counter
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < max).then_some(n + 1)
-            })
-            .ok()?;
-        Some(Self(counter.clone()))
-    }
-}
-
-impl Drop for MirrorSlot {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
 /// What both threads of a subscriber share. `signal_close` is idempotent.
 struct Shared {
     closed: AtomicBool,
@@ -112,9 +101,13 @@ struct Shared {
     tx: SyncSender<PublishCmd>,
     /// `Screen` commands in `tx` not yet taken by the writer.
     screens_queued: AtomicUsize,
-    /// Whether the peer's `Hello` says it reads `TerminalsV2`; set at the top of `register`, before the replay is queued.
+    /// Whether the peer's `Hello` says it reads `TerminalsV2`; set before the first list is framed.
     wait_kinds: AtomicBool,
-    _slot: MirrorSlot,
+    /// Counts this connection in the guard's mirror-alive table from its commit until the last thread lets go.
+    alive: Mutex<Option<AliveMark>>,
+    /// The connection's entry in its epoch's registry, handed over by the accepted peer: it stays until the last
+    /// thread lets go, so a cutover reaches this stream.
+    _registration: RegistrationGuard,
 }
 
 impl Shared {
@@ -166,13 +159,26 @@ struct Subscriber {
     wants: Arc<Mutex<HashSet<TerminalUuid>>>,
 }
 
+/// A connection that holds a slot but is not a subscriber yet: it is waiting for the peer's `Hello`, or writing ours
+/// and the first list. `id` is also the reservation's token.
+struct Pending {
+    id: u64,
+    shared: Arc<Shared>,
+}
+
+/// The subscriber table, one lock for everything that decides who holds a slot: a reservation, a commit and the
+/// replacement it makes are each one critical section.
 #[derive(Default)]
-struct Registry {
+struct Table {
     subs: Vec<Subscriber>,
-    /// The latest terminal list, so a new subscriber starts from it.
+    /// At most one pending connection per instance (a newer one closes and replaces the older).
+    pending: HashMap<[u8; 16], Pending>,
+    /// The latest terminal list, so a new subscriber starts from it. Kept whether or not anyone watches.
     terminals: Option<(Vec<TerminalState>, WaitKinds)>,
     /// Bumped whenever `terminals` changes.
     version: u64,
+    /// Set by `farewell_all`: no slot is reserved or committed after it.
+    closed: bool,
 }
 
 /// The subscribers of one `MessagingHost`.
@@ -183,8 +189,13 @@ pub(crate) struct MirrorPublishers {
     inputs: Mutex<Vec<IncomingInput>>,
     /// #155: `Seen` frames waiting for the UI thread, in arrival order.
     seens: Mutex<Vec<IncomingSeen>>,
-    inner: Mutex<Registry>,
+    inner: Mutex<Table>,
     next_id: AtomicU64,
+    /// Subscriber writer threads running (the cleanup of a dropped host waits for them to flush the farewell).
+    writers: AtomicUsize,
+    /// Test seam: runs inside `commit`, under the table lock, once the reservation is known to be current.
+    #[cfg(test)]
+    commit_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// The newest screen published per terminal, replayed to a subscriber
     /// whose `Wants` adds that terminal.
     latest: Mutex<HashMap<TerminalUuid, Arc<ScreenSnapshot>>>,
@@ -206,6 +217,9 @@ impl MirrorPublishers {
             seens: Mutex::default(),
             inner: Mutex::default(),
             next_id: AtomicU64::default(),
+            writers: AtomicUsize::new(0),
+            #[cfg(test)]
+            commit_hook: Mutex::default(),
             latest: Mutex::default(),
             sharing: Mutex::default(),
         }
@@ -293,7 +307,7 @@ impl MirrorPublishers {
     }
 
     /// Every subscriber, cloned so no send happens under the registry lock.
-    fn targets(reg: &Registry) -> Vec<(Arc<Shared>, Wants)> {
+    fn targets(reg: &Table) -> Vec<(Arc<Shared>, Wants)> {
         reg.subs
             .iter()
             .map(|s| (s.shared.clone(), s.wants.clone()))
@@ -348,68 +362,174 @@ impl MirrorPublishers {
         }
     }
 
-    /// Registers a subscriber, replacing and closing an older one of the same
-    /// instance. Its queue (still private) gets the current terminal list
-    /// first; if the list changed before the subscriber became visible, the
-    /// newer one is queued too, so the last frame is always the latest.
-    fn register(
-        &self,
-        instance: [u8; 16],
-        shared: Arc<Shared>,
-        wants: Arc<Mutex<HashSet<TerminalUuid>>>,
-        wait_kinds: bool,
-    ) -> u64 {
-        // Stored before the list is queued so the writer frames the replay for this peer.
-        shared.wait_kinds.store(wait_kinds, Ordering::Release);
+    /// Reserves a slot for `instance` before its `Hello` is read (the handshake already proved who it is). An
+    /// instance that holds a slot (a subscriber or a pending connection) needs no further one, so a reconnect passes
+    /// while the table is full; a new instance is refused at `MAX_MIRROR_PEERS`. A pending connection of the same
+    /// instance is closed and replaced by this newer one; the pending ones together are capped at
+    /// `MAX_PENDING_MIRROR`. Nothing here touches a committed subscriber: a connection that has not said `Hello`
+    /// never evicts one.
+    fn reserve(self: &Arc<Self>, instance: [u8; 16], shared: &Arc<Shared>) -> Option<Reservation> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let mut seen = None;
-        let replaced = loop {
-            let (version, terminals) = {
-                let reg = lock(&self.inner);
-                (reg.version, reg.terminals.clone())
-            };
-            if seen != Some(version)
-                && let Some((all, kinds)) = terminals
-                && let Err(TrySendError::Full(_)) =
-                    shared.tx.try_send(PublishCmd::Terminals { all, kinds })
-            {
-                tracing::warn!("mirror: the terminal list was dropped, subscriber queue full");
+        let older = {
+            let mut table = lock(&self.inner);
+            if table.closed {
+                return None;
             }
-            seen = Some(version);
-            let mut reg = lock(&self.inner);
-            if reg.version != version {
-                continue;
+            let held = table.subs.iter().any(|s| s.instance == instance);
+            let had_pending = table.pending.contains_key(&instance);
+            if !held && !had_pending {
+                let pending_only = table
+                    .pending
+                    .keys()
+                    .filter(|i| !table.subs.iter().any(|s| s.instance == **i))
+                    .count();
+                if table.subs.len() + pending_only >= MAX_MIRROR_PEERS {
+                    tracing::debug!("mirror: peer refused, {MAX_MIRROR_PEERS} instances already");
+                    return None;
+                }
             }
-            let (old, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut reg.subs)
-                .into_iter()
-                .partition(|s| s.instance == instance);
-            reg.subs = keep;
-            reg.subs.push(Subscriber {
-                id,
+            if !had_pending && table.pending.len() >= MAX_PENDING_MIRROR {
+                tracing::debug!("mirror: peer refused, {MAX_PENDING_MIRROR} connections pending");
+                return None;
+            }
+            table.pending.insert(
                 instance,
-                shared: shared.clone(),
-                wants: wants.clone(),
-            });
-            break old;
+                Pending {
+                    id,
+                    shared: shared.clone(),
+                },
+            )
         };
+        if let Some(older) = older {
+            older.shared.signal_close();
+        }
+        Some(Reservation {
+            publishers: self.clone(),
+            instance,
+            id,
+            committed: false,
+        })
+    }
+
+    /// The current terminal list with its version, for the first list of a connection that is about to commit
+    /// (empty when the UI thread has not given one: a subscriber always gets one list on registration).
+    fn list_copy(&self) -> (u64, Vec<TerminalState>, WaitKinds) {
+        let table = lock(&self.inner);
+        let (all, kinds) = table.terminals.clone().unwrap_or_default();
+        (table.version, all, kinds)
+    }
+
+    /// Makes the reservation a subscriber: `sent` is the list version its first list was made from. Under one hold
+    /// of the table lock it checks that the reservation is still the instance's pending one (a newer connection
+    /// replaced it otherwise: `Err`), queues the full list again when the version moved on since `sent` (a join,
+    /// leave, role change or `Gone` in between is not lost), and swaps the instance's old subscriber for this one.
+    /// A pending connection that finished writing commits first and a newer one then replaces it as an ordinary
+    /// replacement (plan N2): the check and the swap cannot be pulled apart by a reservation.
+    fn commit(
+        &self,
+        mut reservation: Reservation,
+        sent: u64,
+        shared: &Arc<Shared>,
+        wants: &Wants,
+    ) -> Result<(), ()> {
+        let replaced = {
+            let mut table = lock(&self.inner);
+            let current = !table.closed
+                && table
+                    .pending
+                    .get(&reservation.instance)
+                    .is_some_and(|p| p.id == reservation.id);
+            if !current {
+                None
+            } else {
+                #[cfg(test)]
+                {
+                    let hook = lock(&self.commit_hook).clone();
+                    if let Some(hook) = hook {
+                        hook();
+                    }
+                }
+                table.pending.remove(&reservation.instance);
+                if table.version != sent {
+                    let (all, kinds) = table.terminals.clone().unwrap_or_default();
+                    if let Err(TrySendError::Full(_)) =
+                        shared.tx.try_send(PublishCmd::Terminals { all, kinds })
+                    {
+                        tracing::warn!(
+                            "mirror: the terminal list was dropped, subscriber queue full"
+                        );
+                    }
+                }
+                let (old, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut table.subs)
+                    .into_iter()
+                    .partition(|s| s.instance == reservation.instance);
+                table.subs = keep;
+                table.subs.push(Subscriber {
+                    id: reservation.id,
+                    instance: reservation.instance,
+                    shared: shared.clone(),
+                    wants: wants.clone(),
+                });
+                reservation.committed = true;
+                Some(old)
+            }
+        };
+        let replaced = replaced.ok_or(())?;
         for old in replaced {
             old.shared.signal_close();
         }
-        id
+        Ok(())
+    }
+
+    /// A reservation that never committed gives its slot back (if a newer connection took the instance's pending
+    /// entry, that one is left alone).
+    fn release(&self, instance: [u8; 16], id: u64) {
+        let mut table = lock(&self.inner);
+        if table.pending.get(&instance).is_some_and(|p| p.id == id) {
+            table.pending.remove(&instance);
+        }
     }
 
     fn unregister(&self, id: u64) {
         lock(&self.inner).subs.retain(|s| s.id != id);
     }
 
+    /// Whether every subscriber writer has ended (the farewell is flushed).
+    pub(crate) fn writers_idle(&self) -> bool {
+        self.writers.load(Ordering::Acquire) == 0
+    }
+
+    /// Waits up to `max` for every subscriber writer to end; `true` when they did.
+    pub(crate) fn wait_writers_idle(&self, max: Duration) -> bool {
+        let end = Instant::now() + max;
+        while !self.writers_idle() {
+            if Instant::now() >= end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        true
+    }
+
     /// Host shutdown (UI thread, nothing joined): every subscriber is sent an
     /// empty terminal list and then `Close`, so its viewer drops this host's
     /// rows at once instead of keeping them Stale. The writer flushes what is
     /// queued and ends the connection; a subscriber whose queue is full is
-    /// closed at once (best effort).
+    /// closed at once (best effort). A connection still pending is closed and
+    /// no slot is reserved or committed from here on.
     pub(crate) fn farewell_all(&self) {
         lock(&self.latest).clear();
-        let subs = std::mem::take(&mut lock(&self.inner).subs);
+        let (subs, pending) = {
+            let mut table = lock(&self.inner);
+            table.closed = true;
+            (
+                std::mem::take(&mut table.subs),
+                std::mem::take(&mut table.pending),
+            )
+        };
+        for p in pending.into_values() {
+            p.shared.signal_close();
+        }
         for s in subs {
             let queued = s
                 .shared
@@ -423,6 +543,81 @@ impl MirrorPublishers {
                 s.shared.signal_close();
             }
         }
+    }
+}
+
+/// A slot of the subscriber table, held from before the peer's `Hello` is read until the connection commits (or
+/// fails: dropping an uncommitted reservation gives the slot back).
+pub(crate) struct Reservation {
+    publishers: Arc<MirrorPublishers>,
+    instance: [u8; 16],
+    /// The subscriber id this connection will have; also what tells its pending entry from a newer one's.
+    id: u64,
+    committed: bool,
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.publishers.release(self.instance, self.id);
+        }
+    }
+}
+
+/// Counts one subscriber writer thread in `MirrorPublishers::writers` while it runs.
+pub(crate) struct WriterCount(Arc<MirrorPublishers>);
+
+impl WriterCount {
+    pub(crate) fn start(publishers: &Arc<MirrorPublishers>) -> Self {
+        publishers.writers.fetch_add(1, Ordering::AcqRel);
+        Self(publishers.clone())
+    }
+}
+
+impl Drop for WriterCount {
+    fn drop(&mut self) {
+        self.0.writers.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// What a committed connection holds in the guard's mirror-alive table: dropped, it reports the end.
+pub(crate) struct AliveMark {
+    guard: ProjectGuard,
+    epoch: u64,
+    peer: InstanceId,
+    ip: Ipv4Addr,
+}
+
+impl Drop for AliveMark {
+    fn drop(&mut self) {
+        self.guard
+            .mirror_alive(self.epoch, self.peer, self.ip, false);
+    }
+}
+
+/// What a subscriber adds to the project's state at its commit, and only then: the ticket the connection made (so a
+/// pending or replaced connection leaves none), the dial hint (the inbound IP with the peer's `Hello.listen_port`,
+/// which the guard keeps only for a real port and an IP in the dial scope; it is never a verified listener, the
+/// publisher does not dial) and the mirror-alive count. The publisher does not touch the authenticated directory:
+/// that is fed by the watcher's sessions.
+pub(crate) fn record_commit(
+    guard: &ProjectGuard,
+    net: &dyn NetView,
+    (epoch, peer, ip, listen_port): (u64, InstanceId, Ipv4Addr, u16),
+    ticket: Option<PendingTicket>,
+) -> AliveMark {
+    if let Some(ticket) = ticket {
+        guard.install_ticket(ticket);
+    }
+    if let Ok(ifaces) = net.interfaces() {
+        guard.add_dial_hint(epoch, peer, ip, listen_port, &ifaces);
+    }
+    guard.mirror_alive(epoch, peer, ip, true);
+    AliveMark {
+        guard: guard.clone(),
+        epoch,
+        peer,
+        ip,
     }
 }
 
@@ -454,7 +649,11 @@ pub(crate) struct MirrorGate {
     /// Behind a lock only so a test can change the announced version.
     pub(crate) hello: Mutex<MirrorFrame>,
     pub(crate) shutdown: Arc<AtomicBool>,
-    pub(crate) count: Arc<AtomicUsize>,
+    /// The project's guard and interface table (a commit records its ticket, dial hint and mirror count there) and
+    /// the registry of this host's credential epoch (every write checks it).
+    pub(crate) guard: ProjectGuard,
+    pub(crate) net: Arc<dyn NetView>,
+    pub(crate) registry: Arc<EpochRegistry>,
 }
 
 impl MirrorGate {
@@ -466,23 +665,32 @@ impl MirrorGate {
         }
     }
 
-    /// Serves `stream` as a subscriber unless `MAX_MIRROR_PEERS` already are.
-    pub(crate) fn accept(&self, stream: TcpStream, session: Session) {
+    /// Serves `stream` (accepted from `ip`) as a subscriber. `registration` is the connection's entry in the epoch's
+    /// registry, handed over so the subscriber's streams stay reachable by a cutover.
+    pub(crate) fn accept(
+        &self,
+        stream: TcpStream,
+        session: Session,
+        ip: Ipv4Addr,
+        registration: RegistrationGuard,
+    ) {
         if self.shutdown.load(Ordering::Relaxed) {
             return;
         }
-        let Some(slot) = MirrorSlot::try_take(&self.count, MAX_MIRROR_PEERS) else {
-            tracing::debug!("mirror: peer refused, {MAX_MIRROR_PEERS} subscribers already");
-            return;
-        };
         serve_subscriber(
             stream,
             session,
-            self.publishers.clone(),
-            self.instance,
-            self.hello.lock().unwrap_or_else(|e| e.into_inner()).clone(),
-            self.shutdown.clone(),
-            slot,
+            Serve {
+                publishers: self.publishers.clone(),
+                our_instance: self.instance,
+                hello: self.hello.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                shutdown: self.shutdown.clone(),
+                registry: self.registry.clone(),
+                registration,
+                ip,
+                guard: self.guard.clone(),
+                net: self.net.clone(),
+            },
         );
     }
 }
@@ -490,3 +698,7 @@ impl MirrorGate {
 #[cfg(test)]
 #[path = "mirror_publish_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mirror_publish_slots_tests.rs"]
+mod slots_tests;

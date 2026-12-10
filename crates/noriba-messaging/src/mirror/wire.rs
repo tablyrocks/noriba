@@ -275,6 +275,22 @@ impl MirrorFrame {
     pub fn decode(bytes: &[u8]) -> Result<Self, postcard::Error> {
         postcard::from_bytes(bytes)
     }
+
+    /// The name of a frame, the only thing that is logged of an unexpected one (spec 5.3).
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            Self::Hello { .. } => "Hello",
+            Self::Wants { .. } => "Wants",
+            Self::Terminals { .. } => "Terminals",
+            Self::TerminalsV2 { .. } => "TerminalsV2",
+            Self::Gone { .. } => "Gone",
+            Self::Screen { .. } => "Screen",
+            Self::Heartbeat => "Heartbeat",
+            Self::Input { .. } => "Input",
+            Self::InputResult { .. } => "InputResult",
+            Self::Seen { .. } => "Seen",
+        }
+    }
 }
 
 #[cfg(test)]
