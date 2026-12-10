@@ -473,7 +473,7 @@ Viewers: {}",
         if self.messaging_starting.contains_key(&pid) {
             return Err(STARTING.into());
         }
-        if let Some((_, _, reason)) = self.messaging_failed.get(&pid) {
+        if let Some(reason) = self.messaging_failed.get(&pid) {
             return Err(reason.clone());
         }
 
@@ -586,7 +586,8 @@ Viewers: {}",
     /// Phase A: keep the hosts in step with the project list. Every project
     /// with a passcode gets a host from boot (built on a worker thread); a
     /// deleted project or a cleared passcode drops its host; a rename or a new
-    /// passcode rebuilds it with its joins.
+    /// passcode is a new credential epoch whose host is built after the old one
+    /// left service (the joins come back from the persisted join state).
     pub(crate) fn sync_messaging_hosts(&mut self) {
         let pids: Vec<ProjectId> = self.state.projects.iter().map(|p| p.id).collect();
         let stale: Vec<ProjectId> = self
@@ -606,22 +607,17 @@ Viewers: {}",
         let ready: Vec<_> = self
             .messaging_starting
             .iter()
-            .filter_map(|(pid, b)| {
-                b.try_take()
-                    .map(|r| (*pid, b.name.clone(), b.passcode.clone(), r))
-            })
+            .filter_map(|(pid, b)| b.try_take().map(|r| (*pid, r)))
             .collect();
-        for (pid, name, passcode, result) in ready {
+        for (pid, result) in ready {
             self.messaging_starting.remove(&pid);
             match result {
                 Ok(host) => self.install_messaging_host(pid, host),
                 Err(e) => {
                     tracing::warn!("failed to initialize messaging host: {e}");
                     self.drop_messaging_host(pid, false);
-                    self.messaging_failed.insert(
-                        pid,
-                        (name, passcode, format!("messaging could not start: {e}")),
-                    );
+                    self.messaging_failed
+                        .insert(pid, format!("messaging could not start: {e}"));
                 }
             }
         }

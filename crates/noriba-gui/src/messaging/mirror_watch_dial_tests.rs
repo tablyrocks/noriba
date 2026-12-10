@@ -279,6 +279,10 @@ fn a_silent_ticketed_address_ends_the_plan_at_the_deadline() {
 #[test]
 fn a_dial_that_ends_after_the_epoch_moved_on_records_nothing_in_the_new_epoch() {
     let f = fake_with(PEER, Mode::Normal, Duration::from_millis(600), key());
+    // The peer sends no list until the test lets it: the list (the moment a session records its listener and its
+    // liveness) can only come after the epoch moved on.
+    f.list_gate
+        .store(false, std::sync::atomic::Ordering::SeqCst);
     let r = rig();
     // A candidate from the mDNS table: a bare try, whose send lease is taken before the epoch moves on.
     r.see("other-pc", f.addr().port());
@@ -293,9 +297,18 @@ fn a_dial_that_ends_after_the_epoch_moved_on_records_nothing_in_the_new_epoch() 
         Duration::from_secs(8),
         || has_hello_of(&r.inbox, PEER),
     );
-    // Only now does the peer send its first list, the moment a session records its listener and its liveness.
     f.list_gate.store(true, std::sync::atomic::Ordering::SeqCst);
-    thread::sleep(Duration::from_millis(500));
+    // A positive signal that the list was processed before the absences are asserted.
+    wait_until(
+        "the peer's list to be processed",
+        Duration::from_secs(8),
+        || {
+            lock(&r.inbox)
+                .events
+                .iter()
+                .any(|e| matches!(e, InboxEvent::Terminals { .. }))
+        },
+    );
     let g = &r.parts.guard;
     assert!(
         g.verified_listeners().is_empty(),

@@ -95,6 +95,9 @@ impl super::App {
             }
             self.note_epoch_step(pid, EpochStep::OldRegistryCutOver { farewell });
         }
+        // The builder of a host still starting is let go before the guard advances: nothing waits in its channel
+        // to be installed, and the host it finishes is stale at once (its handle is pinned).
+        drop(starting);
         if let Some(net) = self.messaging_nets.get(&pid) {
             net.guard.advance_epoch();
             self.note_epoch_step(pid, EpochStep::GuardAdvanced);
@@ -111,7 +114,6 @@ impl super::App {
             self.forget_remote_project(pid);
             self.note_epoch_step(pid, EpochStep::OldHostDropped);
         }
-        drop(starting);
         discarded += self.drop_undelivered_of_project(pid);
         if let Some(net) = self.messaging_nets.get(&pid) {
             net.guard.add_epoch_discards(discarded);

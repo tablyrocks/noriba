@@ -441,8 +441,10 @@ impl ProjectGuard {
 }
 
 impl TicketPolicy for ProjectGuard {
+    /// The epoch of this handle: the pinned one of a host's handle (so a handshake stamps its session and ticket with
+    /// the host's own epoch, never the live one), the live one for the project's own handle.
     fn epoch(&self) -> u64 {
-        self.lock().epoch
+        ProjectGuard::epoch(self)
     }
 
     fn ticket_for_offer(&self, id: &[u8; 16], peer: &InstanceId) -> Option<(TicketCopy, u64)> {
@@ -450,6 +452,9 @@ impl TicketPolicy for ProjectGuard {
         let wall = self.clock.wall();
         g.tickets.expire(wall);
         g.tickets.own?;
+        if self.is_pinned_elsewhere(&g) {
+            return None;
+        }
         let epoch = g.epoch;
         let t = g
             .tickets
@@ -466,7 +471,7 @@ impl TicketPolicy for ProjectGuard {
 
     fn accept_offer(&self, id: &[u8; 16], epoch: u64, counter: u64) -> bool {
         let mut g = self.lock();
-        if g.epoch != epoch {
+        if g.epoch != epoch || self.is_pinned_elsewhere(&g) {
             return false;
         }
         let wall = self.clock.wall();
@@ -483,7 +488,7 @@ impl TicketPolicy for ProjectGuard {
 
     fn mark_used(&self, id: &[u8; 16], epoch: u64) {
         let mut g = self.lock();
-        if g.epoch != epoch {
+        if g.epoch != epoch || self.is_pinned_elsewhere(&g) {
             return;
         }
         if let Some(t) = g.tickets.list.iter_mut().find(|t| t.id == *id) {

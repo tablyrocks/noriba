@@ -101,6 +101,20 @@ impl TestMirrorClient {
             .expect("mirror handshake")
     }
 
+    /// A connection made with a lease taken earlier and the host handle `pinned` as the ticket policy, as a dial of a
+    /// host whose epoch ended after the lease was taken would run it: the session and its ticket carry `pinned`'s
+    /// epoch.
+    pub fn connect_pinned(
+        port: u16,
+        key: &MasterKey,
+        instance: [u8; 16],
+        lease: Box<dyn noriba_messaging::handshake::SendLease>,
+        pinned: &ProjectGuard,
+    ) -> Self {
+        Self::connect_planned(port, key, instance, None, OfferPlan::Bare(lease), pinned)
+            .expect("mirror handshake")
+    }
+
     /// The ticket the handshake of this connection made, once (the peer holds the same one).
     pub fn take_ticket(&mut self) -> Option<PendingTicket> {
         self.ticket.take()

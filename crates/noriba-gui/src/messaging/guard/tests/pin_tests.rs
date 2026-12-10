@@ -63,3 +63,48 @@ fn what_a_stale_handle_reports_under_its_epoch_is_ignored() {
     host.record_route_refusal(host.epoch(), addr, RouteError::LeavesLan);
     assert!(project.status().route_refusals.is_empty());
 }
+
+/// What the handshakes see through `&dyn TicketPolicy` is the handle's own epoch, not the live one.
+#[test]
+fn the_ticket_policy_of_a_hosts_handle_reports_its_pinned_epoch() {
+    use noriba_messaging::handshake::TicketPolicy;
+    let project = project();
+    let host = project.for_host();
+    let before = host.epoch();
+    project.advance_epoch();
+    let policy: &dyn TicketPolicy = &host;
+    assert_eq!(policy.epoch(), before, "the pin, not the live epoch");
+    let policy: &dyn TicketPolicy = &project;
+    assert_eq!(
+        policy.epoch(),
+        before + 1,
+        "the project's own handle follows"
+    );
+}
+
+#[test]
+fn a_stale_handle_offers_accepts_and_marks_no_ticket_of_the_live_epoch() {
+    use noriba_messaging::handshake::{PendingTicket, TicketPolicy};
+    let project = project();
+    project.set_own_instance([0x0F; 16]);
+    let host = project.for_host();
+    project.advance_epoch();
+    let peer = [9u8; 16];
+    let id = [1u8; 16];
+    project.install_ticket(PendingTicket {
+        id,
+        secret: zeroize::Zeroizing::new([0x81; 32]),
+        peer,
+        epoch: project.epoch(),
+    });
+    assert!(project.has_tickets(&peer));
+    let live = project.epoch();
+    // The project's own handle serves the ticket (the control) ...
+    assert!(TicketPolicy::ticket_for_offer(&project, &id, &peer).is_some());
+    // ... a stale host's does not offer it, accept it, or mark it used.
+    assert!(TicketPolicy::ticket_for_offer(&host, &id, &peer).is_none());
+    assert!(!TicketPolicy::accept_offer(&host, &id, live, 1));
+    TicketPolicy::mark_used(&host, &id, live);
+    assert_eq!(project.ticket_used(&id), Some(false));
+    assert!(TicketPolicy::accept_offer(&project, &id, live, 1));
+}

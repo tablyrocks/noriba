@@ -18,8 +18,6 @@ pub(crate) const STARTING: &str = noriba_viewer::protocol::MSG_STARTING;
 /// A host being built on its own thread.
 pub(crate) struct HostBuilder {
     rx: Receiver<Result<MessagingHost, String>>,
-    pub name: String,
-    pub passcode: Zeroizing<String>,
 }
 
 /// Start building the host of project `name`. `wake` is posted once the
@@ -32,13 +30,12 @@ pub(crate) fn spawn_host_builder(
     parts: HostParts,
 ) -> HostBuilder {
     let (tx, rx) = channel();
-    let (n, p) = (name.clone(), passcode.clone());
     let spawned = std::thread::Builder::new()
         .name("noriba-messaging-start".into())
         .spawn({
             let tx = tx.clone();
             move || {
-                let built = build_host(&n, p, wake.clone(), mdns, parts);
+                let built = build_host(&name, passcode, wake.clone(), mdns, parts);
                 let _ = tx.send(built);
                 wake();
             }
@@ -46,7 +43,7 @@ pub(crate) fn spawn_host_builder(
     if let Err(e) = spawned {
         let _ = tx.send(Err(format!("cannot start a thread: {e}")));
     }
-    HostBuilder { rx, name, passcode }
+    HostBuilder { rx }
 }
 
 /// The blocking build, shared with the synchronous (test) path.

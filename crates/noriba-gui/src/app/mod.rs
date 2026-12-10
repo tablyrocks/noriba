@@ -138,12 +138,9 @@ pub struct App {
     /// #74: hosts being built off the UI thread, taken in Phase A.
     messaging_starting:
         std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::HostBuilder>,
-    /// Why the last build for a project failed (name, passcode, reason),
-    /// kept until its credential epoch ends (the name or passcode changes, spec 5.7): no retry every frame.
-    messaging_failed: std::collections::HashMap<
-        crate::state::ids::ProjectId,
-        (String, zeroize::Zeroizing<String>, String),
-    >,
+    /// Why the last build for a project failed, kept until its credential epoch ends (the name or passcode
+    /// changes, spec 5.7): no retry every frame. Only the reason is kept, never a copy of the passcode.
+    messaging_failed: std::collections::HashMap<crate::state::ids::ProjectId, String>,
     /// Test seam: build hosts synchronously (existing tests expect it).
     #[doc(hidden)]
     messaging_sync_start: bool,

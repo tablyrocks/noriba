@@ -166,6 +166,12 @@ impl ProjectGuard {
         self.lock().epoch
     }
 
+    /// Whether this handle is pinned to an epoch other than the one `g` (the locked state) is in: a stale host's
+    /// handle, which is given no ticket and accepts none of the live epoch.
+    fn is_pinned_elsewhere(&self, g: &GuardState) -> bool {
+        self.pin.is_some_and(|p| p != g.epoch)
+    }
+
     /// Whether this handle's epoch is over (a pinned handle whose project has moved on). Never true for the
     /// project's own handle.
     pub fn is_stale(&self) -> bool {

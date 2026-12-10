@@ -804,3 +804,24 @@ fn an_input_read_after_the_epoch_moved_on_is_refused_counted_and_never_queued() 
     assert!(host.take_remote_inputs().is_empty());
     assert_eq!(host.guard().status().epoch_discards, 1);
 }
+
+/// Spec 5.7 and carry-over 2: a handshake that reads its epoch after the project's epoch moved on still stamps its
+/// session, and the ticket made from it, with the epoch of its own host. The lease was taken before the cutover.
+#[test]
+fn a_handshake_started_after_the_epoch_moved_on_stamps_the_hosts_own_epoch() {
+    use noriba_gui::messaging::guard::{ProjectGuard, SystemClock};
+    let (host, _) = host();
+    let project = ProjectGuard::new(Arc::new(SystemClock));
+    let pinned = project.for_host();
+    let lease = pinned.try_send_lease().expect("a send budget");
+    project.advance_epoch();
+    assert!(pinned.is_stale());
+    let mut c =
+        TestMirrorClient::connect_pinned(host.listener_port(), &key(), [7; 16], lease, &pinned);
+    let ticket = c.take_ticket().expect("a mirror handshake makes a ticket");
+    assert_eq!(ticket.epoch, pinned.epoch(), "the host's own epoch");
+    assert_ne!(ticket.epoch, project.epoch(), "never the live one");
+    // And the live guard refuses it.
+    project.install_ticket(ticket);
+    assert!(!project.has_tickets(&[7; 16]));
+}

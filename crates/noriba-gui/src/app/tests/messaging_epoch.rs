@@ -50,6 +50,16 @@ fn fixture() -> F {
     F { app, pid, tid }
 }
 
+/// The value of the `Epoch-Discards:` line of a `msg status` text (a whole number, so `1` never matches `10`).
+fn discards(text: &str) -> u64 {
+    text.lines()
+        .find_map(|l| l.strip_prefix("Epoch-Discards: "))
+        .expect("an Epoch-Discards line")
+        .trim()
+        .parse()
+        .expect("a number")
+}
+
 fn set_passcode(app: &mut App, pid: ProjectId, passcode: Option<&str>) {
     let p = app
         .state_mut()
@@ -336,6 +346,11 @@ fn a_deleted_project_says_goodbye_before_its_cutover_which_its_own_cleanup_does(
     assert!(!seen.contains(&EpochStep::NewHostStarting), "{seen:?}");
 }
 
+/// The result of a builder of an epoch that ended is not installed. The 1.5 s pause lets that builder's key derivation
+/// finish so its host waits in the channel; on a slower machine the builder is simply let go and the test still
+/// holds, but then it passes without reaching the install path. The `is_stale()` check of `install_messaging_host`
+/// alone is not pinned by this test (removing it needs the builder release removed too); the discard of the
+/// builder and the stale handle are what the test proves.
 #[test]
 fn a_result_of_a_builder_of_an_ended_epoch_is_not_installed() {
     let mut f = fixture();
@@ -441,7 +456,7 @@ fn a_cutover_drops_undelivered_messages_and_replies_keeps_the_enter_of_a_pasted_
         "the Enter of the paste already written is still pressed"
     );
     let text = f.status();
-    assert!(text.contains("Epoch-Discards: 2"), "{text}");
+    assert_eq!(discards(&text), 2, "{text}");
 }
 
 #[test]
@@ -451,7 +466,7 @@ fn an_undrained_message_of_the_old_host_is_counted_when_its_epoch_ends() {
     assert!(host.enqueue_local(msg(&f)));
     f.save(Some(SECOND));
     f.sync();
-    assert!(f.status().contains("Epoch-Discards: 1"));
+    assert_eq!(discards(&f.status()), 1);
 }
 
 fn msg(f: &F) -> IncomingMessage {
@@ -483,22 +498,33 @@ fn an_incoming_message_of_another_epoch_is_dropped_at_queue_insertion_and_at_pha
         "queued under the old stamp"
     );
     f.app.sync_messaging_incoming();
-    assert!(f.status().contains("Epoch-Discards: 1"), "{}", f.status());
+    assert_eq!(discards(&f.status()), 1);
     // A current one is not counted (the check does not reject everything).
     let epoch = f.live_epoch();
     let host = &f.app.messaging_hosts()[&f.pid];
     assert!(host.test_push_incoming_at(msg(&f), epoch));
     f.app.sync_messaging_incoming();
-    assert!(f.status().contains("Epoch-Discards: 1"), "{}", f.status());
+    assert_eq!(discards(&f.status()), 1);
 }
 
 #[test]
 fn an_input_of_another_epoch_is_not_applied_and_a_current_one_is() {
     let mut f = fixture();
+    // A terminal with a fake PTY, so what the App writes into it can be read back.
+    let (ftid, fake) = f.app.test_seed_fake_session();
+    let resp = f.app.handle_ipc_request(IpcRequest::MsgJoin {
+        terminal: ftid.into_uuid().to_string(),
+        role: "dev".into(),
+        desc: None,
+        auto_enter: false,
+        raw: true,
+        share_screen: true,
+    });
+    assert!(resp.ok, "{resp:?}");
     let live = f.live_epoch();
     f.save(Some(SECOND));
     f.sync();
-    let terminal = *f.tid.into_uuid().as_bytes();
+    let terminal = *ftid.into_uuid().as_bytes();
     let input = move |epoch: u64| IncomingInput {
         subscriber: 1,
         host: "viewer".into(),
@@ -507,16 +533,26 @@ fn an_input_of_another_epoch_is_not_applied_and_a_current_one_is() {
         action: InputAction::Text("reply".into()),
         epoch,
     };
+    let written = || fake.lock().unwrap().outgoing().to_vec();
     let host = &f.app.messaging_hosts()[&f.pid];
     host.test_push_remote_input(input(live));
     f.app.sync_remote_input();
-    assert!(f.status().contains("Epoch-Discards: 1"), "{}", f.status());
-    // A current one is not counted: the application of it is `remote_input_apply`'s own tests.
+    f.app
+        .sync_deliveries(Instant::now() + Duration::from_secs(1));
+    assert!(written().is_empty(), "the stale input reached the terminal");
+    assert_eq!(discards(&f.status()), 1);
+    // A current one is applied and not counted.
     let epoch = f.live_epoch();
     let host = &f.app.messaging_hosts()[&f.pid];
     host.test_push_remote_input(input(epoch));
     f.app.sync_remote_input();
-    assert!(f.status().contains("Epoch-Discards: 1"), "{}", f.status());
+    f.app
+        .sync_deliveries(Instant::now() + Duration::from_secs(1));
+    assert!(
+        String::from_utf8_lossy(&written()).contains("reply"),
+        "the current input was not applied"
+    );
+    assert_eq!(discards(&f.status()), 1);
 }
 
 // ---- secrets and the IPC surface ----
@@ -529,22 +565,12 @@ fn no_plain_string_copy_of_the_passcode_stays_on_the_app() {
     f.app.test_set_messaging_async_start();
     f.save(Some(SECOND));
     f.sync();
-    let b = &f.app.messaging_starting[&f.pid];
-    assert_zeroizing(&b.passcode);
+    // The builder keeps no credential at all: its thread owns the one wiped copy it needs.
+    assert!(f.app.messaging_starting.contains_key(&f.pid));
     for cred in f.app.messaging_epochs.creds.values() {
         assert_zeroizing(&cred.passcode);
     }
-    // A failed build is remembered with its passcode in a wiped string too.
-    f.app.messaging_starting.clear();
-    f.app.test_fail_messaging_host("no port");
-    f.save(Some("fourth-pass-cdef"));
-    f.sync();
-    let _ = f.app.handle_ipc_request(IpcRequest::MsgStatus {
-        terminal: f.tid.into_uuid().to_string(),
-    });
-    if let Some((_, passcode, _)) = f.app.messaging_failed.get(&f.pid) {
-        assert_zeroizing(passcode);
-    }
+    // A failed build keeps only its reason (`messaging_failed` holds `String`s of reasons, no credential).
 }
 
 #[test]
@@ -617,11 +643,10 @@ fn a_resave_that_differs_only_in_unicode_normalization_is_the_same_epoch() {
     assert_eq!(f.live_epoch(), epoch + 1);
 }
 
-/// A message the old host's reader pushed between the drain and the advance must not vanish uncounted: the drain
-/// comes after the guard moved on, so every push either got in before it (and is drained and counted) or is
-/// refused and counted. The window itself cannot be hit deterministically from outside; the order of the steps is
-/// what closes it (`OldHostTakenOut`, cutover, `GuardAdvanced`, then the drain: see the order test), and this
-/// pins the count of what was queued at the switch.
+/// What is queued at the switch is drained after the guard moved on and counted once. The race of a producer that
+/// reaches the queue as the epoch ends is closed by the stale check and the insert sharing one lock, and is pinned
+/// deterministically by `a_message_that_reaches_the_lock_after_the_epoch_ended_is_refused_and_counted` (incoming_tests)
+/// and `an_input_that_reaches_the_lock_after_the_epoch_ended_is_refused_and_counted` (mirror_publish_epoch_tests).
 #[test]
 fn what_is_queued_at_the_switch_is_counted_once_after_the_guard_moved_on() {
     let mut f = fixture();
@@ -630,5 +655,5 @@ fn what_is_queued_at_the_switch_is_counted_once_after_the_guard_moved_on() {
     assert!(host.enqueue_local(msg(&f)));
     f.save(Some(SECOND));
     f.sync();
-    assert!(f.status().contains("Epoch-Discards: 2"), "{}", f.status());
+    assert_eq!(discards(&f.status()), 2);
 }
