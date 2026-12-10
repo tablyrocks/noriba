@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use noriba_gui::messaging::admission::AdmissionLimits;
 use noriba_gui::messaging::guard::{ProjectGuard, SystemClock};
+use noriba_gui::messaging::host_cleanup::{CleanupEvent, CleanupSeams, set_cleanup_seams};
 use noriba_gui::messaging::mirror_test_client::TestMirrorClient;
 use noriba_gui::messaging::{HostParts, MessagingHost, ProjectNet};
 use noriba_messaging::crypto::MasterKey;
@@ -19,8 +20,12 @@ use noriba_pty::WakeFn;
 const PROJECT: &str = "slots-test";
 const PASSCODE: &str = "correct horse battery staple";
 
+/// Derived once per process: Argon2id costs far more than the connections that use it, and a deadline in a test
+/// must not run down while a key is made.
 fn key() -> MasterKey {
-    MasterKey::derive(PROJECT, PASSCODE)
+    static KEY: std::sync::OnceLock<MasterKey> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| MasterKey::derive(PROJECT, PASSCODE))
+        .clone()
 }
 
 fn host_on(parts: HostParts) -> MessagingHost {
@@ -92,17 +97,7 @@ fn is_hello(f: &MirrorFrame) -> bool {
 
 /// Drains `c` until it ends (`true`) or `d` passes (`false`).
 fn ends_within(c: &mut TestMirrorClient, d: Duration) -> bool {
-    let end = Instant::now() + d;
-    while Instant::now() < end {
-        let left = end.saturating_duration_since(Instant::now());
-        if c.recv_timeout(left.min(Duration::from_millis(200)))
-            .is_none()
-            && c.is_closed()
-        {
-            return true;
-        }
-    }
-    false
+    c.frames_until_closed(d).1
 }
 
 #[test]
@@ -117,6 +112,10 @@ fn a_subscriber_is_sent_the_current_list_once_even_when_it_is_empty() {
         Some(MirrorFrame::Terminals { all }) => assert!(all.is_empty()),
         other => panic!("an empty list was due, got {other:?}"),
     }
+    assert!(
+        c.wait_for(Duration::from_secs(1), is_list).is_none(),
+        "the list was sent more than once"
+    );
 }
 
 #[test]
@@ -147,7 +146,7 @@ fn a_subscriber_registers_with_the_epoch_registry_and_keeps_that_registration() 
 }
 
 #[test]
-fn a_cutover_ends_the_subscriber_and_nothing_is_written_after_it() {
+fn a_cutover_ends_the_subscribers_transport_and_no_list_follows() {
     let host = host();
     let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
     wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
@@ -291,11 +290,14 @@ fn a_dial_hint_and_the_mirror_count_are_recorded_at_the_commit() {
     let net = slots_net();
     let host = host_on(net.host_parts());
     let guard = net.guard.clone();
-    let c = TestMirrorClient::connect_listening_on(host.listener_port(), &key(), [5; 16], 41_234);
+    // The port the peer says it listens on is a real one of this machine, never a fixed number.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listen_port = listener.local_addr().unwrap().port();
+    let c =
+        TestMirrorClient::connect_listening_on(host.listener_port(), &key(), [5; 16], listen_port);
+    let expected = std::net::SocketAddrV4::new(Ipv4Addr::LOCALHOST, listen_port);
     wait_until("the dial hint", Duration::from_secs(3), || {
-        guard
-            .dial_hints()
-            .contains(&([5; 16], "127.0.0.1:41234".parse().unwrap()))
+        guard.dial_hints().contains(&([5; 16], expected))
     });
     assert!(guard.mirror_alive_ip(std::net::Ipv4Addr::LOCALHOST));
     drop(c);
@@ -317,6 +319,11 @@ fn a_hello_without_a_listen_port_leaves_no_dial_hint() {
 
 #[test]
 fn dropping_a_host_says_goodbye_before_the_epoch_is_cut_over() {
+    // The farewell has to leave within the flush wait; give the writer far more than the production 500 ms.
+    set_cleanup_seams(CleanupSeams {
+        farewell_flush: Some(Duration::from_secs(5)),
+        ..CleanupSeams::default()
+    });
     let host = host();
     let registry = host.registry().clone();
     let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
@@ -330,7 +337,8 @@ fn dropping_a_host_says_goodbye_before_the_epoch_is_cut_over() {
         .is_some()
     );
     drop(host);
-    match c.wait_for(Duration::from_secs(3), is_list) {
+    set_cleanup_seams(CleanupSeams::default());
+    match c.wait_for(Duration::from_secs(5), is_list) {
         Some(MirrorFrame::Terminals { all }) => {
             assert!(all.is_empty(), "the farewell is an empty list")
         }
@@ -345,7 +353,7 @@ fn dropping_a_host_says_goodbye_before_the_epoch_is_cut_over() {
 }
 
 #[test]
-fn a_cutover_before_the_drop_means_no_goodbye() {
+fn a_cutover_before_the_drop_ends_the_transport_and_no_goodbye_arrives() {
     let host = host();
     let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
     wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
@@ -371,8 +379,23 @@ fn a_discarded_build_cannot_drop_the_tickets_of_the_installed_host() {
             epoch: net.guard.epoch(),
         });
     // Two quick renames: two hosts are built and discarded before either is installed.
+    let (tx, rx) = std::sync::mpsc::channel();
+    set_cleanup_seams(CleanupSeams {
+        probe: Some(tx),
+        ..CleanupSeams::default()
+    });
     drop(host_on(net.host_parts()));
     drop(host_on(net.host_parts()));
+    // Each dropped host's cleanup runs on its own thread: wait until both have finished before looking.
+    let mut unregistered = 0;
+    while unregistered < 2 {
+        match rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(CleanupEvent::Unregistered(_)) => unregistered += 1,
+            Ok(_) => {}
+            Err(_) => panic!("a cleanup never finished"),
+        }
+    }
+    set_cleanup_seams(CleanupSeams::default());
     assert_eq!(net.guard.ticket_ids(), vec![[1; 16]]);
     // Installing a host is what hands the guard its instance.
     let next = host_on(net.host_parts());
@@ -418,7 +441,9 @@ fn a_subscriber_that_comes_back_with_its_ticket_passes_while_bare_connections_fi
         host.admission().counts().normal == 6
     });
     // The same instance comes back with its ticket and is served: it is a known IP (the reserve) and its ticket
-    // takes a ticketed handshake slot, so the full normal tier does not keep it out.
+    // takes a ticketed handshake slot, so the full normal tier does not keep it out. A bare reconnect might get in
+    // too, so what shows that the ticket is what admitted this one is the ticket itself being used up.
+    assert_eq!(net.guard.ticket_used(&ticket.id), Some(false));
     let mut again =
         TestMirrorClient::connect_ticketed(port, &key(), [5; 16], host.instance(), &ticket)
             .expect("the ticketed handshake passes while the normal tier is full");
@@ -430,6 +455,11 @@ fn a_subscriber_that_comes_back_with_its_ticket_passes_while_bare_connections_fi
     );
     assert!(again.wait_for(Duration::from_secs(3), is_list).is_some());
     wait_until("one viewer", Duration::from_secs(3), || host.viewers() == 1);
+    assert_eq!(
+        net.guard.ticket_used(&ticket.id),
+        Some(true),
+        "the reconnect was admitted on its ticket"
+    );
     drop(stalled);
 }
 
@@ -497,40 +527,33 @@ fn a_watcher_reconnects_with_its_ticket_through_a_full_normal_tier() {
         a.admission().counts().normal == 6
     });
 
-    // B's session ends: a connection of B's instance (B's own ticket) replaces the subscriber at A.
-    let (copy, _counter) = net_b
-        .guard
-        .offer_plan(&a.instance())
-        .into_iter()
-        .next()
-        .expect("a ticket for A");
-    let borrowed = noriba_messaging::handshake::PendingTicket {
-        id: copy.id,
-        secret: copy.secret.clone(),
-        peer: a.instance(),
-        epoch: net_b.guard.epoch(),
-    };
-    let mut impostor = TestMirrorClient::connect_ticketed(
-        a.listener_port(),
-        &key(),
-        b.instance(),
-        a.instance(),
-        &borrowed,
-    )
-    .expect("a ticketed handshake passes while the normal tier is full");
-    impostor.send_hello(b.instance(), 0);
-    assert!(impostor.wait_for(Duration::from_secs(3), is_list).is_some());
-
-    // B notices, and its watcher comes back with its ticket and replaces the stand-in.
-    wait_until("B's second session", Duration::from_secs(12), || {
+    // B's session ends while A's normal tier is full: B's watcher comes back with its ticket.
+    let id = net_a.guard.ticket_ids()[0];
+    assert_eq!(
+        net_a.guard.ticket_used(&id),
+        Some(false),
+        "no ticket used yet"
+    );
+    // A bare connection of B's instance (from the known IP, so it gets in) replaces B's subscriber at A; it makes a
+    // ticket of its own and uses none, so the original ticket stays unused until the watcher offers it.
+    let mut stand_in = TestMirrorClient::connect_silent(a.listener_port(), &key(), b.instance());
+    stand_in.send_hello(b.instance(), 0);
+    assert!(stand_in.wait_for(Duration::from_secs(3), is_list).is_some());
+    assert_eq!(net_a.guard.ticket_used(&id), Some(false));
+    wait_until("B's second session", Duration::from_secs(15), || {
         hellos(&b) >= 2
     });
     assert!(
-        ends_within(&mut impostor, Duration::from_secs(5)),
+        ends_within(&mut stand_in, Duration::from_secs(5)),
         "the watcher's reconnect replaced the stand-in"
     );
     wait_until("one viewer", Duration::from_secs(3), || a.viewers() == 1);
-    // The flood was still there: the reconnect went through on its ticket (and the known IP), not on a free slot.
+    // The flood was still there, and A saw the ticket offered and accepted: the reconnect did not go in bare.
     assert_eq!(a.admission().counts().normal, 6);
+    assert_eq!(
+        net_a.guard.ticket_used(&id),
+        Some(true),
+        "the watcher reconnected on its ticket"
+    );
     drop(stalled);
 }

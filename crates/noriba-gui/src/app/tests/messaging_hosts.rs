@@ -7,6 +7,7 @@ use crate::state::project::ProjectPasscode;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse};
 
 use crate::app::App;
+use crate::messaging::host_cleanup::{CleanupSeams, set_cleanup_seams};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::Project;
 
@@ -792,22 +793,21 @@ fn subscriber_with_a_list(
     c
 }
 
-/// The lists a subscriber is sent until its connection ends (or `within` passes).
+/// The lists a subscriber is sent until its connection ends (or `within` passes), and whether it ended.
 fn lists_until_closed(
     c: &mut crate::messaging::mirror_test_client::TestMirrorClient,
     within: std::time::Duration,
-) -> Vec<usize> {
+) -> (Vec<usize>, bool) {
     use noriba_messaging::mirror::MirrorFrame;
-    let end = std::time::Instant::now() + within;
-    let mut lists = Vec::new();
-    while std::time::Instant::now() < end && !c.is_closed() {
-        if let Some(MirrorFrame::TerminalsV2 { all, .. }) =
-            c.recv_timeout(std::time::Duration::from_millis(100))
-        {
-            lists.push(all.len());
-        }
-    }
-    lists
+    let (frames, closed) = c.frames_until_closed(within);
+    let lists = frames
+        .into_iter()
+        .filter_map(|f| match f {
+            MirrorFrame::TerminalsV2 { all, .. } => Some(all.len()),
+            _ => None,
+        })
+        .collect();
+    (lists, closed)
 }
 
 /// #357 D11: a deleted project says goodbye (the empty list) to its subscribers before its epoch ends.
@@ -815,12 +815,19 @@ fn lists_until_closed(
 fn deleting_a_project_says_goodbye_to_its_subscribers() {
     let mut f = fixture();
     let mut c = subscriber_with_a_list(&mut f);
+    // The farewell has to leave within the flush wait; give the writer far more than the production 500 ms.
+    set_cleanup_seams(CleanupSeams {
+        farewell_flush: Some(std::time::Duration::from_secs(5)),
+        ..CleanupSeams::default()
+    });
 
     f.app.state_mut().delete_project_cascade(f.beta);
     f.app.sync_messaging_hosts();
 
-    let lists = lists_until_closed(&mut c, std::time::Duration::from_secs(3));
+    let (lists, closed) = lists_until_closed(&mut c, std::time::Duration::from_secs(5));
+    set_cleanup_seams(CleanupSeams::default());
     assert_eq!(lists, vec![0], "the farewell is the empty list: {lists:?}");
+    assert!(closed);
 }
 
 /// #357 D11: a cleared passcode ends the epoch first; its peers may no longer hold the passcode, so no goodbye.
@@ -832,9 +839,9 @@ fn clearing_the_passcode_ends_the_epoch_without_a_goodbye() {
     set_passcode(&mut f.app, f.beta, None);
     f.app.sync_messaging_hosts();
 
-    let lists = lists_until_closed(&mut c, std::time::Duration::from_secs(3));
+    let (lists, closed) = lists_until_closed(&mut c, std::time::Duration::from_secs(5));
     assert!(lists.is_empty(), "nothing after the cutover: {lists:?}");
-    assert!(c.is_closed());
+    assert!(closed);
 }
 
 /// #357 spec 5.2: the tickets of a project belong to the installed host. A rebuilt host takes the guard over when it

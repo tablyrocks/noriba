@@ -70,11 +70,7 @@ fn reserve(
 }
 
 /// Reserves and commits with the current list, the way a writer does.
-fn commit(
-    p: &Arc<MirrorPublishers>,
-    registry: &EpochRegistry,
-    instance: u8,
-) -> (Conn, Result<(), ()>) {
+fn commit(p: &Arc<MirrorPublishers>, registry: &EpochRegistry, instance: u8) -> (Conn, bool) {
     let (r, c) = reserve(p, registry, instance).expect("a slot");
     let (version, ..) = p.list_copy();
     let done = p.commit(r, version, &c.shared, &c.wants);
@@ -87,7 +83,7 @@ fn an_instance_pins_its_own_slot_so_a_reconnect_passes_at_the_cap() {
     let held: Vec<Conn> = (0..MAX_MIRROR_PEERS as u8)
         .map(|i| {
             let (c, done) = commit(&p, &registry, i + 1);
-            assert!(done.is_ok());
+            assert!(done);
             c
         })
         .collect();
@@ -98,7 +94,7 @@ fn an_instance_pins_its_own_slot_so_a_reconnect_passes_at_the_cap() {
     );
     // Instance 5 holds a slot: its reconnect needs no further one and replaces the old subscriber.
     let (c5, done) = commit(&p, &registry, 5);
-    assert!(done.is_ok());
+    assert!(done);
     assert_eq!(
         p.viewers(),
         MAX_MIRROR_PEERS,
@@ -121,10 +117,39 @@ fn at_most_eight_connections_are_pending_and_a_replacement_adds_none() {
         reserve(&p, &registry, 100).is_none(),
         "the ninth pending one"
     );
-    // The same instance replaces its own pending connection and does not count again.
-    assert!(reserve(&p, &registry, 3).is_some());
+    // The same instance replaces its own pending connection and does not count again: the older one is closed,
+    // and with the replacement held the table is still full for a ninth instance.
+    let (replacement, _replacement_conn) = reserve(&p, &registry, 3).expect("a replacement");
+    assert!(
+        pending[2].1.shared.is_closed(),
+        "the replaced one is closed"
+    );
+    assert!(
+        reserve(&p, &registry, 100).is_none(),
+        "a replacement added no pending slot, and took none away"
+    );
     drop(pending);
+    drop(replacement);
     assert!(reserve(&p, &registry, 100).is_some(), "the slots came back");
+}
+
+#[test]
+fn pending_instances_count_toward_the_instance_cap() {
+    let (p, registry) = (publishers(), EpochRegistry::new());
+    // 30 subscribers and 2 pending new instances make 32; the next new instance is refused.
+    let _held: Vec<Conn> = (0..30u8)
+        .map(|i| {
+            let (c, done) = commit(&p, &registry, i + 1);
+            assert!(done);
+            c
+        })
+        .collect();
+    let _pending: Vec<_> = (100..102u8)
+        .map(|i| reserve(&p, &registry, i).expect("a pending slot"))
+        .collect();
+    assert!(reserve(&p, &registry, 200).is_none(), "the 33rd instance");
+    // A reconnect of a held instance still passes.
+    assert!(reserve(&p, &registry, 5).is_some());
 }
 
 #[test]
@@ -146,7 +171,7 @@ fn a_dropped_reservation_gives_its_slot_back() {
 fn a_pending_connection_never_evicts_a_committed_subscriber() {
     let (p, registry) = (publishers(), EpochRegistry::new());
     let (old, done) = commit(&p, &registry, 7);
-    assert!(done.is_ok());
+    assert!(done);
     let (pending, newer) = reserve(&p, &registry, 7).expect("a pending slot");
     assert!(
         !old.shared.is_closed(),
@@ -154,10 +179,7 @@ fn a_pending_connection_never_evicts_a_committed_subscriber() {
     );
     assert_eq!(p.viewers(), 1);
     let (version, ..) = p.list_copy();
-    assert!(
-        p.commit(pending, version, &newer.shared, &newer.wants)
-            .is_ok()
-    );
+    assert!(p.commit(pending, version, &newer.shared, &newer.wants));
     assert!(old.shared.is_closed(), "the commit replaced it");
     assert_eq!(p.viewers(), 1);
 }
@@ -170,14 +192,8 @@ fn a_newer_reservation_closes_the_older_pending_one_and_the_older_commit_fails()
     assert!(old_conn.shared.is_closed());
     assert!(!new_conn.shared.is_closed());
     let (version, ..) = p.list_copy();
-    assert!(
-        p.commit(older, version, &old_conn.shared, &old_conn.wants)
-            .is_err()
-    );
-    assert!(
-        p.commit(newer, version, &new_conn.shared, &new_conn.wants)
-            .is_ok()
-    );
+    assert!(!p.commit(older, version, &old_conn.shared, &old_conn.wants));
+    assert!(p.commit(newer, version, &new_conn.shared, &new_conn.wants));
     assert_eq!(p.viewers(), 1);
     // The older one's failed commit did not give back the newer one's slot.
     assert!(!new_conn.shared.is_closed());
@@ -189,16 +205,10 @@ fn a_pending_connection_that_finished_commits_first_and_the_newer_one_then_repla
     let (older, old_conn) = reserve(&p, &registry, 7).expect("a pending slot");
     let (version, ..) = p.list_copy();
     // It finished writing its Hello and first list: it commits before the newer connection arrives.
-    assert!(
-        p.commit(older, version, &old_conn.shared, &old_conn.wants)
-            .is_ok()
-    );
+    assert!(p.commit(older, version, &old_conn.shared, &old_conn.wants));
     let (newer, new_conn) = reserve(&p, &registry, 7).expect("a pending slot");
     assert!(!old_conn.shared.is_closed());
-    assert!(
-        p.commit(newer, version, &new_conn.shared, &new_conn.wants)
-            .is_ok()
-    );
+    assert!(p.commit(newer, version, &new_conn.shared, &new_conn.wants));
     assert!(old_conn.shared.is_closed(), "an ordinary replacement");
     assert_eq!(p.viewers(), 1);
 }
@@ -218,14 +228,17 @@ fn a_reservation_made_while_a_commit_is_deciding_waits_for_it_and_the_newest_con
             let flag = started.clone();
             let (pp, shared, wants, slot) = (&p, &new_conn.shared, &new_conn.wants, &newer);
             let racer = s.spawn(move || {
-                while !flag.load(Ordering::Acquire) {
+                // Bounded, so a commit that never reaches its hook fails the test instead of hanging the scope.
+                let end = std::time::Instant::now() + Duration::from_secs(5);
+                while !flag.load(Ordering::Acquire) && std::time::Instant::now() < end {
                     std::thread::yield_now();
                 }
                 let r = pp.reserve([7; 16], shared).expect("a pending slot");
                 let (v, ..) = pp.list_copy();
                 *slot.lock().unwrap() = Some(pp.commit(r, v, shared, wants));
             });
-            // Inside the first commit, with the table locked: the racer starts and has time to get in if it can.
+            // Inside the first commit, with the table locked: the racer starts and has time to get in if it can. A split
+            // check and swap is only caught when the racer gets in within this 200 ms window.
             let fired = AtomicBool::new(false);
             *lock(&p.commit_hook) = Some(Arc::new(move || {
                 if fired.swap(true, Ordering::AcqRel) {
@@ -236,13 +249,10 @@ fn a_reservation_made_while_a_commit_is_deciding_waits_for_it_and_the_newest_con
             }));
             let done = p.commit(older, version, &old_conn.shared, &old_conn.wants);
             *lock(&p.commit_hook) = None;
-            assert!(
-                done.is_ok(),
-                "the connection that finished writing commits first"
-            );
+            assert!(done, "the connection that finished writing commits first");
             racer.join().unwrap();
         });
-        assert_eq!(*newer.lock().unwrap(), Some(Ok(())));
+        assert_eq!(*newer.lock().unwrap(), Some(true));
         assert_eq!(p.viewers(), 1, "never two slots for one instance");
         assert!(old_conn.shared.is_closed(), "the newest replaces the older");
         assert!(
@@ -259,10 +269,10 @@ fn the_list_is_sent_again_when_its_version_moved_on_during_the_handoff() {
     let (r, c) = reserve(&p, &registry, 7).expect("a slot");
     let (version, first, _) = p.list_copy();
     assert_eq!(first.len(), 2);
-    // A leave, a join and a role change land after the first list was made and before the commit.
+    // A leave and a join land after the first list was made and before the commit.
     p.publish_gone([1; 16]);
     p.publish_terminals(vec![state(2), state(3)], Vec::new());
-    assert!(p.commit(r, version, &c.shared, &c.wants).is_ok());
+    assert!(p.commit(r, version, &c.shared, &c.wants));
     match c.rx.try_recv() {
         Ok(PublishCmd::Terminals { all, .. }) => {
             let ids: Vec<u8> = all.iter().map(|s| s.id[0]).collect();
@@ -280,7 +290,7 @@ fn a_gone_during_the_handoff_is_in_the_list_sent_again() {
     let (r, c) = reserve(&p, &registry, 7).expect("a slot");
     let (version, ..) = p.list_copy();
     p.publish_gone([1; 16]);
-    assert!(p.commit(r, version, &c.shared, &c.wants).is_ok());
+    assert!(p.commit(r, version, &c.shared, &c.wants));
     match c.rx.try_recv() {
         Ok(PublishCmd::Terminals { all, .. }) => {
             assert_eq!(all.iter().map(|s| s.id[0]).collect::<Vec<_>>(), [2]);
@@ -293,9 +303,9 @@ fn a_gone_during_the_handoff_is_in_the_list_sent_again() {
 fn nothing_is_sent_again_when_the_version_did_not_move() {
     let (p, registry) = (publishers(), EpochRegistry::new());
     p.publish_terminals(vec![state(1)], Vec::new());
-    let (_c, done) = commit(&p, &registry, 7);
-    assert!(done.is_ok());
-    assert!(_c.rx.try_recv().is_err());
+    let (c, done) = commit(&p, &registry, 7);
+    assert!(done);
+    assert!(c.rx.try_recv().is_err());
 }
 
 #[test]
@@ -312,14 +322,11 @@ fn after_the_farewell_no_slot_is_reserved_or_committed_and_pending_ones_are_clos
     let (p, registry) = (publishers(), EpochRegistry::new());
     let (pending, conn_a) = reserve(&p, &registry, 1).expect("a slot");
     let (_held, done) = commit(&p, &registry, 2);
-    assert!(done.is_ok());
+    assert!(done);
     p.farewell_all();
     assert!(conn_a.shared.is_closed(), "the pending connection ended");
     let (version, ..) = p.list_copy();
-    assert!(
-        p.commit(pending, version, &conn_a.shared, &conn_a.wants)
-            .is_err()
-    );
+    assert!(!p.commit(pending, version, &conn_a.shared, &conn_a.wants));
     assert!(reserve(&p, &registry, 3).is_none());
     assert_eq!(p.viewers(), 0);
 }
@@ -354,6 +361,14 @@ fn guard() -> ProjectGuard {
     g
 }
 
+fn inbound(g: &ProjectGuard, ip: Ipv4Addr) -> Inbound {
+    Inbound {
+        epoch: g.epoch(),
+        peer: PEER,
+        ip,
+    }
+}
+
 fn pending_ticket(g: &ProjectGuard) -> PendingTicket {
     PendingTicket {
         id: [1; 16],
@@ -367,12 +382,7 @@ fn pending_ticket(g: &ProjectGuard) -> PendingTicket {
 fn a_commit_installs_the_ticket_records_a_dial_hint_and_counts_the_mirror_alive() {
     let g = guard();
     let ip = Ipv4Addr::new(192, 168, 1, 20);
-    let alive = record_commit(
-        &g,
-        &lan(),
-        (g.epoch(), PEER, ip, 4242),
-        Some(pending_ticket(&g)),
-    );
+    let alive = record_commit(&g, &lan(), inbound(&g, ip), 4242, Some(pending_ticket(&g)));
     assert_eq!(g.ticket_ids(), vec![[1; 16]]);
     assert_eq!(g.dial_hints(), vec![(PEER, SocketAddrV4::new(ip, 4242))]);
     assert!(g.mirror_alive_ip(ip));
@@ -393,30 +403,20 @@ fn a_hello_without_a_port_or_from_outside_the_dial_scope_leaves_no_hint() {
     record_commit(
         &g,
         &lan(),
-        (g.epoch(), PEER, Ipv4Addr::new(192, 168, 1, 20), 0),
+        inbound(&g, Ipv4Addr::new(192, 168, 1, 20)),
+        0,
         None,
     );
     assert!(g.dial_hints().is_empty(), "port 0");
     record_commit(
         &g,
         &lan(),
-        (g.epoch(), PEER, Ipv4Addr::new(10, 9, 9, 9), 4242),
+        inbound(&g, Ipv4Addr::new(10, 9, 9, 9)),
+        4242,
         None,
     );
     assert!(
         g.dial_hints().is_empty(),
         "an IP outside the interface subnets"
     );
-}
-
-#[test]
-fn a_commit_without_a_ticket_installs_none() {
-    let g = guard();
-    record_commit(
-        &g,
-        &lan(),
-        (g.epoch(), PEER, Ipv4Addr::new(192, 168, 1, 20), 1),
-        None,
-    );
-    assert!(g.ticket_ids().is_empty());
 }

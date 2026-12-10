@@ -445,7 +445,7 @@ tests = [
   "noriba-gui[test:messaging_mirror]::a_backed_up_subscriber_gets_only_the_newest_screens_after_it_resumes",
   "noriba-gui[test:messaging_mirror]::dropping_the_host_sends_an_empty_terminal_list_before_closing",
   "noriba-gui[lib]::messaging::mirror_publish::tests::coalescing_keeps_the_newest_screen_per_terminal_and_the_order_of_the_rest",
-  "noriba-gui[lib]::app::tests::mirror_publish::nothing_is_published_without_viewers",
+  "noriba-gui[lib]::app::tests::mirror_publish::the_first_viewer_is_sent_the_list_once_after_phase_a_ran_with_no_viewers",
   "noriba-gui[lib]::app::tests::mirror_publish::a_screen_follows_the_session_output_at_most_every_100ms",
   "noriba-gui[lib]::app::tests::mirror_publish::a_wait_publishes_one_epoch_with_its_text_and_age_changes_do_not_republish",
   "noriba-gui[lib]::app::tests::mirror_publish::a_terminal_that_does_not_share_its_screen_publishes_a_wait_without_text",

@@ -479,7 +479,8 @@ impl CleanupWork {
         // The farewell leaves before the epoch ends: a write after a cutover is refused, so a host dropped for an
         // exit or a deleted project says goodbye first (a passcode change cuts over before the drop and says none).
         // The wait is bounded; the cutover then ends every transport of the epoch whatever is left.
-        self.publishers.wait_writers_idle(FAREWELL_FLUSH_WAIT);
+        self.publishers
+            .wait_writers_idle(self.seams.farewell_flush.unwrap_or(FAREWELL_FLUSH_WAIT));
         self.registry.cutover();
         if let Some(handle) = self.listener {
             let _ = handle.join();

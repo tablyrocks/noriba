@@ -221,6 +221,22 @@ impl TestMirrorClient {
         self.frames.recv_timeout(d).ok()
     }
 
+    /// Every frame until the connection ends, for at most `d`; `true` when it ended. It stops only when no frame
+    /// is left and the connection is closed, so a farewell sent just before the close is never missed.
+    pub fn frames_until_closed(&mut self, d: Duration) -> (Vec<MirrorFrame>, bool) {
+        let end = Instant::now() + d;
+        let mut frames = Vec::new();
+        while Instant::now() < end {
+            let left = end.saturating_duration_since(Instant::now());
+            match self.recv_timeout(left.min(Duration::from_millis(100))) {
+                Some(f) => frames.push(f),
+                None if self.is_closed() => return (frames, true),
+                None => {}
+            }
+        }
+        (frames, false)
+    }
+
     /// The first frame within `d` that `pred` accepts (others are skipped).
     pub fn wait_for(
         &mut self,

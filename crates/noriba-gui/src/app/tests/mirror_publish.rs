@@ -102,7 +102,7 @@ pub(super) fn row_text(row: &WireRow) -> String {
 }
 
 #[test]
-fn nothing_is_published_without_viewers() {
+fn the_first_viewer_is_sent_the_list_once_after_phase_a_ran_with_no_viewers() {
     let (mut app, tid, _fake) = fixture();
     for _ in 0..5 {
         app.test_pump_all_sessions();
@@ -153,6 +153,12 @@ fn the_last_list_is_kept_for_a_viewer_that_connects_later() {
 #[test]
 fn a_rebuilt_host_is_given_the_list_again() {
     let (mut app, tid, _fake) = fixture();
+    let old_instance = app
+        .messaging_hosts()
+        .values()
+        .next()
+        .expect("a host")
+        .instance();
     app.sync_mirror_publish(Instant::now());
     // A new project name rebuilds the host with its joins: its publisher starts with no list.
     let pid = app.state().active_project.expect("seeded project");
@@ -163,6 +169,9 @@ fn a_rebuilt_host_is_given_the_list_again() {
         .unwrap()
         .name = "renamed-mirror-project".into();
     app.sync_messaging_hosts();
+    let host = app.messaging_hosts().values().next().expect("a host");
+    assert_eq!(host.project_name(), "renamed-mirror-project");
+    assert_ne!(host.instance(), old_instance, "the host was rebuilt");
     app.sync_mirror_publish(Instant::now());
     let mut c = connect_raw(&app);
     wait_for_viewer(&app);

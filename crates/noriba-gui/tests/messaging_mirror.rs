@@ -334,43 +334,48 @@ fn the_33rd_mirror_peer_is_refused_and_message_peers_are_unaffected() {
 
 #[test]
 fn the_mirror_cap_holds_under_concurrent_accepts() {
-    // Eight at a time is what may be pending at once, so five waves of eight instances race for the 32 slots:
-    // each wave is accepted together, and the fifth finds the table full.
+    // 28 instances are served one after the other; then eight new ones race for the last four slots, so the
+    // reservations compete at the 32 boundary itself.
     let (host, _) = host();
     let port = host.listener_port();
-    let mut clients: Vec<TestMirrorClient> = Vec::new();
-    for wave in 0..5u8 {
-        let barrier = Arc::new(std::sync::Barrier::new(8));
-        let threads: Vec<_> = (0..8u8)
-            .map(|i| {
-                let barrier = barrier.clone();
-                std::thread::spawn(move || {
-                    barrier.wait();
-                    TestMirrorClient::connect(port, &key(), [wave * 8 + i + 1; 16])
-                })
+    // The key is made once: deriving it costs far more than the race, and doing it after the barrier would spread
+    // the connects out.
+    let key = key();
+    let mut clients: Vec<TestMirrorClient> = (0..28u8)
+        .map(|i| TestMirrorClient::connect(port, &key, [i + 1; 16]))
+        .collect();
+    wait_until("28 viewers", Duration::from_secs(20), || {
+        host.viewers() == 28
+    });
+    let barrier = Arc::new(std::sync::Barrier::new(8));
+    let threads: Vec<_> = (0..8u8)
+        .map(|i| {
+            let (barrier, key) = (barrier.clone(), key.clone());
+            std::thread::spawn(move || {
+                barrier.wait();
+                TestMirrorClient::connect(port, &key, [100 + i; 16])
             })
-            .collect();
-        clients.extend(threads.into_iter().map(|t| t.join().unwrap()));
-        let expect = ((wave as usize + 1) * 8).min(32);
-        if wave < 4 {
-            wait_until("the wave", Duration::from_secs(10), || {
-                host.viewers() == expect
-            });
-        }
-        assert!(host.viewers() <= 32, "viewers = {}", host.viewers());
-    }
-    std::thread::sleep(Duration::from_millis(500));
-    let mut hellos = 0;
-    for c in &mut clients {
+        })
+        .collect();
+    let mut racers: Vec<TestMirrorClient> =
+        threads.into_iter().map(|t| t.join().unwrap()).collect();
+    let mut served = 0;
+    for c in &mut racers {
         if matches!(
-            c.recv_timeout(Duration::from_secs(2)),
+            c.recv_timeout(Duration::from_secs(3)),
             Some(MirrorFrame::Hello { .. })
         ) {
-            hellos += 1;
+            served += 1;
         }
     }
-    assert_eq!(hellos, 32, "exactly the cap gets served");
+    assert_eq!(served, 4, "exactly the four free slots are served");
     assert_eq!(host.viewers(), 32);
+    wait_until(
+        "the other four to be closed",
+        Duration::from_secs(5),
+        || racers.iter().filter(|c| c.is_closed()).count() == 4,
+    );
+    clients.clear();
 }
 
 #[test]

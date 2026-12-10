@@ -141,6 +141,7 @@ fn a_cleanup_thread_that_cannot_be_spawned_is_detached_and_logged_without_a_wait
         listener_stall: STALL,
         unregister_stall: STALL,
         probe: Some(tx),
+        ..CleanupSeams::default()
     });
     let log = LogBuf::default();
     let sub = tracing_subscriber::fmt()

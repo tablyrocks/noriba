@@ -29,8 +29,8 @@ use crate::messaging::registry::{RegistrationGuard, Registry as EpochRegistry};
 use crate::messaging::remote_input::{IncomingInput, IncomingSeen, InputRateLimit};
 
 use super::{
-    HELLO_WAIT, MIRROR_HEARTBEAT, MIRROR_STALE, MirrorPublishers, PublishCmd, QUEUE_DEPTH,
-    Reservation, ScreenSnapshot, Shared, WRITE_TIMEOUT, WRITER_TURN, WriterCount, lock,
+    HELLO_WAIT, Inbound, MIRROR_HEARTBEAT, MIRROR_STALE, MirrorPublishers, PublishCmd, QUEUE_DEPTH,
+    Reservation, ScreenSnapshot, Shared, WRITE_TIMEOUT, WRITER_TURN, Wants, WriterCount, lock,
     record_commit,
 };
 
@@ -57,7 +57,7 @@ struct HelloInfo {
 /// What the writer thread owns.
 struct Writer {
     shared: Arc<Shared>,
-    wants: Arc<Mutex<HashSet<TerminalUuid>>>,
+    wants: Wants,
     shutdown: Arc<AtomicBool>,
     hello: MirrorFrame,
     registry: Arc<EpochRegistry>,
@@ -70,7 +70,7 @@ struct Writer {
     guard: ProjectGuard,
     net: Arc<dyn NetView>,
     /// (credential epoch, peer instance, source IP) of the connection.
-    who: (u64, [u8; 16], Ipv4Addr),
+    who: Inbound,
     ticket: Option<PendingTicket>,
 }
 
@@ -146,7 +146,11 @@ pub(super) fn serve_subscriber(stream: TcpStream, session: Session, serve: Serve
             commit_tx,
             guard,
             net,
-            who: (epoch, peer_instance, ip),
+            who: Inbound {
+                epoch,
+                peer: peer_instance,
+                ip,
+            },
             ticket,
         };
         let mut stream = tx_stream;
@@ -208,7 +212,7 @@ struct ReadCtx<'a> {
     id: u64,
     publishers: &'a MirrorPublishers,
     shared: &'a Arc<Shared>,
-    wants: &'a Arc<Mutex<HashSet<TerminalUuid>>>,
+    wants: &'a Wants,
     shutdown: &'a AtomicBool,
     hello_tx: SyncSender<HelloInfo>,
     commit_rx: Receiver<()>,
@@ -449,10 +453,7 @@ fn write_loop(
     if !send(stream, &list_frame(all, kinds, info.wait_kinds)) {
         return;
     }
-    if publishers
-        .commit(reservation, version, &shared, &wants)
-        .is_err()
-    {
+    if !publishers.commit(reservation, version, &shared, &wants) {
         tracing::debug!("mirror: a newer connection of the instance replaced this one");
         return;
     }
@@ -461,13 +462,7 @@ fn write_loop(
     if !registry.current(mark) {
         return;
     }
-    let (epoch, peer, ip) = who;
-    *lock(&shared.alive) = Some(record_commit(
-        &guard,
-        &*net,
-        (epoch, peer, ip, info.listen_port),
-        ticket,
-    ));
+    *lock(&shared.alive) = Some(record_commit(&guard, &*net, who, info.listen_port, ticket));
     // #154: the list sent is the one last published while anyone watched; Phase A publishes the current one.
     (publishers.wake)();
     if commit_tx.send(()).is_err() {

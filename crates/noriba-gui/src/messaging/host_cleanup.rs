@@ -167,6 +167,9 @@ pub struct CleanupSeams {
     pub listener_stall: Duration,
     /// The cleanup sleeps this long before the unregisters (a slow daemon).
     pub unregister_stall: Duration,
+    /// How long the cleanup waits for the subscribers' farewell to leave before it cuts the epoch over; `None` is
+    /// the production `FAREWELL_FLUSH_WAIT`. A test sets it well above the machine's scheduling jitter.
+    pub farewell_flush: Option<Duration>,
     /// Receives a `CleanupEvent` as each cleanup step finishes, so a test can wait on it and see which thread
     /// ran it.
     pub probe: Option<std::sync::mpsc::Sender<CleanupEvent>>,

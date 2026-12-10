@@ -56,7 +56,7 @@ pub const MAX_PENDING_MIRROR: usize = 8;
 pub const MIRROR_HEARTBEAT: Duration = Duration::from_secs(5);
 /// A subscriber silent for this long is dropped.
 pub const MIRROR_STALE: Duration = Duration::from_secs(15);
-/// The peer's `Hello` must arrive this soon after ours.
+/// The peer's `Hello` must arrive this soon after the subscriber is set up (ours is said only after it).
 const HELLO_WAIT: Duration = Duration::from_secs(5);
 /// A write that cannot finish in this time drops the subscriber.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -156,7 +156,7 @@ struct Subscriber {
     id: u64,
     instance: [u8; 16],
     shared: Arc<Shared>,
-    wants: Arc<Mutex<HashSet<TerminalUuid>>>,
+    wants: Wants,
 }
 
 /// A connection that holds a slot but is not a subscriber yet: it is waiting for the peer's `Hello`, or writing ours
@@ -421,7 +421,7 @@ impl MirrorPublishers {
 
     /// Makes the reservation a subscriber: `sent` is the list version its first list was made from. Under one hold
     /// of the table lock it checks that the reservation is still the instance's pending one (a newer connection
-    /// replaced it otherwise: `Err`), queues the full list again when the version moved on since `sent` (a join,
+    /// replaced it otherwise: `false`), queues the full list again when the version moved on since `sent` (a join,
     /// leave, role change or `Gone` in between is not lost), and swaps the instance's old subscriber for this one.
     /// A pending connection that finished writing commits first and a newer one then replaces it as an ordinary
     /// replacement (plan N2): the check and the swap cannot be pulled apart by a reservation.
@@ -431,7 +431,7 @@ impl MirrorPublishers {
         sent: u64,
         shared: &Arc<Shared>,
         wants: &Wants,
-    ) -> Result<(), ()> {
+    ) -> bool {
         let replaced = {
             let mut table = lock(&self.inner);
             let current = !table.closed
@@ -452,13 +452,8 @@ impl MirrorPublishers {
                 table.pending.remove(&reservation.instance);
                 if table.version != sent {
                     let (all, kinds) = table.terminals.clone().unwrap_or_default();
-                    if let Err(TrySendError::Full(_)) =
-                        shared.tx.try_send(PublishCmd::Terminals { all, kinds })
-                    {
-                        tracing::warn!(
-                            "mirror: the terminal list was dropped, subscriber queue full"
-                        );
-                    }
+                    // A list change is never dropped: with no room the subscriber is closed and resyncs.
+                    shared.queue_control(PublishCmd::Terminals { all, kinds });
                 }
                 let (old, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut table.subs)
                     .into_iter()
@@ -474,11 +469,13 @@ impl MirrorPublishers {
                 Some(old)
             }
         };
-        let replaced = replaced.ok_or(())?;
+        let Some(replaced) = replaced else {
+            return false;
+        };
         for old in replaced {
             old.shared.signal_close();
         }
-        Ok(())
+        true
     }
 
     /// A reservation that never committed gives its slot back (if a newer connection took the instance's pending
@@ -595,6 +592,15 @@ impl Drop for AliveMark {
     }
 }
 
+/// Who an authenticated mirror connection is: the credential epoch it was admitted in, the peer's instance and the
+/// IP it came from.
+#[derive(Clone, Copy)]
+pub(crate) struct Inbound {
+    pub(crate) epoch: u64,
+    pub(crate) peer: InstanceId,
+    pub(crate) ip: Ipv4Addr,
+}
+
 /// What a subscriber adds to the project's state at its commit, and only then: the ticket the connection made (so a
 /// pending or replaced connection leaves none), the dial hint (the inbound IP with the peer's `Hello.listen_port`,
 /// which the guard keeps only for a real port and an IP in the dial scope; it is never a verified listener, the
@@ -603,9 +609,11 @@ impl Drop for AliveMark {
 pub(crate) fn record_commit(
     guard: &ProjectGuard,
     net: &dyn NetView,
-    (epoch, peer, ip, listen_port): (u64, InstanceId, Ipv4Addr, u16),
+    inbound: Inbound,
+    listen_port: u16,
     ticket: Option<PendingTicket>,
 ) -> AliveMark {
+    let Inbound { epoch, peer, ip } = inbound;
     if let Some(ticket) = ticket {
         guard.install_ticket(ticket);
     }
