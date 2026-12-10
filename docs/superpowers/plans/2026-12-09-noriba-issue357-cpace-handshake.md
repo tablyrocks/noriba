@@ -622,10 +622,11 @@ impl Registry {
 
 **Files:** Modify `messaging/mirror_watch.rs`, `mirror_watch_client.rs`
 
-- [ ] **Step 1: Write failing tests**: every watcher stream registers with the `Registry` before its first I/O and checks `current(mark)` before each input / seen write; per reconnect, the plan is fixed before dialing; 4 tickets (newest used first) + 1 bare inside one 6 s deadline; a non-refusal ending stops tickets at that address and moves to the next address; the bare fallback without `expect` learns a restarted peer; claim before our Hello (a second address of the same instance is closed and remembered while the first lives); first list within 10 s after Hello or close and release; ticket installed only after the publisher's Hello + first roster are read; `mirror_alive(.., true/false)` and `record_verified_listener` fed; `Hello.instance != peer_instance` closes; `mirror_watch_tests.rs` and `tests/messaging_watch.rs:343-368` rewritten (Goodbye no longer closes a live session).
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Write failing tests**: every watcher stream registers with the `Registry` before its first I/O and checks `current(mark)` before each input / seen write; per reconnect, the plan is fixed before dialing; 4 tickets (newest used first) + 1 bare inside one 6 s deadline; a non-refusal ending stops tickets at that address and moves to the next address; the bare fallback without `expect` learns a restarted peer; claim before our Hello (a second address of the same instance is closed and remembered while the first lives); first list within 10 s after Hello or close and release; ticket installed only after the publisher's Hello + first roster are read; `mirror_alive(.., true/false)` and `record_verified_listener` fed; `Hello.instance != peer_instance` closes; `mirror_watch_tests.rs` and `tests/messaging_watch.rs:343-368` rewritten (Goodbye no longer closes a live session).
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): dial mirrors with tickets first and record peers in the authenticated directory (#357)`
+  As built: dialing lives in `mirror_watch_dial.rs`; a refusal-type end (ticketed BadTag / Protocol, all offers refused with no bare try, a bad Hello, an invalid frame) also climbs the watcher's `BACKOFF` ladder on top of the guard's address backoff (effective wait = the larger); a session that never lists backs its address off a fixed 5 s per reconnect; the roster row ends at once when the connection ends, and `WatchTargets` counts live sessions per instance; the watcher no longer emits `PeerGone` (the roster's 150 s Stale rule replaces it).
 
 ### Task 22: Mirror publisher — instance-keyed slots, atomic commit, initial roster, ticket install, hints
 
