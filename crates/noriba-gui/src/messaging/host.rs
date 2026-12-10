@@ -39,9 +39,10 @@ pub use net_jobs::{NetJob, NetReply};
 #[cfg(any(test, feature = "test-support"))]
 pub use net_send::SendKit;
 pub use net_send::{
-    Destination, ID_PREFIX_MIN, SendEnv, Sender, TriedKey, deliver_plan, plan_payloads,
-    select_destinations, send_to,
+    Destination, ID_PREFIX_MIN, Selection, SelectionKind, SendEnv, Sender, TriedKey, deliver_plan,
+    plan_payloads, select, select_destinations, send_to,
 };
+pub use send_report::{Attempt, PlanReport, SendFailure, SendReport, local_hhmm};
 
 /// How long `msg list` waits for a PC that may be about to appear (no other PC in the directory, a dial or claim pending).
 pub const LIST_DISCOVERY_WAIT: Duration = Duration::from_millis(500);
@@ -124,6 +125,9 @@ pub struct MessagingHost {
     /// Shared with the worker: how long `msg list` waits for a PC that may be about to appear.
     #[cfg(any(test, feature = "test-support"))]
     list_wait_ms: Arc<AtomicU64>,
+    /// Shared with the worker: runs between the handshake and the body of every `msg send` (test seam).
+    #[cfg(any(test, feature = "test-support"))]
+    send_hook: net_jobs::SendHook,
     pub(crate) terminals: HashMap<TerminalId, TerminalMessagingInfo>,
 }
 
@@ -207,6 +211,8 @@ impl MessagingHost {
         // The watcher fills this candidate table; the worker only reads counts from it (`msg list` footer).
         let candidates = Arc::new(Mutex::new(WatchTargets::new()));
         let list_wait_ms = Arc::new(AtomicU64::new(LIST_DISCOVERY_WAIT.as_millis() as u64));
+        #[cfg(any(test, feature = "test-support"))]
+        let send_hook = net_jobs::SendHook::default();
         let (jobs, job_rx) = mpsc::sync_channel::<(NetJob, NetReply)>(JOB_QUEUE_DEPTH);
         let worker_thread = {
             let ctx = NetContext {
@@ -222,6 +228,8 @@ impl MessagingHost {
                 wake: wake.clone(),
                 candidates: candidates.clone(),
                 list_wait_ms: list_wait_ms.clone(),
+                #[cfg(any(test, feature = "test-support"))]
+                send_hook: send_hook.clone(),
             };
             thread::Builder::new()
                 .name("noriba-messaging-net".into())
@@ -268,6 +276,8 @@ impl MessagingHost {
             peer_threads,
             #[cfg(any(test, feature = "test-support"))]
             list_wait_ms,
+            #[cfg(any(test, feature = "test-support"))]
+            send_hook,
             watcher: Some(watcher),
             terminals: HashMap::new(),
         })
@@ -328,6 +338,16 @@ impl MessagingHost {
     pub fn set_list_wait(&self, wait: Duration) {
         self.list_wait_ms
             .store(wait.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Test seam: `hook` runs between the handshake and the body of every `msg send` this host makes, so a test
+    /// can let a peer's reset arrive before the first write (an `Unknown` that does not depend on buffering).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_send_hook(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self
+            .send_hook
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(hook));
     }
 
     /// The project's peers as the continuous browse last saw them.
@@ -582,3 +602,5 @@ mod host_serve;
 mod net_jobs;
 #[path = "net_send.rs"]
 mod net_send;
+#[path = "send_report.rs"]
+mod send_report;

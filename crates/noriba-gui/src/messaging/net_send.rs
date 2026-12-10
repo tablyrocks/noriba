@@ -26,8 +26,9 @@ use noriba_pty::WakeFn;
 
 use super::discovery_wait;
 use super::net_jobs::NetContext;
+use super::send_report::{Attempt, PlanReport, SendFailure, SendReport};
 use crate::messaging::dial_step::{BareDenied, DialEnv, Open, Step, StepFail, bare_step, run_step};
-use crate::messaging::directory::DirectoryRow;
+use crate::messaging::directory::{Directory, DirectoryRow};
 use crate::messaging::guard::ProjectGuard;
 use crate::messaging::registry::Registry;
 use crate::viewer::ipc::REPLY_TIMEOUT;
@@ -44,6 +45,9 @@ pub struct Destination {
     pub host: String,
     pub addr: SocketAddrV4,
     pub live: bool,
+    /// The generation of the data of the row this destination came from (`DirectoryRow::session`): a
+    /// `WrongPeer` at a stale row removes exactly that data (`Directory::remove_on_wrong_peer`).
+    pub session: u64,
 }
 
 /// The record of a destination a send already tried.
@@ -55,21 +59,62 @@ impl Destination {
     }
 }
 
-/// The destinations a send picks from the directory's rows, `live` rows before `stale` ones, then by host and
-/// instance (a fixed order).
-///
-/// `all` alone (no id, no role) is a broadcast to every terminal. `target_id` is the exact terminal UUID
-/// (case-insensitive) or a prefix of at least `ID_PREFIX_MIN` characters, never a substring; `target_role` matches
-/// the row's role case-insensitively (a terminal with no role never matches). Without `all` an id keeps one
-/// destination: the exact UUID, or a prefix that fits a single terminal (an ambiguous prefix selects nobody
-/// rather than guessing). A role keeps every terminal with that role; `deliver_plan` then stops at the first that
-/// takes the frame. The finer ambiguity rules of spec 5.4 (live over stale, a prefix on both sides) are Task 23c.
+/// What a selection decided besides the destinations (spec 5.4 ambiguity).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionKind {
+    /// The destinations (possibly none) are the answer.
+    Remote,
+    /// An id names a terminal of the sender's own project host: delivery there is Task 24's, no remote
+    /// destination is chosen for it.
+    SameNoriba,
+    /// The id fits more than one terminal and nothing is chosen.
+    Ambiguous,
+}
+
+/// The destinations of a send and the decision behind them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Selection {
+    pub dests: Vec<Destination>,
+    pub kind: SelectionKind,
+}
+
+/// `select`'s destinations alone (see `select` for the rules).
 pub fn select_destinations(
     rows: &[DirectoryRow],
+    same_noriba: &[(TerminalUuid, String)],
     target_id: Option<&str>,
     target_role: Option<&str>,
     all: bool,
 ) -> Vec<Destination> {
+    select(rows, same_noriba, target_id, target_role, all).dests
+}
+
+/// The destinations a send picks from the directory's rows, `live` rows before `stale` ones, then by host and
+/// instance (a fixed order), and what the choice came to (spec 5.4).
+///
+/// `all` alone (no id, no role) is a broadcast to every terminal. `target_id` is the exact terminal UUID
+/// (case-insensitive) or a prefix of at least `ID_PREFIX_MIN` characters, never a substring; `target_role` matches
+/// the row's role case-insensitively (a terminal with no role never matches). A role keeps every terminal with
+/// that role, except a stale copy of a UUID that a live row holds (a restarted peer's old instance);
+/// `deliver_plan` then stops at the first that takes the frame.
+///
+/// Without `all` an id keeps one destination, and the rest is the ambiguity rule of spec 5.4, over the
+/// terminals of the sender's own project host (`same_noriba`) and the rows:
+/// - a full UUID of a same-noriba terminal is that terminal's (`SameNoriba`, whatever the rows hold: Task 24
+///   delivers it);
+/// - a live row beats a stale copy, so one live match is chosen even if stale ones fit as well;
+/// - it is `Ambiguous` when two or more live matches fit, when a prefix fits a same-noriba terminal and a live
+///   row, when it fits two same-noriba terminals, or when no live row fits and two or more stale ones do;
+/// - a prefix that fits a same-noriba terminal alone is that terminal's.
+///
+/// With `all` an id keeps every match.
+pub fn select(
+    rows: &[DirectoryRow],
+    same_noriba: &[(TerminalUuid, String)],
+    target_id: Option<&str>,
+    target_role: Option<&str>,
+    all: bool,
+) -> Selection {
     let id = target_id
         .map(str::to_ascii_lowercase)
         .filter(|s| !s.is_empty());
@@ -80,7 +125,7 @@ pub fn select_destinations(
             .then_with(|| a.host.cmp(&b.host))
             .then_with(|| a.instance.cmp(&b.instance))
     });
-    let mut matches: Vec<Destination> = ordered
+    let candidates: Vec<Destination> = ordered
         .into_iter()
         .flat_map(|row| {
             row.terminals.iter().map(|(terminal, role)| Destination {
@@ -90,39 +135,80 @@ pub fn select_destinations(
                 host: row.host.clone(),
                 addr: row.addr,
                 live: row.live,
+                session: row.session,
             })
         })
-        .filter(|d| {
-            let by_id = id.as_deref().is_some_and(|id| {
-                let uuid = uuid::Uuid::from_bytes(d.terminal).to_string();
-                uuid == id || (id.len() >= ID_PREFIX_MIN && uuid.starts_with(id))
-            });
-            // An id decides on its own: a role given alongside it never widens the match (the CLI refuses the
-            // pair; a hand-written IPC client gets the same answer).
-            let by_role = id.is_none()
-                && !d.role.is_empty()
-                && target_role.is_some_and(|r| d.role.eq_ignore_ascii_case(r));
-            let everyone = all && target_id.is_none() && target_role.is_none();
-            by_id || by_role || everyone
-        })
         .collect();
-    if all {
-        return matches;
-    }
-    if let Some(id) = &id {
-        if let Some(exact) = matches
-            .iter()
-            .position(|d| uuid::Uuid::from_bytes(d.terminal).to_string() == *id)
-        {
-            return vec![matches.swap_remove(exact)];
+    let remote = |dests: Vec<Destination>| Selection {
+        dests,
+        kind: SelectionKind::Remote,
+    };
+    let verdict = |kind| Selection {
+        dests: Vec::new(),
+        kind,
+    };
+    if let Some(id) = id.as_deref() {
+        // An id decides on its own: a role given alongside it never widens the match (the CLI refuses the
+        // pair; a hand-written IPC client gets the same answer).
+        let fits = |terminal: &TerminalUuid| {
+            let uuid = uuid::Uuid::from_bytes(*terminal).to_string();
+            uuid == id || (id.len() >= ID_PREFIX_MIN && uuid.starts_with(id))
+        };
+        let matches: Vec<Destination> = candidates
+            .into_iter()
+            .filter(|d| fits(&d.terminal))
+            .collect();
+        if all {
+            return remote(matches);
         }
-        return if matches.len() == 1 {
-            matches
-        } else {
-            Vec::new()
+        let same: Vec<&TerminalUuid> = same_noriba
+            .iter()
+            .map(|(terminal, _)| terminal)
+            .filter(|t| fits(t))
+            .collect();
+        if same
+            .iter()
+            .any(|t| uuid::Uuid::from_bytes(**t).to_string() == id)
+        {
+            return verdict(SelectionKind::SameNoriba);
+        }
+        let (live, stale): (Vec<Destination>, Vec<Destination>) =
+            matches.into_iter().partition(|d| d.live);
+        if !same.is_empty() {
+            return verdict(if !live.is_empty() || same.len() >= 2 {
+                SelectionKind::Ambiguous
+            } else {
+                SelectionKind::SameNoriba
+            });
+        }
+        return match (live.len(), stale.len()) {
+            (1, _) => remote(live),
+            (0, 1) => remote(stale),
+            (0, 0) => remote(Vec::new()),
+            _ => verdict(SelectionKind::Ambiguous),
         };
     }
-    matches
+    if let Some(role) = target_role {
+        // A role never selects the stale copy of a UUID that a live row holds.
+        let held_live: Vec<TerminalUuid> = candidates
+            .iter()
+            .filter(|d| d.live)
+            .map(|d| d.terminal)
+            .collect();
+        return remote(
+            candidates
+                .into_iter()
+                .filter(|d| !d.role.is_empty() && d.role.eq_ignore_ascii_case(role))
+                .filter(|d| d.live || !held_live.contains(&d.terminal))
+                .collect(),
+        );
+    }
+    // Everyone, only for `--all` with neither an id nor a role (an empty id is neither, and selects nobody).
+    remote(if all && target_id.is_none() {
+        candidates
+    } else {
+        Vec::new()
+    })
 }
 
 /// Per-destination connect / handshake / write timeout: the offers of one destination share it.
@@ -140,6 +226,7 @@ impl Destination {
             host: String::new(),
             addr: SocketAddrV4::new(std::net::Ipv4Addr::UNSPECIFIED, 0),
             live: false,
+            session: 0,
         }
     }
 
@@ -153,6 +240,7 @@ impl Destination {
             host: String::new(),
             addr,
             live: true,
+            session: 0,
         }
     }
 }
@@ -185,33 +273,49 @@ pub fn plan_payloads(
         .collect()
 }
 
-/// Delivers a plan in order within `budget`. Without `all` the first destination whose connection authenticates
-/// and takes the frame is the one, and the rest are left alone, so a stale row nobody answers at (or that a peer without the
-/// passcode answers at) is skipped; with `all` every reachable one gets it. Answers how many took it.
+/// Delivers a plan in order within `budget`, and answers what each attempt came to (spec 5.3).
 ///
-/// A frame that may have left (`SendOutcome::Unknown`) is not counted and not repeated on that destination;
-/// the outcomes and the stop at an uncertain delivery are Task 23c.
+/// Without `all` the first destination whose connection authenticates and takes the frame is the one, and the
+/// rest are left alone, so a stale row nobody answers at (or that a peer without the passcode answers at) is
+/// skipped (`NotSent`: the next candidate is tried, and every attempt shares the one `budget`, so a `NotSent`
+/// never extends the first deadline). A frame that may have left (`SendOutcome::Unknown`) stops the plan: no next
+/// peer is tried, and the report says it is uncertain. With `all` every destination is tried, an uncertain one
+/// is not sent again, and each one's outcome is reported.
+///
+/// A message too large for one frame is the same for every destination: it ends the plan at the first. A
+/// `WrongPeer` at a stale row removes that row's data from the directory (spec 5.4, only for the data the row
+/// showed); at a live row, like `BadTag` and `Io`, it changes neither the directory nor any live mirror.
 pub fn deliver_plan(
     plan: &[(Destination, MessagePayload)],
     env: &SendEnv<'_>,
     budget: Duration,
     all: bool,
-) -> usize {
+) -> PlanReport {
     let started = Instant::now();
-    let mut sent_count = 0;
+    let mut report = PlanReport::default();
     for (dest, payload) in plan {
         let remaining = budget.saturating_sub(started.elapsed());
         if remaining.is_zero() {
             break;
         }
-        if send_to(dest, env, payload, CONNECT_TIMEOUT.min(remaining)) == SendOutcome::Written {
-            sent_count += 1;
-            if !all {
-                break;
+        let outcome = send_to(dest, env, payload, CONNECT_TIMEOUT.min(remaining));
+        report.attempts.push(Attempt {
+            dest: dest.clone(),
+            outcome,
+        });
+        match outcome {
+            SendOutcome::Written | SendOutcome::Unknown if !all => break,
+            SendOutcome::NotSent(NotSentReason::TooLarge) => break,
+            SendOutcome::NotSent(NotSentReason::Handshake(HandshakeError::WrongPeer))
+                if !dest.live =>
+            {
+                env.directory
+                    .remove_on_wrong_peer(dest.instance, dest.session);
             }
+            _ => {}
         }
     }
-    sent_count
+    report
 }
 
 /// Who a send is from, as the payload names it: this host, the sending terminal's id and the role it joined with.
@@ -235,6 +339,8 @@ pub struct SendEnv<'a> {
     /// The project's guard: the tickets offered first, a bare try takes a send-budget lease from it (none left:
     /// `NoBudget`), and every end of a connection settles into it.
     pub guard: &'a ProjectGuard,
+    /// The project's authenticated directory: a `WrongPeer` at a stale row removes that row's data.
+    pub directory: &'a Directory,
     /// The interface table the dial scope reads.
     pub net: &'a dyn NetView,
     /// The registry of the guard's credential epoch: a cutover shuts the registered streams down.
@@ -252,6 +358,7 @@ pub struct SendEnv<'a> {
 #[cfg(any(test, feature = "test-support"))]
 pub struct SendKit {
     guard: ProjectGuard,
+    directory: Arc<Directory>,
     net: Arc<dyn NetView>,
     registry: Arc<Registry>,
     wake: WakeFn,
@@ -273,6 +380,9 @@ impl SendKit {
     pub fn with_net(guard: ProjectGuard, net: Arc<dyn NetView>) -> Self {
         Self {
             guard,
+            directory: Arc::new(Directory::new(Arc::new(
+                crate::messaging::guard::SystemClock,
+            ))),
             net,
             registry: Arc::new(Registry::new()),
             wake: Arc::new(|| {}),
@@ -294,6 +404,11 @@ impl SendKit {
         &self.registry
     }
 
+    /// The directory a `WrongPeer` at a stale row is applied to.
+    pub fn directory(&self) -> &Arc<Directory> {
+        &self.directory
+    }
+
     pub fn env<'a>(
         &'a self,
         key: &'a MasterKey,
@@ -305,6 +420,7 @@ impl SendKit {
             instance,
             listener_port,
             guard: &self.guard,
+            directory: &self.directory,
             net: self.net.as_ref(),
             registry: &self.registry,
             wake: &self.wake,
@@ -427,6 +543,7 @@ impl NetContext {
         all: bool,
         deadline: Instant,
         tried: &[TriedKey],
+        same_noriba: &[(TerminalUuid, String)],
     ) -> Vec<Destination> {
         loop {
             // The generation before the snapshot: a change in between is seen by `wait_past`, never lost.
@@ -437,7 +554,8 @@ impl NetContext {
                 row.terminals
                     .retain(|(terminal, _)| !tried.contains(&(instance, *terminal, addr)));
             }
-            let dests = select_destinations(&rows, target_id, target_role, all);
+            let sel = select(&rows, same_noriba, target_id, target_role, all);
+            let dests = sel.dests;
             let ready = !all && !dests.is_empty();
             let remaining = deadline.saturating_duration_since(Instant::now());
             if ready || remaining.is_zero() || self.shutdown.load(Ordering::Relaxed) {
@@ -459,9 +577,9 @@ impl NetContext {
         no_enter: bool,
         all: bool,
         wait_secs: Option<u64>,
-        _same_noriba: &[(TerminalUuid, String)],
+        same_noriba: &[(TerminalUuid, String)],
         accepted_at: Instant,
-    ) -> Result<usize, Box<dyn std::error::Error>> {
+    ) -> Result<SendReport, SendFailure> {
         // The first-job deadline and the whole-job budget both count from the IPC acceptance.
         let started = accepted_at;
         let deadline = started + discovery_wait(wait_secs);
@@ -477,26 +595,38 @@ impl NetContext {
             no_enter,
         );
         if !payload_fits(&probe[0].1) {
-            return Err(format!(
-                "message too large to send (an encoded message is at most {} bytes)",
-                noriba_messaging::frame::MAX_MESSAGE_FRAME
-            )
-            .into());
+            return Err(SendFailure::TooLarge(
+                noriba_messaging::frame::MAX_MESSAGE_FRAME,
+            ));
         }
         // A role send without `--all` that reached nobody looks again: the rows it tried may be stale, and
         // another terminal of the role may have joined since (#40).
         let retry = requested_role.is_some() && !all;
         let mut tried: Vec<TriedKey> = Vec::new();
+        let mut paused_until: Option<std::time::SystemTime> = None;
+        #[cfg(any(test, feature = "test-support"))]
+        let hook = self
+            .send_hook
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         loop {
-            let dests = self.wait_for_destinations(target_id, target_role, all, deadline, &tried);
+            let dests = self.wait_for_destinations(
+                target_id,
+                target_role,
+                all,
+                deadline,
+                &tried,
+                same_noriba,
+            );
             if self.shutdown.load(Ordering::Relaxed) {
-                return Err("messaging host is shutting down".into());
+                return Err(SendFailure::ShuttingDown);
             }
             if dests.is_empty() {
                 return Err(if tried.is_empty() {
-                    "no matching destination terminals found".into()
+                    SendFailure::NoDestination
                 } else {
-                    "failed to deliver message to target terminals".into()
+                    SendFailure::NotDelivered { paused_until }
                 });
             }
             let plan = plan_payloads(dests, requested_role, sender, message, no_enter);
@@ -505,23 +635,47 @@ impl NetContext {
                 instance: self.instance,
                 listener_port: self.listener_port,
                 guard: &self.guard,
+                directory: &self.directory,
                 net: self.net.as_ref(),
                 registry: &self.registry,
                 wake: &self.wake,
                 #[cfg(any(test, feature = "test-support"))]
-                after_handshake: None,
+                after_handshake: hook.as_deref(),
             };
-            let sent_count = deliver_plan(
+            let report = deliver_plan(
                 &plan,
                 &env,
                 JOB_BUDGET.saturating_sub(started.elapsed()),
                 all,
             );
-            if sent_count > 0 {
-                return Ok(sent_count);
+            if let Some(d) = report.paused() {
+                paused_until = paused_until.or_else(|| self.guard.address_paused(d.addr));
+            }
+            let uncertain = report.uncertain();
+            if !all {
+                // A frame that may have left ends a single-target send: no next peer, no #40 retry, and the
+                // answer is that the delivery is uncertain (spec 5.3).
+                if let Some(d) = uncertain.first() {
+                    return Err(SendFailure::Uncertain {
+                        host: d.host.clone(),
+                    });
+                }
+            }
+            if report.written() > 0 || (all && !uncertain.is_empty()) {
+                let mut uncertain_hosts: Vec<String> = Vec::new();
+                for d in &uncertain {
+                    if !uncertain_hosts.contains(&d.host) {
+                        uncertain_hosts.push(d.host.clone());
+                    }
+                }
+                return Ok(SendReport {
+                    written: report.written(),
+                    uncertain: uncertain.len(),
+                    uncertain_hosts,
+                });
             }
             if !retry || started.elapsed() >= JOB_BUDGET {
-                return Err("failed to deliver message to target terminals".into());
+                return Err(SendFailure::NotDelivered { paused_until });
             }
             tried.extend(plan.iter().map(|(d, _)| d.tried_key()));
         }
@@ -531,6 +685,9 @@ impl NetContext {
 #[cfg(test)]
 #[path = "net_send_fake.rs"]
 mod fake;
+#[cfg(test)]
+#[path = "net_send_outcome_tests.rs"]
+mod outcome_tests;
 #[cfg(test)]
 #[path = "net_send_select_tests.rs"]
 mod select_tests;

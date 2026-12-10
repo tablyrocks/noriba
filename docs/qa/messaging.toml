@@ -1649,3 +1649,41 @@ tests = [
   "noriba-gui[test:messaging_send]::an_oversized_message_is_not_sent_and_costs_no_connection",
   "noriba-gui[test:messaging_send]::the_row_decides_the_instance_a_restarted_peer_at_the_address_gets_nothing",
 ]
+
+[[item]]
+id = "MSG-092"
+title = "msg send outcomes (#357): an uncertain delivery (the frame may have left) stops a single-target send, so the next candidate of a role gets nothing and the #40 retry never sends to a late peer, and it answers 'delivery uncertain' naming the host; --all goes on past an uncertain or unsent peer and answers per-target counts; a NotSent moves on to the next candidate within the one deadline of the job; a too-large message ends every plan before any connection; a WrongPeer at a stale row removes that row's data only (a live row, a BadTag or an unreachable address change no entry and no live mirror), and a failed TCP connect records nothing in the guard; a live row's bare try leaves the shared hourly retry alone; a paused address answers with its resume time as HH:MM; an id held by two live rows is ambiguous, a live row beats a stale copy of the same UUID, two stale-only copies are ambiguous, a full UUID of a same-noriba terminal is that terminal's, a prefix on a same-noriba terminal and a live row is ambiguous, and a role never selects a stale copy of a UUID a live row holds"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::an_uncertain_delivery_stops_a_single_target_plan_and_the_next_peer_gets_nothing",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::all_goes_on_after_an_uncertain_delivery_and_reports_each_target",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::all_goes_on_after_a_not_sent_and_a_single_target_moves_on_to_the_next_candidate",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_not_sent_moves_on_without_extending_the_first_deadline",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_too_large_message_stops_every_plan_before_a_connection_is_made",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_wrong_peer_at_a_live_entry_changes_nothing",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_wrong_peer_at_a_stale_entry_removes_that_entry_and_only_for_its_own_data",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_bad_tag_and_an_io_end_leave_live_entries_and_live_mirrors_alone",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_tcp_connect_failure_records_nothing_in_the_guard",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_live_rows_bare_try_leaves_the_shared_hourly_right_untouched",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::a_paused_address_yields_not_sent_and_its_resume_time_as_hh_mm",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::hh_mm_is_two_digits_each",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::the_cli_texts_are_the_exact_strings_of_the_spec",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::a_live_entry_wins_over_the_stale_copy_of_the_same_uuid",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::two_live_entries_with_one_uuid_are_ambiguous",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::two_stale_only_entries_are_ambiguous_and_one_is_not",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::a_full_uuid_of_a_same_noriba_terminal_goes_there_even_if_a_live_entry_has_it",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::a_prefix_on_a_same_noriba_terminal_and_a_live_entry_is_ambiguous",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::a_role_never_selects_a_stale_copy_of_a_uuid_a_live_entry_holds",
+  "noriba-gui[test:messaging_send_outcomes]::a_role_send_stops_at_an_uncertain_peer_and_the_next_candidate_gets_nothing",
+  "noriba-gui[test:messaging_send_outcomes]::a_late_peer_of_the_role_is_not_sent_to_after_an_uncertain_delivery",
+  "noriba-gui[test:messaging_send_outcomes]::a_send_by_id_to_an_uncertain_peer_says_so_in_the_same_words",
+  "noriba-gui[test:messaging_send_outcomes]::all_goes_on_past_an_uncertain_peer_and_reports_both_counts",
+  "noriba-gui[test:messaging_send_outcomes]::all_with_every_target_not_sent_fails_as_before",
+  "noriba-gui[test:messaging_send_outcomes]::a_not_sent_candidate_is_passed_and_the_next_one_gets_the_message",
+  "noriba-gui[test:messaging_send_outcomes]::a_paused_address_answers_with_its_resume_time",
+  "noriba-gui[test:messaging_send_outcomes]::a_too_large_message_makes_no_connection_whatever_the_target",
+  "noriba-gui[test:messaging_send_outcomes]::a_wrong_peer_at_a_stale_row_removes_it_and_at_a_live_row_changes_nothing",
+  "noriba-gui[test:messaging_send_outcomes]::an_id_held_by_two_live_rows_is_ambiguous_and_a_live_row_beats_a_stale_copy",
+]

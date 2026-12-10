@@ -179,7 +179,7 @@ fn deliver_plan_stops_at_the_first_destination_that_takes_the_frame_unless_all()
     ];
 
     assert_eq!(
-        deliver_plan(&plan, &env(&kit(), &key), Duration::from_secs(5), false),
+        deliver_plan(&plan, &env(&kit(), &key), Duration::from_secs(5), false).written(),
         1
     );
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -197,7 +197,7 @@ fn deliver_plan_stops_at_the_first_destination_that_takes_the_frame_unless_all()
 
     // `--all` delivers to everyone reachable and counts them.
     assert_eq!(
-        deliver_plan(&plan, &env(&kit(), &key), Duration::from_secs(5), true),
+        deliver_plan(&plan, &env(&kit(), &key), Duration::from_secs(5), true).written(),
         2
     );
     let deadline = Instant::now() + Duration::from_secs(3);

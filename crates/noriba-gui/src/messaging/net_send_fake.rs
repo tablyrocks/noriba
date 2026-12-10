@@ -53,6 +53,10 @@ pub(super) enum Mode {
     Normal,
     /// Accepts and closes at once (EOF where msg2 should come).
     CloseAtOnce,
+    /// Answers the handshake, then resets the connection (SO_LINGER 0) before reading the body: the sender's
+    /// first write of the frame fails, so its outcome is `Unknown` (a send that waits a moment after the
+    /// handshake lets the reset arrive first).
+    ResetAfterHandshake,
 }
 
 pub(super) struct FakePeer {
@@ -119,6 +123,10 @@ fn serve(mut s: TcpStream, mode: Mode, key: MasterKey, me: Recording, instance: 
     };
     let (seen, idx) = (me.seen.clone(), me.idx);
     seen.lock().unwrap_or_else(PoisonError::into_inner)[idx].ok = true;
+    if mode == Mode::ResetAfterHandshake {
+        let _ = socket2::SockRef::from(&s).set_linger(Some(Duration::ZERO));
+        return;
+    }
     if let Ok(body) = receive_message(&mut session, &mut s) {
         seen.lock().unwrap_or_else(PoisonError::into_inner)[idx].body = Some(body);
     }
@@ -208,6 +216,7 @@ impl FakePeer {
             host: "fake".into(),
             addr: self.addr(),
             live,
+            session: 0,
         }
     }
 }

@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
 
-use super::{Destination, Sender, TriedKey, plan_payloads, select_destinations};
+use super::{
+    Destination, Selection, SelectionKind, Sender, TriedKey, plan_payloads, select,
+    select_destinations,
+};
 use crate::messaging::directory::{Directory, DirectoryRow};
 use crate::messaging::guard::{ProjectGuard, SystemClock};
 use crate::messaging::host::net_jobs::NetContext;
@@ -46,7 +49,7 @@ fn rows() -> Vec<DirectoryRow> {
 
 #[test]
 fn a_destination_carries_the_rows_instance_address_and_liveness() {
-    let d = select_destinations(&rows(), Some(&uuid(0x21)), None, false);
+    let d = select_destinations(&rows(), &[], Some(&uuid(0x21)), None, false);
     assert_eq!(d.len(), 1);
     assert_eq!(d[0].instance, [2; 16]);
     assert_eq!(d[0].addr, "127.0.0.2:4002".parse::<SocketAddrV4>().unwrap());
@@ -63,15 +66,22 @@ fn a_destination_carries_the_rows_instance_address_and_liveness() {
 fn an_id_matches_exactly_case_insensitively_and_never_as_a_substring() {
     let upper = uuid(0x11).to_ascii_uppercase();
     assert_eq!(
-        terminals(&select_destinations(&rows(), Some(&upper), None, false)),
+        terminals(&select_destinations(
+            &rows(),
+            &[],
+            Some(&upper),
+            None,
+            false
+        )),
         vec![0x11]
     );
-    assert!(select_destinations(&rows(), Some("1111"), None, true).is_empty());
-    assert!(select_destinations(&rows(), Some(""), None, true).is_empty());
+    assert!(select_destinations(&rows(), &[], Some("1111"), None, true).is_empty());
+    assert!(select_destinations(&rows(), &[], Some(""), None, true).is_empty());
     // The role given alongside an id never widens the match.
     assert_eq!(
         terminals(&select_destinations(
             &rows(),
+            &[],
             Some(&uuid(0x11)),
             Some("ops"),
             false
@@ -84,16 +94,22 @@ fn an_id_matches_exactly_case_insensitively_and_never_as_a_substring() {
 fn an_id_prefix_needs_eight_characters_and_one_match() {
     let prefix = &uuid(0x11)[..8];
     assert_eq!(
-        terminals(&select_destinations(&rows(), Some(prefix), None, false)),
+        terminals(&select_destinations(
+            &rows(),
+            &[],
+            Some(prefix),
+            None,
+            false
+        )),
         vec![0x11]
     );
-    assert!(select_destinations(&rows(), Some(&uuid(0x11)[..7]), None, false).is_empty());
+    assert!(select_destinations(&rows(), &[], Some(&uuid(0x11)[..7]), None, false).is_empty());
     // Two rows share the prefix: an ambiguous prefix selects nobody without --all.
     let twin = vec![
         row(1, true, 4001, &[(0x11, "dev")]),
         row(2, true, 4002, &[(0x11, "dev")]),
     ];
-    assert!(select_destinations(&twin, Some(prefix), None, false).is_empty());
+    assert!(select_destinations(&twin, &[], Some(prefix), None, false).is_empty());
 }
 
 #[test]
@@ -103,29 +119,29 @@ fn a_role_keeps_every_terminal_with_that_role_live_rows_first() {
         row(1, true, 4001, &[(0x11, "dev"), (0x12, "ops")]),
     ];
     assert_eq!(
-        terminals(&select_destinations(&r, None, Some("DEV"), false)),
+        terminals(&select_destinations(&r, &[], None, Some("DEV"), false)),
         vec![0x11, 0x21],
         "case-insensitive, the live terminal before the stale one"
     );
-    assert!(select_destinations(&r, None, Some("nobody"), false).is_empty());
+    assert!(select_destinations(&r, &[], None, Some("nobody"), false).is_empty());
 }
 
 #[test]
 fn all_alone_is_every_terminal_and_all_with_a_filter_keeps_the_filter() {
     assert_eq!(
-        terminals(&select_destinations(&rows(), None, None, true)),
+        terminals(&select_destinations(&rows(), &[], None, None, true)),
         vec![0x11, 0x12, 0x21]
     );
     assert_eq!(
-        terminals(&select_destinations(&rows(), None, Some("dev"), true)),
+        terminals(&select_destinations(&rows(), &[], None, Some("dev"), true)),
         vec![0x11, 0x21]
     );
-    assert!(select_destinations(&rows(), None, None, false).is_empty());
+    assert!(select_destinations(&rows(), &[], None, None, false).is_empty());
 }
 
 #[test]
 fn the_payload_is_addressed_to_the_exact_uuid_and_names_the_requested_role() {
-    let dests = select_destinations(&rows(), None, Some("dev"), false);
+    let dests = select_destinations(&rows(), &[], None, Some("dev"), false);
     let sender = Sender {
         host: "ME",
         term: Some("t1"),
@@ -139,7 +155,7 @@ fn the_payload_is_addressed_to_the_exact_uuid_and_names_the_requested_role() {
     assert!(plan[0].1.no_enter);
     assert_eq!(plan[0].1.sender_host, "ME");
     let by_id = plan_payloads(
-        select_destinations(&rows(), Some(&uuid(0x12)), None, false),
+        select_destinations(&rows(), &[], Some(&uuid(0x12)), None, false),
         None,
         sender,
         "hi",
@@ -147,7 +163,7 @@ fn the_payload_is_addressed_to_the_exact_uuid_and_names_the_requested_role() {
     );
     assert_eq!(by_id[0].1.target_role, None, "an id send names no role");
     let unjoined = plan_payloads(
-        select_destinations(&rows(), Some(&uuid(0x12)), None, false),
+        select_destinations(&rows(), &[], Some(&uuid(0x12)), None, false),
         None,
         Sender {
             host: "ME",
@@ -181,6 +197,7 @@ fn ctx(directory: Arc<Directory>) -> NetContext {
         wake: Arc::new(|| {}),
         candidates: Arc::new(Mutex::new(WatchTargets::new())),
         list_wait_ms: Arc::new(AtomicU64::new(0)),
+        send_hook: Default::default(),
     }
 }
 
@@ -201,10 +218,10 @@ fn the_wait_reads_the_directory_and_leaves_out_what_was_tried() {
     usable(&dir, 1, 4001, &[(0x11, "dev"), (0x12, "dev")]);
     let c = ctx(dir);
     let soon = Instant::now() + Duration::from_millis(300);
-    let all = c.wait_for_destinations(None, Some("dev"), false, soon, &[]);
+    let all = c.wait_for_destinations(None, Some("dev"), false, soon, &[], &[]);
     assert_eq!(terminals(&all), vec![0x11, 0x12]);
     let tried: Vec<TriedKey> = vec![all[0].tried_key()];
-    let rest = c.wait_for_destinations(None, Some("dev"), false, soon, &tried);
+    let rest = c.wait_for_destinations(None, Some("dev"), false, soon, &tried, &[]);
     assert_eq!(
         terminals(&rest),
         vec![0x12],
@@ -218,7 +235,7 @@ fn the_tried_record_is_keyed_by_instance_terminal_and_address() {
     usable(&dir, 1, 4001, &[(0x11, "dev")]);
     let c = ctx(dir.clone());
     let soon = Instant::now() + Duration::from_millis(200);
-    let first = c.wait_for_destinations(None, Some("dev"), false, soon, &[]);
+    let first = c.wait_for_destinations(None, Some("dev"), false, soon, &[], &[]);
     let tried = vec![first[0].tried_key()];
     // The same instance and terminal now at another address (it moved): not the same destination.
     let session = dir.claim([1; 16], "127.0.0.1:4999".parse().unwrap(), "h");
@@ -228,7 +245,7 @@ fn the_tried_record_is_keyed_by_instance_terminal_and_address() {
         .claim([1; 16], "127.0.0.1:4999".parse().unwrap(), "h")
         .unwrap();
     assert!(dir.set_terminals([1; 16], session, vec![([0x11; 16], "dev".into())]));
-    let again = c.wait_for_destinations(None, Some("dev"), false, soon, &tried);
+    let again = c.wait_for_destinations(None, Some("dev"), false, soon, &tried, &[]);
     assert_eq!(
         terminals(&again),
         vec![0x11],
@@ -255,6 +272,7 @@ fn a_directory_change_wakes_the_wait() {
         false,
         begun + Duration::from_secs(5),
         &[],
+        &[],
     );
     adder.join().unwrap();
     assert_eq!(terminals(&found), vec![0x11]);
@@ -271,7 +289,14 @@ fn a_send_to_everyone_waits_the_whole_window() {
     usable(&dir, 1, 4001, &[(0x11, "dev")]);
     let c = ctx(dir);
     let begun = Instant::now();
-    let found = c.wait_for_destinations(None, None, true, begun + Duration::from_millis(600), &[]);
+    let found = c.wait_for_destinations(
+        None,
+        None,
+        true,
+        begun + Duration::from_millis(600),
+        &[],
+        &[],
+    );
     assert_eq!(terminals(&found), vec![0x11]);
     assert!(begun.elapsed() >= Duration::from_millis(550));
 }
@@ -288,7 +313,110 @@ fn a_host_being_dropped_ends_the_wait_at_once() {
         false,
         begun + Duration::from_secs(5),
         &[],
+        &[],
     );
     assert!(found.is_empty());
     assert!(begun.elapsed() < Duration::from_millis(500));
+}
+
+// ---- the ambiguity rules of spec 5.4 (Task 23c) ----
+
+fn pick(rows: &[DirectoryRow], same: &[u8], id: &str) -> Selection {
+    let same: Vec<_> = same.iter().map(|n| ([*n; 16], "dev".to_string())).collect();
+    select(rows, &same, Some(id), None, false)
+}
+
+fn live_and_stale_copy() -> Vec<DirectoryRow> {
+    // 0x31 is held by a live row (the restarted peer) and by the stale one it replaced.
+    vec![
+        row(3, true, 4003, &[(0x31, "dev")]),
+        row(4, false, 4004, &[(0x31, "dev")]),
+    ]
+}
+
+#[test]
+fn a_live_entry_wins_over_the_stale_copy_of_the_same_uuid() {
+    let sel = pick(&live_and_stale_copy(), &[], &uuid(0x31));
+    assert_eq!(sel.kind, SelectionKind::Remote);
+    assert_eq!(sel.dests.len(), 1);
+    assert_eq!(sel.dests[0].instance, [3; 16], "the live one");
+    // The same for a prefix.
+    let by_prefix = pick(&live_and_stale_copy(), &[], &uuid(0x31)[..12]);
+    assert_eq!(by_prefix.dests.len(), 1);
+    assert!(by_prefix.dests[0].live);
+}
+
+#[test]
+fn two_live_entries_with_one_uuid_are_ambiguous() {
+    let rows = vec![
+        row(3, true, 4003, &[(0x31, "dev")]),
+        row(5, true, 4005, &[(0x31, "dev")]),
+        row(4, false, 4004, &[(0x31, "dev")]),
+    ];
+    let sel = pick(&rows, &[], &uuid(0x31));
+    assert_eq!(sel.kind, SelectionKind::Ambiguous);
+    assert!(sel.dests.is_empty());
+}
+
+#[test]
+fn two_stale_only_entries_are_ambiguous_and_one_is_not() {
+    let two = vec![
+        row(4, false, 4004, &[(0x31, "dev")]),
+        row(5, false, 4005, &[(0x31, "dev")]),
+    ];
+    assert_eq!(pick(&two, &[], &uuid(0x31)).kind, SelectionKind::Ambiguous);
+    let one = pick(&two[..1], &[], &uuid(0x31));
+    assert_eq!(one.kind, SelectionKind::Remote);
+    assert_eq!(one.dests.len(), 1);
+    assert!(!one.dests[0].live, "a stale entry is still tried (#40)");
+}
+
+#[test]
+fn a_full_uuid_of_a_same_noriba_terminal_goes_there_even_if_a_live_entry_has_it() {
+    let rows = vec![row(3, true, 4003, &[(0x31, "dev")])];
+    let sel = pick(&rows, &[0x31], &uuid(0x31));
+    assert_eq!(sel.kind, SelectionKind::SameNoriba, "not ambiguous");
+    assert!(sel.dests.is_empty(), "no remote copy is chosen");
+}
+
+#[test]
+fn a_prefix_on_a_same_noriba_terminal_and_a_live_entry_is_ambiguous() {
+    // 0x31 is on this noriba, 0x32 on a live remote row: both start with the same 8 characters.
+    let a = uuid::Uuid::from_bytes([0x31; 16]).to_string();
+    let b = {
+        let mut bytes = [0x31; 16];
+        bytes[15] = 0x32;
+        bytes
+    };
+    let rows = vec![DirectoryRow {
+        terminals: vec![(b, "dev".into())],
+        ..row(3, true, 4003, &[])
+    }];
+    let sel = pick(&rows, &[0x31], &a[..8]);
+    assert_eq!(sel.kind, SelectionKind::Ambiguous);
+    // A prefix on the same-noriba terminal alone (no live entry) is that terminal's, not ambiguous.
+    let alone = pick(&[], &[0x31], &a[..8]);
+    assert_eq!(alone.kind, SelectionKind::SameNoriba);
+    // ...and a stale remote copy does not make it ambiguous.
+    let stale = vec![row(4, false, 4004, &[(0x31, "dev")])];
+    assert_eq!(
+        pick(&stale, &[0x31], &a[..8]).kind,
+        SelectionKind::SameNoriba
+    );
+}
+
+#[test]
+fn a_role_never_selects_a_stale_copy_of_a_uuid_a_live_entry_holds() {
+    let mut rows = live_and_stale_copy();
+    rows.push(row(6, false, 4006, &[(0x41, "dev")]));
+    let dests = select(&rows, &[], None, Some("dev"), false).dests;
+    let picked: Vec<_> = dests.iter().map(|d| (d.terminal[0], d.live)).collect();
+    assert_eq!(
+        picked,
+        vec![(0x31, true), (0x41, false)],
+        "the live 0x31, then the stale-only 0x41 (a stale entry nobody holds is still tried)"
+    );
+    // The same under --all with a role.
+    let all = select(&rows, &[], None, Some("dev"), true).dests;
+    assert_eq!(all.iter().filter(|d| d.terminal[0] == 0x31).count(), 1);
 }

@@ -78,7 +78,14 @@ pub(super) struct NetContext {
     /// How long `msg list` waits for a PC that may be about to appear, in milliseconds. `LIST_DISCOVERY_WAIT`
     /// unless a test sets it through `MessagingHost::set_list_wait`.
     pub(super) list_wait_ms: Arc<AtomicU64>,
+    /// Runs between the handshake and the body of every send (`MessagingHost::set_send_hook`, tests only).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) send_hook: SendHook,
 }
+
+/// The shared slot of the test hook that runs between a send's handshake and its body.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) type SendHook = Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>;
 
 impl NetContext {
     /// Whether `a` is this host's own listener: its port is ours and its IP is loopback or one of our
@@ -185,10 +192,8 @@ impl NetContext {
                 &same_noriba,
                 accepted_at,
             ) {
-                Ok(count) => {
-                    IpcResponse::ok_with_data(format!("Message delivered to {count} terminal(s)"))
-                }
-                Err(e) => IpcResponse::err(format!("failed to send message: {e}")),
+                Ok(report) => IpcResponse::ok_with_data(report.text()),
+                Err(e) => IpcResponse::err(e.to_string()),
             },
         }
     }

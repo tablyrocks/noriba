@@ -1,0 +1,418 @@
+//! Tests of what a plan of destinations comes to (spec 5.3 outcomes, 5.4 `msg send` failures and ambiguity,
+//! Task 23c): `Unknown` stops a single-target plan, `--all` goes on and reports each, a `NotSent` moves on
+//! without a fresh deadline, a too-large message stops every plan, and a failed send changes no live directory
+//! entry or mirror. Loopback only, ephemeral ports; the pauses between outcomes are at least a second.
+
+use std::net::{SocketAddrV4, TcpListener};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use noriba_messaging::crypto::MasterKey;
+use noriba_messaging::handshake::{HandshakeError, HandshakeFailure, InstanceId, Stage};
+use noriba_messaging::net::{NotSentReason, SendOutcome};
+use noriba_messaging::protocol::MessagePayload;
+
+use super::super::send_report::{PlanReport, SendFailure, SendReport, hhmm, local_hhmm};
+use super::fake::*;
+use super::{Destination, SendKit, deliver_plan};
+use crate::messaging::directory::DirectoryRow;
+use crate::messaging::guard::FakeClock;
+
+const BUDGET: Duration = Duration::from_secs(10);
+
+/// A kit whose sends wait a moment between the handshake and the body, so the reset of a
+/// `ResetAfterHandshake` peer has arrived when the first write is made.
+fn slow_kit() -> SendKit {
+    kit().after_handshake(|| std::thread::sleep(Duration::from_millis(300)))
+}
+
+fn plan(dests: &[&Destination], content: &str) -> Vec<(Destination, MessagePayload)> {
+    dests
+        .iter()
+        .map(|d| ((*d).clone(), payload(content)))
+        .collect()
+}
+
+fn run(kit: &SendKit, dests: &[&Destination], all: bool) -> PlanReport {
+    deliver_plan(&plan(dests, "x"), &kit.env(&key(), OWN, 1), BUDGET, all)
+}
+
+fn outcomes(report: &PlanReport) -> Vec<SendOutcome> {
+    report.attempts.iter().map(|a| a.outcome).collect()
+}
+
+fn resetting(instance: InstanceId) -> FakePeer {
+    fake_peer(instance, Mode::ResetAfterHandshake, key(), Duration::ZERO)
+}
+
+fn closing(instance: InstanceId) -> FakePeer {
+    fake_peer(instance, Mode::CloseAtOnce, key(), Duration::ZERO)
+}
+
+/// A bare `BadTag` at `addr`: the attempt stop of that address is set.
+fn bare_bad_tag(guard: &crate::messaging::guard::ProjectGuard, addr: SocketAddrV4) {
+    let f = HandshakeFailure {
+        error: HandshakeError::BadTag,
+        ticketed: false,
+        stage: Stage::AfterMsg1,
+        tags_verified: false,
+    };
+    guard.on_initiator_end(guard.epoch(), addr, Err(f), false);
+    assert!(guard.address_paused(addr).is_some(), "the stop is set");
+}
+
+fn other_key() -> MasterKey {
+    MasterKey::derive("p", "another passcode")
+}
+
+const THIRD: InstanceId = [0xC3; 16];
+
+// ---- the outcome is carried through a plan ----
+
+#[test]
+fn an_uncertain_delivery_stops_a_single_target_plan_and_the_next_peer_gets_nothing() {
+    let a = resetting(PEER);
+    let b = fake(THIRD);
+    let k = slow_kit();
+    let report = run(&k, &[&a.dest(true), &b.dest(true)], false);
+    assert_eq!(outcomes(&report), vec![SendOutcome::Unknown]);
+    assert_eq!(report.written(), 0);
+    assert_eq!(report.uncertain().len(), 1);
+    assert!(b.conns().is_empty(), "the next peer is not even dialled");
+    assert!(b.bodies().is_empty());
+}
+
+#[test]
+fn all_goes_on_after_an_uncertain_delivery_and_reports_each_target() {
+    let a = resetting(PEER);
+    let b = fake(THIRD);
+    let k = slow_kit();
+    let report = run(&k, &[&a.dest(true), &b.dest(true)], true);
+    assert_eq!(
+        outcomes(&report),
+        vec![SendOutcome::Unknown, SendOutcome::Written]
+    );
+    assert_eq!(report.written(), 1);
+    assert_eq!(report.uncertain().len(), 1);
+    wait_until(
+        "the other destination got it",
+        Duration::from_secs(3),
+        || b.bodies().len() == 1,
+    );
+    assert_eq!(a.conns().len(), 1, "the uncertain one is not sent again");
+}
+
+#[test]
+fn all_goes_on_after_a_not_sent_and_a_single_target_moves_on_to_the_next_candidate() {
+    let a = closing(PEER);
+    let b = fake(THIRD);
+    let k = kit();
+    let all = run(&k, &[&a.dest(true), &b.dest(true)], true);
+    assert!(matches!(all.attempts[0].outcome, SendOutcome::NotSent(_)));
+    assert_eq!(all.attempts[1].outcome, SendOutcome::Written);
+    assert_eq!(all.written(), 1);
+    // Without --all a NotSent is not the end either: the next candidate is tried.
+    let c = fake([0xC4; 16]);
+    let single = run(&kit(), &[&a.dest(true), &c.dest(true)], false);
+    assert!(matches!(
+        single.attempts[0].outcome,
+        SendOutcome::NotSent(_)
+    ));
+    assert_eq!(single.attempts[1].outcome, SendOutcome::Written);
+}
+
+#[test]
+fn a_not_sent_moves_on_without_extending_the_first_deadline() {
+    // Two peers that never answer, then a healthy one, within 2 s: the first takes its 1.5 s, the second
+    // only the 0.5 s that are left, and the third is never dialled.
+    let stall = Duration::from_secs(5);
+    let a = fake_peer(PEER, Mode::Normal, key(), stall);
+    let b = fake_peer(THIRD, Mode::Normal, key(), stall);
+    let c = fake([0xC4; 16]);
+    let k = kit();
+    let started = Instant::now();
+    let report = deliver_plan(
+        &plan(&[&a.dest(true), &b.dest(true), &c.dest(true)], "x"),
+        &k.env(&key(), OWN, 1),
+        Duration::from_secs(2),
+        false,
+    );
+    let took = started.elapsed();
+    assert_eq!(report.attempts.len(), 2, "{:?}", outcomes(&report));
+    assert!(
+        report
+            .attempts
+            .iter()
+            .all(|t| matches!(t.outcome, SendOutcome::NotSent(_)))
+    );
+    assert!(
+        took < Duration::from_millis(2500),
+        "the budget of the plan was not stretched, took {took:?}"
+    );
+    assert!(c.conns().is_empty(), "no budget left for the third");
+}
+
+#[test]
+fn a_too_large_message_stops_every_plan_before_a_connection_is_made() {
+    let a = fake(PEER);
+    let b = fake(THIRD);
+    let mut big = payload("");
+    big.content = "x".repeat(300 * 1024);
+    let k = kit();
+    for all in [false, true] {
+        let report = deliver_plan(
+            &[(a.dest(true), big.clone()), (b.dest(true), big.clone())],
+            &k.env(&key(), OWN, 1),
+            BUDGET,
+            all,
+        );
+        assert_eq!(
+            outcomes(&report),
+            vec![SendOutcome::NotSent(NotSentReason::TooLarge)],
+            "all = {all}"
+        );
+    }
+    assert!(a.conns().is_empty() && b.conns().is_empty());
+}
+
+// ---- a failed send changes no entry and no mirror (5.4) ----
+
+/// A directory row for `peer` (instance `instance`) at `addr` with one terminal; the destination built from it.
+fn live_row(k: &SendKit, instance: InstanceId, addr: SocketAddrV4) -> Destination {
+    let dir = k.directory();
+    let session = dir.claim(instance, addr, "row-host").unwrap();
+    assert!(dir.set_terminals(instance, session, vec![([7; 16], "dev".into())]));
+    let row = dir.snapshot().remove(0);
+    destination_of(&row)
+}
+
+fn destination_of(row: &DirectoryRow) -> Destination {
+    Destination {
+        instance: row.instance,
+        terminal: row.terminals[0].0,
+        role: row.terminals[0].1.clone(),
+        host: row.host.clone(),
+        addr: row.addr,
+        live: row.live,
+        session: row.session,
+    }
+}
+
+fn closed_addr() -> SocketAddrV4 {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    match l.local_addr().unwrap() {
+        std::net::SocketAddr::V4(a) => a,
+        std::net::SocketAddr::V6(_) => panic!("IPv4 only"),
+    }
+}
+
+#[test]
+fn a_wrong_peer_at_a_live_entry_changes_nothing() {
+    let impostor = fake(PEER);
+    let k = kit();
+    // The row says instance THIRD is at the address, but PEER answers there.
+    let dest = live_row(&k, THIRD, impostor.addr());
+    let before = k.directory().generation();
+    let report = run(&k, &[&dest], false);
+    assert_eq!(
+        outcomes(&report),
+        vec![SendOutcome::NotSent(NotSentReason::Handshake(
+            HandshakeError::WrongPeer
+        ))]
+    );
+    let rows = k.directory().snapshot();
+    assert_eq!(rows.len(), 1, "a live entry is never removed by a send");
+    assert!(rows[0].live);
+    assert_eq!(k.directory().generation(), before, "nothing changed at all");
+}
+
+#[test]
+fn a_wrong_peer_at_a_stale_entry_removes_that_entry_and_only_for_its_own_data() {
+    let impostor = fake(PEER);
+    let k = kit();
+    let dest = live_row(&k, THIRD, impostor.addr());
+    let session = dest.session;
+    k.directory()
+        .end(THIRD, k.directory().snapshot()[0].session);
+    let mut stale = destination_of(&k.directory().snapshot()[0]);
+    assert!(!stale.live, "the entry went stale");
+    // A newer generation's data is not touched by a result about older data.
+    let older = Destination {
+        session: session + 1000,
+        ..stale.clone()
+    };
+    run(&k, &[&older], false);
+    assert_eq!(
+        k.directory().snapshot().len(),
+        1,
+        "another generation: kept"
+    );
+    // The data the row shows: removed at once.
+    stale.session = k.directory().snapshot()[0].session;
+    run(&k, &[&stale], false);
+    assert!(
+        k.directory().snapshot().is_empty(),
+        "the stale entry is gone"
+    );
+}
+
+#[test]
+fn a_bad_tag_and_an_io_end_leave_live_entries_and_live_mirrors_alone() {
+    let wrong_passcode = fake_peer(PEER, Mode::Normal, other_key(), Duration::ZERO);
+    let hung_up = closing(THIRD);
+    let k = kit();
+    let d1 = live_row(&k, PEER, wrong_passcode.addr());
+    // A live mirror connection of the project, registered like a watcher's.
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mirror = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+    let reg = k.registry().register(&mirror).unwrap();
+    let before = k.directory().generation();
+    let bad = run(&k, &[&d1], false);
+    assert_eq!(
+        outcomes(&bad),
+        vec![SendOutcome::NotSent(NotSentReason::Handshake(
+            HandshakeError::BadTag
+        ))]
+    );
+    let d2 = Destination {
+        addr: hung_up.addr(),
+        instance: THIRD,
+        ..d1.clone()
+    };
+    let io = run(&k, &[&d2], false);
+    assert!(matches!(
+        outcomes(&io)[0],
+        SendOutcome::NotSent(NotSentReason::Handshake(
+            HandshakeError::Io(_) | HandshakeError::Refused
+        ))
+    ));
+    assert!(
+        k.registry().current(reg.mark()),
+        "the mirror is still current"
+    );
+    mirror.set_nonblocking(true).unwrap();
+    let mut buf = [0u8; 1];
+    let err = std::io::Read::read(&mut &mirror, &mut buf).unwrap_err();
+    assert_eq!(
+        err.kind(),
+        std::io::ErrorKind::WouldBlock,
+        "still open: {err}"
+    );
+    let rows = k.directory().snapshot();
+    assert!(rows.len() == 1 && rows[0].live, "the live entry stays");
+    assert_eq!(k.directory().generation(), before);
+}
+
+#[test]
+fn a_tcp_connect_failure_records_nothing_in_the_guard() {
+    // Spec 5.7 (~373): `Io` (no connection, EOF) uses the connection's own wait (the watcher's `BACKOFF`),
+    // which a send has no part of, and the send side settles a send that never connected by giving the lease
+    // back (~349 "つながらない ... → 返す"): the guard has no record to make for it.
+    let addr = closed_addr();
+    let k = kit();
+    let before = k.guard().budgets();
+    let outcome = deliver_plan(
+        &plan(&[&Destination::at(addr, PEER)], "x"),
+        &k.env(&key(), OWN, 1),
+        BUDGET,
+        false,
+    );
+    assert_eq!(
+        outcomes(&outcome),
+        vec![SendOutcome::NotSent(NotSentReason::Connect)]
+    );
+    assert!(k.guard().address_backoff(addr).is_none());
+    assert!(k.guard().address_paused(addr).is_none());
+    assert_eq!(k.guard().budgets(), before, "the budget is untouched");
+}
+
+#[test]
+fn a_live_rows_bare_try_leaves_the_shared_hourly_right_untouched() {
+    let clock = Arc::new(FakeClock::new());
+    let peer = fake(PEER);
+    let k = kit_on(clock.clone());
+    bare_bad_tag(k.guard(), peer.addr());
+    let outcome = run(&k, &[&peer.dest(true)], false);
+    assert_eq!(outcomes(&outcome), vec![SendOutcome::Written]);
+    clock.advance(Duration::from_secs(3601));
+    assert!(
+        k.guard().take_hourly_retry(peer.addr()),
+        "the live try did not use the hourly right"
+    );
+}
+
+// ---- a paused address (5.3) ----
+
+#[test]
+fn a_paused_address_yields_not_sent_and_its_resume_time_as_hh_mm() {
+    let peer = fake(PEER);
+    let k = kit();
+    bare_bad_tag(k.guard(), peer.addr());
+    let report = run(&k, &[&peer.dest(false)], false);
+    assert_eq!(
+        outcomes(&report),
+        vec![SendOutcome::NotSent(NotSentReason::Paused)]
+    );
+    let resume = k.guard().address_paused(peer.addr()).unwrap();
+    let text = SendFailure::NotDelivered {
+        paused_until: Some(resume),
+    }
+    .to_string();
+    assert_eq!(
+        text,
+        format!(
+            "failed to send message: address paused after an authentication failure; retrying after {}",
+            local_hhmm(resume)
+        )
+    );
+    let shape = text.rsplit(' ').next().unwrap();
+    assert!(
+        shape.len() == 5
+            && shape.as_bytes()[2] == b':'
+            && shape
+                .bytes()
+                .enumerate()
+                .all(|(i, b)| i == 2 || b.is_ascii_digit()),
+        "{text}"
+    );
+}
+
+#[test]
+fn hh_mm_is_two_digits_each() {
+    assert_eq!(hhmm(0), "00:00");
+    assert_eq!(hhmm(13 * 3600 + 5 * 60 + 59), "13:05");
+    assert_eq!(hhmm(-60), "23:59");
+}
+
+// ---- the words of the answer ----
+
+#[test]
+fn the_cli_texts_are_the_exact_strings_of_the_spec() {
+    assert_eq!(
+        SendFailure::Uncertain { host: "mac".into() }.to_string(),
+        "delivery uncertain: the connection to mac broke while the message was being sent; it may or may not have arrived"
+    );
+    let mixed = SendReport {
+        written: 2,
+        uncertain: 1,
+        uncertain_hosts: vec!["mac".into()],
+    };
+    assert_eq!(
+        mixed.text(),
+        "Message delivered to 2 terminal(s); delivery uncertain for 1 terminal(s) (mac)"
+    );
+    let plain = SendReport {
+        written: 1,
+        uncertain: 0,
+        uncertain_hosts: Vec::new(),
+    };
+    assert_eq!(plain.text(), "Message delivered to 1 terminal(s)");
+    assert_eq!(
+        SendFailure::NotDelivered { paused_until: None }.to_string(),
+        "failed to send message: failed to deliver message to target terminals"
+    );
+    assert_eq!(
+        SendFailure::NoDestination.to_string(),
+        "failed to send message: no matching destination terminals found"
+    );
+}
