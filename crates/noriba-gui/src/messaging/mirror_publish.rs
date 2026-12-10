@@ -173,12 +173,35 @@ struct Table {
     subs: Vec<Subscriber>,
     /// At most one pending connection per instance (a newer one closes and replaces the older).
     pending: HashMap<[u8; 16], Pending>,
-    /// The latest terminal list, so a new subscriber starts from it. Kept whether or not anyone watches.
-    terminals: Option<(Vec<TerminalState>, WaitKinds)>,
+    /// The latest terminal list, so a new subscriber starts from it, and the instant it was published at (the age of a
+    /// wait in it was measured then, so a list sent later is aged by the time since). Kept whether or not anyone
+    /// watches.
+    terminals: Option<(Vec<TerminalState>, WaitKinds, Instant)>,
     /// Bumped whenever `terminals` changes.
     version: u64,
     /// Set by `farewell_all`: no slot is reserved or committed after it.
     closed: bool,
+}
+
+impl Table {
+    /// The kept list as of now: every wait's `age_ms` grows by the time since the list was published, so a viewer
+    /// that registers (or a list replayed to it) after a wait began sees how long it has really lasted.
+    fn aged_terminals(&self) -> (Vec<TerminalState>, WaitKinds) {
+        let Some((all, kinds, at)) = self.terminals.clone() else {
+            return Default::default();
+        };
+        let elapsed = at.elapsed().as_millis() as u64;
+        let all = all
+            .into_iter()
+            .map(|mut s| {
+                if let Some(w) = s.waiting.as_mut() {
+                    w.age_ms = w.age_ms.saturating_add(elapsed);
+                }
+                s
+            })
+            .collect();
+        (all, kinds)
+    }
 }
 
 /// The subscribers of one `MessagingHost`.
@@ -332,7 +355,7 @@ impl MirrorPublishers {
     pub(crate) fn publish_terminals(&self, all: Vec<TerminalState>, kinds: WaitKinds) {
         let targets = {
             let mut reg = lock(&self.inner);
-            reg.terminals = Some((all.clone(), kinds.clone()));
+            reg.terminals = Some((all.clone(), kinds.clone(), Instant::now()));
             reg.version += 1;
             Self::targets(&reg)
         };
@@ -348,7 +371,7 @@ impl MirrorPublishers {
         lock(&self.latest).remove(&id);
         let targets = {
             let mut reg = lock(&self.inner);
-            if let Some((all, kinds)) = reg.terminals.as_mut() {
+            if let Some((all, kinds, _)) = reg.terminals.as_mut() {
                 all.retain(|s| s.id != id);
                 kinds.retain(|(k, _)| *k != id);
             }
@@ -437,7 +460,7 @@ impl MirrorPublishers {
     /// (empty when the UI thread has not given one: a subscriber always gets one list on registration).
     fn list_copy(&self) -> (u64, Vec<TerminalState>, WaitKinds) {
         let table = lock(&self.inner);
-        let (all, kinds) = table.terminals.clone().unwrap_or_default();
+        let (all, kinds) = table.aged_terminals();
         (table.version, all, kinds)
     }
 
@@ -473,7 +496,7 @@ impl MirrorPublishers {
                 }
                 table.pending.remove(&reservation.instance);
                 if table.version != sent {
-                    let (all, kinds) = table.terminals.clone().unwrap_or_default();
+                    let (all, kinds) = table.aged_terminals();
                     // A list change is never dropped: with no room the subscriber is closed and resyncs.
                     shared.queue_control(PublishCmd::Terminals { all, kinds });
                 }

@@ -130,6 +130,49 @@ fn the_first_viewer_is_sent_the_list_once_after_phase_a_ran_with_no_viewers() {
     );
 }
 
+/// The wait age of the first `Terminals` a fresh connection is sent.
+fn first_wait_age(c: &mut TestMirrorClient) -> u64 {
+    match c.wait_for(Duration::from_secs(3), is_terminals) {
+        Some(MirrorFrame::Terminals { all }) => all[0].waiting.clone().expect("waiting").age_ms,
+        other => panic!("expected Terminals, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_viewer_that_registers_after_a_wait_began_is_sent_its_true_age() {
+    let (mut app, tid, _fake) = fixture();
+    app.test_set_waiting(tid, Some("Allow this command?"));
+    // The wait begins while nobody watches: the list is published (age about 0) and kept.
+    app.sync_mirror_publish(Instant::now());
+    std::thread::sleep(Duration::from_millis(400));
+    let mut c = connect_raw(&app);
+    wait_for_viewer(&app);
+    let age = first_wait_age(&mut c);
+    assert!(
+        age >= 400,
+        "the registration list carries the age at the moment it is sent, got {age} ms"
+    );
+}
+
+#[test]
+fn a_second_viewer_is_sent_the_age_at_its_own_registration() {
+    let (mut app, tid, _fake) = fixture();
+    let _first = connect(&app);
+    wait_for_viewer(&app);
+    app.test_set_waiting(tid, Some("Allow this command?"));
+    app.sync_mirror_publish(Instant::now());
+    std::thread::sleep(Duration::from_millis(400));
+    // Another instance joins while the first watches: the cached list is replayed to it.
+    let host = app.messaging_hosts().values().next().expect("a host");
+    let key = MasterKey::derive(host.project_name(), PASS);
+    let mut second = TestMirrorClient::connect(host.listener_port(), &key, [8; 16]);
+    let age = first_wait_age(&mut second);
+    assert!(
+        age >= 400,
+        "the replayed list carries the age at the moment it is sent, got {age} ms"
+    );
+}
+
 #[test]
 fn the_last_list_is_kept_for_a_viewer_that_connects_later() {
     let (mut app, tid, _fake) = fixture();
