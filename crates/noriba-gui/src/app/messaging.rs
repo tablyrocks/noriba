@@ -525,10 +525,11 @@ Viewers: {}",
         }
     }
 
-    /// Put `host` in service for `pid`. A host that replaces another one still in
-    /// service (not the epoch path, which takes the old one out first) keeps its
-    /// joins; otherwise the joins come back from the persisted join state. The old one unregisters its instances when it drops,
-    /// before the new registrations go out.
+    /// Put `host` in service for `pid`. A host that replaces another one still
+    /// in service (not the epoch path, which takes the old one out first) keeps
+    /// its joins; otherwise the joins come back from the persisted join state.
+    /// The old one unregisters its instances when it drops, before the new
+    /// registrations go out.
     fn install_messaging_host(&mut self, pid: ProjectId, mut host: MessagingHost) {
         // A host built in an epoch that has ended since is not wanted (spec 5.7: a result of the old epoch is ignored).
         if host.guard().is_stale() {

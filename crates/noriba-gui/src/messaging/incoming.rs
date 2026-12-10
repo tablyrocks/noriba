@@ -5,7 +5,7 @@
 //! but its own short lock.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use noriba_messaging::protocol::MessagePayload;
 use noriba_pty::WakeFn;
@@ -45,35 +45,53 @@ impl IncomingQueue {
     /// counted and logged) when `cap` messages are already waiting. A host whose credential epoch has ended takes
     /// nothing in: the message is dropped and counted as an epoch discard (spec 5.7). Never waits for anything but
     /// the queue's own short lock.
+    ///
+    /// The stale check and the insert are one critical section under the queue lock, and the cutover drains under
+    /// the same lock after the guard advanced: a racing push is either in the queue when it is drained (and counted
+    /// there) or refused and counted here. The lock order is queue, then guard; nothing takes them the other way.
     pub fn push(&self, mut msg: IncomingMessage) -> bool {
+        let q = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
         if self.guard.is_stale() {
+            drop(q);
             self.guard.add_epoch_discards(1);
             return false;
         }
         msg.epoch = self.guard.epoch();
-        self.push_stamped(msg)
+        self.insert(q, msg)
     }
 
-    /// `push` of a message whose epoch stamp is already set (the test seam sets it explicitly).
+    /// `push` of a message whose epoch stamp is already set (the test seam sets it explicitly), with no stale check.
     pub(super) fn push_stamped(&self, msg: IncomingMessage) -> bool {
-        {
-            let mut q = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
-            if q.len() >= self.cap {
-                drop(q);
-                let n = self.dropped.fetch_add(1, Ordering::Relaxed) + 1;
-                // The kind and the count only, never the text; a flood logs once in 64.
-                if n == 1 || n.is_multiple_of(64) {
-                    tracing::warn!(
-                        "messaging: incoming queue full ({} waiting); {n} message(s) dropped so far",
-                        self.cap
-                    );
-                }
-                return false;
+        self.insert(
+            self.queue.lock().unwrap_or_else(PoisonError::into_inner),
+            msg,
+        )
+    }
+
+    /// Insert under the caller's lock, release it, and wake; `false` when the queue is full.
+    fn insert(&self, mut q: MutexGuard<'_, Vec<IncomingMessage>>, msg: IncomingMessage) -> bool {
+        if q.len() >= self.cap {
+            drop(q);
+            let n = self.dropped.fetch_add(1, Ordering::Relaxed) + 1;
+            // The kind and the count only, never the text; a flood logs once in 64.
+            if n == 1 || n.is_multiple_of(64) {
+                tracing::warn!(
+                    "messaging: incoming queue full ({} waiting); {n} message(s) dropped so far",
+                    self.cap
+                );
             }
-            q.push(msg);
+            return false;
         }
+        q.push(msg);
+        drop(q);
         (self.wake)();
         true
+    }
+
+    /// Test seam: holds the queue lock, so a test can park a producer between its entry and its insert.
+    #[cfg(test)]
+    pub(super) fn hold_lock_for_test(&self) -> MutexGuard<'_, Vec<IncomingMessage>> {
+        self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn drain(&self) -> Vec<IncomingMessage> {

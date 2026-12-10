@@ -341,22 +341,22 @@ fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
                     tracing::debug!("mirror: input seq {seq}, {} bytes of text", t.len());
                 }
                 // Whether the terminal is alive is the UI thread's call.
-                let early = if guard.is_stale() {
-                    // The credential epoch of this connection is over: nothing is queued under it.
-                    guard.add_epoch_discards(1);
-                    Some(InputOutcome::Refused)
-                } else if !rate.allow(Instant::now()) {
+                let early = if !rate.allow(Instant::now()) {
                     Some(InputOutcome::Refused)
                 } else if !lock(wants).contains(&terminal) {
                     Some(InputOutcome::NotJoined)
-                } else if !publishers.push_input(IncomingInput {
-                    subscriber: id,
-                    host: peer_host.clone(),
-                    seq,
-                    terminal,
-                    action,
-                    epoch,
-                }) {
+                } else if !publishers.push_input(
+                    IncomingInput {
+                        subscriber: id,
+                        host: peer_host.clone(),
+                        seq,
+                        terminal,
+                        action,
+                        epoch,
+                    },
+                    &guard,
+                ) {
+                    // Full, or the credential epoch of this connection is over (counted by the queue).
                     Some(InputOutcome::Refused)
                 } else {
                     None

@@ -101,7 +101,8 @@ impl super::App {
         }
         // What the old host had received and nobody applied yet belongs to the old epoch. Drained only now, with
         // the guard already moved on: a push that raced the switch either got in before it (and is counted here) or
-        // is refused and counted by the queue / the reader.
+        // is refused and counted by the queue / the reader. Both take their stale check and their insert under the one lock this
+        // drain takes, so no push falls between the two.
         let mut discarded = old.as_ref().map_or(0, |h| {
             h.drain_incoming().len() + h.take_remote_inputs().len()
         });

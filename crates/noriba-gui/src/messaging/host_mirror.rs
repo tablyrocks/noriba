@@ -51,7 +51,7 @@ impl MessagingHost {
     /// unless called.
     #[doc(hidden)]
     pub fn test_push_remote_input(&self, input: IncomingInput) {
-        self.publishers.push_input(input);
+        self.publishers.push_input(input, &self.parts.guard);
     }
 
     /// Test seam: the `app_version` this host announces in its mirror `Hello`

@@ -232,10 +232,19 @@ impl MirrorPublishers {
     }
 
     /// Queues an `Input` for the UI thread and wakes it; `false` when
-    /// `MAX_PENDING_INPUTS` already wait.
-    pub(crate) fn push_input(&self, input: IncomingInput) -> bool {
+    /// `MAX_PENDING_INPUTS` already wait, or (counted as an epoch discard, after the lock is released) when the
+    /// connection's credential epoch is over. The stale check and the insert are one critical section under the
+    /// `inputs` lock and the cutover takes the same lock to drain after the guard advanced, so a racing input is
+    /// drained and counted or refused and counted. Lock order: `inputs`, then the guard; nothing takes them the
+    /// other way.
+    pub(crate) fn push_input(&self, input: IncomingInput, guard: &ProjectGuard) -> bool {
         {
             let mut q = lock(&self.inputs);
+            if guard.is_stale() {
+                drop(q);
+                guard.add_epoch_discards(1);
+                return false;
+            }
             if q.len() >= MAX_PENDING_INPUTS {
                 return false;
             }
@@ -723,3 +732,7 @@ mod tests;
 #[cfg(test)]
 #[path = "mirror_publish_slots_tests.rs"]
 mod slots_tests;
+
+#[cfg(test)]
+#[path = "mirror_publish_epoch_tests.rs"]
+mod epoch_tests;

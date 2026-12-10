@@ -135,3 +135,23 @@ fn a_host_of_an_ended_epoch_takes_nothing_in_and_counts_the_discard() {
         "no wake for a refused message"
     );
 }
+
+#[test]
+fn a_message_that_reaches_the_lock_after_the_epoch_ended_is_refused_and_counted() {
+    let (_, wake) = counted();
+    let project = guard();
+    let q = Arc::new(IncomingQueue::new(wake, project.for_host()));
+    // The producer has entered `push` (it waits for the lock) when the cutover moves the guard on: the check and
+    // the insert are one critical section, so it can no longer slip a message in behind the cutover's drain.
+    let held = q.hold_lock_for_test();
+    let producer = {
+        let q = q.clone();
+        std::thread::spawn(move || q.push(msg(0)))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    project.advance_epoch();
+    drop(held);
+    assert!(!producer.join().unwrap(), "refused, not queued");
+    assert!(q.drain().is_empty());
+    assert_eq!(project.status().epoch_discards, 1, "and counted");
+}
