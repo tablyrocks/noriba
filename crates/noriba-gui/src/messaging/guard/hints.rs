@@ -154,7 +154,7 @@ pub struct GuardStatus {
     /// Discarded epoch-stale reports, over the lifetime of the guard.
     pub epoch_discards: u64,
     /// Hourly-retry results that ended in a bare `BadTag`, over the lifetime of the guard: the notifier
-    /// (a later task) leaves these out of its count.
+    /// (`notify::counted_by_initiator`) leaves these out of its count.
     pub hourly_retry_bad_tags: u64,
 }
 

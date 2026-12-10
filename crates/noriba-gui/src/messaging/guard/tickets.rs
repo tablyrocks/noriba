@@ -107,8 +107,9 @@ impl Tickets {
 
     /// A peer counts as live while a mirror connection with it is open.
     ///
-    /// Interim reading of spec 5.2 "名簿で生きている相手" for the project-limit eviction: the roster
-    /// arrives in Task 17, which may replace this with the roster's liveness.
+    /// The reading of spec 5.2 "名簿で生きている相手" for the project-limit eviction, kept on purpose after the
+    /// roster arrived (Task 17 ruling): a usable directory entry exists exactly while a mirror session is up and
+    /// a stale one has none, so the two agree except while connecting, when no ticket can be made yet.
     fn live(&self, peer: &InstanceId) -> bool {
         self.mirrors.get(peer).is_some_and(|n| *n > 0)
     }

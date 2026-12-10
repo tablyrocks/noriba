@@ -66,7 +66,7 @@ pub fn comparison_form(s: &str) -> String {
 }
 
 /// The embedded blocklist: lines starting with `#` are header comments (no entry
-/// starts with `#`, the build script and a test enforce it), every
+/// starts with `#`, a test enforces it), every
 /// other line is one entry already in comparison form.
 fn blocklist() -> &'static HashSet<&'static str> {
     static LIST: OnceLock<HashSet<&'static str>> = OnceLock::new();

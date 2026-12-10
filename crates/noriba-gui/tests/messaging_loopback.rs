@@ -293,8 +293,9 @@ fn a_host_with_another_passcode_is_never_delivered_to() {
 
     // Even a direct, mis-keyed connection to its port is refused at the
     // handshake. The mDNS tag is of the project NAME only (#357), so
-    // discovery can list the terminal; the handshake still refuses every
-    // delivery (the authenticated roster that hides it arrives with Task 17).
+    // discovery can find the host; the handshake still refuses every
+    // delivery, and the authenticated roster (`msg list` reads it, not mDNS)
+    // hides the terminal, which this test asserts below.
     let addr = format!("127.0.0.1:{}", other.listener_port())
         .parse()
         .unwrap();
