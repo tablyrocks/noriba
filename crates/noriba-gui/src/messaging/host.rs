@@ -177,6 +177,7 @@ impl MessagingHost {
 
     /// `new_with_discovery` listening on `port` instead of an ephemeral one: a test that restarts a peer at the
     /// address its neighbours already know (a restarted process gets a new instance but, here, the same address).
+    /// Loopback only (127.0.0.1): a test seam, never reachable from the LAN.
     #[cfg(any(test, feature = "test-support"))]
     pub fn new_with_discovery_on_port(
         project_name: &str,
@@ -187,7 +188,7 @@ impl MessagingHost {
         port: u16,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         Self::build(project_name, passcode, wake, discovery, parts, move || {
-            let listener = std::net::TcpListener::bind(("0.0.0.0", port))?;
+            let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))?;
             let bound = listener.local_addr()?.port();
             Ok((listener, bound))
         })

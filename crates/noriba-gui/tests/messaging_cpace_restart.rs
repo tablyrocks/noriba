@@ -57,6 +57,8 @@ fn host_with(net: &ProjectNet, passcode: &str) -> MessagingHost {
 
 /// A host listening on `port`, which an older host of the same PC has just left: the bind is tried until the
 /// old listener is closed (its cleanup runs on its own thread).
+/// The port cannot be held across the restart, so another test of this binary (they run in parallel) could take
+/// it first; the retry would then end in the panic below.
 fn host_on_port(net: &ProjectNet, passcode: &str, port: u16) -> MessagingHost {
     let end = Instant::now() + Duration::from_secs(15);
     loop {
@@ -332,10 +334,8 @@ fn a_passcode_change_of_three_pcs_with_one_typo_reconnects_within_seconds() {
     // And they use what they made: a message from A reaches C by id.
     let id_c = pcs[2].id();
     let dest = destination(pcs[2].h(), pcs[2].addr(), &id_c);
-    assert!(matches!(
-        send(pcs[0].h(), &dest, "after the change"),
-        SendOutcome::Written
-    ));
+    let outcome = send(pcs[0].h(), &dest, "after the change");
+    assert!(matches!(outcome, SendOutcome::Written), "got {outcome:?}");
     assert_eq!(
         incoming(pcs[2].h(), Duration::from_secs(5)),
         ["after the change"]
@@ -472,7 +472,7 @@ fn a_cutover_during_a_live_mirror_leaves_no_write_of_the_old_epoch() {
 /// reaches the same peer.
 #[test]
 fn a_cutover_during_a_send_leaves_no_write_of_the_old_epoch() {
-    let pa = Pc::new(PASSCODE);
+    let mut pa = Pc::new(PASSCODE);
     let (b, id_b) = receiver("worker");
     let dest = destination(&b, loopback(b.listener_port()), &id_b);
     let (registry, guard) = (pa.h().registry().clone(), pa.net.guard.clone());
@@ -492,10 +492,10 @@ fn a_cutover_during_a_send_leaves_no_write_of_the_old_epoch() {
     assert!(incoming(&b, Duration::from_secs(1)).is_empty());
 
     // The next epoch (same credential, a rebuilt host) delivers, and what arrives is only that.
+    // The old host leaves first, as in a cutover; only then is the next one built.
+    drop(pa.host.take());
     let next = host_with(&pa.net, PASSCODE);
-    assert!(matches!(
-        send(&next, &dest, "of the new epoch"),
-        SendOutcome::Written
-    ));
+    let outcome = send(&next, &dest, "of the new epoch");
+    assert!(matches!(outcome, SendOutcome::Written), "got {outcome:?}");
     assert_eq!(incoming(&b, Duration::from_secs(5)), ["of the new epoch"]);
 }
