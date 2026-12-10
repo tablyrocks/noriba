@@ -715,3 +715,22 @@ fn on_one_ip_the_freshest_claims_go_first_not_the_first_seen_candidates() {
         "two slots on the IP: the two freshest claims"
     );
 }
+
+#[test]
+fn live_is_counted_per_instance_so_one_end_does_not_unmark_another_session() {
+    let (g, clock) = guard();
+    ticket(&g, 1);
+    let mut t = WatchTargets::new();
+    t.refresh(&[row(1, a(7, 4000))], &g, &[]);
+    t.set_live(inst(1), true);
+    t.set_live(inst(1), true);
+    assert!(t.remember_other_address(a(9, 4000), inst(1)));
+    t.set_live(inst(1), false);
+    // One session of the instance is still up: it stays live and its remembered address stays.
+    assert!(dial_now(&mut t, &g, &clock, 0).is_empty());
+    assert!(t.remember_other_address(a(10, 4000), inst(1)));
+    t.set_live(inst(1), false);
+    // The last one ended: free again, and a second address is no longer taken for a live instance.
+    assert_eq!(dial_now(&mut t, &g, &clock, 0).len(), 1);
+    assert!(!t.remember_other_address(a(11, 4000), inst(1)));
+}

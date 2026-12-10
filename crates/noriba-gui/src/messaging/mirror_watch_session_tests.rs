@@ -352,3 +352,49 @@ fn the_roster_row_ends_when_the_connection_does() {
         r.parts.directory.snapshot()
     );
 }
+
+#[test]
+fn a_second_address_that_claims_during_the_pause_is_not_redialled_while_it_lives() {
+    // The first session ends and its roster claim is released at once, while its next dial still waits out the
+    // pause: a second address of the instance may claim the entry in between. The older session's end must not
+    // unmark the newer one, or its address is dialled (and closed unheard) over and over.
+    let a = fake(PEER);
+    let b = fake(PEER);
+    let r = rig();
+    r.see("a", a.port);
+    wait_until("a live row", Duration::from_secs(4), || {
+        r.parts.directory.snapshot().iter().any(|row| row.live)
+    });
+    a.close_gate.store(true, Ordering::Relaxed);
+    wait_until("a closing", Duration::from_secs(4), || {
+        a.conns().first().is_some_and(|c| c.eof)
+    });
+    r.see("b", b.port);
+    wait_until("b session", Duration::from_secs(4), || {
+        b.conns().iter().any(|c| c.got_hello)
+    });
+    thread::sleep(Duration::from_millis(3500));
+    assert_eq!(b.conns().len(), 1, "b redialled while its session lives");
+}
+
+#[test]
+fn an_already_connected_end_that_cannot_be_remembered_backs_the_address_off() {
+    // The roster holds a claim of the instance that the candidate table does not know as live: the second
+    // address cannot be remembered, so it waits like a silent one instead of being dialled over and over.
+    let f = fake(PEER);
+    let r = rig();
+    r.parts
+        .directory
+        .claim(PEER, SocketAddrV4::new(Ipv4Addr::LOCALHOST, 1), "x")
+        .expect("a claim");
+    r.see("a", f.port);
+    wait_until("the first connection", Duration::from_secs(4), || {
+        !f.conns().is_empty()
+    });
+    thread::sleep(Duration::from_millis(3500));
+    assert_eq!(f.conns().len(), 1, "{:?}", f.conns());
+    assert!(
+        f.conns().iter().all(|c| !c.got_hello),
+        "closed without our Hello"
+    );
+}

@@ -174,7 +174,11 @@ pub(super) fn run_session(
                 n
             }
             Err(_) => {
-                targets.remember_other_address(addr, peer_instance);
+                // An address that cannot be remembered (the table does not know the instance as live) gets the
+                // silent backoff, so no inconsistency can turn into a dial loop.
+                if !targets.remember_other_address(addr, peer_instance) {
+                    targets.on_silent(addr, Instant::now());
+                }
                 let _ = stream.shutdown(Shutdown::Both);
                 return DialEnd::AlreadyConnected;
             }
@@ -319,8 +323,8 @@ pub(super) fn run_session(
     let _ = writer_thread.join();
     end_session(&ctx.shared, peer, &conn);
     // The roster row ends with the connection (Stale, the claim released); only the next dial waits: a session
-    // that had got going is not dialled again for a moment, and one that never listed backs off like a silent
-    // address, so a peer that closes at once or never lists is not hammered.
+    // that had got going is not dialled again for a moment, and one that never listed waits a fixed 5 s per
+    // reconnect, so a peer that closes at once or never lists is not hammered.
     drop(roster);
     pause(&ctx.flags, RECONNECT_DELAY);
     if never_listed {

@@ -222,7 +222,7 @@ struct Round<'a> {
     guard: &'a ProjectGuard,
     silent: &'a HashMap<SocketAddrV4, Silent>,
     unreachable: &'a HashMap<SocketAddrV4, Unreachable>,
-    live: &'a HashSet<InstanceId>,
+    live: &'a HashMap<InstanceId, usize>,
     others: &'a HashMap<SocketAddrV4, InstanceId>,
     slots_arc: &'a Arc<Mutex<Slots>>,
     /// Whether the guard holds a ticket of an instance, asked once per call.
@@ -250,7 +250,10 @@ impl Round<'_> {
         let addr = c.addr;
         !slots.addrs.contains(&addr)
             && !self.others.contains_key(&addr)
-            && !c.claims.iter().any(|cl| self.live.contains(&cl.instance))
+            && !c
+                .claims
+                .iter()
+                .any(|cl| self.live.contains_key(&cl.instance))
             && !self.silent.get(&addr).is_some_and(|s| s.until > self.now)
             && !self
                 .unreachable
@@ -329,8 +332,8 @@ pub struct WatchTargets {
     silent: HashMap<SocketAddrV4, Silent>,
     /// Addresses that could not be reached (`Io`), on the connection backoff ladder.
     unreachable: HashMap<SocketAddrV4, Unreachable>,
-    /// Instances with a Connecting or Usable mirror session.
-    live: HashSet<InstanceId>,
+    /// Instances with a Connecting or Usable mirror session, with how many sessions of each are counted.
+    live: HashMap<InstanceId, usize>,
     /// Second addresses of a live instance (closed and remembered): left alone while it lives.
     others: HashMap<SocketAddrV4, InstanceId>,
     /// The IP of the last dial handed out: the next call starts after it.
@@ -376,7 +379,7 @@ impl WatchTargets {
             slots: Arc::new(Mutex::new(Slots::default())),
             silent: HashMap::new(),
             unreachable: HashMap::new(),
-            live: HashSet::new(),
+            live: HashMap::new(),
             others: HashMap::new(),
             cursor: None,
         }
@@ -627,13 +630,20 @@ impl WatchTargets {
         );
     }
 
-    /// `instance` has (or no longer has) a Connecting or Usable mirror session. While it has one, none of its
-    /// addresses (roster, verified, hint) is dialled, bare or ticketed. When it stops, the second addresses
-    /// remembered for it are forgotten. Task 21b calls this when a session starts and ends.
+    /// A Connecting or Usable mirror session of `instance` starts (`live`) or ends. Sessions are counted per
+    /// instance, because one ends after a newer one of the same instance has started: while any is counted, none
+    /// of its addresses (roster, verified, hint) is dialled, bare or ticketed. Only when the last one ends are
+    /// the second addresses remembered for it forgotten. Task 21b calls this when a session starts and ends.
     pub fn set_live(&mut self, instance: InstanceId, live: bool) {
         if live {
-            self.live.insert(instance);
-        } else {
+            *self.live.entry(instance).or_insert(0) += 1;
+            return;
+        }
+        let Some(n) = self.live.get_mut(&instance) else {
+            return;
+        };
+        *n -= 1;
+        if *n == 0 {
             self.live.remove(&instance);
             self.others.retain(|_, i| *i != instance);
         }
@@ -642,10 +652,12 @@ impl WatchTargets {
     /// A second address of the live `instance` was closed and remembered (spec 5.4 "同じ相手への接続の選び方"):
     /// it is left alone while the instance lives. Ignored when the instance is not live. Task 21b calls this
     /// when it closes such a connection.
-    pub fn remember_other_address(&mut self, addr: SocketAddrV4, instance: InstanceId) {
-        if self.live.contains(&instance) {
+    pub fn remember_other_address(&mut self, addr: SocketAddrV4, instance: InstanceId) -> bool {
+        if self.live.contains_key(&instance) {
             self.others.insert(addr, instance);
+            return true;
         }
+        false
     }
 
     /// `addr` could not be connected to (`Io`: unreachable, EOF): it waits as the mirror connection does
