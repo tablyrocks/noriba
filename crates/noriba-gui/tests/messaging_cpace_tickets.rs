@@ -12,15 +12,20 @@
 
 #[path = "messaging_cpace_tickets/harness.rs"]
 mod harness;
+mod messaging_cpace_common;
+#[path = "messaging_cpace_common/second_ip.rs"]
+mod second_ip;
 
 use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::Duration;
 
 use harness::*;
+use messaging_cpace_common::*;
 use noriba_gui::messaging::admission::AdmissionLimits;
 use noriba_gui::messaging::guard::FakeClock;
 use noriba_messaging::net::{NotSentReason, SendOutcome};
+use second_ip::{connect_from, other_local_ip};
 
 /// Cuts `a`'s connections `times` times, each time waiting until the mirror of each direction has come back and
 /// made its ticket on both sides (so each side ends with up to 4 tickets of the other).
@@ -370,7 +375,9 @@ fn a_ticketed_mirror_reconnect_gets_in_under_a_flood_of_bare_attempts_with_the_r
     empty_budgets(&b);
 
     let flood: Vec<TcpStream> = (0..2)
-        .map(|_| connect_from(loopback(b.listener_port()), flood_ip).expect("a flood connection"))
+        .map(|_| {
+            connect_from(loopback(b.listener_port()), Some(flood_ip)).expect("a flood connection")
+        })
         .collect();
     wait_until(
         "the flood to fill B's normal tier",

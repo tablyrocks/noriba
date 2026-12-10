@@ -7,126 +7,28 @@
 //! here, and, for the endpoint cases a host cannot reach (`dial_lan` maps every 127.x address to 127.0.0.1),
 //! `initiate` / `respond` on raw sockets. Loopback only, ephemeral ports, every port held for the whole test.
 
+mod messaging_cpace_common;
+#[path = "messaging_cpace_common/second_ip.rs"]
+mod second_ip;
+
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use messaging_cpace_common::*;
+use noriba_gui::messaging::MessagingHost;
 use noriba_gui::messaging::admission::{Admission, AdmissionLimits};
 use noriba_gui::messaging::guard::{ProjectGuard, SystemClock};
-use noriba_gui::messaging::watch_targets::WatchTargets;
-use noriba_gui::messaging::{Destination, MessagingHost, ProjectNet, SendEnv, send_to};
-use noriba_gui::state::ids::TerminalId;
 use noriba_messaging::cpace::CI_LAN;
-use noriba_messaging::crypto::{MasterKey, project_tag};
-use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
 use noriba_messaging::handshake::{
     Endpoints, HandshakeError, HandshakeFailure, Kind, OfferPlan, Stage, initiate, respond,
 };
-use noriba_messaging::mirror::wire::{TerminalState, WireStatus};
 use noriba_messaging::net::{NotSentReason, SendOutcome};
 use noriba_messaging::peers::PeerEvent;
-use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION};
-use noriba_messaging::route::{IfaceV4, NetView, SystemNetView};
-
-const PROJECT: &str = "relay-test";
-const PASSCODE: &str = "correct horse battery staple";
-const SEND_TIMEOUT: Duration = Duration::from_secs(5);
-
-fn loopback(port: u16) -> SocketAddrV4 {
-    SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)
-}
-
-fn key() -> MasterKey {
-    MasterKey::derive(PROJECT, PASSCODE)
-}
-
-fn wait_until(what: &str, d: Duration, mut f: impl FnMut() -> bool) {
-    let end = Instant::now() + d;
-    while !f() {
-        assert!(Instant::now() < end, "timed out waiting for {what}");
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
-/// The interface table of a PC that has only loopback and routes everything out of it: every dial of a test
-/// peer on 127.0.0.1 passes the scope and the route check without reading the OS tables.
-struct LoopbackNet;
-
-impl NetView for LoopbackNet {
-    fn interfaces(&self) -> io::Result<Vec<IfaceV4>> {
-        Ok(vec![IfaceV4 {
-            ip: Ipv4Addr::LOCALHOST,
-            prefix: 8,
-        }])
-    }
-
-    fn source_for(&self, _dest: SocketAddrV4) -> io::Result<Ipv4Addr> {
-        Ok(Ipv4Addr::LOCALHOST)
-    }
-}
-
-/// A host with a guard of its own (the default budgets, 5 guesses), the default admission limits widened for
-/// the several connections of one IP every loopback peer makes, and the loopback-only interface table.
-fn host() -> MessagingHost {
-    let mut net = ProjectNet::for_tests(
-        ProjectGuard::new(Arc::new(SystemClock)),
-        AdmissionLimits {
-            normal: 64,
-            per_ip: 64,
-            handshake: 64,
-            threads: 128,
-            ..AdmissionLimits::default()
-        },
-    );
-    net.net = Arc::new(LoopbackNet);
-    let wake: noriba_pty::WakeFn = Arc::new(|| {});
-    MessagingHost::new_with_discovery(
-        PROJECT,
-        zeroize::Zeroizing::new(PASSCODE.to_string()),
-        wake,
-        DiscoveryService::disabled(),
-        net.host_parts(),
-    )
-    .expect("messaging host")
-}
-
-/// The record of a listener on `port` as it would be browsed.
-fn record(id: &str, role: &str, port: u16) -> DiscoveredPeer {
-    DiscoveredPeer {
-        instance_name: format!("{id}_{port}._noriba._tcp.local."),
-        project_tag: project_tag(PROJECT),
-        terminal_id: id.into(),
-        role: role.into(),
-        host: "another-host".into(),
-        desc: None,
-        port,
-        addresses: vec!["127.0.0.1".parse().unwrap()],
-    }
-}
-
-/// A receiver that has joined a terminal with `role` and published it. Answers the host and the terminal id.
-fn receiver(role: &str) -> (MessagingHost, String) {
-    let mut b = host();
-    let tid = TerminalId::new();
-    b.join(tid, role, None, true, false, true).expect("join");
-    b.publish_terminals(
-        vec![TerminalState {
-            id: *tid.into_uuid().as_bytes(),
-            name: "t".into(),
-            role: role.into(),
-            cols: 4,
-            lines: 2,
-            status: WireStatus::Idle,
-            waiting: None,
-            shares_screen: true,
-        }],
-        Vec::new(),
-    );
-    (b, tid.into_uuid().to_string())
-}
+use second_ip::{connect_from, other_local_ip};
 
 /// A byte-copying TCP relay on 127.0.0.1: every connection to it is forwarded to `target` from a source port of
 /// its own, in both directions, with a half-close passed on. It reads nothing of what it copies. Dropping it
@@ -253,34 +155,6 @@ impl Drop for Relay {
     }
 }
 
-fn connect_from(target: SocketAddrV4, source: Option<Ipv4Addr>) -> io::Result<TcpStream> {
-    let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None)?;
-    if let Some(ip) = source {
-        socket.bind(&SocketAddrV4::new(ip, 0).into())?;
-    }
-    socket.connect(&target.into())?;
-    Ok(socket.into())
-}
-
-/// Another IP of this PC than 127.0.0.1: 127.0.0.2 on Windows, on macOS the host's own non-loopback IPv4.
-/// `None` (the test logs and returns) when there is none: such a relay would share the initiator's IP, and
-/// the receiver's per-IP backoff would then also hit the initiator's direct retry.
-fn other_local_ip() -> Option<Ipv4Addr> {
-    if cfg!(windows) {
-        return Some(Ipv4Addr::new(127, 0, 0, 2));
-    }
-    let found = SystemNetView
-        .interfaces()
-        .ok()
-        .and_then(|all| all.into_iter().map(|i| i.ip).find(|ip| !ip.is_loopback()));
-    if found.is_none() {
-        eprintln!(
-            "no non-loopback IPv4 address on this host: a relay with an IP of its own is not run"
-        );
-    }
-    found
-}
-
 /// A relay to `target` that leaves from its own IP, for the host-level tests.
 fn relay_with_own_ip(target: SocketAddrV4) -> Option<Relay> {
     let ip = other_local_ip()?;
@@ -326,72 +200,6 @@ fn copy(mut from: TcpStream, mut to: TcpStream, stop: &AtomicBool) {
         }
     }
     let _ = to.shutdown(Shutdown::Write);
-}
-
-fn payload(content: &str, target_id: &str) -> MessagePayload {
-    MessagePayload {
-        v: WIRE_VERSION,
-        sender_host: "a-host".into(),
-        sender_term: None,
-        sender_role: None,
-        target_id: Some(target_id.into()),
-        target_role: None,
-        content: content.into(),
-        no_enter: false,
-    }
-}
-
-fn destination(b: &MessagingHost, addr: SocketAddrV4, id: &str) -> Destination {
-    Destination {
-        instance: b.instance(),
-        terminal: *uuid::Uuid::parse_str(id).unwrap().as_bytes(),
-        role: "worker".into(),
-        host: "another-host".into(),
-        addr,
-        live: true,
-        session: 0,
-    }
-}
-
-/// `msg send` of `content` from `a` to `dest`, through the production send path of the host's own guard,
-/// directory and registry (a fresh candidate table: nothing of the watcher's backoffs is shared).
-fn send(a: &MessagingHost, dest: &Destination, content: &str) -> SendOutcome {
-    let targets = Mutex::new(WatchTargets::new());
-    let wake: noriba_pty::WakeFn = Arc::new(|| {});
-    let key = key();
-    let env = SendEnv {
-        key: &key,
-        instance: a.instance(),
-        listener_port: a.listener_port(),
-        guard: a.guard(),
-        directory: a.directory(),
-        targets: &targets,
-        net: &LoopbackNet,
-        registry: a.registry(),
-        wake: &wake,
-        after_handshake: None,
-    };
-    send_to(
-        dest,
-        &env,
-        &payload(content, &uuid::Uuid::from_bytes(dest.terminal).to_string()),
-        SEND_TIMEOUT,
-    )
-}
-
-fn incoming(host: &MessagingHost, wait: Duration) -> Vec<String> {
-    let end = Instant::now() + wait;
-    loop {
-        let got: Vec<String> = host
-            .drain_incoming()
-            .into_iter()
-            .map(|m| m.content)
-            .collect();
-        if !got.is_empty() || Instant::now() >= end {
-            return got;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
 }
 
 /// Everything a relayed handshake must have left no trace in, on one host: no verified listener address, dial hint
@@ -455,11 +263,6 @@ fn wait_for_b_to_count_a_guess(b: &MessagingHost, before: (u32, u32)) {
         Duration::from_secs(10),
         || receive_counts(b) == (before.0 - 1, 0),
     );
-}
-
-/// Whether A has stopped its attempts at `addr` (spec 5.7: a bare try that ends in `BadTag` pauses the address).
-fn paused(a: &MessagingHost, addr: SocketAddrV4) -> bool {
-    a.guard().status().paused.iter().any(|(p, _)| *p == addr)
 }
 
 #[test]
