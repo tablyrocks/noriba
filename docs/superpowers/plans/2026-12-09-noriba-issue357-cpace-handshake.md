@@ -684,10 +684,11 @@ impl Registry {
 
 **Files:** Modify `crates/noriba-viewer/src/protocol.rs` (additive `targets: Vec<TargetOutcome>` with `#[serde(default)]`), `crates/noriba-gui/src/bin/noriba-cli/main.rs` / `ipc.rs`, `msg status` text (dropped counts, epoch-discard counts, **N4** `route leaves the LAN` / `network interface list unavailable`)
 
-- [ ] **Step 1: Write failing tests**: exact CLI strings of spec 5.3 (uncertain single target, mixed `--all`, exit 3); no IPC reply after the request was written (timeout, EOF, reset, "not responding") → uncertain, exit 3, no resend; an old-format response prints the old text; the two route reasons are distinct.
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post review**
+- [x] **Step 1: Write failing tests**: exact CLI strings of spec 5.3 (uncertain single target, mixed `--all`, exit 3); no IPC reply after the request was written (timeout, EOF, reset, "not responding") → uncertain, exit 3, no resend; an old-format response prints the old text; the two route reasons are distinct.
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post review**
   Commit: `feat(cli): report uncertain deliveries with exit code 3 and show route reasons in msg status (#357)`
+  As built: `IpcResponse.targets` is additive (`#[serde(default, skip_serializing_if = "Vec::is_empty")]`); the CLI decision is one pure function in `noriba-cli/send_result.rs` (`settle` / `send_verdict` / `no_reply_verdict`) and `ipc::exchange` splits a request that could not be written (exit 1, `cannot communicate`) from a lost reply after it was written (`msg send`: `delivery uncertain: noriba did not answer after the message was sent (<why>) ...`, exit 3, never resent; `NOT_RESPONDING` is a shared constant); `msg status` adds `Incoming-Dropped:`, `Epoch-Discards:` and one `Route-Refused:` line per address (`route leaves the LAN`, `network interface list unavailable`, `connection source address changed`), built by a pure `status_view`; the en / ja guides, the repo skill and `msg send --help` (`EXIT: 0 delivered, 1 not delivered, 2 usage error, 3 delivery uncertain`) document it.
 
 ### Task 26: App — epoch cutover, discards, notifications
 
