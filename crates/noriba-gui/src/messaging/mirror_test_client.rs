@@ -228,9 +228,12 @@ impl TestMirrorClient {
         let mut frames = Vec::new();
         while Instant::now() < end {
             let left = end.saturating_duration_since(Instant::now());
+            // `closed` is stored after the reader's last send, so a connection seen closed before this receive has
+            // nothing left in the channel once the receive finds it empty.
+            let was_closed = self.is_closed();
             match self.recv_timeout(left.min(Duration::from_millis(100))) {
                 Some(f) => frames.push(f),
-                None if self.is_closed() => return (frames, true),
+                None if was_closed => return (frames, true),
                 None => {}
             }
         }

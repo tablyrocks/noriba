@@ -420,3 +420,50 @@ fn a_hello_without_a_port_or_from_outside_the_dial_scope_leaves_no_hint() {
         "an IP outside the interface subnets"
     );
 }
+
+#[test]
+fn two_new_instances_reserving_at_the_edge_of_the_cap_get_one_slot_between_them() {
+    // `reserve` decides and records under one hold of the table lock: while a reservation is between its cap check
+    // and its insert, a second one cannot read the same count. The hook holds the first one right there.
+    for _ in 0..3 {
+        let (p, registry) = (publishers(), EpochRegistry::new());
+        let _held: Vec<Conn> = (0..(MAX_MIRROR_PEERS - 1) as u8)
+            .map(|i| {
+                let (c, done) = commit(&p, &registry, i + 1);
+                assert!(done);
+                c
+            })
+            .collect();
+        let (first, second) = (conn(&registry), conn(&registry));
+        let started = Arc::new(AtomicBool::new(false));
+        let flag = started.clone();
+        let fired = AtomicBool::new(false);
+        *lock(&p.reserve_hook) = Some(Arc::new(move || {
+            if fired.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            flag.store(true, Ordering::Release);
+            // The racer has time to get in if it can.
+            std::thread::sleep(Duration::from_millis(200));
+        }));
+        let (a, b) = std::thread::scope(|s| {
+            let (pp, shared, started) = (&p, &second.shared, &started);
+            let racer = s.spawn(move || {
+                // Bounded, so a first reservation that never reaches the hook fails the test instead of hanging it.
+                let end = std::time::Instant::now() + Duration::from_secs(5);
+                while !started.load(Ordering::Acquire) && std::time::Instant::now() < end {
+                    std::thread::yield_now();
+                }
+                pp.reserve([201; 16], shared)
+            });
+            let a = p.reserve([200; 16], &first.shared);
+            (a, racer.join().unwrap())
+        });
+        *lock(&p.reserve_hook) = None;
+        assert!(
+            a.is_some(),
+            "the reservation that was deciding got its slot"
+        );
+        assert!(b.is_none(), "the 33rd instance was let in beside it");
+    }
+}

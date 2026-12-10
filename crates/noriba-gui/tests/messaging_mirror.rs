@@ -334,8 +334,9 @@ fn the_33rd_mirror_peer_is_refused_and_message_peers_are_unaffected() {
 
 #[test]
 fn the_mirror_cap_holds_under_concurrent_accepts() {
-    // 28 instances are served one after the other; then eight new ones race for the last four slots, so the
-    // reservations compete at the 32 boundary itself.
+    // 28 instances are served one after the other; then eight new ones connect together for the last four slots.
+    // This shows the cap holding at the edge; it does not by itself catch a split check and insert in `reserve`
+    // (debug-build handshakes spread the reservations apart), which `mirror_publish_slots_tests` pins deterministically.
     let (host, _) = host();
     let port = host.listener_port();
     // The key is made once: deriving it costs far more than the race, and doing it after the barrier would spread
@@ -361,15 +362,22 @@ fn the_mirror_cap_holds_under_concurrent_accepts() {
         threads.into_iter().map(|t| t.join().unwrap()).collect();
     let mut served = 0;
     for c in &mut racers {
-        if matches!(
-            c.recv_timeout(Duration::from_secs(3)),
-            Some(MirrorFrame::Hello { .. })
-        ) {
+        // Served means the first list arrived: the slot is committed only after the Hello and that list are out.
+        if c.wait_for(Duration::from_secs(3), |f| {
+            matches!(
+                f,
+                MirrorFrame::Terminals { .. } | MirrorFrame::TerminalsV2 { .. }
+            )
+        })
+        .is_some()
+        {
             served += 1;
         }
     }
     assert_eq!(served, 4, "exactly the four free slots are served");
-    assert_eq!(host.viewers(), 32);
+    wait_until("32 viewers", Duration::from_secs(3), || {
+        host.viewers() == 32
+    });
     wait_until(
         "the other four to be closed",
         Duration::from_secs(5),

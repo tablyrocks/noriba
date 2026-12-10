@@ -196,6 +196,10 @@ pub(crate) struct MirrorPublishers {
     /// Test seam: runs inside `commit`, under the table lock, once the reservation is known to be current.
     #[cfg(test)]
     commit_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Test seam: runs inside `reserve`, under the table lock, once the caps allowed the reservation and before it is
+    /// recorded.
+    #[cfg(test)]
+    reserve_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// The newest screen published per terminal, replayed to a subscriber
     /// whose `Wants` adds that terminal.
     latest: Mutex<HashMap<TerminalUuid, Arc<ScreenSnapshot>>>,
@@ -220,6 +224,8 @@ impl MirrorPublishers {
             writers: AtomicUsize::new(0),
             #[cfg(test)]
             commit_hook: Mutex::default(),
+            #[cfg(test)]
+            reserve_hook: Mutex::default(),
             latest: Mutex::default(),
             sharing: Mutex::default(),
         }
@@ -391,6 +397,13 @@ impl MirrorPublishers {
             if !had_pending && table.pending.len() >= MAX_PENDING_MIRROR {
                 tracing::debug!("mirror: peer refused, {MAX_PENDING_MIRROR} connections pending");
                 return None;
+            }
+            #[cfg(test)]
+            {
+                let hook = lock(&self.reserve_hook).clone();
+                if let Some(hook) = hook {
+                    hook();
+                }
             }
             table.pending.insert(
                 instance,
