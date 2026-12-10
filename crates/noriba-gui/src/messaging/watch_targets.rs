@@ -431,9 +431,10 @@ impl WatchTargets {
     /// unspecified, multicast and broadcast ones). The scope check is made at dial time.
     ///
     /// An mDNS record that names this PC (its TXT host is ours, or any address of it, IPv4 or IPv6, is loopback or
-    /// one of our interface addresses, see `set_local`) gives the one candidate `127.0.0.1:port` instead of its
-    /// own addresses, so a same-PC peer whose record lists only IPv6 or adapters we cannot route to is still
-    /// reached (spec 5.4 "つなぐアドレスの範囲", `今と同じ: host.rs:382-384`, and spec 6); a record on our own
+    /// one of our interface addresses, see `set_local`): this PC's addresses of the record fold into one
+    /// `127.0.0.1:port` candidate (a loopback address of the record already is that candidate), and its other IPv4
+    /// addresses stay candidates. So a same-PC peer whose record lists only IPv6 or adapters we cannot route to is
+    /// still reached (spec 5.4 "つなぐアドレスの範囲", `今と同じ: host.rs:382-384`, and spec 6). A record on our own
     /// listener port gives nothing. This refines source (4) "the IPv4 addresses of the record" of spec 5.4.
     ///
     /// When the sources name more than `MAX_CANDIDATES` addresses, the evicted ones come back with the next

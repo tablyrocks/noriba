@@ -100,10 +100,23 @@ impl Inner {
             None => Vec::new(),
         };
         for addr in &peer.addresses {
-            if kept.len() >= MAX_ADDRS_PER_RECORD {
-                break;
+            if kept.contains(addr) {
+                continue;
             }
-            if !kept.contains(addr) && self.admit_ip(&name, *addr, protected) {
+            // A full record still takes an IPv4 address, in place of its oldest stored IPv6 one: the watcher
+            // dials IPv4 only, so a record of four IPv6 addresses would never be reached (spec 5.4).
+            let replaced = if kept.len() >= MAX_ADDRS_PER_RECORD {
+                match kept.iter().position(|a| a.is_ipv6()) {
+                    Some(i) if addr.is_ipv4() => Some(i),
+                    _ => continue,
+                }
+            } else {
+                None
+            };
+            if self.admit_ip(&name, *addr, protected) {
+                if let Some(i) = replaced {
+                    kept.remove(i);
+                }
                 kept.push(*addr);
             }
         }
@@ -159,7 +172,9 @@ impl PeerTable {
     /// Every call counts as a change and wakes the waiters.
     ///
     /// The table is capped (spec 5.4): `MAX_RECORDS` records, `MAX_RECORDS_PER_IP` records pointing at one IP,
-    /// `MAX_ADDRS_PER_RECORD` addresses per record (the first ones kept). A cap is met by dropping the oldest
+    /// `MAX_ADDRS_PER_RECORD` addresses per record (the first ones kept, except that an IPv4 address that arrives at a
+    /// full record replaces its oldest stored IPv6 address, so a record is never left without the address the
+    /// watcher can dial; an IPv6 address, or an IPv4 one at a record with no IPv6 address, is dropped). A cap is met by dropping the oldest
     /// record (by insertion) that the `set_protected` predicate does not name (none installed: nothing is
     /// protected). When nothing can go, the newcomer (or the address) is dropped instead.
     pub fn apply(&self, event: PeerEvent) {
@@ -320,6 +335,98 @@ mod tests {
         let snap = table.snapshot();
         assert_eq!(snap[0].addresses.len(), MAX_ADDRS_PER_RECORD);
         assert_eq!(snap[0].addresses[0], "10.0.0.1".parse::<IpAddr>().unwrap());
+    }
+
+    #[test]
+    fn an_ipv4_address_is_kept_when_four_ipv6_addresses_fill_the_record() {
+        let table = PeerTable::new();
+        let mut p = rec("a", "fe80::1", 1);
+        p.addresses = ["fe80::1", "fe80::2", "240b::3", "fd7a::4"]
+            .iter()
+            .map(|a| a.parse().unwrap())
+            .collect();
+        table.apply(PeerEvent::Resolved(p));
+        table.apply(PeerEvent::Resolved(rec("a", "192.168.0.12", 1)));
+        let snap = table.snapshot();
+        assert_eq!(snap[0].addresses.len(), MAX_ADDRS_PER_RECORD);
+        assert!(
+            snap[0]
+                .addresses
+                .contains(&"192.168.0.12".parse::<IpAddr>().unwrap()),
+            "{:?}",
+            snap[0].addresses
+        );
+        // The oldest IPv6 address went, the newer ones stayed.
+        assert!(
+            !snap[0]
+                .addresses
+                .contains(&"fe80::1".parse::<IpAddr>().unwrap())
+        );
+        assert!(
+            snap[0]
+                .addresses
+                .contains(&"fd7a::4".parse::<IpAddr>().unwrap())
+        );
+    }
+
+    #[test]
+    fn an_ipv4_address_in_the_same_answer_after_four_ipv6_ones_is_kept() {
+        let table = PeerTable::new();
+        let mut p = rec("a", "fe80::1", 1);
+        p.addresses = [
+            "fe80::1",
+            "fe80::2",
+            "240b::3",
+            "fd7a::4",
+            "fe80::5",
+            "192.168.0.12",
+        ]
+        .iter()
+        .map(|a| a.parse().unwrap())
+        .collect();
+        table.apply(PeerEvent::Resolved(p));
+        let snap = table.snapshot();
+        assert_eq!(snap[0].addresses.len(), MAX_ADDRS_PER_RECORD);
+        assert!(
+            snap[0].addresses.iter().any(|a| a.is_ipv4()),
+            "{:?}",
+            snap[0].addresses
+        );
+    }
+
+    #[test]
+    fn a_further_ipv6_address_never_replaces_a_stored_address() {
+        let table = PeerTable::new();
+        let mut p = rec("a", "192.168.0.12", 1);
+        p.addresses = ["192.168.0.12", "fe80::2", "240b::3", "fd7a::4"]
+            .iter()
+            .map(|a| a.parse().unwrap())
+            .collect();
+        table.apply(PeerEvent::Resolved(p));
+        table.apply(PeerEvent::Resolved(rec("a", "fe80::9", 1)));
+        let got = table.snapshot()[0].addresses.clone();
+        assert!(
+            !got.contains(&"fe80::9".parse::<IpAddr>().unwrap()),
+            "{got:?}"
+        );
+        assert!(got.contains(&"192.168.0.12".parse::<IpAddr>().unwrap()));
+    }
+
+    #[test]
+    fn a_second_ipv4_address_does_not_evict_the_first_when_only_ipv4_is_stored() {
+        let table = PeerTable::new();
+        let mut p = rec("a", "10.0.0.1", 1);
+        p.addresses = (1..=4)
+            .map(|n| format!("10.0.0.{n}").parse().unwrap())
+            .collect();
+        table.apply(PeerEvent::Resolved(p));
+        table.apply(PeerEvent::Resolved(rec("a", "10.0.0.9", 1)));
+        assert_eq!(table.snapshot()[0].addresses.len(), MAX_ADDRS_PER_RECORD);
+        assert!(
+            !table.snapshot()[0]
+                .addresses
+                .contains(&"10.0.0.9".parse::<IpAddr>().unwrap())
+        );
     }
 
     #[test]
