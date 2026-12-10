@@ -150,7 +150,7 @@ fn screen() -> ScreenUpdate {
     }
 }
 
-fn peer_lost_or_gone(shared: &Shared) -> Vec<String> {
+fn peer_lost(shared: &Shared) -> Vec<String> {
     lock(&shared.inbox)
         .events
         .iter()
@@ -173,11 +173,7 @@ fn ending_a_replaced_session_leaves_the_peer_to_its_new_connection() {
     shared.put_screen(&p, [1; 16], screen());
 
     end_session(&shared, p.clone(), &old);
-    assert!(
-        peer_lost_or_gone(&shared).is_empty(),
-        "{:?}",
-        peer_lost_or_gone(&shared)
-    );
+    assert!(peer_lost(&shared).is_empty(), "{:?}", peer_lost(&shared));
     assert!(lock(&shared.last_heard).contains_key(&p));
     assert!(
         lock(&shared.inbox)
@@ -187,7 +183,7 @@ fn ending_a_replaced_session_leaves_the_peer_to_its_new_connection() {
 
     end_session(&shared, p.clone(), &new);
     assert_eq!(
-        peer_lost_or_gone(&shared).len(),
+        peer_lost(&shared).len(),
         1,
         "the live session ending is a loss"
     );

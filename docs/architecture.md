@@ -162,7 +162,7 @@ pushes one when no modal is open.
 ## Remote terminal view (v0.5.15, input v0.5.17, wait kinds v0.5.25, Seen v0.5.31, scrollback v0.5.35)
 
 Mirror connections share the messaging port but are their own connection kind
-(`MIRROR-CLIENT` / `MIRROR-SERVER`); the wire types (`MirrorFrame`, `WireStatus`, `InputKey`)
+(`Kind::Mirror`, chosen by the first byte of the CPace handshake); the wire types (`MirrorFrame`, `WireStatus`, `InputKey`)
 live in `noriba-messaging/src/mirror/`, the GUI side in `crates/noriba-gui/src/messaging/`
 (`host_mirror.rs`, `mirror_publish.rs`, `mirror_watch.rs`, `remote_input.rs`) and `app/`.
 

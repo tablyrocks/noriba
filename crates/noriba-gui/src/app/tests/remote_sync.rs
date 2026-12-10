@@ -573,6 +573,7 @@ fn a_peer_forgotten_after_its_ttl_takes_its_attention_pending_text_and_wants_wit
         app.remote_texts.is_empty(),
         "the pending wait text went too"
     );
+    assert!(posts(&app).is_empty(), "{:?}", posts(&app));
     assert!(!app.remote_last_wants.contains_key(&p));
 }
 
