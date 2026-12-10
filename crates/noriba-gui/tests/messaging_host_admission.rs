@@ -596,3 +596,64 @@ fn a_rebuilt_host_replaces_the_instance_and_the_old_tickets_end() {
     assert_eq!(net.guard.ticket_ids(), vec![[2; 16]]);
     drop(second);
 }
+
+/// A real handshake of `Kind::Message` that ends with a valid Ta; the caller keeps the session and so sends no
+/// frame: the host's thread waits in its single frame read.
+fn authenticated_message_peer(
+    host: &MessagingHost,
+) -> (noriba_messaging::handshake::Session, TcpStream) {
+    let mut raw = connect(host);
+    let ends = Endpoints::of_initiator(&raw).expect("endpoints");
+    let sender = ProjectGuard::new(Arc::new(SystemClock));
+    let lease = sender.try_send_lease().expect("a fresh guard has budget");
+    let session = initiate(
+        &mut raw,
+        ends,
+        &key(),
+        CI_LAN,
+        Kind::Message,
+        SENDER,
+        None,
+        OfferPlan::Bare(lease),
+        &sender,
+    )
+    .ok()
+    .expect("a handshake with a known passcode");
+    (session, raw)
+}
+
+#[test]
+fn authenticated_message_connections_that_send_no_frame_keep_their_handshake_slot() {
+    let guard = ProjectGuard::new(Arc::new(SystemClock));
+    // 4 handshake slots, 1 of them for ticketed connections only: 3 bare ones fit.
+    let (host, _) = host_on(HostParts::for_tests(guard.clone(), small_limits()));
+    let held: Vec<_> = (0..3).map(|_| authenticated_message_peer(&host)).collect();
+    // The positive signal first: all three passed Ta and still count (a slot that went back at the end of
+    // the handshake would show 0 here).
+    wait_until("three held slots", Duration::from_secs(2), || {
+        host.admission().counts().handshake == 3
+    });
+    // A fourth bare connection finds no slot past the cap: its handshake is refused.
+    let mut raw = connect(&host);
+    let ends = Endpoints::of_initiator(&raw).expect("endpoints");
+    let sender = ProjectGuard::new(Arc::new(SystemClock));
+    let lease = sender.try_send_lease().expect("budget");
+    let fourth = initiate(
+        &mut raw,
+        ends,
+        &key(),
+        CI_LAN,
+        Kind::Message,
+        SENDER,
+        None,
+        OfferPlan::Bare(lease),
+        &sender,
+    );
+    assert!(fourth.is_err(), "no handshake slot past the cap");
+    assert_eq!(host.admission().counts().handshake, 3);
+    // Closing the held connections (their sockets) ends the frame reads and gives every slot back.
+    drop(held);
+    wait_until("all slots back", Duration::from_secs(5), || {
+        host.admission().counts().handshake == 0
+    });
+}

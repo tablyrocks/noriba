@@ -315,7 +315,13 @@ fn a_lease_dropped_before_msg2_write_started_refunds_the_receive_budget() {
     lease.msg2_write_started();
     lease.succeed();
     assert_eq!(g.budget_counts().1, (4, 0), "succeed refunds its hold");
-    assert_eq!(now(&a), (0, 0, 0, 0), "and gives the handshake slot back");
+    assert_eq!(
+        now(&a),
+        (0, 0, 1, 1),
+        "the handshake slot stays with the gate"
+    );
+    drop(gate);
+    assert_eq!(now(&a), (0, 0, 0, 0), "and goes back with it");
 }
 
 #[test]
@@ -595,4 +601,29 @@ fn a_poisoned_admission_lock_does_not_stop_admitting() {
     assert_eq!(now(&a), (1, 0, 0, 1), "a lease drop settles");
     drop(other);
     assert_eq!(now(&a), (0, 0, 0, 0), "a gate drop settles");
+}
+
+#[test]
+fn a_succeeded_handshake_keeps_its_slot_with_the_gate_and_a_ticketed_one_still_fits() {
+    let (g, _) = guard();
+    let a = Admission::new(limits());
+    // 4 handshake slots, 2 of them ticketed only: 2 bare connections fit.
+    let mut gates: Vec<_> = (1..=4).map(|n| a.admit(ip(n), &g).unwrap()).collect();
+    let l1 = gates[0].begin(false).unwrap();
+    let l2 = gates[1].begin(false).unwrap();
+    l1.succeed();
+    l2.succeed();
+    assert_eq!(now(&a), (2, 0, 2, 4), "both slots are still taken");
+    assert!(
+        gates[2].begin(false).is_err(),
+        "no bare slot past the cap while two authenticated peers hold theirs"
+    );
+    let l3 = gates[2].begin(true).expect("a ticketed connection fits");
+    assert_eq!(now(&a), (1, 0, 3, 4));
+    drop(l3);
+    let gate1 = gates.remove(0);
+    drop(gate1);
+    assert_eq!(now(&a).2, 1, "the gate returns the slot, once");
+    drop(gates);
+    assert_eq!(now(&a), (0, 0, 0, 0));
 }

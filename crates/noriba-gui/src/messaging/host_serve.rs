@@ -188,12 +188,20 @@ fn serve_peer(stream: TcpStream, ip: Ipv4Addr, gate: ConnGate, ctx: &ServeCtx) {
     // Ta was verified: a full CPace with this peer, whatever it was offered (a ticket proof alone never gets
     // here). The responder records no verified listener; that is the dialling side's (Tasks 21b / 22).
     ctx.guard.on_peer_proved(epoch, session.peer_instance);
-    drop(phased);
+    // The gate keeps the handshake slot until this function ends (a mirror gives it back at the hand-over), so
+    // an authenticated peer that withholds its frame is still counted.
+    let PhasedGate {
+        gate,
+        stream: shared,
+    } = phased;
+    drop(shared);
     let Ok(stream) = Rc::try_unwrap(stream).map(RefCell::into_inner) else {
         return;
     };
     let mut stream = stream;
     if session.kind == Kind::Mirror {
+        // The publishers count a subscriber in their own slots.
+        drop(gate);
         // A subscriber lives on its own threads and keeps this connection's registration in the epoch's registry.
         ctx.mirror_gate
             .accept(stream.into_inner(), session, ip, registration);
@@ -204,4 +212,5 @@ fn serve_peer(stream: TcpStream, ip: Ipv4Addr, gate: ConnGate, ctx: &ServeCtx) {
     };
     drop(registration);
     ctx.queue.push(payload.into());
+    drop(gate);
 }

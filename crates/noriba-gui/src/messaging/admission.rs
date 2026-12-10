@@ -13,6 +13,9 @@
 //! - Handshake slots: `handshake` (32) in all; `handshake_ticketed` (8) of them are never given to a bare
 //!   connection, so a ticketed peer can always get in. A bare connection also takes its receive-budget hold,
 //!   in the same critical section as the slot.
+//!   A handshake that succeeds does not give its slot back: it passes to the `ConnGate`, which returns it when
+//!   the connection is done (after the one message frame was read, or when a mirror connection is handed to
+//!   its publishers), so an authenticated peer that withholds its frame still counts (main's `InflightSlot`).
 //! - `threads` (64) bounds the connections alive: pre-msg1 slots plus handshake slots. A swap leaves the sum
 //!   unchanged, so the bound can only be hit in `admit`.
 //!
@@ -28,6 +31,7 @@ use super::guard::budget::ReceiveHold;
 use noriba_messaging::handshake::{ResponderGate, ResponderLease};
 use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -125,6 +129,11 @@ impl Counts {
         self.note_peaks();
     }
 
+    fn release_handshake(&mut self) {
+        debug_assert!(self.handshake > 0, "a handshake slot returned twice");
+        self.handshake = self.handshake.saturating_sub(1);
+    }
+
     fn release(&mut self, tier: Tier, ip: Ipv4Addr) {
         match tier {
             Tier::Normal => {
@@ -201,6 +210,7 @@ impl Admission {
             epoch,
             slot: Some(tier),
             accepted: Instant::now(),
+            carried: Arc::default(),
         })
     }
 
@@ -230,6 +240,9 @@ pub struct ConnGate {
     /// The pre-msg1 slot; `None` once `begin` has swapped it for a handshake slot.
     slot: Option<Tier>,
     accepted: Instant,
+    /// Set by the lease of this gate when its handshake succeeded: the handshake slot then belongs to the
+    /// gate and goes back when the gate drops.
+    carried: Arc<AtomicBool>,
 }
 
 impl ConnGate {
@@ -253,6 +266,9 @@ impl Drop for ConnGate {
     fn drop(&mut self) {
         if let Some(tier) = self.slot.take() {
             self.admission.lock().release(tier, self.ip);
+        }
+        if self.carried.load(Ordering::Acquire) {
+            self.admission.lock().release_handshake();
         }
     }
 }
@@ -295,15 +311,18 @@ impl ResponderGate for ConnGate {
         Ok(Box::new(HandshakeLease {
             admission: self.admission.clone(),
             hold,
+            carried: self.carried.clone(),
         }))
     }
 }
 
-/// A handshake slot plus, for a bare connection, its receive hold. The hold settles by its own rules
+/// A handshake slot plus, for a bare connection, its receive hold (the slot passes to the gate on `succeed`). The hold settles by its own rules
 /// (refund before `msg2_write_started`, spend after it without `succeed`, refund on `succeed`).
 struct HandshakeLease {
     admission: Arc<Admission>,
     hold: Option<ReceiveHold>,
+    /// Shared with the gate; set by `succeed`, so this lease does not return the slot.
+    carried: Arc<AtomicBool>,
 }
 
 impl ResponderLease for HandshakeLease {
@@ -317,7 +336,8 @@ impl ResponderLease for HandshakeLease {
         if let Some(h) = self.hold.take() {
             Box::new(h).succeed();
         }
-        // The slot goes back when `self` drops.
+        // The slot stays taken: it passes to the gate, which returns it at the end of the connection.
+        self.carried.store(true, Ordering::Release);
     }
 }
 
@@ -325,9 +345,9 @@ impl Drop for HandshakeLease {
     /// The slot goes back here; the hold field drops after this body, when the admission lock is already
     /// released, and settles into the guard.
     fn drop(&mut self) {
-        let mut c = self.admission.lock();
-        debug_assert!(c.handshake > 0, "a handshake slot returned twice");
-        c.handshake = c.handshake.saturating_sub(1);
+        if !self.carried.load(Ordering::Acquire) {
+            self.admission.lock().release_handshake();
+        }
     }
 }
 
