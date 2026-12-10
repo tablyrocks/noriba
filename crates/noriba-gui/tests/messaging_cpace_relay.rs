@@ -133,6 +133,9 @@ fn receiver(role: &str) -> (MessagingHost, String) {
 struct Relay {
     port: u16,
     accepted: Arc<AtomicUsize>,
+    /// Copy directions that have ended (two per connection): a connection is closed on both sides of the relay
+    /// once both of its directions have.
+    ended: Arc<AtomicUsize>,
 }
 
 impl Relay {
@@ -147,6 +150,8 @@ impl Relay {
         let port = listener.local_addr().unwrap().port();
         let accepted = Arc::new(AtomicUsize::new(0));
         let counter = accepted.clone();
+        let ended = Arc::new(AtomicUsize::new(0));
+        let ended_by_threads = ended.clone();
         thread::spawn(move || {
             while let Ok((from_a, _)) = listener.accept() {
                 counter.fetch_add(1, Ordering::SeqCst);
@@ -154,11 +159,22 @@ impl Relay {
                     continue;
                 };
                 let (a_read, b_write) = (from_a.try_clone().unwrap(), to_b.try_clone().unwrap());
-                thread::spawn(move || copy(a_read, b_write));
-                thread::spawn(move || copy(to_b, from_a));
+                let (e1, e2) = (ended_by_threads.clone(), ended_by_threads.clone());
+                thread::spawn(move || {
+                    copy(a_read, b_write);
+                    e1.fetch_add(1, Ordering::SeqCst);
+                });
+                thread::spawn(move || {
+                    copy(to_b, from_a);
+                    e2.fetch_add(1, Ordering::SeqCst);
+                });
             }
         });
-        Self { port, accepted }
+        Self {
+            port,
+            accepted,
+            ended,
+        }
     }
 
     fn addr(&self) -> SocketAddrV4 {
@@ -167,6 +183,11 @@ impl Relay {
 
     fn connections(&self) -> usize {
         self.accepted.load(Ordering::SeqCst)
+    }
+
+    /// Connections that have ended in both directions.
+    fn closed_connections(&self) -> usize {
+        self.ended.load(Ordering::SeqCst) / 2
     }
 }
 
@@ -200,7 +221,21 @@ fn other_local_ip() -> Option<Ipv4Addr> {
 
 /// A relay to `target` that leaves from its own IP, for the host-level tests.
 fn relay_with_own_ip(target: SocketAddrV4) -> Option<Relay> {
-    other_local_ip().map(|ip| Relay::start_from(target, Some(ip)))
+    let ip = other_local_ip()?;
+    // A probe of the outgoing connect against a listener of its own (never the receiver, whose per-IP backoff a
+    // silent connection would touch): when this PC cannot connect from that IP, log and return instead of timing out.
+    let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = match probe.local_addr().unwrap() {
+        std::net::SocketAddr::V4(v4) => v4,
+        std::net::SocketAddr::V6(_) => unreachable!("an IPv4 listener"),
+    };
+    if let Err(e) = connect_from(to, Some(ip)) {
+        eprintln!(
+            "cannot connect from {ip} to 127.0.0.1 on this host ({e}): a relay with an IP of its own is not run"
+        );
+        return None;
+    }
+    Some(Relay::start_from(target, Some(ip)))
 }
 
 fn copy(mut from: TcpStream, mut to: TcpStream) {
@@ -326,6 +361,26 @@ fn authenticate_directly(a: &MessagingHost, b: &MessagingHost, id: &str) {
 
 // ---- relay between two hosts ----
 
+/// B's receive budget as (available, held).
+fn receive_counts(b: &MessagingHost) -> (u32, u32) {
+    b.guard().budget_counts().1
+}
+
+/// Waits until B has counted the failed guess of a bare relayed connection: one spent and none held. That is
+/// the positive proof that B's side of the connection ended in a failure.
+fn wait_for_b_to_count_a_guess(b: &MessagingHost, before: (u32, u32)) {
+    wait_until(
+        "B to count the failed guess",
+        Duration::from_secs(10),
+        || receive_counts(b) == (before.0 - 1, 0),
+    );
+}
+
+/// Whether A has stopped its attempts at `addr` (spec 5.7: a bare try that ends in `BadTag` pauses the address).
+fn paused(a: &MessagingHost, addr: SocketAddrV4) -> bool {
+    a.guard().status().paused.iter().any(|(p, _)| *p == addr)
+}
+
 #[test]
 fn a_relay_between_a_and_b_fails_a_bare_connection_on_both_sides_and_leaves_no_trace() {
     let (b, id) = receiver("worker");
@@ -385,12 +440,23 @@ fn a_bare_send_through_a_relay_is_not_sent_and_b_receives_nothing() {
     let Some(relay) = relay_with_own_ip(loopback(b.listener_port())) else {
         return;
     };
+    let b_before = receive_counts(&b);
     let outcome = send(&a, &destination(&b, relay.addr(), &id), "through the relay");
     assert_eq!(
         outcome,
         SendOutcome::NotSent(NotSentReason::Handshake(HandshakeError::BadTag))
     );
     assert!(relay.connections() >= 1);
+    // The positive signal on B first, then the absences.
+    wait_for_b_to_count_a_guess(&b, b_before);
+    assert!(
+        paused(&a, relay.addr()),
+        "a bare BadTag stops the attempts at the relay's address"
+    );
+    assert!(
+        !paused(&a, loopback(b.listener_port())),
+        "B's real address is not paused"
+    );
     assert!(
         incoming(&b, Duration::from_millis(500)).is_empty(),
         "B was given no message"
@@ -414,12 +480,33 @@ fn a_relay_fails_a_ticketed_connection_and_a_still_reaches_b_directly_afterwards
         return;
     };
     let budget_before = a.guard().budgets().0;
+    let b_before = b.guard().budget_counts();
     let outcome = send(&a, &destination(&b, relay.addr(), &id), "ticketed, relayed");
     assert!(
         matches!(outcome, SendOutcome::NotSent(NotSentReason::Handshake(_))),
         "{outcome:?}"
     );
     assert!(relay.connections() >= 1, "the relay carried the attempt");
+    // A ticketed connection touches no budget, so the positive signal that B's side ended is the relay's: the
+    // connection is closed in both directions.
+    wait_until(
+        "the relayed connection to close",
+        Duration::from_secs(10),
+        || relay.closed_connections() >= 1,
+    );
+    assert_eq!(
+        b.guard().budget_counts(),
+        b_before,
+        "a ticketed connection stays outside B's receive budget"
+    );
+    assert!(
+        a.guard().status().address_backoffs >= 1,
+        "a ticketed failure is a wait (an address backoff)"
+    );
+    assert!(
+        !paused(&a, relay.addr()),
+        "a ticketed failure stops no attempts at the address"
+    );
     assert!(
         incoming(&b, Duration::from_millis(500)).is_empty(),
         "B was given no message"
@@ -431,6 +518,19 @@ fn a_relay_fails_a_ticketed_connection_and_a_still_reaches_b_directly_afterwards
     );
     assert_no_trace_of(&a, relay.addr(), "A");
     assert_no_trace_of(&b, relay.addr(), "B");
+    let relay_ip = other_local_ip().unwrap();
+    assert!(
+        !a.guard().is_reserve_hinted(relay_ip),
+        "the relay's IP is no reserve hint of A"
+    );
+    assert!(
+        !b.guard().is_reserve_hinted(relay_ip),
+        "the relay's IP is no reserve hint of B"
+    );
+    assert!(
+        b.guard().is_reserve_hinted(Ipv4Addr::LOCALHOST),
+        "B's hint of the direct session is still there"
+    );
 
     // Directly again: B's real address, the same ticket table.
     let outcome = send(&a, &destination(&b, real, &id), "direct afterwards");
@@ -455,11 +555,14 @@ fn a_bare_attempt_through_a_relay_does_not_stop_a_direct_bare_send_afterwards() 
     let Some(relay) = relay_with_own_ip(loopback(b.listener_port())) else {
         return;
     };
+    let b_before = receive_counts(&b);
     let outcome = send(&a, &destination(&b, relay.addr(), &id), "relayed");
     assert!(matches!(
         outcome,
         SendOutcome::NotSent(NotSentReason::Handshake(HandshakeError::BadTag))
     ));
+    wait_for_b_to_count_a_guess(&b, b_before);
+    assert!(paused(&a, relay.addr()), "the relay's address is paused");
     let outcome = send(
         &a,
         &destination(&b, loopback(b.listener_port()), &id),
