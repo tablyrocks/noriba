@@ -196,16 +196,6 @@ fn a_forged_mdns_row_never_appears_and_does_not_remove_the_real_one() {
 }
 
 #[test]
-fn another_projects_terminals_are_not_in_the_list_of_this_host() {
-    // The UI thread copies only the sender's own project host's table; this host is given none of Y's, so a
-    // list shows exactly what it was given (the app-level copy is tested in `app::tests::messaging_list`).
-    let (host, _) = host();
-    let text = table(&host, vec![([0x11; 16], "dev".into())]);
-    assert_eq!(data_rows(&text).len(), 1, "{text}");
-    assert!(!text.contains(&uuid_str(0x99)));
-}
-
-#[test]
 fn a_remote_row_sharing_a_local_uuid_is_starred_with_one_footer_line() {
     let (host, _) = host();
     usable(&host, 2, "LIVE", 4002, &[(0x11, "worker"), (0x21, "other")]);

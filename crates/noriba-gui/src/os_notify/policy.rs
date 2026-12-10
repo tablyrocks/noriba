@@ -82,6 +82,35 @@ mod tests {
             "{}",
             body.chars().count()
         );
+        // The name itself is cut to PROJECT_MAX_GRAPHEMES (32), well inside the 200 of the whole text, so the
+        // whole-text bound above cannot catch a missing name cut.
+        let shown = body.split(": messaging is off").next().unwrap();
+        assert!(
+            shown.chars().count() <= PROJECT_MAX_GRAPHEMES,
+            "the project name is cut to {PROJECT_MAX_GRAPHEMES}: {shown:?}"
+        );
+    }
+
+    #[test]
+    fn a_long_stored_passcode_notice_name_is_cut_to_the_name_limit() {
+        let (_, body) = stored_passcode_text(&"w".repeat(500));
+        let shown = body.split(": messaging is off").next().unwrap();
+        assert!(
+            shown.chars().count() <= PROJECT_MAX_GRAPHEMES,
+            "the project name is cut to {PROJECT_MAX_GRAPHEMES}: {shown:?}"
+        );
+    }
+
+    #[test]
+    fn the_stored_passcode_command_uses_the_projects_policy_key_and_group() {
+        let pid = ProjectId::new();
+        match stored_passcode_command(pid, "demo") {
+            OsNotifyCommand::Post { key, group, .. } => {
+                assert_eq!(key, NotifyKey::PasscodePolicy(pid));
+                assert_eq!(group, pid.into_uuid().to_string());
+            }
+            other => panic!("not a post: {other:?}"),
+        }
     }
 
     #[test]

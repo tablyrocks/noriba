@@ -773,7 +773,22 @@ fn a_hello_naming_another_instance_than_the_handshake_is_refused() {
 /// #357 Task 26 (spec 5.7): an input carries the credential epoch of the connection it arrived on.
 #[test]
 fn an_input_is_stamped_with_the_epoch_of_its_connection() {
-    let (mut host, _) = host();
+    // A host that starts in the project's third epoch: the stamp is not the default value 0, so removing the
+    // stamping (or stamping a constant) fails.
+    let mut parts = HostParts::many_sessions();
+    parts.guard.advance_epoch();
+    parts.guard.advance_epoch();
+    // The cutover hands the new host a handle pinned to the epoch it starts in.
+    parts.guard = parts.guard.for_host();
+    let mut host = MessagingHost::new_with_discovery(
+        PROJECT,
+        zeroize::Zeroizing::new(PASSCODE.to_string()),
+        Arc::new(|| {}),
+        DiscoveryService::disabled(),
+        parts,
+    )
+    .expect("messaging host");
+    assert_eq!(host.guard().epoch(), 2, "the host belongs to epoch 2");
     let id = join_terminal(&mut host, true);
     let mut c = wanting_client(&host, id, 7);
     c.send(&input_frame(1, id));
@@ -782,7 +797,7 @@ fn an_input_is_stamped_with_the_epoch_of_its_connection() {
         got.extend(host.take_remote_inputs());
         !got.is_empty()
     });
-    assert_eq!(got[0].epoch, host.guard().epoch());
+    assert_eq!(got[0].epoch, 2);
 }
 
 /// #357 Task 26 (spec 5.7): a frame that is read after the project's epoch moved on, before the cutover's shutdown

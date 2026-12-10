@@ -113,7 +113,24 @@ fn a_registration_between_the_close_and_the_shutdowns_is_refused() {
 }
 
 #[test]
-fn guards_outlive_the_registry_handle_and_cutover_stays_idempotent() {
+fn a_guard_that_outlives_a_dropped_registry_handle_drops_without_harm() {
+    // The guard shares the registry's state, so dropping the `Registry` first leaves the guard valid: its drop
+    // removes its entry from the shared state and neither panics nor shuts the transport down.
+    let r = Registry::new();
+    let (a, mut pa) = pair();
+    let g = r.register(&a).unwrap();
+    let mark = g.mark();
+    drop(r);
+    assert!(
+        !peer_sees_end(&mut pa),
+        "dropping the handle shuts nothing down"
+    );
+    assert_eq!(g.mark(), mark);
+    drop(g);
+}
+
+#[test]
+fn a_second_cutover_changes_nothing_and_a_guard_drop_after_it_leaves_no_entry() {
     let r = Registry::new();
     let (a, _pa) = pair();
     let g = r.register(&a).unwrap();

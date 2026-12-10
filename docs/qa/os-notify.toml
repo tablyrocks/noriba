@@ -256,7 +256,7 @@ tests = [
 
 [[item]]
 id = "OSNOTIFY-016"
-title = "Failed-authentication OS notice (#357): one bare BadTag on either side is a verified notice and three Abandoned ends (two are not enough, ends far apart do not add up) an unverified one, a ticketed BadTag counts on both sides while a ticketed Abandoned, an initiator Abandoned, a BadTag of the hourly retry, the end of a stale epoch and anything else count for nothing, a bad tag among Abandoned makes the notice verified and counts all, there is one notice per 30 minutes per project (a second waits for the interval, also across rebuilt hosts that share the guard, and one that becomes due inside it wakes once and is shown after it), taking a notice empties the counts, counts survive a rebuilt host until taken and an epoch bump clears them and keeps the interval; the UI thread posts it under the project mismatch key only when the setting is on and the OS allows it (it is dropped, not posted later, while notifications are off and for a project that is gone), two projects notify under two keys and the earliest deadline wins, Phase A arms a deadline when a held-back notice becomes due; the two texts read differently (a count of one is singular), name the project, the IP and the count, the verified one does not claim guessing and the unverified one names it, the project name is sanitized and cut, the text is a pure function of project, IP and count and the worst case still ends with its advice; a project key never equals a terminal key or another project key, a click on a project key only brings the window forward and a terminal key keeps its bare UUID identifier"
+title = "Failed-authentication OS notice (#357): one bare BadTag on either side is a verified notice and three Abandoned ends (two are not enough, ends far apart do not add up) an unverified one, a ticketed BadTag counts on both sides while a ticketed Abandoned, an initiator Abandoned, a BadTag of the hourly retry, the end of a stale epoch and anything else count for nothing, a bad tag among Abandoned makes the notice verified and counts all, there is one notice per 30 minutes per project (a second waits for the interval, also across rebuilt hosts that share the guard, and one that becomes due inside it wakes once and is shown after it), taking a notice empties the counts, counts survive a rebuilt host until taken and an epoch bump clears them and keeps the interval; the UI thread posts it under the project mismatch key only when the setting is on and the OS allows it (it is dropped, not posted later, while notifications are off and for a project that is gone), two projects notify under two keys and the earliest deadline wins, Phase A arms a deadline when a held-back notice becomes due; the two texts read differently (a count of one is singular), name the project, the IP and the count, the verified one does not claim guessing and the unverified one names it, the project name is sanitized and cut, the text is a pure function of project, IP and count and the worst case still ends with its advice; a project key never equals a terminal key or another project key, a click on a project key maps to bringing the window forward only (the pure mapping, not the OS click) and a terminal key keeps its bare UUID identifier"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -310,13 +310,15 @@ tests = [
 
 [[item]]
 id = "OSNOTIFY-017"
-title = "Passcode-policy OS notice (#357): the text names the project and the way out (the stored-passcode text too), a hostile or long project name is sanitized and cut to fit, and the command uses the project policy key and group"
+title = "Passcode-policy OS notice (#357): the text names the project and the way out (the stored-passcode text too), a hostile or long project name is sanitized and cut to 32 graphemes (also in the stored-passcode text) and the way out stays whole, and both commands (name collision and stored passcode) use the project policy key and group"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::os_notify::policy::tests::a_hostile_or_long_name_is_sanitized_and_cut_to_fit",
   "noriba-gui[lib]::os_notify::policy::tests::the_command_uses_the_projects_policy_key_and_group",
+  "noriba-gui[lib]::os_notify::policy::tests::the_stored_passcode_command_uses_the_projects_policy_key_and_group",
+  "noriba-gui[lib]::os_notify::policy::tests::a_long_stored_passcode_notice_name_is_cut_to_the_name_limit",
   "noriba-gui[lib]::os_notify::policy::tests::the_stored_passcode_text_names_the_project_and_the_way_out",
   "noriba-gui[lib]::os_notify::policy::tests::the_text_names_the_project_and_the_way_out",
 ]

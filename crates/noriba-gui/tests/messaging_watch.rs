@@ -303,8 +303,8 @@ fn a_watcher_never_connects_to_its_own_instance() {
 }
 
 #[test]
-fn an_old_peer_is_retried_only_after_the_old_peer_backoff() {
-    // Plays a peer that predates mirror connections: message handshake only.
+fn a_peer_that_refuses_the_mirror_kind_is_not_dialled_again_at_once() {
+    // Plays a peer that answers the message kind only and so refuses a mirror connection.
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let attempts = Arc::new(AtomicUsize::new(0));
