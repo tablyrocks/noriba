@@ -471,7 +471,8 @@ Viewers: {}",
     /// caller should retry. Phase A calls this for every project with a
     /// passcode, so hosts exist from boot; a host of an ended epoch does no work
     /// while its successor is built (spec 5.7). A project whose name collides with another's answers
-    /// `NAME_COLLISION` and ends its epoch like a cleared passcode (#357).
+    /// `NAME_COLLISION` (or `POLICY_CLI_ERROR` for a stored passcode that fails the policy) and ends its epoch like a
+    /// cleared passcode (#357).
     pub(crate) fn ensure_messaging_host(&mut self, pid: ProjectId) -> Result<(), String> {
         let colliding = self.state.colliding_project_ids();
         self.ensure_messaging_host_in(pid, &colliding)

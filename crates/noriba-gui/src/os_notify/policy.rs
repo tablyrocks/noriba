@@ -1,5 +1,6 @@
 //! The OS notification of a project whose messaging is off because of its own settings (#357, spec 5.8): a
-//! name that collides with another project's, or a stored passcode that fails the passcode policy. Posted under `NotifyKey::PasscodePolicy(project)`, so a click only
+//! name that collides with another project's, or a stored passcode that fails the passcode policy. Posted under
+//! `NotifyKey::PasscodePolicy(project)`, so a click only
 //! brings the window forward and the notification of the project replaces its last one.
 //!
 //! Only the project name is shown, through `text::sanitize`.
@@ -39,8 +40,8 @@ pub fn name_collision_command(pid: ProjectId, project: &str) -> OsNotifyCommand 
 pub fn stored_passcode_text(project: &str) -> (String, String) {
     let project = truncate_graphemes(&sanitize(project), PROJECT_MAX_GRAPHEMES);
     let body = format!(
-        "{project}: messaging is off because the project passcode does not meet the requirements (10+ \
-         characters, not a common password, not the project name). Change it in the project settings"
+        "{project}: messaging is off because the project passcode does not meet the requirements. \
+         Change it in the project settings"
     );
     (MISMATCH_TITLE.to_owned(), sanitize(&body))
 }
@@ -96,6 +97,15 @@ mod tests {
         let (_, body) = stored_passcode_text(&hostile);
         assert!(!body.contains('\n') && !body.contains('\u{0007}'));
         assert!(body.chars().count() <= MAX_GRAPHEMES);
+        // A name of exactly the cut length and a very long one both keep the way out whole.
+        for name in ["y".repeat(PROJECT_MAX_GRAPHEMES), "z".repeat(500)] {
+            let (_, body) = stored_passcode_text(&name);
+            assert!(
+                body.ends_with("Change it in the project settings"),
+                "{body}"
+            );
+            assert!(body.chars().count() <= MAX_GRAPHEMES, "{body}");
+        }
     }
 
     #[test]

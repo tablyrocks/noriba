@@ -131,7 +131,12 @@ fn a_non_compliant_stored_passcode_is_kept_in_the_store_and_starts_no_messaging(
 
 #[test]
 fn each_way_a_passcode_fails_the_policy_keeps_messaging_off() {
-    for bad in [SHORT, "my-gamma-secret-1", "   short-27c    "] {
+    for bad in [
+        SHORT,
+        "qwerty123456789",
+        "my-gamma-secret-1",
+        "   short-27c    ",
+    ] {
         let (mut app, pid, _) = fixture(bad, false);
         app.sync_messaging_hosts();
         assert!(hosts(&app).is_empty(), "{bad:?}");
@@ -332,7 +337,7 @@ fn every_messaging_command_answers_the_policy_error_and_changes_nothing() {
 
 #[test]
 fn msg_leave_works_without_a_host_and_is_saved() {
-    let (mut app, pid, tid) = fixture(SHORT, true);
+    let (mut app, _, tid) = fixture(SHORT, true);
     let dir = tempfile::TempDir::new().unwrap();
     let file = dir.path().join("workspace.toml");
     app.save = Some(SaveHandle::spawn(file.clone()));
@@ -350,7 +355,6 @@ fn msg_leave_works_without_a_host_and_is_saved() {
         !after.contains("unsaved-role-27c"),
         "saved without it: {after}"
     );
-    let _ = pid;
     app.test_shutdown_saves();
 }
 

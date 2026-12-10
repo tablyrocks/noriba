@@ -561,7 +561,7 @@ fn join_active(f: &mut Fx, auto_enter: bool) {
         .iter_mut()
         .find(|p| p.id == pid)
         .expect("project");
-    project.passcode = ProjectPasscode::set_in_store("hunter2");
+    project.passcode = ProjectPasscode::set_in_store("hunter2-compliant-1");
     let resp = f.app.handle_ipc_request(IpcRequest::MsgJoin {
         terminal: f.active.0.into_uuid().to_string(),
         role: "dev".into(),

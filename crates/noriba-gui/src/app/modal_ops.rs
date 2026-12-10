@@ -641,13 +641,14 @@ impl App {
                 if name.is_empty() || self.state.project_name_conflict(&name, None) {
                     return;
                 }
-                // The only copy made of the typed passcode is wiped when the closure ends (spec 4 item 12).
+                // The typed passcode is copied once, into a wiping wrapper; its value is moved out (not copied) when handed
+                // to `save_passcode`, so no plain second copy is made here (spec 4 item 12).
                 let passcode = (!passcode_field.text.trim().is_empty())
                     .then(|| Zeroizing::new(passcode_field.text.trim().to_string()));
                 self.close_top_modal_confirm_with(move |app| {
                     let pid = app.state.add_project(name);
-                    if let Some(passcode) = passcode {
-                        app.save_passcode(pid, Some(passcode.to_string()));
+                    if let Some(mut passcode) = passcode {
+                        app.save_passcode(pid, Some(std::mem::take(&mut *passcode)));
                     }
                     app.state.set_active_project(pid);
                     app.action_history.push(ActionKind::ProjectSwitch {
@@ -704,7 +705,7 @@ impl App {
                 self.close_top_modal_confirm_with(move |app| {
                     let _ = app.state.rename_project(pid, name);
                     if changed_passcode {
-                        app.save_passcode(pid, passcode.map(|p| p.to_string()));
+                        app.save_passcode(pid, passcode.map(|mut p| std::mem::take(&mut *p)));
                     }
                     app.mark_dirty();
                     app.invalidate();
