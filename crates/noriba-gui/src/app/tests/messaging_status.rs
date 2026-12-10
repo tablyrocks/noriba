@@ -59,15 +59,16 @@ fn addr(last: u8) -> SocketAddrV4 {
 }
 
 #[test]
-fn a_quiet_host_answers_status_without_any_diagnostic_line() {
+fn a_quiet_host_answers_status_exactly_as_before() {
     let (mut app, _, tid) = app_with_joined_terminal();
-    let text = status(&mut app, tid);
-    assert!(
-        !text.contains("Incoming-Dropped")
-            && !text.contains("Epoch-Discards")
-            && !text.contains("Route-Refused"),
-        "{text}"
+    assert_eq!(
+        status(&mut app, tid),
+        "Joined: true\nRole: dev\nAuto-Enter: OFF\nSender-Header: OFF\nScreen: off\nViewers: 0"
     );
+    // A terminal that never joined gets its two lines and nothing else.
+    let (mut app, _, _) = app_with_joined_terminal();
+    let other = app.test_seed_active_terminal();
+    assert_eq!(status(&mut app, other), "Joined: false\nRole: none");
 }
 
 #[test]

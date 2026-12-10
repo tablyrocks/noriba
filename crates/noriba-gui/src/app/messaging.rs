@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 
 use noriba_messaging::discovery::validate_role;
 use noriba_viewer::protocol::{
-    IpcRequest, IpcResponse, MSG_PASSCODE_LOADING, MSG_PASSCODE_UNREADABLE,
+    IpcRequest, IpcResponse, MSG_PASSCODE_LOADING, MSG_PASSCODE_UNREADABLE, NOT_RESPONDING,
 };
 
 use crate::messaging::status_view::diagnostic_lines;
@@ -106,7 +106,7 @@ impl App {
                 }
                 self.expire_page_requests_at(deadline);
                 rx.try_recv()
-                    .unwrap_or_else(|_| IpcResponse::err("noriba is not responding"))
+                    .unwrap_or_else(|_| IpcResponse::err(NOT_RESPONDING))
             }
             IpcStep::Network(pid, job) => {
                 let Some(host) = self.messaging.get(&pid) else {
@@ -120,7 +120,7 @@ impl App {
                     }),
                 );
                 rx.recv_timeout(crate::viewer::ipc::REPLY_TIMEOUT)
-                    .unwrap_or_else(|_| IpcResponse::err("noriba is not responding"))
+                    .unwrap_or_else(|_| IpcResponse::err(NOT_RESPONDING))
             }
         }
     }

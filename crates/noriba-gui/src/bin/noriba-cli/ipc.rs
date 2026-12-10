@@ -130,7 +130,7 @@ fn read_line_with_timeout<R: std::io::Read + Send + 'static>(
         .unwrap_or_else(|_| {
             Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
-                "noriba is not responding",
+                noriba_viewer::protocol::NOT_RESPONDING,
             ))
         })
 }

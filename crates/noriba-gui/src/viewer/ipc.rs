@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::{
-    IpcRequest, IpcResponse, MAX_REQUEST_BYTES, REPLY_SECS, decode_request, encode_response,
-    ipc_endpoint_name,
+    IpcRequest, IpcResponse, MAX_REQUEST_BYTES, NOT_RESPONDING, REPLY_SECS, decode_request,
+    encode_response, ipc_endpoint_name,
 };
 
 /// How long a client waits for the GUI's answer to an ordinary request.
@@ -126,7 +126,7 @@ fn serve<S: Read + Write>(
                         w();
                     }
                     rx.recv_timeout(wait)
-                        .unwrap_or_else(|_| IpcResponse::err("noriba is not responding"))
+                        .unwrap_or_else(|_| IpcResponse::err(NOT_RESPONDING))
                 }
             }
             Err(e) => IpcResponse::err(format!("bad request: {e}")),
