@@ -110,6 +110,7 @@ pub(super) fn serve_subscriber(stream: TcpStream, session: Session, serve: Serve
         guard,
         net,
     } = serve;
+    let read_guard = guard.clone();
     let mark = registration.mark();
     let (tx, rx) = mpsc::sync_channel::<PublishCmd>(QUEUE_DEPTH);
     let shared = Arc::new(Shared {
@@ -188,6 +189,8 @@ pub(super) fn serve_subscriber(stream: TcpStream, session: Session, serve: Serve
                     shutdown: &shutdown,
                     hello_tx,
                     commit_rx,
+                    guard: read_guard,
+                    epoch,
                 };
                 read_loop(&mut stream, &mut frames, ctx);
                 publishers.unregister(id);
@@ -216,6 +219,10 @@ struct ReadCtx<'a> {
     shutdown: &'a AtomicBool,
     hello_tx: SyncSender<HelloInfo>,
     commit_rx: Receiver<()>,
+    /// The project's guard and the credential epoch this connection was authenticated under: an input read after
+    /// the epoch moved on is refused and counted, never queued for the UI thread.
+    guard: ProjectGuard,
+    epoch: u64,
 }
 
 /// Reads the peer's `Hello` and tells the writer, waits for the writer's commit, then follows `Wants` until the
@@ -231,6 +238,8 @@ fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
         shutdown,
         hello_tx,
         commit_rx,
+        guard,
+        epoch,
     } = ctx;
     let read = |stream: &mut TcpStream, frames: &mut FrameReader| {
         frames
@@ -332,7 +341,11 @@ fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
                     tracing::debug!("mirror: input seq {seq}, {} bytes of text", t.len());
                 }
                 // Whether the terminal is alive is the UI thread's call.
-                let early = if !rate.allow(Instant::now()) {
+                let early = if guard.is_stale() {
+                    // The credential epoch of this connection is over: nothing is queued under it.
+                    guard.add_epoch_discards(1);
+                    Some(InputOutcome::Refused)
+                } else if !rate.allow(Instant::now()) {
                     Some(InputOutcome::Refused)
                 } else if !lock(wants).contains(&terminal) {
                     Some(InputOutcome::NotJoined)
@@ -342,6 +355,7 @@ fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
                     seq,
                     terminal,
                     action,
+                    epoch,
                 }) {
                     Some(InputOutcome::Refused)
                 } else {

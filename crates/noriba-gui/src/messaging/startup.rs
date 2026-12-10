@@ -19,14 +19,14 @@ pub(crate) const STARTING: &str = noriba_viewer::protocol::MSG_STARTING;
 pub(crate) struct HostBuilder {
     rx: Receiver<Result<MessagingHost, String>>,
     pub name: String,
-    pub passcode: String,
+    pub passcode: Zeroizing<String>,
 }
 
 /// Start building the host of project `name`. `wake` is posted once the
 /// result is ready, so the next frame picks it up even when idle.
 pub(crate) fn spawn_host_builder(
     name: String,
-    passcode: String,
+    passcode: Zeroizing<String>,
     wake: WakeFn,
     mdns: bool,
     parts: HostParts,
@@ -38,7 +38,7 @@ pub(crate) fn spawn_host_builder(
         .spawn({
             let tx = tx.clone();
             move || {
-                let built = build_host(&n, Zeroizing::new(p), wake.clone(), mdns, parts);
+                let built = build_host(&n, p, wake.clone(), mdns, parts);
                 let _ = tx.send(built);
                 wake();
             }

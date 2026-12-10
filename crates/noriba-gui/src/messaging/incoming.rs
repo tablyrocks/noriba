@@ -11,6 +11,7 @@ use noriba_messaging::protocol::MessagePayload;
 use noriba_pty::WakeFn;
 
 use super::IncomingMessage;
+use crate::messaging::guard::ProjectGuard;
 
 /// Messages held at once: more are dropped, counted and logged (spec 5.3).
 pub const INCOMING_QUEUE_CAP: usize = 256;
@@ -20,25 +21,41 @@ pub struct IncomingQueue {
     cap: usize,
     dropped: AtomicU64,
     wake: WakeFn,
+    /// The host's own handle on the project's guard: a host whose credential epoch has ended takes nothing in, and
+    /// what it does take in is stamped with the epoch it belongs to.
+    guard: ProjectGuard,
 }
 
 impl IncomingQueue {
-    pub fn new(wake: WakeFn) -> Self {
-        Self::with_cap(wake, INCOMING_QUEUE_CAP)
+    pub fn new(wake: WakeFn, guard: ProjectGuard) -> Self {
+        Self::with_cap(wake, INCOMING_QUEUE_CAP, guard)
     }
 
-    pub fn with_cap(wake: WakeFn, cap: usize) -> Self {
+    pub fn with_cap(wake: WakeFn, cap: usize, guard: ProjectGuard) -> Self {
         Self {
             queue: Mutex::new(Vec::new()),
             cap,
             dropped: AtomicU64::new(0),
             wake,
+            guard,
         }
     }
 
-    /// Queue `msg` and wake the UI thread; `false` (the message is dropped, counted and logged) when `cap`
-    /// messages are already waiting. Never waits for anything but the queue's own short lock.
-    pub fn push(&self, msg: IncomingMessage) -> bool {
+    /// Queue `msg` under the epoch of this queue's host and wake the UI thread; `false` (the message is dropped,
+    /// counted and logged) when `cap` messages are already waiting. A host whose credential epoch has ended takes
+    /// nothing in: the message is dropped and counted as an epoch discard (spec 5.7). Never waits for anything but
+    /// the queue's own short lock.
+    pub fn push(&self, mut msg: IncomingMessage) -> bool {
+        if self.guard.is_stale() {
+            self.guard.add_epoch_discards(1);
+            return false;
+        }
+        msg.epoch = self.guard.epoch();
+        self.push_stamped(msg)
+    }
+
+    /// `push` of a message whose epoch stamp is already set (the test seam sets it explicitly).
+    pub(super) fn push_stamped(&self, msg: IncomingMessage) -> bool {
         {
             let mut q = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
             if q.len() >= self.cap {
@@ -79,6 +96,7 @@ impl From<MessagePayload> for IncomingMessage {
             sender_host: p.sender_host,
             sender_term: p.sender_term,
             sender_role: p.sender_role,
+            epoch: 0,
         }
     }
 }

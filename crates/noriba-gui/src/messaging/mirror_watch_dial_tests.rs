@@ -272,3 +272,42 @@ fn a_silent_ticketed_address_ends_the_plan_at_the_deadline() {
     assert_eq!(f.conns().len(), 1, "{:?}", f.conns());
     assert!(r.parts.guard.address_paused(f.addr()).is_none());
 }
+
+/// Spec 5.7 and 5.7's N5: a dial works under the epoch of its host, not under whatever the project's epoch is when a
+/// result arrives. A dial that started before the credential changed and ends after it records nothing in the new
+/// epoch: no verified listener, no dial hint, no ticket.
+#[test]
+fn a_dial_that_ends_after_the_epoch_moved_on_records_nothing_in_the_new_epoch() {
+    let f = fake_with(PEER, Mode::Normal, Duration::from_millis(600), key());
+    let r = rig();
+    // A candidate from the mDNS table: a bare try, whose send lease is taken before the epoch moves on.
+    r.see("other-pc", f.addr().port());
+    wait_until("the dial is in flight", Duration::from_secs(3), || {
+        !f.conns().is_empty()
+    });
+    // The credential changes while the peer is still answering: the epoch ends, the old host's dial runs on.
+    r.parts.guard.advance_epoch();
+    assert!(r.parts.guard.is_stale());
+    wait_until(
+        "the old epoch's session to be established",
+        Duration::from_secs(8),
+        || has_hello_of(&r.inbox, PEER),
+    );
+    // Only now does the peer send its first list, the moment a session records its listener and its liveness.
+    f.list_gate.store(true, std::sync::atomic::Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(500));
+    let g = &r.parts.guard;
+    assert!(
+        g.verified_listeners().is_empty(),
+        "no listener under the new epoch"
+    );
+    assert!(
+        g.dial_hints().is_empty(),
+        "no dial hint under the new epoch"
+    );
+    assert!(!g.has_tickets(&PEER), "no ticket under the new epoch");
+    assert!(
+        !g.mirror_alive_ip(std::net::Ipv4Addr::LOCALHOST),
+        "a session of the old epoch is not alive in the new one"
+    );
+}

@@ -22,6 +22,7 @@ mod links_hover;
 mod list_ipc;
 mod list_ops;
 mod list_pane_input;
+mod messaging_epoch;
 mod messaging_hosts;
 mod messaging_inject;
 mod messaging_list;

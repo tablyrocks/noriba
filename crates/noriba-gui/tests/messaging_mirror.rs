@@ -769,3 +769,38 @@ fn a_hello_naming_another_instance_than_the_handshake_is_refused() {
         "it is sent no terminal list"
     );
 }
+
+/// #357 Task 26 (spec 5.7): an input carries the credential epoch of the connection it arrived on.
+#[test]
+fn an_input_is_stamped_with_the_epoch_of_its_connection() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    let mut c = wanting_client(&host, id, 7);
+    c.send(&input_frame(1, id));
+    let mut got = Vec::new();
+    wait_until("input queued", Duration::from_secs(3), || {
+        got.extend(host.take_remote_inputs());
+        !got.is_empty()
+    });
+    assert_eq!(got[0].epoch, host.guard().epoch());
+}
+
+/// #357 Task 26 (spec 5.7): a frame that is read after the project's epoch moved on, before the cutover's shutdown
+/// reaches the transport, is not queued for the UI thread: it is refused and counted.
+#[test]
+fn an_input_read_after_the_epoch_moved_on_is_refused_counted_and_never_queued() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    let mut c = wanting_client(&host, id, 7);
+    // The epoch ends, but the transport has not been cut over yet (the window the check is for).
+    host.guard().advance_epoch();
+    c.send(&input_frame(1, id));
+    match c.wait_for(Duration::from_secs(3), is_result) {
+        Some(MirrorFrame::InputResult { seq, outcome }) => {
+            assert_eq!((seq, outcome), (1, InputOutcome::Refused));
+        }
+        other => panic!("expected InputResult, got {other:?}"),
+    }
+    assert!(host.take_remote_inputs().is_empty());
+    assert_eq!(host.guard().status().epoch_discards, 1);
+}

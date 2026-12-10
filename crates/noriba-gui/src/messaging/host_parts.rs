@@ -43,7 +43,7 @@ impl ProjectNet {
     /// The parts of a host for a new credential epoch: this project's state and a registry nobody has used.
     pub fn host_parts(&self) -> HostParts {
         HostParts {
-            guard: self.guard.clone(),
+            guard: self.guard.for_host(),
             admission: self.admission.clone(),
             directory: self.directory.clone(),
             net: self.net.clone(),

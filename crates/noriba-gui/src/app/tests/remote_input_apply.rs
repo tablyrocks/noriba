@@ -77,6 +77,7 @@ fn incoming(seq: u64, terminal: [u8; 16], action: InputAction) -> IncomingInput 
         seq,
         terminal,
         action,
+        epoch: 0,
     }
 }
 

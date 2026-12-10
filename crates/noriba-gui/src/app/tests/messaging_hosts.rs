@@ -346,10 +346,18 @@ fn a_projects_guard_is_made_with_its_first_host_survives_a_rebuild_and_goes_with
 
     let host = &f.app.messaging_hosts()[&f.beta];
     assert_eq!(host.project_name(), "Beta2");
+    // A rename is a new epoch (spec 5.7): both budgets are full again. The state is still the project's, not the
+    // host's: the new host's guard is the same one, so draining it drains the project's.
     assert_eq!(
         host.guard().budgets().0,
+        5,
+        "the epoch's end refilled the budgets"
+    );
+    host.guard().drain_send_budget();
+    assert_eq!(
+        guard.budgets().0,
         0,
-        "the budgets are the project's, not the host's"
+        "the new host's guard is the project's own"
     );
     assert!(
         !old_registry.current(registration.mark()),
@@ -597,11 +605,15 @@ fn a_rename_during_startup_keeps_the_joins() {
         .unwrap()
         .name = "Beta2".into();
     f.app.sync_messaging_hosts();
-    // The old host serves until the new one is ready.
-    assert!(f.app.messaging_hosts().contains_key(&f.beta));
+    // The old host does no work while the new one is built (spec 5.7): it left service at the switch.
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
     for _ in 0..100 {
         f.app.sync_messaging_hosts();
-        if f.app.messaging_hosts()[&f.beta].project_name() == "Beta2" {
+        if f.app
+            .messaging_hosts()
+            .get(&f.beta)
+            .is_some_and(|h| h.project_name() == "Beta2")
+        {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(20));

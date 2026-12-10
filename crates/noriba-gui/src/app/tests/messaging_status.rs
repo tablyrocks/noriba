@@ -51,6 +51,7 @@ fn msg() -> IncomingMessage {
         sender_host: "H".into(),
         sender_term: None,
         sender_role: None,
+        epoch: 0,
     }
 }
 

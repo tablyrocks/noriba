@@ -22,6 +22,7 @@ use crate::state::project::ProjectPasscode;
 use super::App;
 use super::deliveries::Enqueued;
 use super::delivery_queue::{Delivery, DeliverySource};
+use super::messaging_epoch::EpochStep;
 use super::viewer::tid_of;
 use crate::messaging::{
     IncomingMessage, MessagingHost, NetJob, STARTING, SendFailure, SendReport, Sender, build_host,
@@ -442,48 +443,37 @@ Viewers: {}",
     /// passcode, so hosts exist from boot; a replaced host stays in service
     /// until its successor is ready.
     pub(crate) fn ensure_messaging_host(&mut self, pid: ProjectId) -> Result<(), String> {
-        let project = self
-            .state
-            .projects
-            .iter()
-            .find(|p| p.id == pid)
-            .map(|p| (p.name.clone(), p.passcode.as_set().map(str::to_string)));
-        let passcode = project
-            .as_ref()
-            .and_then(|(_, p)| p.clone())
-            .filter(|p| !p.trim().is_empty());
+        let project = self.state.projects.iter().find(|p| p.id == pid).map(|p| {
+            (
+                p.name.clone(),
+                p.passcode
+                    .as_set()
+                    .map(|s| Zeroizing::new(s.to_string()))
+                    .filter(|s| !s.trim().is_empty()),
+            )
+        });
         let project_gone = project.is_none();
-        let (Some((project_name, _)), Some(passcode)) = (project, passcode) else {
+        let Some((project_name, Some(passcode))) = project else {
             // A deleted project says goodbye before its epoch ends; a cleared passcode ends the epoch first, because
             // its peers may no longer hold the passcode.
-            self.drop_messaging_host(pid, project_gone);
+            self.end_messaging_epoch(pid, project_gone);
             if project_gone {
                 // The project's guard, admission and directory go with it.
                 self.messaging_nets.remove(&pid);
             }
-            self.messaging_starting.remove(&pid);
-            self.messaging_failed.remove(&pid);
             return Err(self.no_host_reason(pid).into());
         };
-        if self
-            .messaging
-            .get(&pid)
-            .is_some_and(|h| h.project_name() == project_name && h.passcode() == passcode)
-        {
+        // The epoch is the pair of the name and the passcode: when the running settings switch to another pair, the
+        // old epoch is over before anything of the next one exists (spec 5.7).
+        self.begin_messaging_epoch(pid, &project_name, &passcode);
+        if self.messaging.contains_key(&pid) {
             return Ok(());
         }
-        if let Some(b) = self.messaging_starting.get(&pid) {
-            if b.name == project_name && b.passcode == passcode {
-                return Err(STARTING.into());
-            }
-            // A newer name / passcode: the old builder's host is not wanted.
-            self.messaging_starting.remove(&pid);
+        if self.messaging_starting.contains_key(&pid) {
+            return Err(STARTING.into());
         }
-        if let Some((n, p, reason)) = self.messaging_failed.get(&pid) {
-            if *n == project_name && *p == passcode {
-                return Err(reason.clone());
-            }
-            self.messaging_failed.remove(&pid);
+        if let Some((_, _, reason)) = self.messaging_failed.get(&pid) {
+            return Err(reason.clone());
         }
 
         let wake = self
@@ -499,19 +489,14 @@ Viewers: {}",
         // The project's state is made with its first host and kept across rebuilds; the registry is the new
         // host's own (a credential epoch has one).
         let parts = self.messaging_nets.entry(pid).or_default().host_parts();
+        self.note_epoch_step(pid, EpochStep::NewHostStarting);
         if !self.messaging_sync_start {
             let builder =
                 spawn_host_builder(project_name, passcode, wake, self.messaging_mdns, parts);
             self.messaging_starting.insert(pid, builder);
             return Err(STARTING.into());
         }
-        match build_host(
-            &project_name,
-            Zeroizing::new(passcode),
-            wake,
-            self.messaging_mdns,
-            parts,
-        ) {
+        match build_host(&project_name, passcode, wake, self.messaging_mdns, parts) {
             Ok(host) => {
                 self.install_messaging_host(pid, host);
                 Ok(())
@@ -543,10 +528,15 @@ Viewers: {}",
     /// one it replaces; the old one unregisters its instances when it drops,
     /// before the new registrations go out.
     fn install_messaging_host(&mut self, pid: ProjectId, mut host: MessagingHost) {
+        // A host built in an epoch that has ended since is not wanted (spec 5.7: a result of the old epoch is ignored).
+        if host.guard().is_stale() {
+            tracing::debug!("messaging: a host of an ended credential epoch was discarded");
+            return;
+        }
         if let Some(old) = self.messaging.remove(&pid) {
             let joins: Vec<_> = old.joined().map(|(t, i)| (t, i.clone())).collect();
             // The replaced host's transports end with its epoch; the guard (budgets, backoff, notice counts)
-            // stays with the project. Advancing the guard's epoch for a changed passcode is Task 26.
+            // stays with the project (a changed name or passcode ended its epoch before this host was built).
             old.registry().cutover();
             drop(old);
             self.forget_remote_project(pid);
@@ -645,7 +635,13 @@ Viewers: {}",
         // terminal really joined with.
         let mut deliveries: Vec<(TerminalId, bool, bool, IncomingMessage)> = Vec::new();
         for host in self.messaging.values() {
+            let live = host.guard().live_epoch();
             for msg in host.drain_incoming() {
+                // Stamped under an epoch that has ended since: applied to nothing, and counted (spec 5.7).
+                if msg.epoch != live {
+                    host.guard().add_epoch_discards(1);
+                    continue;
+                }
                 let Some(target) = msg.target_id.as_deref() else {
                     continue;
                 };

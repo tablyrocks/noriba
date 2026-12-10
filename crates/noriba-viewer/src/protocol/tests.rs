@@ -815,3 +815,64 @@ fn per_target_results_round_trip_and_an_older_reader_ignores_them() {
         Some("Message delivered to 1 terminal(s)")
     );
 }
+
+/// #357 spec 5.7 ("IPC / CLI からプロジェクトのパスコードや名前を変える口は作らない"): only the dialog of this PC's
+/// user advances a project's credential epoch, so no request may set or change a project's passcode or name (a local
+/// script could refill the guess budgets at will). The match has no wildcard: adding a variant stops this test from
+/// compiling until its author has decided which side it is on, and a variant that changes a credential must fail it.
+#[test]
+fn no_ipc_request_changes_a_projects_passcode_or_name() {
+    enum Effect {
+        /// Views, lists, joins, sends and terminal management: none of them touches a project's credential.
+        NoCredential,
+        /// A request that sets or changes a project's passcode or name.
+        ChangesCredential,
+    }
+    fn effect(req: &IpcRequest) -> Effect {
+        match req {
+            IpcRequest::Open { .. }
+            | IpcRequest::OpenUrl { .. }
+            | IpcRequest::Close { .. }
+            | IpcRequest::Goto { .. }
+            | IpcRequest::Find { .. }
+            | IpcRequest::FindStep { .. }
+            | IpcRequest::Outline { .. }
+            | IpcRequest::ViewStatus { .. }
+            | IpcRequest::MsgJoin { .. }
+            | IpcRequest::MsgLeave { .. }
+            | IpcRequest::MsgStatus { .. }
+            | IpcRequest::MsgList { .. }
+            | IpcRequest::MsgSend { .. }
+            | IpcRequest::TerminalOpen { .. }
+            | IpcRequest::TerminalClose { .. }
+            | IpcRequest::ListSet { .. }
+            | IpcRequest::ListClear { .. } => Effect::NoCredential,
+        }
+    }
+    let samples = [
+        IpcRequest::MsgStatus {
+            terminal: "t".into(),
+        },
+        IpcRequest::MsgLeave {
+            terminal: "t".into(),
+        },
+    ];
+    for req in &samples {
+        assert!(matches!(effect(req), Effect::NoCredential));
+    }
+    let _ = Effect::ChangesCredential;
+    // Nor does the wire format carry such a field on any request a script can send: the ops are the variants above.
+    for op in [
+        "setpasscode",
+        "passcode",
+        "rename",
+        "renameproject",
+        "setproject",
+    ] {
+        let line = format!(r#"{{"op":"{op}","terminal":"t"}}"#);
+        assert!(
+            serde_json::from_str::<IpcRequest>(&line).is_err(),
+            "{op} must not be a request"
+        );
+    }
+}

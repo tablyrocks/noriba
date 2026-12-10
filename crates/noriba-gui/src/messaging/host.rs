@@ -95,6 +95,9 @@ pub struct IncomingMessage {
     /// names them (the sender's own claim; the receiver shows, never trusts).
     pub sender_term: Option<String>,
     pub sender_role: Option<String>,
+    /// The credential epoch the queue accepted it under (stamped by `IncomingQueue`, never by the producer): Phase A
+    /// drops a message whose epoch is not the project's live one.
+    pub epoch: u64,
 }
 
 pub struct MessagingHost {
@@ -174,7 +177,7 @@ impl MessagingHost {
         listener.set_nonblocking(true)?;
 
         let shutdown = Arc::new(AtomicBool::new(false));
-        let incoming_queue = Arc::new(IncomingQueue::new(wake.clone()));
+        let incoming_queue = Arc::new(IncomingQueue::new(wake.clone(), parts.guard.clone()));
         let instance = *uuid::Uuid::new_v4().as_bytes();
         // A guard that has no owner yet learns this host's instance. A guard that has one keeps it: tickets are bound
         // to the owner, and a host that is built but never installed (a rename superseded by a newer one) must not end
@@ -455,6 +458,13 @@ impl MessagingHost {
     /// gets in `sync_messaging_incoming`. `false` when the queue is full. Never waits.
     pub fn enqueue_local(&self, msg: IncomingMessage) -> bool {
         self.incoming_queue.push(msg)
+    }
+
+    /// Test seam: queues `msg` under an explicit credential epoch stamp, as a producer of that epoch would have.
+    #[doc(hidden)]
+    pub fn test_push_incoming_at(&self, mut msg: IncomingMessage, epoch: u64) -> bool {
+        msg.epoch = epoch;
+        self.incoming_queue.push_stamped(msg)
     }
 
     /// How many incoming messages were dropped because the queue was full.

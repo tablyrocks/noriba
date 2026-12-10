@@ -25,6 +25,14 @@ impl App {
                 None => continue,
             };
             for input in inputs {
+                // Typed under an epoch that has ended since: nothing is applied or answered under the old
+                // credential, and the input is counted (spec 5.7).
+                if let Some(host) = self.messaging.get(&pid)
+                    && input.epoch != host.guard().live_epoch()
+                {
+                    host.guard().add_epoch_discards(1);
+                    continue;
+                }
                 let outcome = self.apply_remote_input(pid, &input);
                 if let Some(host) = self.messaging.get(&pid) {
                     host.reply_remote_input(input.subscriber, input.seq, outcome);

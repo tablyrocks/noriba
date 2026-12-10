@@ -107,6 +107,10 @@ struct GuardState {
 pub struct ProjectGuard {
     inner: Arc<Mutex<GuardState>>,
     clock: Arc<dyn Clock>,
+    /// The credential epoch this handle belongs to (`for_host`), or `None` for the project's own handle, which
+    /// always follows the live epoch. A host works under the epoch it was started in: once the live epoch moves
+    /// on, every settlement of the host is stale and no new lease is given to it.
+    pin: Option<u64>,
 }
 
 impl ProjectGuard {
@@ -133,6 +137,17 @@ impl ProjectGuard {
                 notify: Notify::default(),
             })),
             clock,
+            pin: None,
+        }
+    }
+
+    /// A handle of the same state that belongs to the epoch that is live now (spec 5.7): a host started after a
+    /// cutover is given one, so its threads keep reporting under that epoch whatever the live one becomes, and
+    /// nothing of an older host is ever recorded under a newer epoch.
+    pub fn for_host(&self) -> Self {
+        Self {
+            pin: Some(self.live_epoch()),
+            ..self.clone()
         }
     }
 
@@ -141,8 +156,20 @@ impl ProjectGuard {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The epoch this handle belongs to: the pinned one of a host's handle, the live one otherwise.
     pub fn epoch(&self) -> u64 {
+        self.pin.unwrap_or_else(|| self.live_epoch())
+    }
+
+    /// The epoch the project is in now, whatever this handle is pinned to.
+    pub fn live_epoch(&self) -> u64 {
         self.lock().epoch
+    }
+
+    /// Whether this handle's epoch is over (a pinned handle whose project has moved on). Never true for the
+    /// project's own handle.
+    pub fn is_stale(&self) -> bool {
+        self.pin.is_some_and(|p| p != self.live_epoch())
     }
 
     /// Bump the epoch, refill both budgets, clear the tickets, mirror counts and verified listeners, the receiver
@@ -165,7 +192,8 @@ impl ProjectGuard {
     pub fn try_send_lease(&self) -> Option<Box<dyn SendLease>> {
         let now = self.clock.now();
         let mut g = self.lock();
-        if !g.send.take(now) {
+        // A host of an ended epoch is given nothing: a guess it took would be spent from the new epoch's budget.
+        if self.pin.is_some_and(|p| p != g.epoch) || !g.send.take(now) {
             return None;
         }
         Some(Box::new(SendHold::new(&self.inner, &self.clock, g.epoch)))
@@ -222,6 +250,10 @@ mod budget_tests;
 #[cfg(test)]
 #[path = "tests/hint_tests.rs"]
 mod hint_tests;
+
+#[cfg(test)]
+#[path = "tests/pin_tests.rs"]
+mod pin_tests;
 
 #[cfg(test)]
 #[path = "tests/stop_tests.rs"]

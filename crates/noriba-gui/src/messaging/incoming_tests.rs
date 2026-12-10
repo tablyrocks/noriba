@@ -15,7 +15,12 @@ fn msg(n: usize) -> IncomingMessage {
         sender_host: "H".into(),
         sender_term: None,
         sender_role: None,
+        epoch: 0,
     }
+}
+
+fn guard() -> crate::messaging::guard::ProjectGuard {
+    crate::messaging::guard::ProjectGuard::new(Arc::new(crate::messaging::guard::SystemClock))
 }
 
 fn counted() -> (Arc<AtomicUsize>, noriba_pty::WakeFn) {
@@ -37,7 +42,7 @@ fn the_cap_is_256() {
 #[test]
 fn a_full_queue_drops_counts_and_does_not_wake() {
     let (woken, wake) = counted();
-    let q = IncomingQueue::with_cap(wake, 2);
+    let q = IncomingQueue::with_cap(wake, 2, guard());
     assert!(q.push(msg(1)));
     assert!(q.push(msg(2)));
     assert!(!q.push(msg(3)), "the third does not fit");
@@ -56,7 +61,7 @@ fn a_full_queue_drops_counts_and_does_not_wake() {
 #[test]
 fn every_queued_message_wakes_the_ui_thread() {
     let (woken, wake) = counted();
-    let q = IncomingQueue::new(wake);
+    let q = IncomingQueue::new(wake, guard());
     q.push(msg(1));
     assert_eq!(woken.load(Ordering::SeqCst), 1);
 }
@@ -91,4 +96,42 @@ fn a_host_stops_taking_local_messages_at_the_cap_and_counts_them() {
     }
     assert!(!host.enqueue_local(msg(999)));
     assert_eq!(host.incoming_dropped(), 1);
+}
+
+#[test]
+fn the_queue_stamps_what_it_takes_in_with_its_hosts_epoch() {
+    let (_, wake) = counted();
+    let project = guard();
+    project.advance_epoch();
+    let host_guard = project.for_host();
+    let q = IncomingQueue::new(wake, host_guard);
+    assert!(q.push(msg(0)));
+    assert_eq!(
+        q.drain()[0].epoch,
+        1,
+        "the producer's own claim (0) is not the stamp"
+    );
+}
+
+#[test]
+fn a_host_of_an_ended_epoch_takes_nothing_in_and_counts_the_discard() {
+    let (woken, wake) = counted();
+    let project = guard();
+    let host_guard = project.for_host();
+    let q = IncomingQueue::new(wake, host_guard);
+    assert!(q.push(msg(0)));
+    project.advance_epoch();
+    assert!(!q.push(msg(1)), "refused at insertion");
+    assert_eq!(
+        q.drain().len(),
+        1,
+        "only the one taken in before the cutover"
+    );
+    assert_eq!(project.status().epoch_discards, 1);
+    assert_eq!(q.dropped(), 0, "a full queue is another count");
+    assert_eq!(
+        woken.load(Ordering::SeqCst),
+        1,
+        "no wake for a refused message"
+    );
 }
