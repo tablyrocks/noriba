@@ -75,9 +75,9 @@ impl super::App {
 
     /// End `pid`'s credential epoch, if one is live, in this order (spec 5.7 "区切り"):
     /// the old host leaves service; its registry is cut over (a host that says goodbye leaves that to its own
-    /// cleanup, after the flush); the project's guard advances (keys, backoff, hints, notice counts cleared, both
-    /// budgets full); the old host is dropped (its cleanup runs off the UI thread); the builder of a host that was
-    /// still starting is let go. Only then may the caller build the next epoch's host. Messages and replies of the
+    /// cleanup, after the flush); the builder of a host that was still starting is let go; the project's guard
+    /// advances (keys, backoff, hints, notice counts cleared, both budgets full); the old host's undelivered input is
+    /// drained and counted; the old host is dropped (its cleanup runs off the UI thread). Only then may the caller build the next epoch's host. Messages and replies of the
     /// old epoch that were not pasted yet are dropped and counted; the Enter of a paste already written is still
     /// pressed (`delivery_queue::drop_source`).
     pub(super) fn end_messaging_epoch(&mut self, pid: ProjectId, farewell: bool) {
@@ -104,8 +104,8 @@ impl super::App {
         }
         // What the old host had received and nobody applied yet belongs to the old epoch. Drained only now, with
         // the guard already moved on: a push that raced the switch either got in before it (and is counted here) or
-        // is refused and counted by the queue / the reader. Both take their stale check and their insert under the one lock this
-        // drain takes, so no push falls between the two.
+        // is refused and counted by the queue / `push_input`. Both take their stale check and their insert under
+        // the one lock this drain takes, so no push falls between the two.
         let mut discarded = old.as_ref().map_or(0, |h| {
             h.drain_incoming().len() + h.take_remote_inputs().len()
         });

@@ -354,9 +354,13 @@ impl ProjectGuard {
 
     /// At most 4 copies for one send / reconnect: the newest used ticket first, then the rest newest first.
     /// Each copy carries its counter, taken here under the guard's lock (two concurrent plans never share
-    /// one); a ticket whose counter reached `u64::MAX` is skipped.
+    /// one); a ticket whose counter reached `u64::MAX` is skipped. A stale host's handle gets an empty plan and
+    /// takes no counter: nothing of the live epoch is offered on its behalf.
     pub fn offer_plan(&self, peer: &InstanceId) -> Vec<(TicketCopy, u64)> {
         let mut g = self.lock();
+        if self.is_pinned_elsewhere(&g) {
+            return Vec::new();
+        }
         let wall = self.clock.wall();
         g.tickets.expire(wall);
         g.tickets.offer_plan(peer)

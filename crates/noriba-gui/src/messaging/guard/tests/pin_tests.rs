@@ -101,7 +101,12 @@ fn a_stale_handle_offers_accepts_and_marks_no_ticket_of_the_live_epoch() {
     let live = project.epoch();
     // The project's own handle serves the ticket (the control) ...
     assert!(TicketPolicy::ticket_for_offer(&project, &id, &peer).is_some());
-    // ... a stale host's does not offer it, accept it, or mark it used.
+    // ... a stale host's does not offer it, plan it, accept it, or mark it used.
+    assert!(host.offer_plan(&peer).is_empty());
+    // The stale plan took no counter: the project's own first plan still starts at 1.
+    let plan = project.offer_plan(&peer);
+    assert_eq!(plan.len(), 1);
+    assert_eq!(plan[0].1, 1, "the stale handle's plan moved no counter");
     assert!(TicketPolicy::ticket_for_offer(&host, &id, &peer).is_none());
     assert!(!TicketPolicy::accept_offer(&host, &id, live, 1));
     TicketPolicy::mark_used(&host, &id, live);

@@ -821,7 +821,21 @@ fn a_handshake_started_after_the_epoch_moved_on_stamps_the_hosts_own_epoch() {
     let ticket = c.take_ticket().expect("a mirror handshake makes a ticket");
     assert_eq!(ticket.epoch, pinned.epoch(), "the host's own epoch");
     assert_ne!(ticket.epoch, project.epoch(), "never the live one");
-    // And the live guard refuses it.
+    // The live guard refuses it. It has an own instance, so the refusal is the epoch's and not a missing owner's.
+    project.set_own_instance([0x0F; 16]);
+    let peer = ticket.peer;
+    let stale = noriba_messaging::handshake::PendingTicket {
+        id: ticket.id,
+        secret: ticket.secret.clone(),
+        peer: ticket.peer,
+        epoch: ticket.epoch,
+    };
     project.install_ticket(ticket);
-    assert!(!project.has_tickets(&[7; 16]));
+    assert!(!project.has_tickets(&peer));
+    // Control: the same ticket stamped with the live epoch does install.
+    project.install_ticket(noriba_messaging::handshake::PendingTicket {
+        epoch: project.epoch(),
+        ..stale
+    });
+    assert!(project.has_tickets(&peer));
 }
