@@ -609,3 +609,7 @@ mod fake;
 #[cfg(test)]
 #[path = "mirror_watch_session_tests.rs"]
 mod session_tests;
+
+#[cfg(test)]
+#[path = "mirror_watch_local_tests.rs"]
+mod local_tests;

@@ -343,8 +343,8 @@ pub struct WatchTargets {
 }
 
 /// This PC as an mDNS record can name it: what `WatchTargets::refresh` needs to tell a record of a peer on this
-/// very PC from one of another PC (spec 5.4 "つなぐアドレスの範囲": a candidate that points at this PC is dialled at
-/// `127.0.0.1`; restores the rule of `host.rs:382-384` on main).
+/// very PC from one of another PC (spec 5.4 "つなぐアドレスの範囲": a candidate that points at this PC is
+/// dialled at `127.0.0.1`; restores the rule of `host.rs:382-384` on main).
 #[derive(Clone, Debug, Default)]
 pub struct LocalPc {
     /// This PC's host name, as it goes into the TXT `host` of its records and into its `Hello`.
@@ -416,8 +416,8 @@ impl WatchTargets {
     }
 
     /// Tells the table which PC it runs on, so that `refresh` can dial a record of a peer on this PC at
-    /// `127.0.0.1` (spec 5.4 "つなぐアドレスの範囲", `今と同じ: host.rs:382-384`; spec 6). The watcher renews it as
-    /// the interfaces change.
+    /// `127.0.0.1` (spec 5.4 "つなぐアドレスの範囲", `今と同じ: host.rs:382-384`; spec 6). The watcher renews
+    /// it as the interfaces change.
     pub fn set_local(&mut self, local: LocalPc) {
         self.local = local;
     }
@@ -433,9 +433,10 @@ impl WatchTargets {
     /// An mDNS record that names this PC (its TXT host is ours, or any address of it, IPv4 or IPv6, is loopback or
     /// one of our interface addresses, see `set_local`): this PC's addresses of the record fold into one
     /// `127.0.0.1:port` candidate (a loopback address of the record already is that candidate), and its other IPv4
-    /// addresses stay candidates. So a same-PC peer whose record lists only IPv6 or adapters we cannot route to is
-    /// still reached (spec 5.4 "つなぐアドレスの範囲", `今と同じ: host.rs:382-384`, and spec 6). A record on our own
-    /// listener port gives nothing. This refines source (4) "the IPv4 addresses of the record" of spec 5.4.
+    /// addresses stay candidates. So a same-PC peer whose record lists only IPv6 or adapters we cannot route to
+    /// is still reached (spec 5.4 "つなぐアドレスの範囲", `今と同じ: host.rs:382-384`, and spec 6). A record on
+    /// our own listener port gives nothing. This refines source (4) "the IPv4 addresses of the record" of
+    /// spec 5.4.
     ///
     /// When the sources name more than `MAX_CANDIDATES` addresses, the evicted ones come back with the next
     /// refresh as the newest, so the kept set rotates; memory stays bounded and protected candidates stay.

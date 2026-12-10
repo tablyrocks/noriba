@@ -172,11 +172,13 @@ impl PeerTable {
     /// Every call counts as a change and wakes the waiters.
     ///
     /// The table is capped (spec 5.4): `MAX_RECORDS` records, `MAX_RECORDS_PER_IP` records pointing at one IP,
-    /// `MAX_ADDRS_PER_RECORD` addresses per record (the first ones kept, except that an IPv4 address that arrives at a
-    /// full record replaces its oldest stored IPv6 address, so a record is never left without the address the
-    /// watcher can dial; an IPv6 address, or an IPv4 one at a record with no IPv6 address, is dropped). A cap is met by dropping the oldest
-    /// record (by insertion) that the `set_protected` predicate does not name (none installed: nothing is
-    /// protected). When nothing can go, the newcomer (or the address) is dropped instead.
+    /// `MAX_ADDRS_PER_RECORD` addresses per record (the first ones kept, except that an IPv4 address that arrives
+    /// at a full record replaces its oldest stored IPv6 address, so four IPv6 addresses never keep an admitted IPv4
+    /// address out; an IPv6 address, or an IPv4 one at a record with no IPv6 address, is dropped, and so is an IPv4
+    /// one whose IP already carries `MAX_RECORDS_PER_IP` records that cannot go, which leaves the record as it
+    /// was). A cap is met by dropping the oldest record (by insertion) that the `set_protected` predicate does not
+    /// name (none installed: nothing is protected). When nothing can go, the newcomer (or the address) is dropped
+    /// instead.
     pub fn apply(&self, event: PeerEvent) {
         let protected = self
             .protected
@@ -483,6 +485,36 @@ mod tests {
         let got = names(&table);
         assert_eq!(got.len(), MAX_RECORDS_PER_IP);
         assert!(!got.contains(&"late".to_string()));
+    }
+
+    #[test]
+    fn a_refused_ipv4_at_a_full_record_keeps_its_ipv6_addresses_and_evicts_nothing() {
+        let table = PeerTable::new();
+        // Every record on 10.0.0.7 is protected, so that IP is at its cap and nothing on it can go.
+        table.set_protected(Arc::new(|_: SocketAddrV4| true));
+        for n in 0..MAX_RECORDS_PER_IP as u16 {
+            table.apply(PeerEvent::Resolved(rec(
+                &format!("p{n:02}"),
+                "10.0.0.7",
+                1000 + n,
+            )));
+        }
+        let mut full = rec("v6", "fe80::1", 2000);
+        full.addresses = ["fe80::1", "fe80::2", "240b::3", "fd7a::4"]
+            .iter()
+            .map(|a| a.parse().unwrap())
+            .collect();
+        table.apply(PeerEvent::Resolved(full.clone()));
+        let before = table.snapshot();
+        table.apply(PeerEvent::Resolved(rec("v6", "10.0.0.7", 2000)));
+        let after = table.snapshot();
+        assert_eq!(after.len(), before.len(), "nothing was evicted");
+        let kept = after.iter().find(|p| p.instance_name == "v6").unwrap();
+        assert_eq!(
+            kept.addresses, full.addresses,
+            "the four IPv6 addresses stay"
+        );
+        assert_eq!(names(&table).len(), MAX_RECORDS_PER_IP + 1);
     }
 
     #[test]
