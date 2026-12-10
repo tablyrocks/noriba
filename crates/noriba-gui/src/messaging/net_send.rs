@@ -312,8 +312,19 @@ fn payload_for(
     }
 }
 
-/// What a same-noriba delivery queues: the payload a remote destination would get, as the receiver's queue holds
-/// it, so the receiver's checks (UUID, requested role, sanitation) are the ones every network message gets.
+/// The payload a same-noriba delivery carries: the one a remote destination would get.
+pub fn local_payload(
+    terminal: TerminalUuid,
+    requested_role: Option<&str>,
+    sender: Sender<'_>,
+    message: &str,
+    no_enter: bool,
+) -> MessagePayload {
+    payload_for(terminal, requested_role, sender, message, no_enter)
+}
+
+/// What a same-noriba delivery queues: that payload as the receiver's queue holds it, so the receiver's checks
+/// (UUID, requested role, sanitation) are the ones every network message gets.
 pub fn local_message(
     terminal: TerminalUuid,
     requested_role: Option<&str>,
@@ -705,10 +716,6 @@ impl NetContext {
         }
     }
 
-    /// Queues the message for each of `local` (the terminals of this host's own project) into the host's incoming
-    /// queue and answers how many took it. No TCP and no crypto; the receiver's checks run when Phase A drains the
-    /// queue. A role send ends at the first terminal that took it, `all` goes through every one; a full queue is a
-    /// `NotSent` for that terminal (it is not counted). An expired job delivers nothing.
     /// The destinations of `wait_for_selection` alone (the wait tests read these).
     #[cfg(test)]
     pub(super) fn wait_for_destinations(
@@ -724,6 +731,10 @@ impl NetContext {
             .dests
     }
 
+    /// Queues the message for each of `local` (the terminals of this host's own project) into the host's incoming
+    /// queue and answers how many took it. No TCP and no crypto; the receiver's checks run when Phase A drains the
+    /// queue. A role send ends at the first terminal that took it, `all` goes through every one; a full queue is a
+    /// `NotSent` for that terminal (it is not counted). An expired job delivers nothing.
     #[allow(clippy::too_many_arguments)]
     fn deliver_local(
         &self,

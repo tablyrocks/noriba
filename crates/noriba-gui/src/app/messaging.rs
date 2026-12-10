@@ -7,6 +7,8 @@
 
 use std::time::Instant;
 
+use noriba_messaging::net::payload_fits;
+use noriba_messaging::protocol::MessagePayload;
 use zeroize::Zeroizing;
 
 use noriba_messaging::discovery::validate_role;
@@ -22,7 +24,7 @@ use super::delivery_queue::{Delivery, DeliverySource};
 use super::viewer::tid_of;
 use crate::messaging::{
     IncomingMessage, MessagingHost, NetJob, STARTING, SendFailure, SendReport, Sender, build_host,
-    full_uuid_match, job_expired, local_message, spawn_host_builder,
+    full_uuid_match, job_expired, local_payload, spawn_host_builder,
 };
 use crate::state::ids::{ProjectId, TerminalId};
 
@@ -201,8 +203,8 @@ impl App {
                         term: Some(terminal.as_str()),
                         role: sender_role.as_deref(),
                     };
-                    let msg = local_message(target, None, sender, &message, no_enter);
-                    return IpcStep::Reply(self.deliver_same_noriba_now(pid, msg, accepted_at));
+                    let payload = local_payload(target, None, sender, &message, no_enter);
+                    return IpcStep::Reply(self.deliver_same_noriba_now(pid, payload, accepted_at));
                 }
                 IpcStep::Network(
                     pid,
@@ -243,20 +245,20 @@ impl App {
     fn deliver_same_noriba_now(
         &self,
         pid: ProjectId,
-        msg: IncomingMessage,
+        payload: MessagePayload,
         accepted_at: Instant,
     ) -> IpcResponse {
         if job_expired(accepted_at) {
             return IpcResponse::err(SendFailure::NotDelivered { paused_until: None }.to_string());
         }
-        // The same size rule as a remote send: a message too large for one frame is refused here too.
-        if msg.content.len() > noriba_messaging::frame::MAX_MESSAGE_FRAME {
+        // The size rule of a remote send: the serialized payload must fit one frame.
+        if !payload_fits(&payload) {
             return IpcResponse::err(
                 SendFailure::TooLarge(noriba_messaging::frame::MAX_MESSAGE_FRAME).to_string(),
             );
         }
         match self.messaging.get(&pid) {
-            Some(host) if host.enqueue_local(msg) => IpcResponse::ok_with_data(
+            Some(host) if host.enqueue_local(payload.into()) => IpcResponse::ok_with_data(
                 SendReport {
                     written: 1,
                     uncertain: 0,

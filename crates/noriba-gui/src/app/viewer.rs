@@ -143,9 +143,15 @@ impl App {
         // v0.5.14: page requests past their deadline are answered first.
         self.expire_page_requests_at(std::time::Instant::now());
         for p in pending {
-            let step = self.dispatch_ipc_request(p.request.clone(), p.accepted_at);
-            self.settle_ipc_step(step, p);
+            self.serve_pending_request(p);
         }
+    }
+
+    /// Phase A's two lines for one request: classify it with the time the IPC server accepted it, then settle it.
+    /// `test_phase_a_request` runs exactly this, so a test cannot drift from the real loop.
+    pub(crate) fn serve_pending_request(&mut self, p: crate::viewer::ipc::PendingRequest) {
+        let step = self.dispatch_ipc_request(p.request.clone(), p.accepted_at);
+        self.settle_ipc_step(step, p);
     }
 
     /// The requests that are answered on the UI thread.

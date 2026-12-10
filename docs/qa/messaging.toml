@@ -1703,7 +1703,7 @@ tests = [
 
 [[item]]
 id = "MSG-093"
-title = "Same-noriba delivery (#357): a message for a terminal joined to the sender's own project host goes straight into that host's incoming queue with no TCP, and then through the receiver's own checks (exact id, requested role, sanitation) like a network message; a full 36-character UUID is answered on the UI thread without waiting for the worker, after a check of the job's age, and wins over a directory row with the same UUID; a prefix, a role or --all go to the worker, which delivers the same-noriba terminals first and ends its discovery wait at once for a same-noriba match; another project of the same process is never listed or reached; the incoming queue holds 256 messages, a full queue answers not delivered and is counted, every queued message wakes the UI thread, and an expired job delivers nothing"
+title = "Same-noriba delivery (#357): a message for a terminal joined to the sender's own project host goes straight into that host's incoming queue with no TCP, and then through the receiver's own checks (exact id, requested role, sanitation) like a network message; a full 36-character UUID is answered on the UI thread without waiting for the worker, after a check of the job's age, and wins over a directory row with the same UUID; a prefix, a role or --all go to the worker, which delivers the same-noriba terminals first and ends its discovery wait at once for a same-noriba match (timed for a prefix and for a role); the worker answers not delivered, not no-destination, for a full queue; Phase A hands the IPC acceptance time on to the dispatch; another project of the same process is never listed or reached; the incoming queue holds 256 messages, a full queue answers not delivered and is counted, every queued message wakes the UI thread, and an expired job delivers nothing"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1718,6 +1718,8 @@ tests = [
   "noriba-gui[lib]::app::tests::messaging_same_noriba::a_prefix_of_a_same_noriba_terminal_ends_the_discovery_wait_at_once",
   "noriba-gui[lib]::app::tests::messaging_same_noriba::received_message_needs_exact_target_id_and_role",
   "noriba-gui[lib]::app::tests::messaging_same_noriba::delivered_text_is_sanitised_like_a_network_message",
+  "noriba-gui[lib]::app::tests::messaging_same_noriba::phase_a_dispatches_a_request_with_the_time_the_ipc_server_accepted_it",
+  "noriba-gui[lib]::app::tests::messaging_same_noriba::a_full_queue_on_the_worker_path_is_not_delivered_and_counted",
   "noriba-gui[lib]::messaging::host::incoming_tests::the_cap_is_256",
   "noriba-gui[lib]::messaging::host::incoming_tests::a_full_queue_drops_counts_and_does_not_wake",
   "noriba-gui[lib]::messaging::host::incoming_tests::every_queued_message_wakes_the_ui_thread",

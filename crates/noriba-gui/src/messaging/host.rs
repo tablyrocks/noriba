@@ -40,8 +40,8 @@ pub use net_jobs::{NetJob, NetReply};
 pub use net_send::SendKit;
 pub use net_send::{
     Destination, ID_PREFIX_MIN, Selection, SelectionKind, SendEnv, Sender, TriedKey, deliver_plan,
-    full_uuid_match, job_expired, local_message, plan_payloads, select, select_destinations,
-    send_to,
+    full_uuid_match, job_expired, local_message, local_payload, plan_payloads, select,
+    select_destinations, send_to,
 };
 pub use send_report::{Attempt, PlanReport, SendFailure, SendReport, local_hhmm};
 

@@ -253,11 +253,17 @@ fn an_expired_job_delivers_nothing() {
 #[test]
 fn a_role_send_reaches_the_first_same_noriba_terminal_of_that_role_only() {
     let mut f = two();
+    let started = Instant::now();
     let (on_ui, resp) = f.run(
-        send_req(f.sender, None, Some("tester"), false, None),
+        send_req(f.sender, None, Some("tester"), false, Some(3)),
         Instant::now(),
     );
     assert!(!on_ui && resp.ok, "{resp:?}");
+    assert!(
+        started.elapsed() < Duration::from_millis(1500),
+        "a role send with a same-noriba match waited {:?}",
+        started.elapsed()
+    );
     f.pump();
     let hits = [1, 2].iter().filter(|i| f.received(**i)).count();
     assert_eq!(
@@ -373,4 +379,55 @@ fn delivered_text_is_sanitised_like_a_network_message() {
     // No ESC reaches the PTY (a raw join without bracketed paste adds none) and no hidden format character.
     assert!(!bytes.contains(&0x1b), "{text:?}");
     assert!(!text.contains('\u{202e}'), "{text:?}");
+}
+
+#[test]
+fn phase_a_dispatches_a_request_with_the_time_the_ipc_server_accepted_it() {
+    let mut f = two();
+    let old = Instant::now() - Duration::from_secs(60);
+    let (p, rx) = crate::viewer::ipc::PendingRequest::pair_accepted_at(
+        send_req(f.sender, Some(uuid_of(f.peer)), None, false, None),
+        old,
+    );
+    f.app.test_phase_a_request(p);
+    let resp = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(!resp.ok, "an old request must not be delivered: {resp:?}");
+    f.pump();
+    assert!(!(0..4).any(|i| f.received(i)), "nothing was delivered");
+    // The same request accepted now is delivered through the same hook.
+    let (p, rx) = crate::viewer::ipc::PendingRequest::pair(send_req(
+        f.sender,
+        Some(uuid_of(f.peer)),
+        None,
+        false,
+        None,
+    ));
+    f.app.test_phase_a_request(p);
+    assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap().ok);
+}
+
+#[test]
+fn a_full_queue_on_the_worker_path_is_not_delivered_and_counted() {
+    let mut f = two();
+    for _ in 0..INCOMING_QUEUE_CAP {
+        assert!(f.alpha_host().enqueue_local(local_msg(&f.peer, None)));
+    }
+    for req in [
+        send_req(f.sender, None, Some("tester"), false, None),
+        send_req(
+            f.sender,
+            Some(uuid_of(f.peer)[..8].to_string()),
+            None,
+            false,
+            None,
+        ),
+    ] {
+        let before = f.alpha_host().incoming_dropped();
+        let (on_ui, resp) = f.run(req, Instant::now());
+        assert!(!on_ui);
+        assert!(!resp.ok, "a full queue is not delivered: {resp:?}");
+        let err = resp.error.unwrap_or_default();
+        assert!(!err.contains("no matching destination"), "{err}");
+        assert!(f.alpha_host().incoming_dropped() > before);
+    }
 }
