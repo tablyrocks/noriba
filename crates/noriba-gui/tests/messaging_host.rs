@@ -249,7 +249,7 @@ fn dropping_a_host_with_a_job_in_flight_returns_at_once_and_the_job_still_answer
         "drop blocked the UI thread for {drop_took:?}"
     );
 
-    // The browse is cut short by the shutdown flag rather than sitting out
+    // The directory wait is cut short by the shutdown flag rather than sitting out
     // its 3 s, and the caller still gets an answer.
     let resp = rx
         .recv_timeout(Duration::from_secs(2))
@@ -418,7 +418,7 @@ fn header_status_label_keeps_the_session_label_first_and_appends_the_role() {
     assert_eq!(info("x", false).badge_kind(), BadgeKind::MsgManual);
 }
 
-// --- msg list / send answer from the host's continuous PeerTable ---
+// --- msg list / send answer from the authenticated directory ---
 
 use noriba_messaging::peers::PeerEvent;
 

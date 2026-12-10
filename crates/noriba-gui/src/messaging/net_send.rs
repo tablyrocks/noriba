@@ -185,8 +185,8 @@ pub fn plan_payloads(
         .collect()
 }
 
-/// Delivers a plan in order within `budget`. Without `all` the first destination that takes the frame is the
-/// destination and the rest are left alone, so a stale row nobody answers at (or that a peer without the
+/// Delivers a plan in order within `budget`. Without `all` the first destination whose connection authenticates
+/// and takes the frame is the one, and the rest are left alone, so a stale row nobody answers at (or that a peer without the
 /// passcode answers at) is skipped; with `all` every reachable one gets it. Answers how many took it.
 ///
 /// A frame that may have left (`SendOutcome::Unknown`) is not counted and not repeated on that destination;

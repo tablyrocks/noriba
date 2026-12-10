@@ -375,7 +375,7 @@ tests = [
 
 [[item]]
 id = "MSG-022"
-title = "msg list answers from the same-noriba table and the authenticated directory (never from the mDNS PeerTable): at once when the directory has another PC or no candidate is connecting, at most LIST_DISCOVERY_WAIT otherwise; msg send waits for the table to fill within discovery_wait (a targeted send stops at the first deliverable match, --all waits the whole window)"
+title = "msg list answers from the same-noriba table and the authenticated directory (never from the mDNS PeerTable): at once when the directory has another PC or no candidate is connecting, at most LIST_DISCOVERY_WAIT otherwise; msg send waits for the directory to fill within discovery_wait (a targeted send stops at the first deliverable match, --all waits the whole window)"
 introduced = "v0.5.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1626,7 +1626,7 @@ tests = [
 
 [[item]]
 id = "MSG-091"
-title = "msg send through authenticated peers (#357): the attempt stop and address backoff apply to bare tries only and a live directory entry ignores them, a stale one needs the shared hourly retry; a route refusal reaches record_route_refusal; every end settles with the epoch captured at dial; a full CPace lifts the stops on the peer's verified listeners; a message connection installs no ticket and records no verified listener; the body is written only while the registry still holds the epoch (cutover gives NotSent, nothing written); an oversized message is a local refusal before any connection; a restarted peer at a row's address gets nothing"
+title = "msg send through authenticated peers (#357): the attempt stop applies to bare tries only (tickets are still offered) and a live directory entry ignores it, a stale one needs the shared hourly retry; every end is settled into the guard (attempt stop and address backoff are recorded through on_initiator_end, send itself never waits for the backoff); a route refusal reaches record_route_refusal; every end settles with the epoch captured at dial; a full CPace lifts the stops on the peer's verified listeners; a message connection installs no ticket and records no verified listener; the body is written only while the registry still holds the epoch (cutover gives NotSent, nothing written); an oversized message is a local refusal before any connection; a restarted peer at a row's address gets nothing"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"

@@ -122,7 +122,15 @@ fn the_ticketed_offer_expects_the_rows_instance_too() {
     let mut d = peer.dest(true);
     d.instance = PEER;
     let outcome = send(&k, &d, "x");
-    assert!(matches!(outcome, SendOutcome::NotSent(_)), "{outcome:?}");
+    assert_eq!(
+        outcome,
+        SendOutcome::NotSent(NotSentReason::Handshake(HandshakeError::WrongPeer))
+    );
+    assert_eq!(
+        peer.conns().len(),
+        1,
+        "the one ticketed offer, no bare try after it"
+    );
     assert!(peer.bodies().is_empty());
 }
 
@@ -295,15 +303,41 @@ fn a_registry_cut_over_before_the_dial_gives_not_sent_and_no_body() {
     let k = kit();
     k.registry().cutover();
     let outcome = send(&k, &peer.dest(true), "x");
-    assert!(matches!(outcome, SendOutcome::NotSent(_)), "{outcome:?}");
+    assert_eq!(outcome, SendOutcome::NotSent(NotSentReason::Cutover));
     assert!(peer.bodies().is_empty());
 }
 
 #[test]
 fn a_stream_registers_before_its_first_io_and_is_released_after_the_send() {
-    let peer = fake(PEER);
+    // A bare listener sees the first byte of the handshake without consuming it and reads the registry then:
+    // registering after `initiate` would show 0 here (the sender is still waiting for msg2).
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = match listener.local_addr().unwrap() {
+        std::net::SocketAddr::V4(a) => a,
+        other => panic!("{other}"),
+    };
     let k = kit();
-    assert_eq!(k.registry().registered(), 0);
+    let registry = k.registry().clone();
+    let at_first_byte = Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
+    let out = at_first_byte.clone();
+    let reader = std::thread::spawn(move || {
+        if let Ok((s, _)) = listener.accept() {
+            let mut b = [0u8; 1];
+            let _ = s.peek(&mut b);
+            out.store(registry.registered(), std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+    let outcome = send(&k, &Destination::at(addr, PEER), "x");
+    reader.join().unwrap();
+    assert!(matches!(outcome, SendOutcome::NotSent(_)), "{outcome:?}");
+    assert_eq!(
+        at_first_byte.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "registered before the first byte left"
+    );
+    assert_eq!(k.registry().registered(), 0, "the registration is dropped");
+    // And a send that completes releases it too.
+    let peer = fake(PEER);
     assert_eq!(send(&k, &peer.dest(true), "x"), SendOutcome::Written);
     assert_eq!(k.registry().registered(), 0, "the registration is dropped");
 }
