@@ -714,10 +714,11 @@ impl Registry {
 
 **Files:** Modify `state/app_state.rs:471-479`, `app/modal_ops.rs:629-699` (compare with `names_collide`), boot (`app/boot.rs`)
 
-- [ ] **Step 1: Tests**: creating or renaming to a name that collides after trim + NFC + Unicode lowercase is refused; existing collisions at boot start messaging for none of them and notify like a policy failure; renaming one restores messaging.
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post review**
+- [x] **Step 1: Tests**: creating or renaming to a name that collides after trim + NFC + Unicode lowercase is refused; existing collisions at boot start messaging for none of them and notify like a policy failure; renaming one restores messaging.
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post review**
   Commit: `feat(gui): refuse project names that collide after Unicode normalization (#357)`
+  As built: one comparison, `passcode_policy::names_collide` (trim + NFC + Unicode lowercase), drives `AppState::project_name_conflict`, the dialog's `name_conflicts` (Save disabled, reason line) and the `commit_primary_action` re-check; Phase A computes the colliding set once (`sync_messaging_hosts_in` / `sync_name_collision_notices_in`): a colliding project gets no host (`NAME_COLLISION`, which comes before `NO_PASSCODE`; a running epoch ends through `end_messaging_epoch`) and one `NotifyKey::PasscodePolicy` notice per run on the UI thread, gated by `os_notifications` / `OsNotifyAvailability`; the colliding project's own rename dialog says messaging stays off until one is renamed; renaming one starts a new epoch for both (tested through a rendered frame).
 
 ### Task 27c: Stored non-compliant passcodes, CLI error, `msg leave` without a host
 
