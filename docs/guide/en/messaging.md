@@ -138,6 +138,7 @@ Description: macOS build machine
 - `Auto-Enter` shows whether the terminal joined with `--auto-enter`; `Sender-Header` shows whether it joined without `--raw` (whether a header is pasted).
 - `Screen` is `shared`, or `off` when the terminal joined with `--no-screen`. `Viewers` is the number of other machines' noriba watching this project's terminals right now.
 - `Description` appears only when `--desc` was given.
+- When the host has something to report, `status` adds more lines: `Incoming-Dropped: N` (messages dropped because the queue was full), `Epoch-Discards: N` (reports dropped after the project's passcode or name changed) and one `Route-Refused: <address> (<reason>)` line for each address whose route was refused. The reason is `route leaves the LAN` (the route goes through a VPN), `network interface list unavailable` or `connection source address changed`.
 
 When not joined, only `Joined: false` and `Role: none` are printed.
 
@@ -346,6 +347,10 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 | `the passcode could not be read from the OS credential store; enter it again in the project settings` | The read was denied or failed. Open the project settings (Rename Project) and enter the passcode again. The passcode field shows a hint as its placeholder. An empty field keeps the unreadable passcode; to turn messaging off, enter any passcode, confirm, then clear it |
 | `failed to send message: no matching destination terminals found` | No destination was found: the other side has not joined, the role or ID is wrong, or the ID prefix matches more than one terminal. Check with `msg list`. If the terminal is listed but the message does not arrive, send again with `--wait 3` |
 | `failed to send message: failed to deliver message to target terminals` | A destination was found but did not accept the message: a different passcode, the other noriba quit, or a firewall in the way |
+| `failed to send message: address paused after an authentication failure; retrying after HH:MM` | The destination's address is paused after a failed authentication, usually a different passcode on that machine. Nothing was sent. Check the passcode there; noriba tries again after the time shown |
+| `delivery uncertain: the connection to <host> broke while the message was being sent; it may or may not have arrived` | The connection broke while the message was being written. It may or may not have arrived (exit code 3). `noriba-cli` does not send it again; check on the other side before you resend |
+| `Message delivered to N terminal(s); delivery uncertain for M terminal(s) (<host>, ...)` | With `--all`, N terminals took the message and the listed hosts may or may not have (exit code 3). Check those before you resend |
+| `delivery uncertain: noriba did not answer after the message was sent (...)` | noriba took the request and then did not answer, so whether it went out is unknown (exit code 3). `noriba-cli` does not send it again |
 | `msg send: specify a target <ID>, --role <ROLE> or --all` | No destination was given |
 | `msg send: missing message text (...)` | No message was given. Pass it as an argument or pipe it on stdin |
 | `msg send: the message is empty` | An empty message cannot be sent |
@@ -357,7 +362,7 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 | `unknown terminal` | noriba no longer knows this terminal. Reopen the terminal |
 | `cannot communicate with noriba: ...` / `noriba is not responding` | noriba does not answer. It may have quit or be busy |
 
-`noriba-cli` exits with 0 on success, 2 on a usage error or when run outside noriba, and 1 when noriba refused or did not answer.
+`noriba-cli` exits with 0 on success, 2 on a usage error or when run outside noriba, and 1 when noriba refused or did not answer. `msg send` exits with 3 when the delivery is uncertain: the message may or may not have arrived, so it is never sent again for you.
 
 ### `msg list` does not show the other terminal
 

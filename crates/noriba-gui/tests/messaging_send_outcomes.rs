@@ -652,3 +652,155 @@ fn all_with_every_target_not_sent_and_one_paused_answers_the_unchanged_failure()
         Some("failed to send message: failed to deliver message to target terminals")
     );
 }
+
+// ---- per-target results in the IPC answer (Task 25) ----
+
+use noriba_viewer::protocol::{TargetOutcome, TargetState};
+
+fn bare_bad_tag_stop() -> HandshakeFailure {
+    HandshakeFailure {
+        error: HandshakeError::BadTag,
+        ticketed: false,
+        stage: Stage::AfterMsg1,
+        tags_verified: false,
+    }
+}
+
+fn paused_reason(guard: &ProjectGuard, addr: SocketAddrV4) -> String {
+    let resume = guard.address_paused(addr).expect("the stop is set");
+    format!(
+        "address paused after an authentication failure; retrying after {}",
+        local_hhmm(resume)
+    )
+}
+
+fn count(targets: &[TargetOutcome], state: TargetState) -> usize {
+    targets.iter().filter(|t| t.state == state).count()
+}
+
+#[test]
+fn an_uncertain_single_target_is_one_uncertain_target_beside_the_unchanged_error() {
+    let broken = ResettingPeer::start([0x00; 16]);
+    let (sender, _) = sender(&broken);
+    add_row(
+        &sender,
+        broken.instance,
+        loopback(broken.port),
+        A,
+        "worker",
+        true,
+    );
+    let resp = run(&sender, send_job(Some(A), None, false, "echo id", 1));
+    assert!(!resp.ok);
+    assert_eq!(resp.error.as_deref(), Some(UNCERTAIN));
+    assert_eq!(
+        resp.targets,
+        vec![TargetOutcome {
+            host: HOST.into(),
+            state: TargetState::Uncertain,
+            reason: None,
+        }]
+    );
+}
+
+#[test]
+fn a_mixed_all_reports_a_written_and_an_uncertain_target() {
+    let broken = ResettingPeer::start([0x00; 16]);
+    let (sender, _) = sender(&broken);
+    let healthy = host();
+    add_row(
+        &sender,
+        broken.instance,
+        loopback(broken.port),
+        A,
+        "worker",
+        true,
+    );
+    row_at(&sender, &healthy, B, "worker");
+    let resp = run(&sender, send_job(None, None, true, "echo all", 1));
+    assert!(resp.ok, "{resp:?}");
+    assert_eq!(count(&resp.targets, TargetState::Written), 1, "{resp:?}");
+    assert_eq!(count(&resp.targets, TargetState::Uncertain), 1, "{resp:?}");
+    assert_eq!(resp.targets.len(), 2);
+}
+
+#[test]
+fn a_paused_target_of_a_mixed_all_carries_its_resume_time() {
+    let sender = host();
+    let healthy = host();
+    let paused = loopback(closed_port());
+    // A stale row: a live one ignores the attempt stop (spec 5.4), so only a stale one is passed as paused.
+    add_row(&sender, [0x01; 16], paused, A, "worker", false);
+    row_at(&sender, &healthy, B, "worker");
+    let guard = sender.guard();
+    guard.on_initiator_end(guard.epoch(), paused, Err(bare_bad_tag_stop()), false);
+    let reason = paused_reason(guard, paused);
+    let resp = run(&sender, send_job(None, None, true, "echo mixed", 1));
+    assert!(resp.ok, "{resp:?}");
+    assert_eq!(
+        resp.data.as_deref(),
+        Some("Message delivered to 1 terminal(s)")
+    );
+    assert_eq!(count(&resp.targets, TargetState::Written), 1, "{resp:?}");
+    let not_sent: Vec<_> = resp
+        .targets
+        .iter()
+        .filter(|t| t.state == TargetState::NotSent)
+        .collect();
+    assert_eq!(not_sent.len(), 1, "{resp:?}");
+    assert_eq!(not_sent[0].reason.as_deref(), Some(reason.as_str()));
+}
+
+#[test]
+fn all_with_every_target_not_sent_keeps_the_error_and_names_the_paused_one() {
+    let sender = host();
+    let paused = loopback(closed_port());
+    add_row(&sender, [0x01; 16], paused, A, "worker", false);
+    add_row(
+        &sender,
+        [0x02; 16],
+        loopback(closed_port()),
+        B,
+        "worker",
+        true,
+    );
+    let guard = sender.guard();
+    guard.on_initiator_end(guard.epoch(), paused, Err(bare_bad_tag_stop()), false);
+    let reason = paused_reason(guard, paused);
+    let resp = run(&sender, send_job(None, None, true, "echo none", 1));
+    assert_eq!(
+        resp.error.as_deref(),
+        Some("failed to send message: failed to deliver message to target terminals")
+    );
+    assert_eq!(count(&resp.targets, TargetState::NotSent), 2, "{resp:?}");
+    let reasons: Vec<_> = resp
+        .targets
+        .iter()
+        .filter_map(|t| t.reason.as_deref())
+        .collect();
+    assert_eq!(reasons, vec![reason.as_str()], "{resp:?}");
+}
+
+#[test]
+fn a_paused_single_target_names_its_resume_time_in_both_places() {
+    let sender = host();
+    let addr = loopback(closed_port());
+    add_row(&sender, [0x02; 16], addr, A, "worker", false);
+    let guard = sender.guard();
+    guard.on_initiator_end(guard.epoch(), addr, Err(bare_bad_tag_stop()), false);
+    let reason = paused_reason(guard, addr);
+    let resp = run(&sender, send_job(Some(A), None, false, "echo paused", 1));
+    assert!(!resp.ok);
+    assert_eq!(
+        resp.error,
+        Some(format!("failed to send message: {reason}"))
+    );
+    assert_eq!(
+        resp.targets,
+        vec![TargetOutcome {
+            host: HOST.into(),
+            state: TargetState::NotSent,
+            reason: Some(reason),
+        }]
+    );
+}

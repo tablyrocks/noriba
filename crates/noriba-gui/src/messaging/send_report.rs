@@ -9,8 +9,10 @@ use std::fmt;
 use std::time::SystemTime;
 
 use noriba_messaging::net::{NotSentReason, SendOutcome};
+use noriba_viewer::protocol::{TargetOutcome, TargetState};
 
 use super::net_send::Destination;
+use crate::messaging::status_view::route_reason;
 
 /// One destination of a plan and what its attempt came to.
 #[derive(Debug, Clone)]
@@ -51,6 +53,73 @@ impl PlanReport {
             .find(|a| a.outcome == SendOutcome::NotSent(NotSentReason::Paused))
             .map(|a| &a.dest)
     }
+
+    /// The per-destination results of the IPC answer, in attempt order. A paused address's reason is the time it
+    /// resumes (`paused_until` looks it up for a destination), a refused route's is its words (N4).
+    pub fn targets(
+        &self,
+        paused_until: impl Fn(&Destination) -> Option<SystemTime>,
+    ) -> Vec<TargetOutcome> {
+        self.attempts
+            .iter()
+            .map(|a| {
+                let (state, reason) = match a.outcome {
+                    SendOutcome::Written => (TargetState::Written, None),
+                    SendOutcome::Unknown => (TargetState::Uncertain, None),
+                    SendOutcome::NotSent(NotSentReason::Paused) => {
+                        (TargetState::NotSent, paused_until(&a.dest).map(paused_text))
+                    }
+                    SendOutcome::NotSent(NotSentReason::Route(why)) => {
+                        (TargetState::NotSent, Some(route_reason(why).to_string()))
+                    }
+                    SendOutcome::NotSent(_) => (TargetState::NotSent, None),
+                };
+                TargetOutcome {
+                    host: a.dest.host.clone(),
+                    state,
+                    reason,
+                }
+            })
+            .collect()
+    }
+}
+
+/// What a `msg send` came to: the result the CLI text is made from, and the per-destination results that go
+/// beside it in the IPC answer.
+#[derive(Debug, Clone)]
+pub struct SendAnswer {
+    pub result: Result<SendReport, SendFailure>,
+    pub targets: Vec<TargetOutcome>,
+}
+
+impl SendAnswer {
+    /// A failure with no destination results (nothing was tried).
+    pub fn failed(failure: SendFailure) -> Self {
+        Self::failed_with(failure, Vec::new())
+    }
+
+    pub fn failed_with(failure: SendFailure, targets: Vec<TargetOutcome>) -> Self {
+        Self {
+            result: Err(failure),
+            targets,
+        }
+    }
+
+    pub fn reported(report: SendReport, targets: Vec<TargetOutcome>) -> Self {
+        Self {
+            result: Ok(report),
+            targets,
+        }
+    }
+}
+
+/// The reason of a paused address: the CLI shows it after `failed to send message: ` and a per-destination
+/// result carries it alone.
+pub fn paused_text(until: SystemTime) -> String {
+    format!(
+        "address paused after an authentication failure; retrying after {}",
+        local_hhmm(until)
+    )
 }
 
 /// A send that delivered to at least one terminal, or may have (`--all` reports both counts).
@@ -156,11 +225,7 @@ impl fmt::Display for SendFailure {
             }
             Self::NotDelivered {
                 paused_until: Some(at),
-            } => write!(
-                f,
-                "failed to send message: address paused after an authentication failure; retrying after {}",
-                local_hhmm(*at)
-            ),
+            } => write!(f, "failed to send message: {}", paused_text(*at)),
             Self::NotDelivered { paused_until: None } => {
                 f.write_str("failed to send message: failed to deliver message to target terminals")
             }

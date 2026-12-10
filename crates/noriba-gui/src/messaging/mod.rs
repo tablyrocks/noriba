@@ -19,6 +19,7 @@ pub mod remote_input;
 pub mod sanitize;
 pub mod sender_header;
 pub(crate) mod startup;
+pub mod status_view;
 pub mod watch_targets;
 
 pub use header::*;

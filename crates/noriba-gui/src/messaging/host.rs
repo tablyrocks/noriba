@@ -43,7 +43,9 @@ pub use net_send::{
     full_uuid_match, job_expired, local_message, local_payload, plan_payloads, select,
     select_destinations, send_to,
 };
-pub use send_report::{Attempt, PlanReport, SendFailure, SendReport, local_hhmm};
+pub use send_report::{
+    Attempt, PlanReport, SendAnswer, SendFailure, SendReport, local_hhmm, paused_text,
+};
 
 /// How long `msg list` waits for a PC that may be about to appear (no other PC in the directory, a dial or claim pending).
 pub const LIST_DISCOVERY_WAIT: Duration = Duration::from_millis(500);

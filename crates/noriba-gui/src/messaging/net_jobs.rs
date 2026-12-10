@@ -179,24 +179,29 @@ impl NetContext {
                 wait_secs,
                 same_noriba,
                 accepted_at,
-            } => match self.send(
-                Sender {
-                    host: &self.hostname,
-                    term: sender_term.as_deref(),
-                    role: sender_role.as_deref(),
-                },
-                target_id.as_deref(),
-                target_role.as_deref(),
-                &message,
-                no_enter,
-                all,
-                wait_secs,
-                &same_noriba,
-                accepted_at,
-            ) {
-                Ok(report) => IpcResponse::ok_with_data(report.text()),
-                Err(e) => IpcResponse::err(e.to_string()),
-            },
+            } => {
+                let answer = self.send(
+                    Sender {
+                        host: &self.hostname,
+                        term: sender_term.as_deref(),
+                        role: sender_role.as_deref(),
+                    },
+                    target_id.as_deref(),
+                    target_role.as_deref(),
+                    &message,
+                    no_enter,
+                    all,
+                    wait_secs,
+                    &same_noriba,
+                    accepted_at,
+                );
+                // `ok` / `error` / `data` keep their old meaning; the per-destination results ride beside them.
+                match answer.result {
+                    Ok(report) => IpcResponse::ok_with_data(report.text()),
+                    Err(e) => IpcResponse::err(e.to_string()),
+                }
+                .with_targets(answer.targets)
+            }
         }
     }
 }

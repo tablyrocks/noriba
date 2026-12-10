@@ -767,3 +767,51 @@ fn a_display_only_list_set_round_trips_and_false_is_not_written() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn a_reply_without_targets_is_the_old_shape_and_decodes_with_none() {
+    // The line an older noriba writes: no `targets` key at all.
+    let old = r#"{"ok":true,"data":"Message delivered to 1 terminal(s)"}"#;
+    let r = decode_response(old).unwrap();
+    assert!(r.ok && r.targets.is_empty());
+    assert_eq!(
+        r.data.as_deref(),
+        Some("Message delivered to 1 terminal(s)")
+    );
+    // A reply that carries none does not write the key, so an older client sees the old line.
+    assert!(!encode_response(&r).contains("targets"));
+}
+
+#[test]
+fn per_target_results_round_trip_and_an_older_reader_ignores_them() {
+    let r = IpcResponse::ok_with_data("Message delivered to 1 terminal(s)").with_targets(vec![
+        TargetOutcome {
+            host: "MAC".into(),
+            state: TargetState::Written,
+            reason: None,
+        },
+        TargetOutcome {
+            host: "DANDY".into(),
+            state: TargetState::NotSent,
+            reason: Some(
+                "address paused after an authentication failure; retrying after 09:30".into(),
+            ),
+        },
+    ]);
+    let line = encode_response(&r);
+    assert!(line.contains(r#""state":"written""#), "{line}");
+    assert!(line.contains(r#""state":"notsent""#), "{line}");
+    assert_eq!(decode_response(line.trim_end()).unwrap(), r);
+    // The reply shape an older `noriba-cli` decodes: the same three fields, the rest ignored.
+    #[derive(serde::Deserialize)]
+    struct OldReply {
+        ok: bool,
+        data: Option<String>,
+    }
+    let old: OldReply = serde_json::from_str(line.trim_end()).unwrap();
+    assert!(old.ok);
+    assert_eq!(
+        old.data.as_deref(),
+        Some("Message delivered to 1 terminal(s)")
+    );
+}

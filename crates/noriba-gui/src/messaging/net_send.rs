@@ -24,11 +24,12 @@ use noriba_messaging::net::{NotSentReason, SendOutcome, payload_fits, send_over}
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION};
 use noriba_messaging::route::NetView;
 use noriba_pty::WakeFn;
+use noriba_viewer::protocol::{TargetOutcome, TargetState};
 
 use super::IncomingMessage;
 use super::discovery_wait;
 use super::net_jobs::NetContext;
-use super::send_report::{Attempt, PlanReport, SendFailure, SendReport};
+use super::send_report::{Attempt, PlanReport, SendAnswer, SendFailure, SendReport};
 use crate::messaging::dial_step::{BareDenied, DialEnv, Open, Step, StepFail, bare_step, run_step};
 use crate::messaging::directory::{Directory, DirectoryRow};
 use crate::messaging::guard::ProjectGuard;
@@ -762,6 +763,18 @@ impl NetContext {
         written
     }
 
+    /// The per-destination results of `n` same-noriba terminals that took the message: this PC's own, so this
+    /// host's name.
+    fn local_targets(&self, n: usize) -> Vec<TargetOutcome> {
+        (0..n)
+            .map(|_| TargetOutcome {
+                host: self.hostname.clone(),
+                state: TargetState::Written,
+                reason: None,
+            })
+            .collect()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn send(
         &self,
@@ -774,7 +787,7 @@ impl NetContext {
         wait_secs: Option<u64>,
         same_noriba: &[(TerminalUuid, String)],
         accepted_at: Instant,
-    ) -> Result<SendReport, SendFailure> {
+    ) -> SendAnswer {
         // The first-job deadline and the whole-job budget both count from the IPC acceptance.
         let started = accepted_at;
         let deadline = started + discovery_wait(wait_secs);
@@ -790,10 +803,12 @@ impl NetContext {
             no_enter,
         );
         if !payload_fits(&probe[0].1) {
-            return Err(SendFailure::TooLarge(
+            return SendAnswer::failed(SendFailure::TooLarge(
                 noriba_messaging::frame::MAX_MESSAGE_FRAME,
             ));
         }
+        // The targets of the last plan that ran, for a send that ends without a report of its own.
+        let mut last_targets: Vec<TargetOutcome> = Vec::new();
         // A role send without `--all` that reached nobody looks again: the rows it tried may be stale, and
         // another terminal of the role may have joined since (#40).
         let retry = requested_role.is_some() && !all;
@@ -812,7 +827,7 @@ impl NetContext {
             let sel =
                 self.wait_for_selection(target_id, target_role, all, deadline, &tried, same_noriba);
             if self.shutdown.load(Ordering::Relaxed) {
-                return Err(SendFailure::ShuttingDown);
+                return SendAnswer::failed(SendFailure::ShuttingDown);
             }
             if !local_chosen {
                 local_chosen = !sel.local.is_empty();
@@ -827,27 +842,36 @@ impl NetContext {
                 );
                 // A targeted send ends at the first terminal that took it.
                 if !all && local_written > 0 {
-                    return Ok(SendReport {
-                        written: local_written,
-                        uncertain: 0,
-                        uncertain_hosts: Vec::new(),
-                    });
+                    return SendAnswer::reported(
+                        SendReport {
+                            written: local_written,
+                            uncertain: 0,
+                            uncertain_hosts: Vec::new(),
+                        },
+                        self.local_targets(local_written),
+                    );
                 }
             }
             let dests = sel.dests;
             if dests.is_empty() {
                 if local_written > 0 {
-                    return Ok(SendReport {
-                        written: local_written,
-                        uncertain: 0,
-                        uncertain_hosts: Vec::new(),
-                    });
+                    return SendAnswer::reported(
+                        SendReport {
+                            written: local_written,
+                            uncertain: 0,
+                            uncertain_hosts: Vec::new(),
+                        },
+                        self.local_targets(local_written),
+                    );
                 }
-                return Err(if tried.is_empty() && !local_chosen {
-                    SendFailure::NoDestination
-                } else {
-                    SendFailure::NotDelivered { paused_until }
-                });
+                return SendAnswer::failed_with(
+                    if tried.is_empty() && !local_chosen {
+                        SendFailure::NoDestination
+                    } else {
+                        SendFailure::NotDelivered { paused_until }
+                    },
+                    last_targets,
+                );
             }
             let plan = plan_payloads(dests, requested_role, sender, message, no_enter);
             let env = SendEnv {
@@ -877,13 +901,19 @@ impl NetContext {
                 }
             }
             let uncertain = report.uncertain();
+            // The per-destination results of this plan (the same-noriba terminals first, they went first).
+            let mut targets = self.local_targets(local_written);
+            targets.extend(report.targets(|d| self.guard.address_paused(d.addr)));
             if !all {
                 // A frame that may have left ends a single-target send: no next peer, no #40 retry, and the
                 // answer is that the delivery is uncertain (spec 5.3).
                 if let Some(d) = uncertain.first() {
-                    return Err(SendFailure::Uncertain {
-                        host: d.host.clone(),
-                    });
+                    return SendAnswer::failed_with(
+                        SendFailure::Uncertain {
+                            host: d.host.clone(),
+                        },
+                        targets,
+                    );
                 }
             }
             if report.written() + local_written > 0 || (all && !uncertain.is_empty()) {
@@ -893,15 +923,22 @@ impl NetContext {
                         uncertain_hosts.push(d.host.clone());
                     }
                 }
-                return Ok(SendReport {
-                    written: report.written() + local_written,
-                    uncertain: uncertain.len(),
-                    uncertain_hosts,
-                });
+                return SendAnswer::reported(
+                    SendReport {
+                        written: report.written() + local_written,
+                        uncertain: uncertain.len(),
+                        uncertain_hosts,
+                    },
+                    targets,
+                );
             }
             if !retry || started.elapsed() >= JOB_BUDGET {
-                return Err(SendFailure::NotDelivered { paused_until });
+                return SendAnswer::failed_with(
+                    SendFailure::NotDelivered { paused_until },
+                    targets,
+                );
             }
+            last_targets = targets;
             tried.extend(plan.iter().map(|(d, _)| d.tried_key()));
         }
     }

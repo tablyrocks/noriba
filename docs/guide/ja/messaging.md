@@ -138,6 +138,7 @@ Description: macOS build machine
 - `Auto-Enter` は `--auto-enter` で参加したかどうか、`Sender-Header` は `--raw` なしで参加したか (ヘッダが付くか) どうかです。
 - `Screen` は画面を見せていれば `shared`、`--no-screen` で参加していれば `off` です。`Viewers` は、このプロジェクトのターミナルをいま見ている、ほかのマシンの noriba の数です。
 - `Description` は `--desc` を付けたときだけ表示されます。
+- ホストに伝えることがあるときは、`status` に行が増えます。`Incoming-Dropped: N` (受信のキューが満杯で捨てたメッセージの数)、`Epoch-Discards: N` (プロジェクトのパスコードや名前を変えたあとに捨てた報告の数)、経路を断った宛先ごとの `Route-Refused: <アドレス> (<理由>)` です。理由は `route leaves the LAN` (経路が VPN を通る)、`network interface list unavailable`、`connection source address changed` のどれかです。
 
 参加していないときは `Joined: false` と `Role: none` だけが表示されます。
 
@@ -346,6 +347,10 @@ noriba-cli msg join --role runner --raw --auto-enter
 | `the passcode could not be read from the OS credential store; enter it again in the project settings` | 読み出しが拒否されたか、失敗しました。プロジェクトの設定 (Rename Project) を開いて、パスコードを入力し直してください。パスコード欄にはヒントが表示されます。欄を空のまま確定しても読めないパスコードはそのまま残ります。メッセージングをやめたいときは、何かパスコードを入れて確定してから、空にしてください |
 | `failed to send message: no matching destination terminals found` | 宛先が見つかりません。相手が参加していない、ロールや ID が違う、ID の先頭部分が複数に当てはまる、のどれかです。`msg list` で確かめてください。一覧に出ているのに届かないときは `--wait 3` で送り直してください |
 | `failed to send message: failed to deliver message to target terminals` | 相手は見つかったが、受け取ってもらえませんでした。パスコードが違う、相手の noriba が終了した、ファイアウォールで遮られている、などが考えられます |
+| `failed to send message: address paused after an authentication failure; retrying after HH:MM` | 宛先のアドレスは、認証に失敗したため止めています。たいていはそのマシンのパスコードが違います。何も送られていません。そちらのパスコードを確かめてください。表示された時刻のあとに noriba がもう一度試します |
+| `delivery uncertain: the connection to <host> broke while the message was being sent; it may or may not have arrived` | メッセージを書いている途中で接続が切れました。届いたかどうか分かりません (終了コード 3)。`noriba-cli` は自動では送り直しません。送り直す前に相手側で確かめてください |
+| `Message delivered to N terminal(s); delivery uncertain for M terminal(s) (<host>, ...)` | `--all` で、N 個のターミナルには届き、挙げられたホストには届いたかどうか分かりません (終了コード 3)。送り直す前にそちらで確かめてください |
+| `delivery uncertain: noriba did not answer after the message was sent (...)` | noriba は要求を受け取ったあと応答しなかったので、送られたかどうか分かりません (終了コード 3)。`noriba-cli` は自動では送り直しません |
 | `msg send: specify a target <ID>, --role <ROLE> or --all` | 宛先が指定されていません |
 | `msg send: missing message text (...)` | メッセージがありません。引数で渡すか、標準入力から流してください |
 | `msg send: the message is empty` | 空のメッセージは送れません |
@@ -357,7 +362,7 @@ noriba-cli msg join --role runner --raw --auto-enter
 | `unknown terminal` | noriba がこのターミナルを知りません。ターミナルを開き直してください |
 | `cannot communicate with noriba: ...` / `noriba is not responding` | noriba が応答しません。終了しているか、忙しい可能性があります |
 
-`noriba-cli` は、成功すると終了コード 0、使い方の誤りや noriba の外での実行では 2、noriba が断ったか応答しなかったときは 1 で終わります。
+`noriba-cli` は、成功すると終了コード 0、使い方の誤りや noriba の外での実行では 2、noriba が断ったか応答しなかったときは 1 で終わります。`msg send` は、届いたかどうか分からないときに終了コード 3 で終わります。そのときメッセージは自動では送り直されません。
 
 ### `msg list` に相手が出てこない
 

@@ -1729,3 +1729,58 @@ tests = [
   "noriba-gui[lib]::messaging::host::net_send::select_tests::all_alone_keeps_every_same_noriba_terminal_and_all_with_an_id_only_the_fits",
   "noriba-gui[lib]::messaging::host::net_send::select_tests::an_id_selects_its_one_same_noriba_terminal_and_no_remote_one",
 ]
+
+[[item]]
+id = "MSG-094"
+title = "msg send exit codes and per-target results (#357): the IPC answer gains a per-destination list beside the unchanged ok / error / data (an older noriba-cli ignores it and prints today's text, a reply from an older noriba has none and prints the old text with exit 0 or 1); an uncertain single target prints 'noriba-cli: delivery uncertain: the connection to <host> broke while the message was being sent; it may or may not have arrived' and exits 3, --all with at least one uncertain target prints 'Message delivered to N terminal(s); delivery uncertain for M terminal(s) (<host>, <host>)' with the hosts joined by comma and space and exits 3, --all with every target not sent keeps today's failure and exit 1; a request written to noriba that gets no answer (noriba's 'not responding', an end of stream, a reset, a timeout, an unreadable answer) is uncertain with exit 3 and is never sent a second time, while a request that could not be written stays exit 1; a paused target carries its HH:MM resume time as its reason (a single target, a mixed --all and an --all with every target not sent), a refused route carries its words, and msg send help lists exit code 3"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::protocol::tests::a_reply_without_targets_is_the_old_shape_and_decodes_with_none",
+  "noriba-viewer[lib]::protocol::tests::per_target_results_round_trip_and_an_older_reader_ignores_them",
+  "noriba-gui[bin:noriba-cli]::send_result::tests::an_uncertain_single_target_prints_the_exact_line_and_exits_three",
+  "noriba-gui[bin:noriba-cli]::send_result::tests::all_with_an_uncertain_target_prints_the_summary_and_exits_three",
+  "noriba-gui[bin:noriba-cli]::send_result::tests::all_without_an_uncertain_target_exits_zero_even_with_a_paused_one",
+  "noriba-gui[bin:noriba-cli]::send_result::tests::an_old_format_success_reply_prints_the_old_text_and_exits_zero",
+  "noriba-gui[bin:noriba-cli]::send_result::tests::an_old_format_failure_reply_prints_the_old_text_and_exits_one",
+  "noriba-gui[bin:noriba-cli]::send_result::tests::every_target_not_sent_is_todays_failure_with_its_reason",
+  "noriba-gui[bin:noriba-cli]::send_result::tests::a_refusal_without_targets_stays_a_plain_failure",
+  "noriba-gui[bin:noriba-cli]::send_result::tests::noriba_not_responding_to_a_send_is_uncertain",
+  "noriba-gui[bin:noriba-cli]::send_result::tests::no_reply_after_the_request_was_written_is_uncertain",
+  "noriba-gui[bin:noriba-cli]::ipc::retry_tests::a_lost_reply_is_never_resent",
+  "noriba-gui[bin:noriba-cli]::ipc::retry_tests::a_request_that_was_not_written_is_not_resent_either",
+  "noriba-gui[bin:noriba-cli]::ipc::retry_tests::only_an_explicit_starting_answer_is_resent",
+  "noriba-gui[test:noriba_cli_msg_send]::an_uncertain_single_target_exits_three_with_the_uncertain_line",
+  "noriba-gui[test:noriba_cli_msg_send]::an_all_send_with_an_uncertain_target_prints_the_summary_and_exits_three",
+  "noriba-gui[test:noriba_cli_msg_send]::an_old_format_reply_prints_the_old_text_and_exits_zero",
+  "noriba-gui[test:noriba_cli_msg_send]::a_request_noriba_never_answers_is_uncertain_and_is_sent_only_once",
+  "noriba-gui[test:noriba_cli_msg_send]::a_plain_refusal_stays_exit_one",
+  "noriba-gui[test:messaging_send_outcomes]::an_uncertain_single_target_is_one_uncertain_target_beside_the_unchanged_error",
+  "noriba-gui[test:messaging_send_outcomes]::a_mixed_all_reports_a_written_and_an_uncertain_target",
+  "noriba-gui[test:messaging_send_outcomes]::a_paused_target_of_a_mixed_all_carries_its_resume_time",
+  "noriba-gui[test:messaging_send_outcomes]::all_with_every_target_not_sent_keeps_the_error_and_names_the_paused_one",
+  "noriba-gui[test:messaging_send_outcomes]::a_paused_single_target_names_its_resume_time_in_both_places",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::the_all_summary_names_several_uncertain_hosts_with_comma_space",
+  "noriba-gui[lib]::messaging::host::net_send::outcome_tests::the_per_destination_results_carry_the_state_and_the_reasons",
+]
+
+[[item]]
+id = "MSG-095"
+title = "msg status diagnostics (#357): the answer adds, only when there is something to say, 'Incoming-Dropped: N' for incoming messages dropped by the full queue, 'Epoch-Discards: N' for reports discarded for a stale credential epoch, and one 'Route-Refused: <addr> (<reason>)' line per address whose last route was refused, with three distinct reasons (route leaves the LAN, network interface list unavailable, connection source address changed); a quiet host answers exactly as before, and a terminal that never joined sees the lines too"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::status_view::tests::a_quiet_host_adds_no_lines",
+  "noriba-gui[lib]::messaging::status_view::tests::the_dropped_incoming_count_is_shown",
+  "noriba-gui[lib]::messaging::status_view::tests::the_epoch_discard_count_is_shown",
+  "noriba-gui[lib]::messaging::status_view::tests::the_three_route_reasons_are_distinct_strings",
+  "noriba-gui[lib]::messaging::status_view::tests::each_refused_address_gets_one_line_with_its_own_reason",
+  "noriba-gui[lib]::messaging::status_view::tests::all_the_lines_come_in_a_fixed_order",
+  "noriba-gui[lib]::app::tests::messaging_status::a_quiet_host_answers_status_without_any_diagnostic_line",
+  "noriba-gui[lib]::app::tests::messaging_status::status_shows_the_dropped_incoming_count",
+  "noriba-gui[lib]::app::tests::messaging_status::status_shows_the_epoch_discard_count",
+  "noriba-gui[lib]::app::tests::messaging_status::status_gives_a_leaving_route_and_an_unreadable_interface_list_different_lines",
+  "noriba-gui[lib]::app::tests::messaging_status::a_terminal_that_never_joined_still_sees_the_diagnostics",
+]

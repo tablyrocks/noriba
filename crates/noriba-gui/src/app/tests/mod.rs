@@ -26,6 +26,7 @@ mod messaging_hosts;
 mod messaging_inject;
 mod messaging_list;
 mod messaging_same_noriba;
+mod messaging_status;
 mod mirror_publish;
 mod mouse_route;
 mod open_external;

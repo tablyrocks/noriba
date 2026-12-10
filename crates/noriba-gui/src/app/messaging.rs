@@ -16,6 +16,7 @@ use noriba_viewer::protocol::{
     IpcRequest, IpcResponse, MSG_PASSCODE_LOADING, MSG_PASSCODE_UNREADABLE,
 };
 
+use crate::messaging::status_view::diagnostic_lines;
 use crate::state::project::ProjectPasscode;
 
 use super::App;
@@ -363,6 +364,13 @@ impl App {
                 let Some(messaging) = self.messaging.get(&pid) else {
                     return IpcResponse::err(self.no_host_reason(pid));
                 };
+                // The host-wide diagnostics (dropped incoming messages, epoch discards, route refusals) follow
+                // the terminal's own lines, each only when it has something to say.
+                let diagnostics: String =
+                    diagnostic_lines(&messaging.guard().status(), messaging.incoming_dropped())
+                        .iter()
+                        .map(|line| format!("\n{line}"))
+                        .collect();
                 if let Some(info) = messaging.get_info(tid) {
                     let mut data = format!(
                         "Joined: true\nRole: {}\nAuto-Enter: {}\nSender-Header: {}",
@@ -380,9 +388,10 @@ Viewers: {}",
                     if let Some(d) = &info.desc {
                         data.push_str(&format!("\nDescription: {}", d));
                     }
+                    data.push_str(&diagnostics);
                     IpcResponse::ok_with_data(data)
                 } else {
-                    IpcResponse::ok_with_data("Joined: false\nRole: none")
+                    IpcResponse::ok_with_data(format!("Joined: false\nRole: none{diagnostics}"))
                 }
             }
             IpcRequest::MsgList { .. } | IpcRequest::MsgSend { .. } => {

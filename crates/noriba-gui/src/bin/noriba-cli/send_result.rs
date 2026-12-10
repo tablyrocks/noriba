@@ -1,0 +1,61 @@
+//! What `noriba-cli msg send` prints and exits with once noriba has answered, or has not (spec 5.3).
+//!
+//! Exit code 3 means "delivery uncertain": the message may or may not have arrived, so a caller must not
+//! resend it blindly. It is given for a single target whose frame may have left, for `--all` with at least one
+//! such target, and for a request that was written to noriba but got no answer.
+
+use noriba_viewer::protocol::{IpcResponse, NOT_RESPONDING, TargetState};
+
+/// The exit code of an uncertain delivery.
+pub(crate) const EXIT_UNCERTAIN: u8 = 3;
+
+/// The text and exit code of a finished `msg send`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Verdict {
+    pub stdout: String,
+    pub stderr: String,
+    pub code: u8,
+}
+
+/// The verdict of noriba's answer to a `msg send`.
+pub(crate) fn send_verdict(resp: &IpcResponse) -> Verdict {
+    let uncertain = resp
+        .targets
+        .iter()
+        .any(|t| t.state == TargetState::Uncertain);
+    if resp.ok {
+        // `--all`: the summary line names the uncertain hosts; any of them makes the exit code 3.
+        return Verdict {
+            stdout: resp
+                .data
+                .as_ref()
+                .map_or_else(String::new, |d| format!("{d}\n")),
+            stderr: String::new(),
+            code: if uncertain { EXIT_UNCERTAIN } else { 0 },
+        };
+    }
+    let error = resp.error.as_deref().unwrap_or("refused");
+    // noriba took the request and then did not answer: whether the message went out is not known.
+    if error == NOT_RESPONDING {
+        return no_reply_verdict(error);
+    }
+    Verdict {
+        stdout: String::new(),
+        stderr: format!("noriba-cli: {error}\n"),
+        code: if uncertain { EXIT_UNCERTAIN } else { 1 },
+    }
+}
+
+/// The verdict of a `msg send` whose request was written but whose answer never came (`why` is the I/O error).
+pub(crate) fn no_reply_verdict(why: &str) -> Verdict {
+    Verdict {
+        stdout: String::new(),
+        stderr: format!(
+            "noriba-cli: delivery uncertain: noriba did not answer after the message was sent ({why}); it may or may not have arrived\n"
+        ),
+        code: EXIT_UNCERTAIN,
+    }
+}
+
+#[cfg(test)]
+mod tests;

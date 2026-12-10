@@ -16,6 +16,7 @@ mod args;
 mod ipc;
 mod list_input;
 mod paths;
+mod send_result;
 mod stdin_message;
 mod usage;
 mod web;
@@ -28,8 +29,9 @@ use std::time::Duration;
 use noriba_viewer::protocol::{IpcRequest, MAX_REQUEST_BYTES, decode_response, encode_request};
 
 use args::{Cli, HelpTopic, MessageSource, UsageError, parse_args};
-use ipc::round_trip_retrying;
+use ipc::{RoundTripError, round_trip_retrying};
 use paths::{resolve_cwd, resolve_path};
+use send_result::{Verdict, no_reply_verdict, send_verdict};
 use stdin_message::{NoInput, StdinError, list_read_failure, read_all, read_all_strict};
 use usage::{command, render_command, render_group, render_usage};
 use web::{is_url_arg, url_request};
@@ -375,9 +377,12 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
 
+    let is_msg_send = matches!(request, IpcRequest::MsgSend { .. });
     let timeout = Duration::from_secs(request.reply_secs() + TIMEOUT_SLACK_SECS);
     match round_trip_retrying(&endpoint, &line, timeout) {
         Ok(answer) => match decode_response(answer.trim_end()) {
+            // A `msg send` answer carries its own exit code (3 = delivery uncertain).
+            Ok(r) if is_msg_send => print_verdict(&send_verdict(&r)),
             Ok(r) if r.ok => {
                 match r.data {
                     Some(data) => out(&format!("{}\n", data)),
@@ -414,6 +419,10 @@ fn main() -> ExitCode {
                 }
                 ExitCode::from(1)
             }
+            // An answer that cannot be read says nothing about whether the message went out.
+            Err(e) if is_msg_send => {
+                print_verdict(&no_reply_verdict(&format!("corrupted response: {e}")))
+            }
             Err(e) => {
                 err(&format!(
                     "noriba-cli: corrupted response from noriba: {e}\n"
@@ -421,13 +430,25 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
-        Err(e) => {
+        // The `msg send` request was written and nothing answered: the message may have gone out, so it is
+        // reported as uncertain (exit 3) and never sent again (#357).
+        Err(RoundTripError::NoReply(e)) if is_msg_send => {
+            print_verdict(&no_reply_verdict(&e.to_string()))
+        }
+        Err(RoundTripError::NotWritten(e) | RoundTripError::NoReply(e)) => {
             err(&format!(
                 "noriba-cli: cannot communicate with noriba: {e}\n"
             ));
             ExitCode::from(1)
         }
     }
+}
+
+/// Print a `msg send` verdict and exit with its code.
+fn print_verdict(v: &Verdict) -> ExitCode {
+    out(&v.stdout);
+    err(&v.stderr);
+    ExitCode::from(v.code)
 }
 
 /// #298: a stdin that cannot be read is an error, not "no rows": the latter

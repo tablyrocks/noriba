@@ -588,3 +588,79 @@ fn a_cutover_records_nothing_and_clears_nothing() {
     );
     assert!(is_silent(&k, peer.addr()), "a cutover is not a proof");
 }
+
+// ---- Task 25: the summary line and the per-destination results ----
+
+#[test]
+fn the_all_summary_names_several_uncertain_hosts_with_comma_space() {
+    let two = SendReport {
+        written: 1,
+        uncertain: 2,
+        uncertain_hosts: vec!["mac".into(), "linux".into()],
+    };
+    assert_eq!(
+        two.text(),
+        "Message delivered to 1 terminal(s); delivery uncertain for 2 terminal(s) (mac, linux)"
+    );
+}
+
+#[test]
+fn the_per_destination_results_carry_the_state_and_the_reasons() {
+    use noriba_messaging::route::RouteError;
+    use noriba_viewer::protocol::{TargetOutcome, TargetState};
+    let at = |host: &str| {
+        let mut d = Destination::at(closed_addr(), PEER);
+        d.host = host.into();
+        d
+    };
+    let attempt = |host: &str, outcome| super::super::send_report::Attempt {
+        dest: at(host),
+        outcome,
+    };
+    let resume = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(100 * 86_400);
+    let report = PlanReport {
+        attempts: vec![
+            attempt("a", SendOutcome::Written),
+            attempt("b", SendOutcome::Unknown),
+            attempt("c", SendOutcome::NotSent(NotSentReason::Paused)),
+            attempt(
+                "d",
+                SendOutcome::NotSent(NotSentReason::Route(RouteError::LeavesLan)),
+            ),
+            attempt(
+                "e",
+                SendOutcome::NotSent(NotSentReason::Route(RouteError::InterfacesUnavailable)),
+            ),
+            attempt("f", SendOutcome::NotSent(NotSentReason::Connect)),
+        ],
+    };
+    let t = |host: &str, state, reason: Option<&str>| TargetOutcome {
+        host: host.into(),
+        state,
+        reason: reason.map(str::to_string),
+    };
+    assert_eq!(
+        report.targets(|_| Some(resume)),
+        vec![
+            t("a", TargetState::Written, None),
+            t("b", TargetState::Uncertain, None),
+            t(
+                "c",
+                TargetState::NotSent,
+                Some(&format!(
+                    "address paused after an authentication failure; retrying after {}",
+                    local_hhmm(resume)
+                )),
+            ),
+            t("d", TargetState::NotSent, Some("route leaves the LAN")),
+            t(
+                "e",
+                TargetState::NotSent,
+                Some("network interface list unavailable")
+            ),
+            t("f", TargetState::NotSent, None),
+        ]
+    );
+    // A pause that has gone from the guard by the time the answer is made has no time to name.
+    assert_eq!(report.targets(|_| None)[2].reason, None);
+}
