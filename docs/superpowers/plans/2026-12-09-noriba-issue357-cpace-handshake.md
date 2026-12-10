@@ -724,10 +724,11 @@ impl Registry {
 
 **Files:** Modify `app/passcodes.rs`, `app/messaging.rs:251-271`, the CLI error mapping for `msg list / send / status / join` and `terminal open --role` (`POLICY_CLI_ERROR`)
 
-- [ ] **Step 1: Tests**: a stored non-compliant passcode is kept in the store, messaging does not start, saved joins stay, one `PasscodePolicy` notification per app run, each CLI command returns the exact error and `noriba-cli` does not retry, `msg leave` works without a host and is saved.
-- [ ] **Step 2–4**: run → fail → implement → pass.
-- [ ] **Step 5: Commit, push, post security review**
+- [x] **Step 1: Tests**: a stored non-compliant passcode is kept in the store, messaging does not start, saved joins stay, one `PasscodePolicy` notification per app run, each CLI command returns the exact error and `noriba-cli` does not retry, `msg leave` works without a host and is saved.
+- [x] **Step 2–4**: run → fail → implement → pass.
+- [x] **Step 5: Commit, push, post security review**
   Commit: `feat(gui): keep non-compliant stored passcodes inactive with one notice and allow msg leave (#357)`
+  As built: a stored passcode is judged trimmed; a non-compliant one stays in the OS store, gets no host (a running epoch ends through `end_messaging_epoch`), keeps the saved joins and comes back with a compliant passcode; `policy_notified` is keyed by (project, reason) (ruling), so the collision notice and the stored-passcode notice are each told once per project per run, the notice text fitting 200 graphemes with a 32-grapheme name; `msg list` / `send` (also the same-noriba UUID shortcut) / `status` / `join` and `terminal open --role` answer exactly `POLICY_CLI_ERROR` (exit 1, no retry; `terminal open --role` spawns nothing); `msg leave` clears and saves without a host; `commit_primary_action` hands the typed passcode on with `std::mem::take` instead of a copy; the en / ja guides and the messaging / terminal skills carry the row.
 
 ### Task 28: End-to-end availability scenarios (four commits)
 
