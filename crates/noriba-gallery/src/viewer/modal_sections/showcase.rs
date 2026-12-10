@@ -17,14 +17,42 @@ pub(super) struct ShowcaseButton {
     pub(super) focused: bool,
 }
 
+/// Width of the `Generate` button beside the passcode field, DIP (the GUI's `GENERATE_WIDTH_DIP`).
+const GENERATE_WIDTH_DIP: f32 = 88.0;
+/// Gap between the passcode field and the `Generate` button, DIP (the GUI's `GENERATE_GAP_DIP`).
+const GENERATE_GAP_DIP: f32 = 8.0;
+
+/// The project dialog's `Generate` button (Secondary, enabled, not focused).
+pub(super) fn generate_button() -> ShowcaseButton {
+    ShowcaseButton {
+        label: "Generate".into(),
+        kind: ModalButtonKind::Secondary,
+        enabled: true,
+        focused: false,
+    }
+}
+
+/// The project dialog's passcode field: masked, with the GUI's placeholder.
+pub(super) fn passcode_field() -> Box<TextField> {
+    let mut field = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "");
+    field.masked = true;
+    field.placeholder = "Passcode (optional)".into();
+    Box::new(field)
+}
+
 enum BodyKind {
     Plain,
     OpenExternal,
 }
 
 pub(super) enum ModalBody {
+    /// The project dialog: the name field, then the passcode field with the
+    /// `Generate` button beside it (#357), as `noriba_gui`'s project dialog
+    /// lays them out.
     NameEntry {
         field: TextField,
+        passcode: Box<TextField>,
+        generate: ShowcaseButton,
         buttons: [ShowcaseButton; 2],
     },
     Confirm {
@@ -166,18 +194,33 @@ pub(super) fn draw_modal_showcase(
         _ => BodyKind::Plain,
     };
     match body {
-        ModalBody::NameEntry { mut field, buttons } => {
-            field.rect = Rect::new(
-                body_rect.x + ModalFrame::BODY_PADDING_DIP,
-                body_rect.y + ModalFrame::BODY_PADDING_DIP,
-                (body_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
+        ModalBody::NameEntry {
+            mut field,
+            mut passcode,
+            generate,
+            buttons,
+        } => {
+            let x = body_rect.x + ModalFrame::BODY_PADDING_DIP;
+            let full = (body_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0);
+            field.rect = Rect::new(x, body_rect.y + ModalFrame::BODY_PADDING_DIP, full, 32.0);
+            // Row geometry of `noriba_gui::state::modal::passcode_field::row_rects`.
+            let row_y = body_rect.y + ModalFrame::BODY_PADDING_DIP + 40.0;
+            let field_w = (full - GENERATE_WIDTH_DIP - GENERATE_GAP_DIP).max(0.0);
+            passcode.rect = Rect::new(x, row_y, field_w, 32.0);
+            let generate_rect = Rect::new(
+                x + field_w + GENERATE_GAP_DIP,
+                row_y,
+                GENERATE_WIDTH_DIP,
                 32.0,
             );
             let metrics = BodyMdCaretMetrics(fonts);
-            field.draw(canvas, fonts, palette, &metrics);
-            if field.focused {
-                FocusRing::new(field.rect, Radius::Sm).draw(canvas, palette);
+            for f in [&field, &passcode] {
+                f.draw(canvas, fonts, palette, &metrics);
+                if f.focused {
+                    FocusRing::new(f.rect, Radius::Sm).draw(canvas, palette);
+                }
             }
+            draw_showcase_button(canvas, fonts, palette, &generate, generate_rect);
             draw_showcase_button(canvas, fonts, palette, &buttons[0], btn_rects[0]);
             draw_showcase_button(canvas, fonts, palette, &buttons[1], btn_rects[1]);
         }

@@ -154,7 +154,7 @@ fn peer_lost_or_gone(shared: &Shared) -> Vec<String> {
     lock(&shared.inbox)
         .events
         .iter()
-        .filter(|e| matches!(e, InboxEvent::PeerLost { .. } | InboxEvent::PeerGone { .. }))
+        .filter(|e| matches!(e, InboxEvent::PeerLost { .. }))
         .map(|e| format!("{e:?}"))
         .collect()
 }

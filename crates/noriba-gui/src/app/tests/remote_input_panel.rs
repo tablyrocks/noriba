@@ -11,6 +11,7 @@ use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
 use noriba_gallery::primitives::{BodyMdCaretMetrics, Rect};
 use noriba_gallery::widgets::{HeaderAction, MainTerminalContainer};
 
+use crate::app::remote::REMOTE_FORGET_AFTER;
 use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted, WheelOutcome};
 use crate::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox};
 use crate::shortcut::ShortcutScheme;
@@ -216,8 +217,9 @@ fn the_panel_closes_without_sending_when_its_terminal_goes_away() {
                 },
             );
         }),
+        // A lost peer is forgotten once its 150 s are up (the second sync below).
         ("forget peer", |_, _, inbox| {
-            push(inbox, InboxEvent::PeerGone { peer: peer() });
+            push(inbox, InboxEvent::PeerLost { peer: peer() });
         }),
         ("not shared", |app, rid, _| {
             app.state_mut().remote.get_mut(rid).unwrap().shares_screen = false;
@@ -231,7 +233,9 @@ fn the_panel_closes_without_sending_when_its_terminal_goes_away() {
         panel_open(&mut app, rid);
         type_text(&mut app, "do not send me");
         rule(&mut app, rid, &inbox);
-        app.sync_remote_terminals(Instant::now());
+        let now = Instant::now();
+        app.sync_remote_terminals(now);
+        app.sync_remote_terminals(now + REMOTE_FORGET_AFTER + Duration::from_secs(1));
         assert!(app.state().remote_input.is_none(), "{name}: still open");
         assert!(app.test_remote_input_sends().is_empty(), "{name}: sent");
         if name == "modal" {

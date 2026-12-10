@@ -548,7 +548,7 @@ fn an_active_remote_wait_is_ticked_by_the_age_refresh_alone() {
 }
 
 #[test]
-fn a_gone_peer_is_forgotten_at_once_with_its_attention_and_pending_text() {
+fn a_peer_forgotten_after_its_ttl_takes_its_attention_pending_text_and_wants_with_it() {
     let (mut app, pid, inbox) = fixture();
     app.set_window_active_for_test(false);
     let _ = app.window().test_os_notify_commands();
@@ -560,9 +560,10 @@ fn a_gone_peer_is_forgotten_at_once_with_its_attention_and_pending_text() {
         text: Some("Allow edit?".into()),
     };
     terminals(&inbox, &p, vec![state([1; 16], "claude", Some(wait))]);
-    // The record leaves the table in the same drain: nothing is left to post.
-    push(&inbox, InboxEvent::PeerGone { peer: p.clone() });
-    app.sync_remote_terminals(Instant::now());
+    let t0 = Instant::now();
+    push(&inbox, InboxEvent::PeerLost { peer: p.clone() });
+    app.sync_remote_terminals(t0);
+    app.sync_remote_terminals(t0 + REMOTE_FORGET_AFTER + Duration::from_secs(1));
     app.test_run_notification_syncs();
 
     assert_eq!(app.state().remote.of_project(pid).count(), 0);
@@ -572,18 +573,7 @@ fn a_gone_peer_is_forgotten_at_once_with_its_attention_and_pending_text() {
         app.remote_texts.is_empty(),
         "the pending wait text went too"
     );
-    assert!(posts(&app).is_empty(), "{:?}", posts(&app));
     assert!(!app.remote_last_wants.contains_key(&p));
-
-    // A peer that was already shown goes at once too (no 150 s Stale phase).
-    hello(&inbox, &p, "penkichi");
-    terminals(&inbox, &p, vec![state([1; 16], "claude", None)]);
-    app.sync_remote_terminals(Instant::now());
-    assert_eq!(app.state().remote.of_project(pid).count(), 1);
-    push(&inbox, InboxEvent::PeerLost { peer: p.clone() });
-    push(&inbox, InboxEvent::PeerGone { peer: p.clone() });
-    app.sync_remote_terminals(Instant::now());
-    assert_eq!(app.state().remote.of_project(pid).count(), 0);
 }
 
 #[test]
@@ -591,13 +581,16 @@ fn every_one_of_300_short_lived_peers_gets_its_wants() {
     let (mut app, pid, inbox) = fixture();
     // A local terminal beside the remote row, so the carousel shows (#139).
     app.test_seed_active_terminal();
+    let base = Instant::now();
     for n in 0..300u16 {
+        // Each peer lives on its own stretch of the clock, so its 150 s are up before the next one's hello.
+        let t = base + Duration::from_secs(200 * u64::from(n));
         let mut instance = [0u8; 16];
         instance[..2].copy_from_slice(&n.to_be_bytes());
         let p = PeerKey { instance };
         hello(&inbox, &p, &format!("host{n}"));
         terminals(&inbox, &p, vec![state([1; 16], "claude", None)]);
-        app.sync_remote_terminals(Instant::now());
+        app.sync_remote_terminals(t);
         assert_eq!(
             app.remote_last_wants.get(&p).map(|(_, w)| w.clone()),
             Some(vec![[1; 16]]),
@@ -606,8 +599,9 @@ fn every_one_of_300_short_lived_peers_gets_its_wants() {
         let host = &app.messaging_hosts()[&pid];
         assert_eq!(host.test_mirror_desired_len(), 1, "peer {n}");
 
-        push(&inbox, InboxEvent::PeerGone { peer: p.clone() });
-        app.sync_remote_terminals(Instant::now());
+        push(&inbox, InboxEvent::PeerLost { peer: p.clone() });
+        app.sync_remote_terminals(t);
+        app.sync_remote_terminals(t + REMOTE_FORGET_AFTER + Duration::from_secs(1));
         assert_eq!(app.messaging_hosts()[&pid].test_mirror_desired_len(), 0);
         assert!(app.remote_last_wants.is_empty());
     }

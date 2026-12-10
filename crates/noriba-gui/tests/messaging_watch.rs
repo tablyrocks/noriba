@@ -396,7 +396,7 @@ fn a_record_leaving_the_table_does_not_close_a_live_session() {
         assert!(
             !i.events
                 .iter()
-                .any(|e| matches!(e, InboxEvent::PeerGone { .. } | InboxEvent::PeerLost { .. })),
+                .any(|e| matches!(e, InboxEvent::PeerLost { .. })),
             "{:?}",
             i.events
         );

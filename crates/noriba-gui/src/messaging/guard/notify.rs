@@ -2,7 +2,8 @@
 //!
 //! The counts live in `GuardState`, so they outlive a rebuilt host. Background threads only add to them (the
 //! `on_*_end` calls) and wake the UI when the counts start to qualify (a notice becomes due, shown at once or
-//! held back by the 30 minutes); the OS notification itself is posted by the UI thread. Monotonic time (`Instant`) measures the 30 minutes: it is short, and a sleep only makes it run slower.
+//! held back by the 30 minutes); the OS notification itself is posted by the UI thread. Monotonic time
+//! (`Instant`) measures the 30 minutes: it is short, and a sleep only makes it run slower.
 
 use super::*;
 use noriba_messaging::handshake::{HandshakeError, HandshakeFailure};

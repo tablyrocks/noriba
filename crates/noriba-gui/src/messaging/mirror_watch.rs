@@ -97,10 +97,6 @@ pub enum InboxEvent {
     PeerLost {
         peer: PeerKey,
     },
-    /// The peer's records left the table (mDNS Goodbye or TTL): it is gone.
-    PeerGone {
-        peer: PeerKey,
-    },
     PeerStale {
         peer: PeerKey,
         stale: bool,
