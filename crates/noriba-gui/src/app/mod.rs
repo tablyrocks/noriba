@@ -112,7 +112,7 @@ pub struct App {
     page_reply_wait: std::time::Duration,
     /// v0.5.4: one LAN messaging host per project that has a passcode, created
     /// on the first `noriba-cli msg` request from one of its terminals and
-    /// reconciled with the project list in Phase A (`sync_messaging_hosts`).
+    /// reconciled with the project list in Phase A (`sync_messaging_hosts_in`).
     messaging:
         std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::MessagingHost>,
     /// #357: the state of each project's messaging that outlives a host rebuild (guard, admission, directory),

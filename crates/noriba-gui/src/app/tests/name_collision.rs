@@ -275,18 +275,22 @@ fn refused(app: &mut App, what: &str) {
         "{what:?} disables Save"
     );
     let before = app.state().projects.len();
+    // A save starts the close animation and changes the project list only when it ends, so a refusal is the top
+    // modal not closing, not the stack length alone.
+    let not_closing = |app: &App, how: &str| {
+        assert_eq!(app.state().modal_stack.len(), 1, "{what:?}: {how}");
+        assert!(
+            !matches!(
+                app.state().modal_stack.last().unwrap().animation,
+                crate::state::modal::ModalAnimation::Closing { .. }
+            ),
+            "{what:?}: {how} (the dialog is closing)"
+        );
+    };
     app.confirm_top_modal();
-    assert_eq!(
-        app.state().modal_stack.len(),
-        1,
-        "{what:?}: Enter did not save"
-    );
+    not_closing(app, "Enter did not save");
     app.dispatch(crate::dispatch::WidgetAction::ModalPrimary);
-    assert_eq!(
-        app.state().modal_stack.len(),
-        1,
-        "{what:?}: the button did not save"
-    );
+    not_closing(app, "the button did not save");
     assert_eq!(app.state().projects.len(), before);
 }
 

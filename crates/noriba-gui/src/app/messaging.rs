@@ -624,6 +624,7 @@ Viewers: {}",
     /// deleted project or a cleared passcode drops its host; a rename or a new
     /// passcode is a new credential epoch whose host is built after the old one
     /// left service (the joins come back from the persisted join state).
+    /// Test entry point of [`Self::sync_messaging_hosts_in`], which Phase A calls.
     #[cfg(test)]
     pub(crate) fn sync_messaging_hosts(&mut self) {
         let colliding = self.state.colliding_project_ids();

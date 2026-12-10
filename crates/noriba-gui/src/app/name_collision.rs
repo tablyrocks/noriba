@@ -15,13 +15,16 @@ use crate::state::ids::ProjectId;
 
 impl App {
     /// Phase A: post the not-yet-told collision notices, once per project and run.
+    /// Test entry point of [`Self::sync_name_collision_notices_in`], which Phase A calls.
     #[cfg(test)]
     pub(crate) fn sync_name_collision_notices(&mut self) {
         let colliding = self.state.colliding_project_ids();
         self.sync_name_collision_notices_in(&colliding);
     }
 
-    /// [`Self::sync_name_collision_notices`] with the colliding projects computed once by the caller (Phase A).
+    /// Phase A: post the not-yet-told collision notices, once per project and run, with the colliding projects
+    /// computed once by the caller. A project is told only when OS notifications are on and the OS will show them;
+    /// otherwise its notice is dropped, not kept for later.
     pub(crate) fn sync_name_collision_notices_in(&mut self, colliding: &HashSet<ProjectId>) {
         if colliding.is_empty() {
             return;
