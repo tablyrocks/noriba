@@ -42,7 +42,7 @@ pub use net_jobs::{
     deliver_plan, plan_deliveries, select_targets, send_can_stop, send_to,
 };
 
-/// How long `msg list` waits when the peer table is still empty.
+/// How long `msg list` waits for a PC that may be about to appear (no other PC in the directory, a dial or claim pending).
 pub const LIST_DISCOVERY_WAIT: Duration = Duration::from_millis(500);
 /// How long `msg send` waits for a destination without `--wait`.
 pub const DEFAULT_DISCOVERY_WAIT: Duration = Duration::from_secs(2);
@@ -452,7 +452,7 @@ impl Drop for MessagingHost {
         }
         // Closing the queue ends the worker after its current job.
         self.jobs.take();
-        // Detach the worker; it only holds the peer table now.
+        // Detach the worker; it only holds shared tables now.
         self.worker_thread.take();
         // Raises the browse's stop flag and detaches it (never joins).
         self.browse.take();
