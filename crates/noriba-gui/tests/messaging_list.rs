@@ -400,6 +400,7 @@ fn a_claim_that_ends_without_a_list_gives_no_row_within_the_wait() {
 fn a_connecting_directory_entry_without_data_holds_the_list_for_its_first_list() {
     // No dial at all: the claim alone ("connecting", spec 5.4) is what the list waits for.
     let (host, _) = host();
+    host.set_list_wait(LONG_WAIT);
     let (d1, d2) = (host.directory().clone(), host.directory().clone());
     let session = d1
         .claim([2; 16], "192.168.1.2:4002".parse().unwrap(), "LATE")

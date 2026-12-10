@@ -320,7 +320,6 @@ impl MessagingHost {
         &self.parts.registry
     }
 
-    /// The project's peers as the continuous browse last saw them.
     /// Test seam: the `msg list` wait for a PC that may be about to appear (default `LIST_DISCOVERY_WAIT`), so a
     /// timing test can keep its outcomes a second apart.
     #[cfg(any(test, feature = "test-support"))]
@@ -329,6 +328,7 @@ impl MessagingHost {
             .store(wait.as_millis() as u64, Ordering::Relaxed);
     }
 
+    /// The project's peers as the continuous browse last saw them.
     pub fn peers(&self) -> Arc<PeerTable> {
         self.peers.clone()
     }
