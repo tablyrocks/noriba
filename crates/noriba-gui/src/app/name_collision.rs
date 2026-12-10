@@ -6,14 +6,23 @@
 //! like the mismatch notice. Renaming one of the projects ends the collision; nothing here restores messaging, the
 //! next Phase A starts it through the epoch path.
 
+use std::collections::HashSet;
+
 use super::App;
 use crate::os_notify::policy::name_collision_command;
 use crate::os_notify::{OsNotifyCommand, can_post};
+use crate::state::ids::ProjectId;
 
 impl App {
     /// Phase A: post the not-yet-told collision notices, once per project and run.
+    #[cfg(test)]
     pub(crate) fn sync_name_collision_notices(&mut self) {
         let colliding = self.state.colliding_project_ids();
+        self.sync_name_collision_notices_in(&colliding);
+    }
+
+    /// [`Self::sync_name_collision_notices`] with the colliding projects computed once by the caller (Phase A).
+    pub(crate) fn sync_name_collision_notices_in(&mut self, colliding: &HashSet<ProjectId>) {
         if colliding.is_empty() {
             return;
         }

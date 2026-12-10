@@ -5,6 +5,7 @@
 
 use crate::app::App;
 use crate::app::messaging::NAME_COLLISION;
+use crate::app::messaging_epoch::EpochStep;
 use crate::os_notify::{NotifyKey, OsNotifyAvailability, OsNotifyCommand, UnavailableReason};
 use crate::state::ids::ProjectId;
 use crate::state::modal::Modal;
@@ -81,10 +82,7 @@ fn the_new_project_dialog_refuses_a_name_that_collides_after_normalization() {
                 field.insert_char(c);
             }
         }
-        assert!(
-            !confirm_and_settle(&mut app),
-            "{clash:?} keeps the dialog open"
-        );
+        refused(&mut app, clash);
         assert_eq!(app.state().projects.len(), before, "{clash:?} was refused");
         app.state_mut().modal_stack.clear();
     }
@@ -110,7 +108,7 @@ fn the_rename_dialog_refuses_a_collision_but_allows_the_projects_own_name() {
             field.insert_char(c);
         }
     }
-    assert!(!confirm_and_settle(&mut app));
+    refused(&mut app, NFD_UPPER);
     let name = |app: &App| {
         app.state()
             .projects
@@ -137,7 +135,7 @@ fn colliding_projects_start_messaging_for_none_of_them() {
 }
 
 #[test]
-fn a_colliding_project_without_a_passcode_keeps_its_own_reason() {
+fn the_collision_reason_comes_before_a_missing_passcode() {
     let mut app = App::new_test_app().unwrap();
     let a = add(&mut app, NFC, None);
     add(&mut app, NFD_UPPER, Some(PASS));
@@ -164,16 +162,47 @@ fn a_running_epoch_ends_when_its_project_comes_to_collide() {
 
 #[test]
 fn renaming_one_restores_messaging_for_both_through_a_new_epoch() {
-    let (mut app, a, b) = two_colliding();
+    let mut app = App::new_test_app().unwrap();
+    let a = add(&mut app, "Alpha", Some(PASS));
+    let b = add(&mut app, "Beta", Some(PASS));
     app.sync_messaging_hosts();
-    app.sync_name_collision_notices();
+    assert_eq!(hosts(&app).len(), 2, "both run before the collision");
+    let live = |app: &App, pid| app.messaging_nets[&pid].guard.live_epoch();
+    let host_epoch = |app: &App, pid| app.messaging_hosts()[&pid].guard().epoch();
+    let first = (host_epoch(&app, a), host_epoch(&app, b));
+    let steps = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = steps.clone();
+    app.test_watch_epoch_steps(move |pid, step| sink.borrow_mut().push((pid, step)));
+    // A rename that collides ends both epochs through the cutover path (the guards move on).
+    rename(&mut app, b, "ALPHA");
+    app.sync_messaging_hosts();
     assert!(hosts(&app).is_empty());
+    let off = (live(&app, a), live(&app, b));
+    assert!(off.0 > first.0 && off.1 > first.1, "{first:?} -> {off:?}");
+    steps.borrow_mut().clear();
+    // Renaming it away starts the next epoch: a new host pinned to the live epoch, which is not the first one.
     rename(&mut app, b, "Brasserie");
     app.sync_messaging_hosts();
     let mut want = vec![a, b];
     want.sort_by_key(|p| p.into_uuid());
     assert_eq!(hosts(&app), want);
     assert_eq!(app.ensure_messaging_host(a), Ok(()));
+    for pid in [a, b] {
+        assert!(
+            steps.borrow().contains(&(pid, EpochStep::NewHostStarting)),
+            "a new host was started for {pid:?}"
+        );
+    }
+    assert_eq!(host_epoch(&app, a), live(&app, a));
+    assert_eq!(host_epoch(&app, b), live(&app, b));
+    assert!(
+        host_epoch(&app, a) > first.0,
+        "not the epoch it ran in before"
+    );
+    assert!(
+        host_epoch(&app, b) > first.1,
+        "not the epoch it ran in before"
+    );
 }
 
 #[test]
@@ -224,17 +253,41 @@ fn nothing_is_posted_while_os_notifications_are_off_or_the_os_will_not_show_them
     }
 }
 
-/// Confirm the top modal and let its close animation run; whether the modal closed (a refused save stays open).
-fn confirm_and_settle(app: &mut App) -> bool {
+/// Confirm the top modal and let its close animation run until the modal is gone; a modal that stays open is a
+/// failure of the test (the refusal tests assert it directly instead of waiting).
+fn confirm_and_settle(app: &mut App) {
     app.confirm_top_modal();
-    for _ in 0..30 {
+    for _ in 0..200 {
         app.drive_modal_animation();
         if app.state().modal_stack.is_empty() {
-            return true;
+            return;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    false
+    panic!("the modal never closed");
+}
+
+/// Save is off for the dialog on top and Enter and the button both leave it open and change nothing: no timing.
+fn refused(app: &mut App, what: &str) {
+    let modal = app.state().modal_stack.last().expect("a dialog");
+    assert!(
+        !modal.primary_enabled(&app.state().projects),
+        "{what:?} disables Save"
+    );
+    let before = app.state().projects.len();
+    app.confirm_top_modal();
+    assert_eq!(
+        app.state().modal_stack.len(),
+        1,
+        "{what:?}: Enter did not save"
+    );
+    app.dispatch(crate::dispatch::WidgetAction::ModalPrimary);
+    assert_eq!(
+        app.state().modal_stack.len(),
+        1,
+        "{what:?}: the button did not save"
+    );
+    assert_eq!(app.state().projects.len(), before);
 }
 
 #[test]
@@ -255,6 +308,32 @@ fn the_dialogs_accept_a_name_that_only_looks_close() {
         }
     }
     let before = app.state().projects.len();
-    assert!(confirm_and_settle(&mut app), "'Cafe' is not 'Caf\u{e9}'");
+    confirm_and_settle(&mut app);
     assert_eq!(app.state().projects.len(), before + 1);
+}
+
+/// The frame a loaded workspace runs first: projects that already collide (made by an older version) get no host
+/// and one notice each, and a project with a unique name and a passcode still gets its host. Goes through
+/// `render()`, the only caller of the Phase A syncs, not through the sync functions.
+#[test]
+fn a_rendered_frame_with_already_colliding_projects_starts_none_and_tells_each_once() {
+    let (mut app, a, b) = two_colliding();
+    let c = add(&mut app, "Unrelated", Some(PASS));
+    app.settings.notification.os_notifications = true;
+    app.window()
+        .test_set_os_notify_availability(OsNotifyAvailability::Available);
+    drain_commands(&app);
+    app.render().unwrap();
+    assert_eq!(hosts(&app), vec![c], "no host for either colliding project");
+    let mut keys = posted_keys(&app.window().test_os_notify_commands());
+    keys.sort_by_key(|k| format!("{k:?}"));
+    let mut want = vec![NotifyKey::PasscodePolicy(a), NotifyKey::PasscodePolicy(b)];
+    want.sort_by_key(|k| format!("{k:?}"));
+    assert_eq!(keys, want, "exactly one notice per colliding project");
+    app.render().unwrap();
+    assert!(
+        posted_keys(&app.window().test_os_notify_commands()).is_empty(),
+        "a second frame posts nothing more"
+    );
+    assert_eq!(hosts(&app), vec![c]);
 }

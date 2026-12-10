@@ -5,6 +5,7 @@
 //! `MessagingHost` per project in step with the project list and injects the
 //! messages the hosts received.
 
+use std::collections::HashSet;
 use std::time::Instant;
 
 use noriba_messaging::net::payload_fits;
@@ -50,6 +51,12 @@ pub(crate) fn no_host_reason_of(
     if state.project_name_collides(pid) {
         return NAME_COLLISION;
     }
+    passcode_reason_of(state, pid)
+}
+
+/// [`no_host_reason_of`] without the name collision check, for a caller that already has the colliding set
+/// of this Phase A (#357).
+fn passcode_reason_of(state: &crate::state::app_state::AppState, pid: ProjectId) -> &'static str {
     match state
         .projects
         .iter()
@@ -454,6 +461,17 @@ Viewers: {}",
     /// while its successor is built (spec 5.7). A project whose name collides with another's answers
     /// `NAME_COLLISION` and ends its epoch like a cleared passcode (#357).
     pub(crate) fn ensure_messaging_host(&mut self, pid: ProjectId) -> Result<(), String> {
+        let colliding = self.state.colliding_project_ids();
+        self.ensure_messaging_host_in(pid, &colliding)
+    }
+
+    /// [`Self::ensure_messaging_host`] with the colliding projects of this Phase A already computed, so a loop over
+    /// every project normalizes the names once (`AppState::colliding_project_ids`).
+    pub(crate) fn ensure_messaging_host_in(
+        &mut self,
+        pid: ProjectId,
+        colliding: &HashSet<ProjectId>,
+    ) -> Result<(), String> {
         let project = self.state.projects.iter().find(|p| p.id == pid).map(|p| {
             (
                 p.name.clone(),
@@ -466,7 +484,7 @@ Viewers: {}",
         let project_gone = project.is_none();
         // A project whose name collides with another's has no messaging, whatever its passcode: its epoch ends the
         // way a cleared passcode's does, and renaming it makes the next one (#357, spec 5.8).
-        let project = project.filter(|_| !self.state.project_name_collides(pid));
+        let project = project.filter(|_| !colliding.contains(&pid));
         let Some((project_name, Some(passcode))) = project else {
             // A deleted project says goodbye before its epoch ends; a cleared passcode ends the epoch first, because
             // its peers may no longer hold the passcode.
@@ -475,7 +493,12 @@ Viewers: {}",
                 // The project's guard, admission and directory go with it.
                 self.messaging_nets.remove(&pid);
             }
-            return Err(self.no_host_reason(pid).into());
+            return Err(if colliding.contains(&pid) {
+                NAME_COLLISION
+            } else {
+                passcode_reason_of(&self.state, pid)
+            }
+            .into());
         };
         // The epoch is the pair of the name and the passcode: when the running settings switch to another pair, the
         // old epoch is over before anything of the next one exists (spec 5.7).
@@ -601,7 +624,19 @@ Viewers: {}",
     /// deleted project or a cleared passcode drops its host; a rename or a new
     /// passcode is a new credential epoch whose host is built after the old one
     /// left service (the joins come back from the persisted join state).
+    #[cfg(test)]
     pub(crate) fn sync_messaging_hosts(&mut self) {
+        let colliding = self.state.colliding_project_ids();
+        self.sync_messaging_hosts_in(&colliding);
+    }
+
+    /// Phase A: keep the hosts in step with the project list. Every project
+    /// with a passcode gets a host from boot (built on a worker thread); a
+    /// deleted project or a cleared passcode drops its host; a rename or a new
+    /// passcode is a new credential epoch whose host is built after the old one
+    /// left service (the joins come back from the persisted join state). The colliding
+    /// projects are computed once by the caller (#357): they get no host.
+    pub(crate) fn sync_messaging_hosts_in(&mut self, colliding: &HashSet<ProjectId>) {
         let pids: Vec<ProjectId> = self.state.projects.iter().map(|p| p.id).collect();
         let stale: Vec<ProjectId> = self
             .messaging
@@ -615,7 +650,7 @@ Viewers: {}",
         for pid in pids.into_iter().chain(stale) {
             // The reason is logged inside; the next `noriba-cli msg` request
             // reports it to its caller.
-            let _ = self.ensure_messaging_host(pid);
+            let _ = self.ensure_messaging_host_in(pid, colliding);
         }
         let ready: Vec<_> = self
             .messaging_starting
