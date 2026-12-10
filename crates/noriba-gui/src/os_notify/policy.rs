@@ -1,5 +1,5 @@
-//! The OS notification of a project whose messaging is off because of its own settings (#357, spec 5.8): today a
-//! name that collides with another project's. Posted under `NotifyKey::PasscodePolicy(project)`, so a click only
+//! The OS notification of a project whose messaging is off because of its own settings (#357, spec 5.8): a
+//! name that collides with another project's, or a stored passcode that fails the passcode policy. Posted under `NotifyKey::PasscodePolicy(project)`, so a click only
 //! brings the window forward and the notification of the project replaces its last one.
 //!
 //! Only the project name is shown, through `text::sanitize`.
@@ -34,6 +34,30 @@ pub fn name_collision_command(pid: ProjectId, project: &str) -> OsNotifyCommand 
     }
 }
 
+/// `(title, body)` of the notice that `project` runs no messaging because its stored passcode fails the policy.
+/// The passcode itself is never shown.
+pub fn stored_passcode_text(project: &str) -> (String, String) {
+    let project = truncate_graphemes(&sanitize(project), PROJECT_MAX_GRAPHEMES);
+    let body = format!(
+        "{project}: messaging is off because the project passcode does not meet the requirements (10+ \
+         characters, not a common password, not the project name). Change it in the project settings"
+    );
+    (MISMATCH_TITLE.to_owned(), sanitize(&body))
+}
+
+/// The command that posts the stored-passcode notice for the project `pid`, under the same policy key as the name
+/// collision notice. The caller posts it on the UI thread, in Phase A, when `os_notifications` is on and
+/// `OsNotifyAvailability` says the OS will show it.
+pub fn stored_passcode_command(pid: ProjectId, project: &str) -> OsNotifyCommand {
+    let (title, body) = stored_passcode_text(project);
+    OsNotifyCommand::Post {
+        key: NotifyKey::PasscodePolicy(pid),
+        title,
+        body,
+        group: pid.into_uuid().to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,6 +81,21 @@ mod tests {
             "{}",
             body.chars().count()
         );
+    }
+
+    #[test]
+    fn the_stored_passcode_text_names_the_project_and_the_way_out() {
+        let (title, body) = stored_passcode_text("Café");
+        assert_eq!(title, "noriba: messaging");
+        assert!(body.starts_with("Café: messaging is off"), "{body}");
+        assert!(
+            body.ends_with("Change it in the project settings"),
+            "{body}"
+        );
+        let hostile = format!("a\nb\u{0007}c{}", "x".repeat(500));
+        let (_, body) = stored_passcode_text(&hostile);
+        assert!(!body.contains('\n') && !body.contains('\u{0007}'));
+        assert!(body.chars().count() <= MAX_GRAPHEMES);
     }
 
     #[test]

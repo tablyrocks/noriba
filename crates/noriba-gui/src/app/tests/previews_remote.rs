@@ -19,7 +19,7 @@ fn fixture() -> (App, ProjectId, Arc<Mutex<RemoteInbox>>) {
         .iter_mut()
         .find(|p| p.id == pid)
         .unwrap()
-        .passcode = ProjectPasscode::set_in_store("pw");
+        .passcode = ProjectPasscode::set_in_store("pw-shared-secret");
     app.sync_messaging_hosts();
     let inbox = app.test_remote_inbox(pid);
     app.test_seed_active_terminal();

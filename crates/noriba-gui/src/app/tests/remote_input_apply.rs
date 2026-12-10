@@ -180,7 +180,7 @@ fn inputs_for_terminals_that_may_not_take_them_are_refused() {
         .iter_mut()
         .find(|p| p.id == other_pid)
         .unwrap()
-        .passcode = ProjectPasscode::set_in_store("other-pass");
+        .passcode = ProjectPasscode::set_in_store("second-passcode-1");
     join(&mut f.app, other_tid, true, true);
     // A joined terminal whose shell has exited.
     let (dead, dead_fake) = f.app.test_seed_fake_session_inactive();

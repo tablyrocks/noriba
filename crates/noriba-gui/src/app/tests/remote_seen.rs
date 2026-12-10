@@ -16,7 +16,7 @@ use crate::messaging::mirror_test_client::TestMirrorClient;
 use crate::messaging::remote_input::MAX_PENDING_INPUTS;
 use crate::state::ids::TerminalId;
 
-const PASS: &str = "seen-pass";
+const PASS: &str = "seen-test-passcode";
 
 /// A test app with one joined terminal sharing its screen; the window is not
 /// active, so nothing is acknowledged locally by being looked at.

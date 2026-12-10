@@ -39,7 +39,7 @@ fn setup() -> (App, TerminalId, Arc<Mutex<RemoteInbox>>) {
         .iter_mut()
         .find(|p| p.id == pid)
         .unwrap()
-        .passcode = ProjectPasscode::set_in_store("pw");
+        .passcode = ProjectPasscode::set_in_store("pw-shared-secret");
     app.sync_messaging_hosts();
     let rid = app.test_seed_remote_terminal(pid, 80, 24, b"$ ");
     let inbox = app.test_remote_inbox(pid);

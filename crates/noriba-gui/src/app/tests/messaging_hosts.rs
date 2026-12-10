@@ -35,11 +35,11 @@ impl Fixture {
 fn fixture() -> Fixture {
     let mut app = App::new_test_app().unwrap();
     let alpha = app.state().active_project.expect("seeded project");
-    set_passcode(&mut app, alpha, Some("alpha-pass"));
+    set_passcode(&mut app, alpha, Some("first-project-pass"));
     let alpha_term = app.test_seed_active_terminal();
 
     let beta = app.state_mut().add_project("Beta".into());
-    set_passcode(&mut app, beta, Some("beta-pass"));
+    set_passcode(&mut app, beta, Some("second-project-pass"));
     app.state_mut().set_active_project(beta);
     let beta_term = app.test_seed_active_terminal();
 
@@ -140,7 +140,7 @@ fn join_uses_the_terminals_own_project_not_the_active_one() {
     let hosts = f.app.messaging_hosts();
     let beta_host = hosts.get(&f.beta).expect("a host for Beta");
     assert_eq!(beta_host.project_name(), "Beta");
-    assert_eq!(beta_host.passcode(), "beta-pass");
+    assert_eq!(beta_host.passcode(), "second-project-pass");
     assert!(beta_host.get_info(f.beta_term).is_some());
     assert!(
         !hosts.contains_key(&f.alpha),
@@ -666,7 +666,7 @@ fn a_restored_workspace_rejoins_terminals_when_messaging_host_installs() {
     // stand in for the boot load that fills the passcode back in (#332).
     for p in &mut restored_app.state_mut().projects {
         if p.id == f.alpha && p.passcode == ProjectPasscode::Loading {
-            p.passcode = ProjectPasscode::set_in_store("alpha-pass");
+            p.passcode = ProjectPasscode::set_in_store("first-project-pass");
         }
     }
 
@@ -792,7 +792,8 @@ fn subscriber_with_a_list(
     assert!(join(&mut f.app, f.beta_term).ok);
     f.app.sync_mirror_publish(std::time::Instant::now());
     let host = &f.app.messaging_hosts()[&f.beta];
-    let key = noriba_messaging::crypto::MasterKey::derive(host.project_name(), "beta-pass");
+    let key =
+        noriba_messaging::crypto::MasterKey::derive(host.project_name(), "second-project-pass");
     let mut c = crate::messaging::mirror_test_client::TestMirrorClient::connect_with_version(
         host.listener_port(),
         &key,

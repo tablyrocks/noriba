@@ -43,7 +43,7 @@ fn two() -> Two {
     app.enable_fake_spawn_for_test();
     let alpha = app.state().active_project.expect("seeded project");
     let beta = app.state_mut().add_project("Beta".into());
-    for (pid, pass) in [(alpha, "alpha-pass"), (beta, "beta-pass")] {
+    for (pid, pass) in [(alpha, "first-project-pass"), (beta, "second-project-pass")] {
         app.state_mut()
             .projects
             .iter_mut()

@@ -11,6 +11,7 @@ use noriba_config::crash_report::ActionKind;
 use noriba_config::settings::TerminalSettings;
 use noriba_gallery::primitives::{BodyMdCaretMetrics, CompositionSnapshot, KeyMods};
 use noriba_render::RenderBackend;
+use zeroize::Zeroizing;
 
 use crate::composition::CompositionState;
 use crate::shortcut::ShortcutScheme;
@@ -640,12 +641,13 @@ impl App {
                 if name.is_empty() || self.state.project_name_conflict(&name, None) {
                     return;
                 }
+                // The only copy made of the typed passcode is wiped when the closure ends (spec 4 item 12).
                 let passcode = (!passcode_field.text.trim().is_empty())
-                    .then(|| passcode_field.text.trim().to_string());
+                    .then(|| Zeroizing::new(passcode_field.text.trim().to_string()));
                 self.close_top_modal_confirm_with(move |app| {
                     let pid = app.state.add_project(name);
-                    if passcode.is_some() {
-                        app.save_passcode(pid, passcode);
+                    if let Some(passcode) = passcode {
+                        app.save_passcode(pid, Some(passcode.to_string()));
                     }
                     app.state.set_active_project(pid);
                     app.action_history.push(ActionKind::ProjectSwitch {
@@ -666,7 +668,7 @@ impl App {
                     return;
                 }
                 let passcode = (!passcode_field.text.trim().is_empty())
-                    .then(|| passcode_field.text.trim().to_string());
+                    .then(|| Zeroizing::new(passcode_field.text.trim().to_string()));
                 // #332 D2: an empty field over a passcode that was never read
                 // keeps it; anything else is a change when the text differs.
                 // A non-empty field over a session-only passcode (its save
@@ -687,7 +689,7 @@ impl App {
                             home: PasscodeHome::SessionOnly,
                             ..
                         } if passcode.is_some() => true,
-                        _ => p.passcode.as_set() != passcode.as_deref(),
+                        _ => p.passcode.as_set() != passcode.as_ref().map(|p| p.as_str()),
                     });
                 let name_unchanged = self
                     .state
@@ -702,7 +704,7 @@ impl App {
                 self.close_top_modal_confirm_with(move |app| {
                     let _ = app.state.rename_project(pid, name);
                     if changed_passcode {
-                        app.save_passcode(pid, passcode);
+                        app.save_passcode(pid, passcode.map(|p| p.to_string()));
                     }
                     app.mark_dirty();
                     app.invalidate();

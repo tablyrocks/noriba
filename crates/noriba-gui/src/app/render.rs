@@ -416,6 +416,7 @@ impl App {
         self.sync_messaging_hosts_in(&colliding);
         self.sync_messaging_notices(Instant::now());
         self.sync_name_collision_notices_in(&colliding);
+        self.sync_stored_passcode_notices_in(&colliding);
         self.sync_viewer_requests();
         self.sync_messaging_incoming();
         self.sync_remote_input();

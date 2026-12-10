@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 
 use super::App;
+use super::passcode_policy_notice::PolicyNotice;
 use crate::os_notify::policy::name_collision_command;
 use crate::os_notify::{OsNotifyCommand, can_post};
 use crate::state::ids::ProjectId;
@@ -35,7 +36,12 @@ impl App {
         );
         let mut cmds: Vec<OsNotifyCommand> = Vec::new();
         for project in &self.state.projects {
-            if colliding.contains(&project.id) && self.policy_notified.insert(project.id) && post {
+            if colliding.contains(&project.id)
+                && self
+                    .policy_notified
+                    .insert((project.id, PolicyNotice::NameCollision))
+                && post
+            {
                 cmds.push(name_collision_command(project.id, &project.name));
             }
         }

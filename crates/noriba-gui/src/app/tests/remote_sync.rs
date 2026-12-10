@@ -33,7 +33,7 @@ fn set_passcode(app: &mut App, pid: ProjectId, pass: Option<&str>) {
 fn fixture() -> (App, ProjectId, Arc<Mutex<RemoteInbox>>) {
     let mut app = App::new_test_app().unwrap();
     let pid = app.state().active_project.expect("seeded project");
-    set_passcode(&mut app, pid, Some("pw"));
+    set_passcode(&mut app, pid, Some("pw-shared-secret"));
     app.sync_messaging_hosts();
     assert!(app.messaging_hosts().contains_key(&pid), "host not built");
     let inbox = app.test_remote_inbox(pid);
@@ -355,7 +355,7 @@ fn rebuilding_or_dropping_the_host_forgets_its_remote_terminals() {
     assert_eq!(app.state().attention.len(), 1);
 
     // A new passcode rebuilds the host: its rows came through the old one.
-    set_passcode(&mut app, pid, Some("pw2"));
+    set_passcode(&mut app, pid, Some("pw-shared-secret-2"));
     app.sync_messaging_hosts();
     assert_eq!(app.state().remote.of_project(pid).count(), 0);
     assert!(app.state().attention.is_empty());
@@ -379,7 +379,7 @@ fn rebuilding_or_dropping_the_host_forgets_its_remote_terminals() {
 fn wants_follow_the_visible_cards_and_the_active_terminal() {
     let (mut app, alpha, inbox_a) = fixture();
     let beta = app.state_mut().add_project("Beta".into());
-    set_passcode(&mut app, beta, Some("pw-beta"));
+    set_passcode(&mut app, beta, Some("pw-second-project"));
     app.sync_messaging_hosts();
     let inbox_b = app.test_remote_inbox(beta);
     assert_eq!(app.state().active_project, Some(alpha));
@@ -446,7 +446,7 @@ fn a_remote_update_forces_a_full_frame() {
 fn events_from_one_project_never_touch_another_projects_peers() {
     let (mut app, alpha, inbox_a) = fixture();
     let beta = app.state_mut().add_project("Beta".into());
-    set_passcode(&mut app, beta, Some("pw-beta"));
+    set_passcode(&mut app, beta, Some("pw-second-project"));
     app.sync_messaging_hosts();
     let inbox_b = app.test_remote_inbox(beta);
 

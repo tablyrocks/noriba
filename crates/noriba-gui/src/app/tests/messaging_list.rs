@@ -42,11 +42,11 @@ fn join(app: &mut App, tid: TerminalId, role: &str) {
 fn two_projects() -> Two {
     let mut app = App::new_test_app().unwrap();
     let alpha = app.state().active_project.expect("seeded project");
-    set_passcode(&mut app, alpha, "alpha-pass");
+    set_passcode(&mut app, alpha, "first-project-pass");
     let alpha_a = app.test_seed_active_terminal();
     let alpha_b = app.test_seed_active_terminal();
     let beta = app.state_mut().add_project("Beta".into());
-    set_passcode(&mut app, beta, "beta-pass");
+    set_passcode(&mut app, beta, "second-project-pass");
     app.state_mut().set_active_project(beta);
     let beta_term = app.test_seed_active_terminal();
     app.state_mut().set_active_project(alpha);

@@ -12,6 +12,7 @@ use noriba_messaging::net::payload_fits;
 use noriba_messaging::protocol::MessagePayload;
 use zeroize::Zeroizing;
 
+use noriba_config::passcode_policy::{self, POLICY_CLI_ERROR};
 use noriba_messaging::discovery::validate_role;
 use noriba_viewer::protocol::{
     IpcRequest, IpcResponse, MSG_PASSCODE_LOADING, MSG_PASSCODE_UNREADABLE, NOT_RESPONDING,
@@ -55,18 +56,27 @@ pub(crate) fn no_host_reason_of(
 }
 
 /// [`no_host_reason_of`] without the name collision check, for a caller that already has the colliding set
-/// of this Phase A (#357).
+/// of this Phase A (#357). A stored passcode that fails the policy answers `POLICY_CLI_ERROR`: it is kept, but
+/// the project runs no messaging until the user sets one that passes (spec 5.8).
 fn passcode_reason_of(state: &crate::state::app_state::AppState, pid: ProjectId) -> &'static str {
-    match state
-        .projects
-        .iter()
-        .find(|p| p.id == pid)
-        .map(|p| &p.passcode)
-    {
-        Some(ProjectPasscode::Loading) => MSG_PASSCODE_LOADING,
-        Some(ProjectPasscode::Unreadable(_)) => MSG_PASSCODE_UNREADABLE,
+    let Some(project) = state.projects.iter().find(|p| p.id == pid) else {
+        return NO_PASSCODE;
+    };
+    match &project.passcode {
+        ProjectPasscode::Loading => MSG_PASSCODE_LOADING,
+        ProjectPasscode::Unreadable(_) => MSG_PASSCODE_UNREADABLE,
+        ProjectPasscode::Set { value, .. } if passcode_fails_policy(value, &project.name) => {
+            POLICY_CLI_ERROR
+        }
         _ => NO_PASSCODE,
     }
+}
+
+/// Whether the stored `passcode` of the project named `name` fails the passcode policy. The policy trims first,
+/// so a stored value with surrounding spaces is judged (and used, see `normalize_secret_input`) as its trimmed
+/// form; a blank one is no passcode at all, not a failing one.
+pub(crate) fn passcode_fails_policy(passcode: &str, name: &str) -> bool {
+    passcode_policy::check(passcode, name).is_err()
 }
 
 /// What `App::dispatch_ipc_request` makes of one `noriba-cli` request.
@@ -364,11 +374,13 @@ impl App {
                     q.drop_source(DeliverySource::Message);
                     q.drop_source(DeliverySource::RemoteReply);
                 }
+                // Leaving needs no host: a project whose passcode is missing, weak or unreadable has none, and
+                // its terminal's saved join must still be cleared and saved (#357).
                 if let Some(messaging) = self.messaging.get_mut(&pid) {
                     let _ = messaging.leave(tid);
-                    self.mark_dirty();
-                    self.invalidate();
                 }
+                self.mark_dirty();
+                self.invalidate();
                 IpcResponse::ok()
             }
             IpcRequest::MsgStatus { terminal } => {
@@ -482,9 +494,16 @@ Viewers: {}",
             )
         });
         let project_gone = project.is_none();
+        // A stored passcode that fails the policy is kept (never discarded) but not used: the project runs no
+        // messaging, its saved joins wait, and its epoch ends the way a cleared passcode's does (#357, spec 5.8).
+        let weak_passcode = project.as_ref().is_some_and(|(name, passcode)| {
+            passcode
+                .as_ref()
+                .is_some_and(|p| passcode_fails_policy(p, name))
+        });
         // A project whose name collides with another's has no messaging, whatever its passcode: its epoch ends the
         // way a cleared passcode's does, and renaming it makes the next one (#357, spec 5.8).
-        let project = project.filter(|_| !colliding.contains(&pid));
+        let project = project.filter(|_| !colliding.contains(&pid) && !weak_passcode);
         let Some((project_name, Some(passcode))) = project else {
             // A deleted project says goodbye before its epoch ends; a cleared passcode ends the epoch first, because
             // its peers may no longer hold the passcode.

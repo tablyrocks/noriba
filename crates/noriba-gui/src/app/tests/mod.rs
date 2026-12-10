@@ -54,6 +54,7 @@ mod sidebar_motion;
 mod sidebar_scroll;
 mod splitter_drag;
 mod status_item;
+mod stored_passcode_policy;
 mod sync_gate;
 mod terminal_defaults;
 #[allow(clippy::module_inception)]
