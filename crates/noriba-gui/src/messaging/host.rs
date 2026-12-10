@@ -165,6 +165,43 @@ impl MessagingHost {
         discovery: DiscoveryService,
         parts: HostParts,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::build(
+            project_name,
+            passcode,
+            wake,
+            discovery,
+            parts,
+            bind_dynamic_listener,
+        )
+    }
+
+    /// `new_with_discovery` listening on `port` instead of an ephemeral one: a test that restarts a peer at the
+    /// address its neighbours already know (a restarted process gets a new instance but, here, the same address).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn new_with_discovery_on_port(
+        project_name: &str,
+        passcode: Zeroizing<String>,
+        wake: WakeFn,
+        discovery: DiscoveryService,
+        parts: HostParts,
+        port: u16,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::build(project_name, passcode, wake, discovery, parts, move || {
+            let listener = std::net::TcpListener::bind(("0.0.0.0", port))?;
+            let bound = listener.local_addr()?.port();
+            Ok((listener, bound))
+        })
+    }
+
+    /// The one constructor: `bind` supplies the listener and its port.
+    fn build(
+        project_name: &str,
+        passcode: Zeroizing<String>,
+        wake: WakeFn,
+        discovery: DiscoveryService,
+        parts: HostParts,
+        bind: impl FnOnce() -> Result<(std::net::TcpListener, u16), Box<dyn std::error::Error>>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let master_key = MasterKey::derive(project_name, &passcode);
         let project_tag = project_tag(project_name);
         let discovery = Arc::new(discovery);
@@ -173,7 +210,7 @@ impl MessagingHost {
         let roster = parts.directory.clone();
         peers.set_protected(Arc::new(move |addr| roster.holds_addr(addr)));
         let browse = discovery.browse_peers_continuous(&project_tag, peers.clone())?;
-        let (listener, listener_port) = bind_dynamic_listener()?;
+        let (listener, listener_port) = bind()?;
         listener.set_nonblocking(true)?;
 
         let shutdown = Arc::new(AtomicBool::new(false));

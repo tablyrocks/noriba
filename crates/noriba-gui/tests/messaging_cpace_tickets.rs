@@ -13,6 +13,8 @@
 #[path = "messaging_cpace_tickets/harness.rs"]
 mod harness;
 mod messaging_cpace_common;
+#[path = "messaging_cpace_common/mirror.rs"]
+mod mirror;
 #[path = "messaging_cpace_common/second_ip.rs"]
 mod second_ip;
 

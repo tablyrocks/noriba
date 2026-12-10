@@ -113,9 +113,8 @@ pub fn record(id: &str, role: &str, port: u16) -> DiscoveredPeer {
     }
 }
 
-/// `host` joins a terminal with `role` and publishes it; answers the terminal's id.
-pub fn join_terminal(host: &mut MessagingHost, role: &str) -> String {
-    let tid = TerminalId::new();
+/// `host` joins the terminal `tid` with `role` and publishes it.
+pub fn join_as(host: &mut MessagingHost, tid: TerminalId, role: &str) {
     host.join(tid, role, None, true, false, true).expect("join");
     host.publish_terminals(
         vec![TerminalState {
@@ -130,6 +129,12 @@ pub fn join_terminal(host: &mut MessagingHost, role: &str) -> String {
         }],
         Vec::new(),
     );
+}
+
+/// `host` joins a terminal with `role` and publishes it; answers the terminal's id.
+pub fn join_terminal(host: &mut MessagingHost, role: &str) -> String {
+    let tid = TerminalId::new();
+    join_as(host, tid, role);
     tid.into_uuid().to_string()
 }
 
@@ -169,6 +174,16 @@ pub fn destination(b: &MessagingHost, addr: SocketAddrV4, id: &str) -> Destinati
 /// `msg send` of `content` from `a` to `dest`, through the production send path of the host's own guard,
 /// directory and registry (a fresh candidate table: nothing of the watcher's backoffs is shared).
 pub fn send(a: &MessagingHost, dest: &Destination, content: &str) -> SendOutcome {
+    send_with_hook(a, dest, content, None)
+}
+
+/// `send` with `after_handshake` run between the handshake and the body (the test seam of the send path).
+pub fn send_with_hook(
+    a: &MessagingHost,
+    dest: &Destination,
+    content: &str,
+    after_handshake: Option<&(dyn Fn() + Send + Sync)>,
+) -> SendOutcome {
     let targets = Mutex::new(WatchTargets::new());
     let wake: noriba_pty::WakeFn = Arc::new(|| {});
     let key = key();
@@ -182,7 +197,7 @@ pub fn send(a: &MessagingHost, dest: &Destination, content: &str) -> SendOutcome
         net: &LoopbackNet,
         registry: a.registry(),
         wake: &wake,
-        after_handshake: None,
+        after_handshake,
     };
     send_to(
         dest,

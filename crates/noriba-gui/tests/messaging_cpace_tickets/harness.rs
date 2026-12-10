@@ -11,6 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::messaging_cpace_common::*;
+use crate::mirror::{lists_live, watch};
 use noriba_gui::messaging::MessagingHost;
 use noriba_gui::messaging::guard::{ProjectGuard, SystemClock};
 use noriba_messaging::cpace::CI_LAN;
@@ -19,7 +20,6 @@ use noriba_messaging::handshake::{
     respond,
 };
 use noriba_messaging::mirror::{HostOs, MIRROR_VERSION, MirrorFrame};
-use noriba_messaging::peers::PeerEvent;
 use noriba_messaging::ticket::OFFER_EXT_LEN;
 
 /// How long a mirror takes to come back after its connections are cut (the watcher waits one second, then
@@ -27,24 +27,6 @@ use noriba_messaging::ticket::OFFER_EXT_LEN;
 pub const RECONNECT: Duration = Duration::from_secs(20);
 
 // ---- the mirror between two hosts ----
-
-/// `watcher` browses a record of `target`'s terminal `id`, so its mirror watcher connects to `target`.
-pub fn watch(watcher: &MessagingHost, target: &MessagingHost, id: &str) {
-    watcher.peers().apply(PeerEvent::Resolved(record(
-        id,
-        "worker",
-        target.listener_port(),
-    )));
-}
-
-/// Whether `watcher` lists `target` as live.
-fn lists_live(watcher: &MessagingHost, target: &MessagingHost) -> bool {
-    watcher
-        .directory()
-        .snapshot()
-        .iter()
-        .any(|row| row.instance == target.instance() && row.live)
-}
 
 /// The ids in `now` that are not in `before`, sorted.
 fn new_since(now: Vec<[u8; 16]>, before: &[[u8; 16]]) -> Vec<[u8; 16]> {
