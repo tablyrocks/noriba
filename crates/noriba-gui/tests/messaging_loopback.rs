@@ -230,19 +230,45 @@ fn a_terminal_that_joined_long_ago_is_reached_by_a_host_started_later_and_not_li
     std::thread::sleep(Duration::from_secs(4));
 
     let (sender, _) = real_host(PROJECT, PASSCODE);
-    // An mDNS record is no row (spec 4 章 6): the receiver's terminal may be listed only when the sender's
-    // authenticated directory holds an entry of the receiver's instance that carries it. The directory is read
-    // after the list; a claim that lands during the list's wait is a legitimate row, and an entry is never
-    // removed while the receiver lives, so a row without its entry here could only have come from the browse.
-    let (rows, _) = list_text(&sender);
-    if rows.iter().any(|r| r.starts_with(&id)) {
-        let uuid = *tid.into_uuid().as_bytes();
+    // A row needs an authenticated entry (spec 4 章 6): the receiver's terminal may be listed only when the
+    // sender's directory holds an entry of the receiver's instance that carries it. The check runs for real:
+    // first wait until the sender's browse holds the receiver's record (the positive signal of what the sender
+    // sees), then poll `msg list` until the row appears (the same-PC rule makes the record dialable, so it
+    // must), and when it is listed it must be backed by such an entry. This cannot tell a row made from the
+    // record from an authenticated one once the claim landed; the real-mDNS proof that a record which cannot
+    // authenticate is no row is `a_host_with_another_passcode_is_never_delivered_to`.
+    let seen_by = Instant::now() + Duration::from_secs(5);
+    while !sender
+        .peers()
+        .snapshot()
+        .iter()
+        .any(|p| p.port == receiver.listener_port())
+    {
         assert!(
-            sender.directory().snapshot().iter().any(|row| {
-                row.instance == receiver.instance() && row.terminals.iter().any(|(t, _)| *t == uuid)
-            }),
-            "a listed row must be backed by an authenticated directory entry: {rows:?}"
+            Instant::now() < seen_by,
+            "the late browse never saw the receiver"
         );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let uuid = *tid.into_uuid().as_bytes();
+    let listed_by = Instant::now() + Duration::from_secs(8);
+    loop {
+        let (rows, _) = list_text(&sender);
+        if rows.iter().any(|r| r.starts_with(&id)) {
+            assert!(
+                sender.directory().snapshot().iter().any(|row| {
+                    row.instance == receiver.instance()
+                        && row.terminals.iter().any(|(t, _)| *t == uuid)
+                }),
+                "a listed row must be backed by an authenticated directory entry: {rows:?}"
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < listed_by,
+            "the receiver's row never appeared: {rows:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
     }
 
     let resp = send(&sender, send_to_role("worker", "echo late", true));
