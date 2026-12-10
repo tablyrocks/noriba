@@ -192,7 +192,7 @@ It is not something the user typed.
 
 `noriba-cli` prints nothing on success for `join` / `leave` (exit 0), the
 table for `list`, `Message delivered to N terminal(s)` for `send`, and for
-`status` either `Joined: false` / `Role: none` or the lines `Joined: true`,
+`status` either `Joined: false` / `Role: none` (plus the diagnostic lines below when there are any) or the lines `Joined: true`,
 `Role:`, `Auto-Enter: ON|OFF`, `Sender-Header: ON|OFF`, `Screen: shared|off`,
 `Viewers: N` and, when given, `Description:` (the terminal's own ID is not shown there). When the host has something to report, `status` adds `Incoming-Dropped: N` (messages dropped because the queue was full), `Epoch-Discards: N` and one `Route-Refused: <addr> (<reason>)` line per address whose route was refused (`route leaves the LAN`, `network interface list unavailable` or `connection source address changed`). Otherwise:
 
@@ -211,7 +211,7 @@ table for `list`, `Message delivered to N terminal(s)` for `send`, and for
 | 3 | `delivery uncertain: noriba did not answer after the message was sent (...)` | noriba took the request and then did not answer, so whether it was sent is unknown. `noriba-cli` never sends it again; check before you do. |
 | 1 | `failed to send message: address paused after an authentication failure; retrying after HH:MM` | The address of that terminal is paused after a failed authentication (usually a different passcode on that machine); nothing was sent. Tell the user the time and ask them to check the passcode there. |
 | 1 | `unknown terminal` | noriba no longer knows this terminal; the user should reopen it. |
-| 1 | `cannot communicate with noriba` / `corrupted response` | noriba did not answer; it may have been closed or be busy. |
+| 1 | `cannot communicate with noriba` / `corrupted response` | noriba did not answer; it may have been closed or be busy. Not for `msg send` after its request was written: an unanswered or unreadable answer there is the exit-3 `delivery uncertain: noriba did not answer ...` row above. |
 | 127 / not found | `noriba-cli: command not found` | `noriba-cli` is not on PATH: noriba is probably not the host terminal. |
 
 Report errors in a sentence, quoting the error text; do not loop on retries.

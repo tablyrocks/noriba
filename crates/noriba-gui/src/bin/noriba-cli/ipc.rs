@@ -75,7 +75,7 @@ fn round_trip(endpoint: &str, line: &str, timeout: Duration) -> Result<String, R
     // Several clients at once can find every pipe instance taken until the
     // server has created the next one: retry a busy pipe within the budget.
     let deadline = std::time::Instant::now() + timeout;
-    let mut pipe = loop {
+    let pipe = loop {
         match OpenOptions::new().read(true).write(true).open(endpoint) {
             Ok(f) => break f,
             Err(e) if retry_busy_pipe(&e, deadline) => {
@@ -84,20 +84,29 @@ fn round_trip(endpoint: &str, line: &str, timeout: Duration) -> Result<String, R
             Err(e) => return Err(RoundTripError::NotWritten(e)),
         }
     };
-    pipe.write_all(line.as_bytes())
-        .map_err(RoundTripError::NotWritten)?;
-    read_line_with_timeout(pipe, timeout).map_err(RoundTripError::NoReply)
+    exchange(pipe, line, timeout)
 }
 
 #[cfg(unix)]
 fn round_trip(endpoint: &str, line: &str, timeout: Duration) -> Result<String, RoundTripError> {
-    let mut s =
+    let s =
         std::os::unix::net::UnixStream::connect(endpoint).map_err(RoundTripError::NotWritten)?;
     s.set_read_timeout(Some(timeout + Duration::from_secs(1)))
         .map_err(RoundTripError::NotWritten)?;
-    s.write_all(line.as_bytes())
+    exchange(s, line, timeout)
+}
+
+/// Write the request line, then wait for one answer line. A failed write means noriba cannot have acted on the
+/// request; a failed read after a whole line was written means it may have (#357).
+fn exchange<S: std::io::Read + Write + Send + 'static>(
+    mut stream: S,
+    line: &str,
+    timeout: Duration,
+) -> Result<String, RoundTripError> {
+    stream
+        .write_all(line.as_bytes())
         .map_err(RoundTripError::NotWritten)?;
-    read_line_with_timeout(s, timeout).map_err(RoundTripError::NoReply)
+    read_line_with_timeout(stream, timeout).map_err(RoundTripError::NoReply)
 }
 
 /// One answer line. An end of stream with nothing read is an error: noriba went away without answering.
@@ -209,5 +218,151 @@ mod retry_tests {
         );
         assert_eq!(r.unwrap(), done);
         assert_eq!(calls.get(), 3);
+    }
+}
+
+#[cfg(test)]
+mod read_tests {
+    use std::io::{ErrorKind, Read};
+    use std::time::{Duration, Instant};
+
+    use super::read_line_with_timeout;
+
+    struct Failing(ErrorKind);
+    impl Read for Failing {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(self.0.into())
+        }
+    }
+
+    /// Blocks for `0` before it would give anything: past the caller's timeout and its one second of slack.
+    struct Stalled(Duration);
+    impl Read for Stalled {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            std::thread::sleep(self.0);
+            buf[0] = b'\n';
+            Ok(1)
+        }
+    }
+
+    #[test]
+    fn an_end_of_stream_with_nothing_read_is_an_error_not_an_empty_answer() {
+        let e = read_line_with_timeout(std::io::empty(), Duration::from_secs(1)).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn a_line_is_returned_whole() {
+        let r = std::io::Cursor::new(b"{\"ok\":true}\nrest".to_vec());
+        assert_eq!(
+            read_line_with_timeout(r, Duration::from_secs(1)).unwrap(),
+            "{\"ok\":true}\n"
+        );
+    }
+
+    #[test]
+    fn a_reset_is_an_error() {
+        let e = read_line_with_timeout(Failing(ErrorKind::ConnectionReset), Duration::from_secs(1))
+            .unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::ConnectionReset);
+    }
+
+    #[test]
+    fn no_answer_in_time_is_a_timeout_after_the_slack() {
+        let started = Instant::now();
+        let e =
+            read_line_with_timeout(Stalled(Duration::from_secs(4)), Duration::ZERO).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::TimedOut);
+        assert_eq!(e.to_string(), "noriba is not responding");
+        assert!(
+            started.elapsed() >= Duration::from_secs(1),
+            "the one second of slack is kept"
+        );
+    }
+}
+
+#[cfg(test)]
+mod exchange_tests {
+    use std::io::{ErrorKind, Read, Write};
+    use std::time::Duration;
+
+    use super::{RoundTripError, exchange};
+
+    /// A stream whose write and read each answer as told.
+    struct Fake {
+        write: Option<ErrorKind>,
+        read: Result<&'static [u8], ErrorKind>,
+    }
+    impl Write for Fake {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            match self.write {
+                Some(k) => Err(k.into()),
+                None => Ok(b.len()),
+            }
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Read for Fake {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            match self.read {
+                Ok(bytes) => {
+                    buf[..bytes.len()].copy_from_slice(bytes);
+                    self.read = Ok(b"");
+                    Ok(bytes.len())
+                }
+                Err(k) => Err(k.into()),
+            }
+        }
+    }
+
+    const T: Duration = Duration::from_secs(1);
+
+    #[test]
+    fn a_write_that_fails_is_not_written() {
+        let s = Fake {
+            write: Some(ErrorKind::BrokenPipe),
+            read: Ok(b"x\n"),
+        };
+        assert!(matches!(
+            exchange(s, "r\n", T),
+            Err(RoundTripError::NotWritten(_))
+        ));
+    }
+
+    #[test]
+    fn a_read_that_fails_after_the_write_is_no_reply() {
+        for k in [ErrorKind::ConnectionReset, ErrorKind::TimedOut] {
+            let s = Fake {
+                write: None,
+                read: Err(k),
+            };
+            assert!(
+                matches!(exchange(s, "r\n", T), Err(RoundTripError::NoReply(_))),
+                "{k:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_end_of_stream_after_the_write_is_no_reply() {
+        let s = Fake {
+            write: None,
+            read: Ok(b""),
+        };
+        assert!(matches!(
+            exchange(s, "r\n", T),
+            Err(RoundTripError::NoReply(_))
+        ));
+    }
+
+    #[test]
+    fn an_answer_line_is_returned() {
+        let s = Fake {
+            write: None,
+            read: Ok(b"{\"ok\":true}\n"),
+        };
+        assert_eq!(exchange(s, "r\n", T).unwrap(), "{\"ok\":true}\n");
     }
 }

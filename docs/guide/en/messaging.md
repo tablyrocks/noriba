@@ -140,7 +140,7 @@ Description: macOS build machine
 - `Description` appears only when `--desc` was given.
 - When the host has something to report, `status` adds more lines: `Incoming-Dropped: N` (messages dropped because the queue was full), `Epoch-Discards: N` (reports dropped after the project's passcode or name changed) and one `Route-Refused: <address> (<reason>)` line for each address whose route was refused. The reason is `route leaves the LAN` (the route goes through a VPN), `network interface list unavailable` or `connection source address changed`.
 
-When not joined, only `Joined: false` and `Role: none` are printed.
+When not joined, `Joined: false` and `Role: none` are printed, followed by the extra lines above when the host has something to report.
 
 ### 4.4 list
 
@@ -360,9 +360,9 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 | `messaging is busy, try again` | Too many requests are waiting. Wait a moment and send again |
 | `messaging is starting, retry` | Right after noriba starts, messaging is still being set up. `noriba-cli` retries by itself for up to 5 seconds; if this still shows, run the command again |
 | `unknown terminal` | noriba no longer knows this terminal. Reopen the terminal |
-| `cannot communicate with noriba: ...` / `noriba is not responding` | noriba does not answer. It may have quit or be busy |
+| `cannot communicate with noriba: ...` / `noriba is not responding` | noriba does not answer. It may have quit or be busy. This is for every command except `msg send`: a `msg send` whose request was already written gets the `delivery uncertain: noriba did not answer ...` row above (exit code 3), not this one |
 
-`noriba-cli` exits with 0 on success, 2 on a usage error or when run outside noriba, and 1 when noriba refused or did not answer. `msg send` exits with 3 when the delivery is uncertain: the message may or may not have arrived, so it is never sent again for you.
+`noriba-cli` exits with 0 on success, 2 on a usage error or when run outside noriba, and 1 when noriba refused or did not answer (a `msg send` that got no answer after its request was written is the exception: see below). `msg send` exits with 3 when the delivery is uncertain: the message may or may not have arrived, so it is never sent again for you.
 
 ### `msg list` does not show the other terminal
 

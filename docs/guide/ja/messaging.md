@@ -140,7 +140,7 @@ Description: macOS build machine
 - `Description` は `--desc` を付けたときだけ表示されます。
 - ホストに伝えることがあるときは、`status` に行が増えます。`Incoming-Dropped: N` (受信のキューが満杯で捨てたメッセージの数)、`Epoch-Discards: N` (プロジェクトのパスコードや名前を変えたあとに捨てた報告の数)、経路を断った宛先ごとの `Route-Refused: <アドレス> (<理由>)` です。理由は `route leaves the LAN` (経路が VPN を通る)、`network interface list unavailable`、`connection source address changed` のどれかです。
 
-参加していないときは `Joined: false` と `Role: none` だけが表示されます。
+参加していないときは `Joined: false` と `Role: none` が表示され、ホストに伝えることがあれば、その後ろに上の追加の行が付きます。
 
 ### 4.4 list (相手を探す)
 
@@ -360,9 +360,9 @@ noriba-cli msg join --role runner --raw --auto-enter
 | `messaging is busy, try again` | 処理待ちが多すぎます。少し待ってから送り直してください |
 | `messaging is starting, retry` | noriba を起動した直後で、メッセージングの準備がまだ終わっていません。`noriba-cli` が最大 5 秒まで自動でやり直します。それでも出るときは、もう一度実行してください |
 | `unknown terminal` | noriba がこのターミナルを知りません。ターミナルを開き直してください |
-| `cannot communicate with noriba: ...` / `noriba is not responding` | noriba が応答しません。終了しているか、忙しい可能性があります |
+| `cannot communicate with noriba: ...` / `noriba is not responding` | noriba が応答しません。終了しているか、忙しい可能性があります。これは `msg send` 以外のコマンドの場合です。要求を書いたあとの `msg send` は、上の `delivery uncertain: noriba did not answer ...` の行 (終了コード 3) になります |
 
-`noriba-cli` は、成功すると終了コード 0、使い方の誤りや noriba の外での実行では 2、noriba が断ったか応答しなかったときは 1 で終わります。`msg send` は、届いたかどうか分からないときに終了コード 3 で終わります。そのときメッセージは自動では送り直されません。
+`noriba-cli` は、成功すると終了コード 0、使い方の誤りや noriba の外での実行では 2、noriba が断ったか応答しなかったときは 1 (要求を書いたあとに応答がなかった `msg send` だけは例外で、次のとおり) で終わります。`msg send` は、届いたかどうか分からないときに終了コード 3 で終わります。そのときメッセージは自動では送り直されません。
 
 ### `msg list` に相手が出てこない
 

@@ -4,7 +4,9 @@
 //! resend it blindly. It is given for a single target whose frame may have left, for `--all` with at least one
 //! such target, and for a request that was written to noriba but got no answer.
 
-use noriba_viewer::protocol::{IpcResponse, NOT_RESPONDING, TargetState};
+use noriba_viewer::protocol::{IpcResponse, NOT_RESPONDING, TargetState, decode_response};
+
+use crate::ipc::RoundTripError;
 
 /// The exit code of an uncertain delivery.
 pub(crate) const EXIT_UNCERTAIN: u8 = 3;
@@ -54,6 +56,36 @@ pub(crate) fn no_reply_verdict(why: &str) -> Verdict {
             "noriba-cli: delivery uncertain: noriba did not answer after the message was sent ({why}); it may or may not have arrived\n"
         ),
         code: EXIT_UNCERTAIN,
+    }
+}
+
+/// What the CLI does with the result of the round trip to noriba.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Settled {
+    /// Print this and exit: a `msg send` answered or lost, or any command that could not reach noriba.
+    Done(Verdict),
+    /// A non-`msg send` command's answer line, still to be read by the caller.
+    Answer(String),
+}
+
+/// One decision for every way a round trip can end (spec 5.3: a `msg send` whose request was written and got
+/// no usable answer is uncertain, exit 3, and is never resent).
+pub(crate) fn settle(result: Result<String, RoundTripError>, is_msg_send: bool) -> Settled {
+    match result {
+        Ok(answer) if !is_msg_send => Settled::Answer(answer),
+        Ok(answer) => Settled::Done(match decode_response(answer.trim_end()) {
+            Ok(r) => send_verdict(&r),
+            // An answer that cannot be read says nothing about whether the message went out.
+            Err(e) => no_reply_verdict(&format!("corrupted response: {e}")),
+        }),
+        Err(RoundTripError::NoReply(e)) if is_msg_send => {
+            Settled::Done(no_reply_verdict(&e.to_string()))
+        }
+        Err(RoundTripError::NotWritten(e) | RoundTripError::NoReply(e)) => Settled::Done(Verdict {
+            stdout: String::new(),
+            stderr: format!("noriba-cli: cannot communicate with noriba: {e}\n"),
+            code: 1,
+        }),
     }
 }
 
