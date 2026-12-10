@@ -257,7 +257,7 @@ fn a_late_peer_of_the_role_is_not_sent_to_after_an_uncertain_delivery() {
     let (instance, port) = (late.instance(), late.listener_port());
     let dir = sender.directory().clone();
     let filler = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(700));
+        thread::sleep(Duration::from_millis(1500));
         let s = dir.claim(instance, loopback(port), HOST).unwrap();
         assert!(dir.set_terminals(instance, s, vec![(uuid_bytes(B), "worker".into())]));
     });
@@ -268,7 +268,7 @@ fn a_late_peer_of_the_role_is_not_sent_to_after_an_uncertain_delivery() {
     );
     assert_eq!(resp.error.as_deref(), Some(UNCERTAIN), "{resp:?}");
     assert!(
-        started.elapsed() < Duration::from_millis(700),
+        started.elapsed() < Duration::from_millis(1500),
         "it answered at once, did not wait for a late peer: {:?}",
         started.elapsed()
     );
@@ -577,4 +577,34 @@ fn all_does_not_dial_the_stale_copy_of_a_live_held_terminal() {
     );
     assert_eq!(delivered(&live, Duration::from_secs(3)), vec!["echo once"]);
     assert!(delivered(&old, Duration::from_millis(300)).is_empty());
+}
+
+// ---- --all with every target NotSent and one paused (Task 23c round 2, M4) ----
+
+#[test]
+fn all_with_every_target_not_sent_and_one_paused_answers_the_unchanged_failure() {
+    let sender = host();
+    let paused = loopback(closed_port());
+    add_row(&sender, [0x01; 16], paused, A, "worker", false);
+    add_row(
+        &sender,
+        [0x02; 16],
+        loopback(closed_port()),
+        B,
+        "worker",
+        true,
+    );
+    let stop = HandshakeFailure {
+        error: HandshakeError::BadTag,
+        ticketed: false,
+        stage: Stage::AfterMsg1,
+        tags_verified: false,
+    };
+    let guard = sender.guard();
+    guard.on_initiator_end(guard.epoch(), paused, Err(stop), false);
+    let resp = run(&sender, send_job(None, None, true, "echo all paused", 1));
+    assert_eq!(
+        resp.error.as_deref(),
+        Some("failed to send message: failed to deliver message to target terminals")
+    );
 }

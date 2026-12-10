@@ -681,6 +681,11 @@ impl WatchTargets {
         self.unreachable.get(&addr).is_some_and(|u| u.until > now)
     }
 
+    /// How many `Io` ends the connection backoff of `addr` has counted (0: none).
+    pub fn unreachable_failures(&self, addr: SocketAddrV4) -> usize {
+        self.unreachable.get(&addr).map_or(0, |u| u.failures)
+    }
+
     /// Whether `addr` waits after a connect that got no msg2 (`on_silent`) at `now`.
     pub fn is_silent(&self, addr: SocketAddrV4, now: Instant) -> bool {
         self.silent.get(&addr).is_some_and(|s| s.until > now)

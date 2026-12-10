@@ -124,7 +124,9 @@ fn all_goes_on_after_a_not_sent_and_a_single_target_moves_on_to_the_next_candida
 #[test]
 fn a_not_sent_moves_on_without_extending_the_first_deadline() {
     // Two peers that never answer, then a healthy one, within 2 s: the first takes its 1.5 s, the second
-    // only the 0.5 s that are left, and the third is never dialled.
+    // only the 0.5 s that are left, and the third is never dialled. With steps of CONNECT_TIMEOUT (1.5 s)
+    // a margin of 1 s on both sides is not possible: a stretched deadline ends at 3 s, a correct one at 2 s.
+    // So the assertion is 2.6 s, 0.6 s from each.
     let stall = Duration::from_secs(5);
     let a = fake_peer(PEER, Mode::Normal, key(), stall);
     let b = fake_peer(THIRD, Mode::Normal, key(), stall);
@@ -146,7 +148,7 @@ fn a_not_sent_moves_on_without_extending_the_first_deadline() {
             .all(|t| matches!(t.outcome, SendOutcome::NotSent(_)))
     );
     assert!(
-        took < Duration::from_millis(2500),
+        took < Duration::from_millis(2600),
         "the budget of the plan was not stretched, took {took:?}"
     );
     assert!(c.conns().is_empty(), "no budget left for the third");
@@ -236,12 +238,12 @@ fn a_wrong_peer_at_a_stale_entry_removes_that_entry_and_only_for_its_own_data() 
         .end(THIRD, k.directory().snapshot()[0].session);
     let mut stale = destination_of(&k.directory().snapshot()[0]);
     assert!(!stale.live, "the entry went stale");
-    // A newer generation's data is not touched by a result about older data.
-    let older = Destination {
+    // Data of another generation is not touched by a result about this row's data.
+    let other_generation = Destination {
         session: session + 1000,
         ..stale.clone()
     };
-    run(&k, &[&older], false);
+    run(&k, &[&other_generation], false);
     assert_eq!(
         k.directory().snapshot().len(),
         1,
@@ -387,6 +389,13 @@ fn an_io_end_of_an_older_credential_epoch_is_not_recorded() {
     });
     let report = run(&k, &[&silent.dest(true)], false);
     advancer.join().unwrap();
+    assert_eq!(
+        outcomes(&report),
+        vec![SendOutcome::NotSent(NotSentReason::Handshake(
+            HandshakeError::Io(std::io::ErrorKind::TimedOut)
+        ))],
+        "a silent peer: the end that would be recorded in the epoch it started in"
+    );
     assert!(
         !is_silent(&k, silent.addr()) && !is_unreachable(&k, silent.addr()),
         "{:?}",
@@ -400,9 +409,10 @@ fn a_live_rows_bare_try_leaves_the_shared_hourly_right_untouched() {
     let peer = fake(PEER);
     let k = kit_on(clock.clone());
     bare_bad_tag(k.guard(), peer.addr());
+    // The hourly right is due before the send, so a try that took it would be seen at once.
+    clock.advance(Duration::from_secs(3601));
     let outcome = run(&k, &[&peer.dest(true)], false);
     assert_eq!(outcomes(&outcome), vec![SendOutcome::Written]);
-    clock.advance(Duration::from_secs(3601));
     assert!(
         k.guard().take_hourly_retry(peer.addr()),
         "the live try did not use the hourly right"
@@ -482,5 +492,39 @@ fn the_cli_texts_are_the_exact_strings_of_the_spec() {
     assert_eq!(
         SendFailure::NoDestination.to_string(),
         "failed to send message: no matching destination terminals found"
+    );
+}
+
+// ---- a proven address is cleared, a plan records an address once (Task 23c round 2, I1) ----
+
+#[test]
+fn a_send_that_gets_through_clears_the_watchers_record_of_the_address() {
+    // The first connection stalls (silent record); the next one is answered once the stall is over and the send is written.
+    let peer = fake_peer(PEER, Mode::Normal, key(), Duration::from_secs(2));
+    let k = kit();
+    run(&k, &[&peer.dest(true)], false);
+    assert!(is_silent(&k, peer.addr()), "the failed send is recorded");
+    let outcome = run(&k, &[&peer.dest(true)], false);
+    assert_eq!(outcomes(&outcome), vec![SendOutcome::Written]);
+    assert!(
+        !is_silent(&k, peer.addr()) && !is_unreachable(&k, peer.addr()),
+        "a proven address is no longer backed off for the watcher"
+    );
+}
+
+#[test]
+fn several_terminals_at_one_dead_address_are_one_failure() {
+    let addr = closed_addr();
+    let k = kit();
+    let (a, b, c) = (
+        Destination::at(addr, PEER),
+        Destination::at(addr, PEER),
+        Destination::at(addr, PEER),
+    );
+    run(&k, &[&a, &b, &c], true);
+    assert_eq!(
+        k.targets().lock().unwrap().unreachable_failures(addr),
+        1,
+        "one record per address per plan"
     );
 }

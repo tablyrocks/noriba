@@ -97,8 +97,12 @@ pub fn select_destinations(
 /// `all` alone (no id, no role) is a broadcast to every terminal. `target_id` is the exact terminal UUID
 /// (case-insensitive) or a prefix of at least `ID_PREFIX_MIN` characters, never a substring; `target_role` matches
 /// the row's role case-insensitively (a terminal with no role never matches). A role keeps every terminal with
-/// that role, except a stale copy of a UUID that a live row holds (a restarted peer's old instance);
-/// `deliver_plan` then stops at the first that takes the frame.
+/// that role; `deliver_plan` then stops at the first that takes the frame.
+///
+/// In every selection (a role, an id, `--all` with or without either) a stale copy of a UUID that a live row
+/// holds (a restarted peer's old instance) is never a candidate. `tried` are the terminals an earlier round of
+/// the #40 retry already sent to: they are left out, and the live-held set is still taken from every row, so a
+/// tried terminal's stale copy does not take its place.
 ///
 /// Without `all` an id keeps one destination, and the rest is the ambiguity rule of spec 5.4, over the
 /// terminals of the sender's own project host (`same_noriba`) and the rows:
@@ -109,7 +113,7 @@ pub fn select_destinations(
 ///   row, when it fits two same-noriba terminals, or when no live row fits and two or more stale ones do;
 /// - a prefix that fits a same-noriba terminal alone is that terminal's.
 ///
-/// With `all` an id keeps every match.
+/// With `all` an id keeps every remaining match.
 pub fn select(
     rows: &[DirectoryRow],
     same_noriba: &[(TerminalUuid, String)],
@@ -286,9 +290,23 @@ pub fn plan_payloads(
 /// route or scope refusal, and an EOF-type `Io`, are `on_unreachable`; `TimedOut` / `WouldBlock` (no msg2) are
 /// `on_silent`, as `classify_failure` has it for the watcher. The send never waits the backoff out. Only the epoch the
 /// send started in is recorded. The candidate table is locked alone, for the one call (lock order: targets, slots,
-/// guard; targets, directory).
+/// guard; targets, directory). A plan records an address once (`deliver_plan`): one terminal per entry, so several
+/// terminals at one dead address are one failure, not several.
 fn record_io_end(env: &SendEnv<'_>, addr: SocketAddrV4, epoch: u64, outcome: SendOutcome) {
     let silent = match outcome {
+        // A handshake that went through proves the address (`on_proved`: its silence and unreachable records go),
+        // as the watcher's own full CPace does.
+        SendOutcome::Written
+        | SendOutcome::Unknown
+        | SendOutcome::NotSent(NotSentReason::Cutover) => {
+            if env.guard.epoch() == epoch {
+                env.targets
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .on_proved(addr);
+            }
+            return;
+        }
         SendOutcome::NotSent(NotSentReason::Connect) => false,
         SendOutcome::NotSent(NotSentReason::Handshake(HandshakeError::Io(kind))) => matches!(
             kind,
@@ -328,6 +346,7 @@ pub fn deliver_plan(
 ) -> PlanReport {
     let started = Instant::now();
     let mut report = PlanReport::default();
+    let mut recorded: Vec<SocketAddrV4> = Vec::new();
     for (dest, payload) in plan {
         let remaining = budget.saturating_sub(started.elapsed());
         if remaining.is_zero() {
@@ -335,7 +354,10 @@ pub fn deliver_plan(
         }
         let epoch = env.guard.epoch();
         let outcome = send_to(dest, env, payload, CONNECT_TIMEOUT.min(remaining));
-        record_io_end(env, dest.addr, epoch, outcome);
+        if !recorded.contains(&dest.addr) {
+            recorded.push(dest.addr);
+            record_io_end(env, dest.addr, epoch, outcome);
+        }
         report.attempts.push(Attempt {
             dest: dest.clone(),
             outcome,
@@ -693,7 +715,11 @@ impl NetContext {
                 all,
             );
             if let Some(d) = report.paused() {
-                paused_until = paused_until.or_else(|| self.guard.address_paused(d.addr));
+                // Only a single-target send names the pause: `--all` with every target `NotSent` answers the
+                // unchanged failure (spec 5.3 ~256), a paused target's reason being Task 25's per-target field.
+                if !all {
+                    paused_until = paused_until.or_else(|| self.guard.address_paused(d.addr));
+                }
             }
             let uncertain = report.uncertain();
             if !all {

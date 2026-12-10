@@ -446,3 +446,14 @@ fn a_terminal_already_tried_does_not_bring_back_its_stale_copy() {
             .is_empty()
     );
 }
+
+#[test]
+fn a_prefix_that_fits_two_same_noriba_terminals_is_ambiguous() {
+    let a = uuid::Uuid::from_bytes([0x31; 16]).to_string();
+    let mut other = [0x31; 16];
+    other[15] = 0x32;
+    let same = vec![([0x31; 16], "dev".to_string()), (other, "dev".to_string())];
+    let sel = select(&[], &same, Some(&a[..8]), None, false, &[]);
+    assert_eq!(sel.kind, SelectionKind::Ambiguous);
+    assert!(sel.dests.is_empty());
+}
