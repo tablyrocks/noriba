@@ -2,12 +2,11 @@
 //! test binary so these CPU-heavy, multi-host tests never run beside the
 //! timing-sensitive `messaging_host` tests (cargo runs binaries one at a time).
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use noriba_gui::messaging::{HostParts, MessagingHost, SendKit, send_to};
+use noriba_gui::messaging::{Destination, HostParts, MessagingHost, SendKit, send_to};
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::DiscoveryService;
 use noriba_messaging::net::SendOutcome;
@@ -305,7 +304,7 @@ fn the_33rd_mirror_peer_is_refused_and_message_peers_are_unaffected() {
     );
     assert_eq!(host.viewers(), 32);
 
-    let addr: SocketAddr = format!("127.0.0.1:{}", host.listener_port())
+    let addr: std::net::SocketAddrV4 = format!("127.0.0.1:{}", host.listener_port())
         .parse()
         .unwrap();
     let payload = MessagePayload::new(
@@ -318,7 +317,12 @@ fn the_33rd_mirror_peer_is_refused_and_message_peers_are_unaffected() {
     let kit = SendKit::new();
     let env = kit.env(&key, [0xAB; 16], 0);
     assert_eq!(
-        send_to(addr, &env, &payload, Duration::from_secs(3)),
+        send_to(
+            &Destination::at(addr, host.instance()),
+            &env,
+            &payload,
+            Duration::from_secs(3)
+        ),
         SendOutcome::Written
     );
     wait_until("the message", Duration::from_secs(3), || {

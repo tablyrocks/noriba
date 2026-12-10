@@ -18,7 +18,7 @@ use noriba_pty::FakePty;
 use noriba_viewer::protocol::IpcRequest;
 
 use crate::app::{App, DeadlineKind};
-use crate::messaging::{SendKit, send_to};
+use crate::messaging::{Destination, SendKit, send_to};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::TerminalStatus;
 use crate::state::shell_choice::available_picker_shells;
@@ -84,14 +84,15 @@ impl Fixture {
     /// Deliver `payload` to this app's host over loopback, as a peer would.
     fn deliver(&self, payload: MessagePayload) {
         let host = &self.app.messaging_hosts()[&self.pid];
-        let addr = format!("127.0.0.1:{}", host.listener_port())
+        let addr: std::net::SocketAddrV4 = format!("127.0.0.1:{}", host.listener_port())
             .parse()
             .unwrap();
+        let dest = Destination::at(addr, host.instance());
         let key = MasterKey::derive(host.project_name(), PASSCODE);
         let kit = SendKit::new();
         let env = kit.env(&key, [0xAB; 16], 0);
         assert_eq!(
-            send_to(addr, &env, &payload, Duration::from_secs(3)),
+            send_to(&dest, &env, &payload, Duration::from_secs(3)),
             SendOutcome::Written
         );
     }

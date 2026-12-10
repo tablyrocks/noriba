@@ -99,6 +99,9 @@ pub enum NotSentReason {
     Paused,
     /// The encoded payload does not fit one message frame (`MAX_MESSAGE_FRAME`); nothing was written.
     TooLarge,
+    /// The credential epoch ended between the handshake and the body (the registry was cut over): the body
+    /// was not written, so nothing can have reached the peer.
+    Cutover,
 }
 
 impl From<DialError> for NotSentReason {
@@ -130,6 +133,13 @@ pub enum SendOutcome {
     Unknown,
     /// The whole frame was written (whether the receiver delivered it is not known).
     Written,
+}
+
+/// Whether the encoded payload fits one message frame (`MAX_MESSAGE_FRAME`, tag included). A caller checks it
+/// before it dials, so an oversized message costs no connection and no budget; `send_over` checks it again.
+pub fn payload_fits(payload: &MessagePayload) -> bool {
+    let json = serde_json::to_vec(payload).expect("a MessagePayload always serializes");
+    json.len().saturating_add(TAG_LEN) <= MAX_MESSAGE_FRAME
 }
 
 /// Writes one `MessagePayload` frame on an established session: `Written`, or `Unknown` once the frame write

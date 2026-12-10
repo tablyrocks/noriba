@@ -105,8 +105,8 @@ noriba-cli msg …  ─→ IPC server (viewer/ipc.rs; app/viewer.rs sync_viewer_
                               └─ list / send            → MessagingHost::submit(NetJob)
                                                               │
                               worker thread (one per host) ←──┘
-                                ├─ DiscoveryService::browse_peers_continuous -> PeerTable (mdns-sd, base type, TXT project filter; list answers from the table, a send waits until send_can_stop; the browse is re-issued every 5 min and after a wall-clock jump, and terminals register without probing under a per-daemon noriba-<hex8>.local. host, #237)
-                                ├─ candidate_addrs → deliver_first_reachable (TCP, handshake, frame)
+                                ├─ DiscoveryService::browse_peers_continuous -> PeerTable (mdns-sd, base type, TXT project filter; it only feeds the mirror watcher's candidates, list and send read the authenticated directory; the browse is re-issued every 5 min and after a wall-clock jump, and terminals register without probing under a per-daemon noriba-<hex8>.local. host, #237)
+                                ├─ directory rows → select_destinations → deliver_plan → send_to (offer sequence: tickets, one bare try; TCP, handshake, frame)
                                 └─ reply closure → IPC response to the CLI (never the UI thread)
 
 peer ─→ listener thread (port 0, IPv4) ─→ short-lived peer thread (≤ MAX_INFLIGHT_PEERS,

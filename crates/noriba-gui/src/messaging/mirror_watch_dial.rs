@@ -8,22 +8,18 @@
 //! address waits its backoff) and respects an attempt stop unless the shared hourly retry is granted. Each
 //! connection goes through `dial_lan` (scope and route check), registers with the epoch's `Registry` before
 //! its first read or write, and every handshake end is settled through `ProjectGuard::on_initiator_end` with
-//! the epoch captured when the dial started.
+//! the epoch captured when the dial started. The connection itself (`dial_step::run_step`) and the bare try's
+//! lease and hourly right (`dial_step::bare_step`) are shared with `msg send`.
 
 use std::io::ErrorKind;
 use std::net::SocketAddrV4;
 use std::time::Instant;
 
-use noriba_messaging::cpace::CI_LAN;
-use noriba_messaging::handshake::{
-    Endpoints, HandshakeError, HandshakeFailure, InstanceId, Kind, OfferPlan, SendLease, Session,
-    initiate,
-};
-use noriba_messaging::net::DeadlineStream;
-use noriba_messaging::route::{DialError, dial_lan};
+use noriba_messaging::handshake::{HandshakeError, HandshakeFailure, Kind, OfferPlan, SendLease};
 
 use super::mirror_watch_client::{Connected, run_session};
 use super::{ClientCtx, lock};
+use crate::messaging::dial_step::{DialEnv, Open, Step, StepFail, bare_step, run_step};
 use crate::messaging::registry::RegistrationGuard;
 use crate::messaging::watch_targets::Dial;
 
@@ -57,14 +53,6 @@ pub(super) fn classify_failure(f: &HandshakeFailure) -> DialEnd {
     }
 }
 
-/// One connection's plan, decided before it is dialled.
-struct Step {
-    plan: OfferPlan,
-    expect: Option<InstanceId>,
-    /// The try uses the shared hourly retry of a stopped address (reported to `on_initiator_end`).
-    hourly: bool,
-}
-
 enum Attempt {
     /// The peer refused the ticket offered: the next plan.
     Refused,
@@ -73,36 +61,23 @@ enum Attempt {
 }
 
 /// The bare try: the lease taken at selection for a bare dial, otherwise (after the tickets) its own, within an
-/// attempt stop only when the hourly retry is granted.
-fn bare_step(
+/// attempt stop only when the hourly retry is granted. The watcher expects no instance on a bare try: a peer
+/// that restarted at this address is learned.
+fn bare(
     ctx: &ClientCtx,
     addr: SocketAddrV4,
     selected: &mut Option<Box<dyn SendLease>>,
     selected_hourly: bool,
 ) -> Result<Step, DialEnd> {
-    if let Some(lease) = selected.take() {
-        return Ok(Step {
-            plan: OfferPlan::Bare(lease),
-            expect: None,
-            hourly: selected_hourly,
-        });
-    }
-    let guard = &ctx.parts.guard;
-    // Lease first, then the hourly right, so a refused right never costs the lease (nor the reverse).
-    let Some(lease) = guard.try_send_lease() else {
-        return Err(DialEnd::Rejected);
-    };
-    let paused = guard.address_paused(addr).is_some();
-    if paused && !guard.take_hourly_retry(addr) {
-        drop(lease);
-        return Err(DialEnd::Rejected);
-    }
-    // The watcher expects no instance on a bare try: a peer that restarted at this address is learned.
-    Ok(Step {
-        plan: OfferPlan::Bare(lease),
-        expect: None,
-        hourly: paused,
-    })
+    bare_step(
+        &ctx.parts.guard,
+        addr,
+        selected,
+        selected_hourly,
+        None,
+        false,
+    )
+    .map_err(|_| DialEnd::Rejected)
 }
 
 fn attempt(
@@ -112,68 +87,42 @@ fn attempt(
     deadline: Instant,
     step: Step,
 ) -> Attempt {
-    let Step {
-        plan,
-        expect,
-        hourly,
-    } = step;
-    let guard = &ctx.parts.guard;
-    // A refusal of the route or the scope opens no connection: no slot is used, no attempt stopped.
-    let stream = match dial_lan(addr, ctx.listen_port, &*ctx.parts.net, deadline) {
-        Ok((stream, _)) => stream,
-        Err(DialError::Route(why)) => {
-            guard.record_route_refusal(epoch, addr, why);
-            return Attempt::Ended(DialEnd::Unreachable);
+    let env = DialEnv {
+        guard: &ctx.parts.guard,
+        registry: &ctx.parts.registry,
+        net: &*ctx.parts.net,
+        key: &ctx.key,
+        own_instance: ctx.own_instance,
+        listen_port: ctx.listen_port,
+        kind: Kind::Mirror,
+    };
+    match run_step(&env, addr, epoch, deadline, step, &|| (ctx.shared.wake)()) {
+        Ok(Open {
+            stream,
+            session,
+            reg,
+        }) => {
+            lock(&ctx.targets).on_proved(addr);
+            let mark = reg.mark();
+            Attempt::Connected(
+                Box::new(Connected {
+                    stream: stream.into_inner(),
+                    session,
+                    mark,
+                }),
+                reg,
+            )
         }
-        Err(_) => return Attempt::Ended(DialEnd::Unreachable),
-    };
-    // Before the first read or write, so a cutover reaches this transport.
-    let Ok(reg) = ctx.parts.registry.register(&stream) else {
-        return Attempt::Ended(DialEnd::Cancelled);
-    };
-    // The endpoints come from the very socket the handshake runs on, the dialling side's view.
-    let Ok(ends) = Endpoints::of_initiator(&stream) else {
-        return Attempt::Ended(DialEnd::Unreachable);
-    };
-    let mut stream = DeadlineStream::new(stream, deadline);
-    let session: Session = match initiate(
-        &mut stream,
-        ends,
-        &ctx.key,
-        CI_LAN,
-        Kind::Mirror,
-        ctx.own_instance,
-        expect,
-        plan,
-        guard,
-    ) {
-        Ok(s) => s,
-        Err(f) => {
-            if guard.on_initiator_end(epoch, addr, Err(f), hourly) {
-                (ctx.shared.wake)();
-            }
-            return if f.error == HandshakeError::Rejected {
+        Err(StepFail::Cancelled) => Attempt::Ended(DialEnd::Cancelled),
+        Err(StepFail::Dial(_) | StepFail::Endpoints(_)) => Attempt::Ended(DialEnd::Unreachable),
+        Err(StepFail::Handshake(f)) => {
+            if f.error == HandshakeError::Rejected {
                 Attempt::Refused
             } else {
                 Attempt::Ended(classify_failure(&f))
-            };
+            }
         }
-    };
-    // A full CPace: the source backoff and the attempt stops the peer's addresses held are lifted.
-    if guard.on_initiator_end(epoch, addr, Ok(()), hourly) {
-        (ctx.shared.wake)();
     }
-    guard.on_peer_proved(epoch, session.peer_instance);
-    lock(&ctx.targets).on_proved(addr);
-    let mark = reg.mark();
-    Attempt::Connected(
-        Box::new(Connected {
-            stream: stream.into_inner(),
-            session,
-            mark,
-        }),
-        reg,
-    )
 }
 
 /// One reconnect to `dial.addr`: the plan, the connections, the session that results.
@@ -205,7 +154,7 @@ pub(super) fn run_dial(ctx: ClientCtx, mut dial: Dial) {
             break DialEnd::Rejected;
         } else {
             bare_tried = true;
-            match bare_step(&ctx, addr, &mut selected, selected_hourly) {
+            match bare(&ctx, addr, &mut selected, selected_hourly) {
                 Ok(step) => step,
                 Err(end) => break end,
             }

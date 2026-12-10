@@ -121,6 +121,19 @@ impl App {
         }
     }
 
+    /// The terminals joined to project `pid`'s own host (UUID, role), copied for a network job: the worker never
+    /// reads UI state, and another project's terminals are never in it.
+    fn same_noriba_table(&self, pid: ProjectId) -> Vec<([u8; 16], String)> {
+        self.messaging
+            .get(&pid)
+            .map(|host| {
+                host.joined()
+                    .map(|(tid, info)| (*tid.into_uuid().as_bytes(), info.role.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Classify one request: answered now, or handed to the messaging worker.
     pub(crate) fn dispatch_ipc_request(&mut self, req: IpcRequest) -> IpcStep {
         match req {
@@ -136,15 +149,7 @@ impl App {
                 }
                 // The same-noriba rows are the terminals joined to this sender's own project host (another
                 // project of this process never appears), copied here because the worker never reads UI state.
-                let same_noriba = self
-                    .messaging
-                    .get(&pid)
-                    .map(|host| {
-                        host.joined()
-                            .map(|(tid, info)| (*tid.into_uuid().as_bytes(), info.role.clone()))
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let same_noriba = self.same_noriba_table(pid);
                 IpcStep::Network(
                     pid,
                     NetJob::List {
@@ -176,6 +181,7 @@ impl App {
                     .get(&pid)
                     .and_then(|host| host.get_info(tid))
                     .map(|info| info.role.clone());
+                let same_noriba = self.same_noriba_table(pid);
                 IpcStep::Network(
                     pid,
                     NetJob::Send {
@@ -187,6 +193,9 @@ impl App {
                         no_enter,
                         all,
                         wait_secs,
+                        same_noriba,
+                        // Task 24 plumbs the IPC acceptance time; until then the job's clock starts here.
+                        accepted_at: Instant::now(),
                     },
                 )
             }
@@ -562,7 +571,7 @@ Viewers: {}",
 
     /// Phase A: drain incoming network messages and inject into matching terminals.
     pub(crate) fn sync_messaging_incoming(&mut self) {
-        // The sender resolves roles and id prefixes (`select_targets`); the
+        // The sender resolves roles and id prefixes (`select_destinations`); the
         // receiver trusts only the exact id of one of its own joined
         // terminals, so a message never lands in two terminals. A role in
         // the payload is the role the sender asked for: the advertised role

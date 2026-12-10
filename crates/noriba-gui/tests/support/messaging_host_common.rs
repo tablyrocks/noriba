@@ -1,12 +1,12 @@
 //! Helpers shared by the `messaging_host` integration test files: a host with a counting wake, a sender
 //! environment and one send attempt through the production path.
 
-use std::net::SocketAddr;
+use std::net::{SocketAddr, SocketAddrV4};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use noriba_gui::messaging::{MessagingHost, SendKit, send_to};
+use noriba_gui::messaging::{Destination, MessagingHost, SendKit, send_to};
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::DiscoveryService;
 use noriba_messaging::net::SendOutcome;
@@ -29,10 +29,24 @@ pub fn env<'a>(kit: &'a SendKit, key: &'a MasterKey) -> noriba_gui::messaging::S
     kit.env(key, SENDER, 0)
 }
 
-/// One send attempt on `addr` through the production path (dial, handshake, frame).
-pub fn send(addr: SocketAddr, key: &MasterKey, payload: &MessagePayload) -> SendOutcome {
+/// The destination of a test send: `addr`, and `instance` is the one expected there.
+pub fn dest(addr: SocketAddr, instance: [u8; 16]) -> Destination {
+    let SocketAddr::V4(v4) = addr else {
+        panic!("a test peer is on IPv4 loopback");
+    };
+    Destination::at(SocketAddrV4::new(*v4.ip(), v4.port()), instance)
+}
+
+/// One send attempt at `host`'s listener through the production path (dial, handshake, frame).
+pub fn send(host: &MessagingHost, key: &MasterKey, payload: &MessagePayload) -> SendOutcome {
     let kit = kit();
-    send_to(addr, &env(&kit, key), payload, Duration::from_secs(3))
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.listener_port()));
+    send_to(
+        &dest(addr, host.instance()),
+        &env(&kit, key),
+        payload,
+        Duration::from_secs(3),
+    )
 }
 
 pub fn counting_wake() -> (WakeFn, Arc<AtomicUsize>) {

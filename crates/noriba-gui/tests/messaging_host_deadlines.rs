@@ -5,7 +5,7 @@
 //! `messaging_host.rs` (Directive 4); every host binds its own port-0 listener with discovery disabled.
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 use noriba_gui::messaging::{MessagingHost, PEER_DEADLINE, send_to};
@@ -30,14 +30,11 @@ fn a_trickling_peer_does_not_delay_a_legitimate_message() {
     let (host, _) = host();
     let _stalled = stalled_connection(&host);
 
-    let addr: SocketAddr = format!("127.0.0.1:{}", host.listener_port())
-        .parse()
-        .unwrap();
     let key = MasterKey::derive(PROJECT, PASSCODE);
     let started = Instant::now();
     assert_eq!(
         send(
-            addr,
+            &host,
             &key,
             &MessagePayload::new("PEER", Some(A.into()), None, "ls"),
         ),
@@ -82,7 +79,7 @@ fn a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles() {
     let budget = Duration::from_millis(300);
     let started = Instant::now();
     let outcome = send_to(
-        addr,
+        &dest(addr, [0xEE; 16]),
         &env(&kit(), &key),
         &MessagePayload::new("PEER", Some(A.into()), None, "ls"),
         budget,

@@ -2,7 +2,7 @@
 //! with a real mDNS daemon. Two `MessagingHost`s of the same project (as two
 //! noriba instances on one LAN would be) register, discover each other through
 //! the base service type filtered on the TXT `project` (v0.5.5), reach the peer
-//! over loopback (`candidate_addrs`),
+//! over loopback (the row's address),
 //! authenticate with the project key and hand the frame to the joined
 //! terminal's queue, waking the app. A host with another passcode is neither
 //! listed nor delivered to, and a terminal that left is gone for the next send.
@@ -13,7 +13,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use noriba_gui::messaging::{HostParts, IncomingMessage, MessagingHost, NetJob, SendKit};
+use noriba_gui::messaging::{
+    Destination, HostParts, IncomingMessage, MessagingHost, NetJob, SendKit,
+};
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::viewer::ipc::REPLY_TIMEOUT;
 use noriba_messaging::discovery::DiscoveryService;
@@ -93,7 +95,29 @@ fn send_to_role(role: &str, message: &str, no_enter: bool) -> NetJob {
         no_enter,
         all: false,
         wait_secs: Some(3),
+        same_noriba: Vec::new(),
+        accepted_at: Instant::now(),
     }
+}
+
+/// What the App's mirror publication does for `host`: the terminals it shares become the roster its subscribers
+/// (the other host's watcher) put in their authenticated directory.
+fn publish(host: &MessagingHost, terminals: &[(TerminalId, &str)]) {
+    use noriba_messaging::mirror::wire::{TerminalState, WireStatus};
+    let all = terminals
+        .iter()
+        .map(|(tid, role)| TerminalState {
+            id: *tid.into_uuid().as_bytes(),
+            name: "t".into(),
+            role: (*role).into(),
+            cols: 4,
+            lines: 2,
+            status: WireStatus::Idle,
+            waiting: None,
+            shares_screen: true,
+        })
+        .collect();
+    host.publish_terminals(all, Vec::new());
 }
 
 fn wait_for_incoming(host: &MessagingHost) -> Vec<IncomingMessage> {
@@ -116,9 +140,11 @@ fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_a
     receiver
         .join(tid, "worker", Some("loopback"), true, false, true)
         .expect("join");
+    publish(&receiver, &[(tid, "worker")]);
     let id = tid.into_uuid().to_string();
 
-    // Discovery alone never makes a list row (Task 23a); the send below finds the terminal through mDNS.
+    // Discovery alone never makes a list row (Task 23a); the send below waits for the sender's watcher to
+    // authenticate the receiver (mDNS gives it the candidate) and for the receiver's roster to arrive.
     let (rows, _) = list_text(&sender);
     assert!(
         !rows.iter().any(|r| r.starts_with(&id)),
@@ -157,9 +183,9 @@ fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_a
     );
 
     receiver.leave(tid).expect("leave");
-    // A Wi-Fi access point can reflect the receiver's last announcement back
-    // tens of ms after its Goodbye, so a send that starts at once may still
-    // see the terminal for a moment; it is retried until discovery settled.
+    // The App publishes the shorter roster when a terminal leaves; the sender's directory follows it, so a send
+    // that starts at once may still see the terminal for a moment and is retried until the roster arrived.
+    publish(&receiver, &[]);
     let settle = Instant::now() + Duration::from_secs(3);
     let resp = loop {
         let resp = send(&sender, send_to_role("worker", "echo again", false));
@@ -176,7 +202,7 @@ fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_a
             .as_deref()
             .unwrap_or("")
             .contains("no matching destination"),
-        "after leave the Goodbye removed the terminal: {:?}",
+        "after leave the roster no longer lists the terminal: {:?}",
         resp.error
     );
     assert!(wait_for_incoming(&receiver).is_empty());
@@ -197,6 +223,7 @@ fn a_terminal_that_joined_long_ago_is_reached_by_a_host_started_later_and_not_li
     receiver
         .join(tid, "worker", None, true, false, true)
         .expect("join");
+    publish(&receiver, &[(tid, "worker")]);
     let id = tid.into_uuid().to_string();
     // mdns-sd probes for ~750 ms, announces, and announces once more ~1.1 s
     // later; nothing unsolicited goes out after that.
@@ -236,6 +263,7 @@ fn a_host_with_another_passcode_is_never_delivered_to() {
     let addr = format!("127.0.0.1:{}", other.listener_port())
         .parse()
         .unwrap();
+    let dest = Destination::at(addr, other.instance());
     let key = noriba_messaging::crypto::MasterKey::derive(PROJECT, PASSCODE);
     let payload = noriba_messaging::protocol::MessagePayload::new(
         "ME",
@@ -247,7 +275,7 @@ fn a_host_with_another_passcode_is_never_delivered_to() {
     let env = kit.env(&key, [0xAB; 16], 0);
     assert!(
         matches!(
-            noriba_gui::messaging::send_to(addr, &env, &payload, Duration::from_secs(3)),
+            noriba_gui::messaging::send_to(&dest, &env, &payload, Duration::from_secs(3)),
             noriba_messaging::net::SendOutcome::NotSent(
                 noriba_messaging::net::NotSentReason::Handshake(_)
             )
@@ -283,8 +311,8 @@ fn a_host_with_another_passcode_is_never_delivered_to() {
         resp.error
             .as_deref()
             .unwrap_or("")
-            .contains("failed to deliver"),
-        "{:?}",
+            .contains("no matching destination"),
+        "the other passcode never reaches the directory: {:?}",
         resp.error
     );
     assert!(wait_for_incoming(&other).is_empty());
@@ -293,88 +321,4 @@ fn a_host_with_another_passcode_is_never_delivered_to() {
         0,
         "nothing woke the other app"
     );
-}
-
-/// v0.5.6: a send proceeds at the first *deliverable* match. mdns-sd answers a
-/// browse once per interface and IP family (each reply holding only that
-/// interface's addresses, delayed by its own random 10-50 ms), so the first
-/// `ServiceResolved` of a record carries one address chosen by that race:
-/// measured on a Windows host, 20 of 20 first events held exactly one address
-/// and 2 of 20 only an IPv6 one. The peer here advertises another host name,
-/// so loopback is not an option and the send must find an IPv4 address. The
-/// deterministic proof is the `send_can_stop` unit test; this one runs the
-/// predicate over the `PeerTable` a continuous browse of a real daemon fills
-/// (the first `Resolved` of a fullname may hold no IPv4 address, the merged
-/// record must). The id is fresh so a Gate 1 run on another host of the same
-/// LAN cannot answer for this peer.
-#[test]
-fn a_send_to_a_peer_on_another_host_never_stops_browsing_before_it_has_an_ipv4_address() {
-    use noriba_gui::messaging::{candidate_addrs, select_targets, send_can_stop};
-    use noriba_messaging::peers::{PeerEvent, PeerTable};
-    const PROJECT: &str = "loopback-first-event";
-    const LOCAL_HOST: &str = "the-sending-host";
-    const PEER_HOST: &str = "a-peer-elsewhere";
-    let id = TerminalId::new().into_uuid().to_string();
-    let tag = noriba_messaging::crypto::project_tag(PROJECT);
-
-    // The table's merge rule, deterministically: an address-less first record
-    // is not deliverable, the same fullname with an IPv4 address is.
-    let seeded = PeerTable::new();
-    let mut first = noriba_messaging::discovery::DiscoveredPeer {
-        instance_name: format!("{id}_40060._noriba._tcp.local."),
-        project_tag: tag.clone(),
-        terminal_id: id.clone(),
-        role: "worker".into(),
-        host: PEER_HOST.into(),
-        desc: None,
-        port: 40060,
-        addresses: vec!["fe80::1".parse().unwrap()],
-    };
-    seeded.apply(PeerEvent::Resolved(first.clone()));
-    assert!(!send_can_stop(
-        &seeded.snapshot(),
-        Some(&id),
-        None,
-        LOCAL_HOST
-    ));
-    first.addresses = vec!["192.168.0.25".parse().unwrap()];
-    seeded.apply(PeerEvent::Resolved(first));
-    assert!(send_can_stop(
-        &seeded.snapshot(),
-        Some(&id),
-        None,
-        LOCAL_HOST
-    ));
-
-    // Against a real daemon: once the table's record satisfies the predicate
-    // it holds a candidate to try.
-    let registrar = DiscoveryService::new().expect("mDNS daemon");
-    let instance = registrar
-        .register_terminal(&tag, &id, "worker", PEER_HOST, None, 40060)
-        .expect("register");
-    let browser = DiscoveryService::new().expect("mDNS daemon");
-    let table = PeerTable::new();
-    let mut browse = browser
-        .browse_peers_continuous(&tag, table.clone())
-        .expect("browse");
-    let deadline = Instant::now() + Duration::from_secs(8);
-    loop {
-        let seen = table.generation();
-        let peers = table.snapshot();
-        if send_can_stop(&peers, Some(&id), None, LOCAL_HOST) {
-            let targets = select_targets(peers, Some(&id), None, false);
-            assert_eq!(targets.len(), 1, "the peer is found");
-            assert!(
-                !candidate_addrs(&targets[0], LOCAL_HOST).is_empty(),
-                "deliverable, advertised {:?}",
-                targets[0].addresses
-            );
-            break;
-        }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        assert!(!remaining.is_zero(), "no deliverable record: {peers:?}");
-        table.wait_past(seen, remaining);
-    }
-    browse.stop();
-    registrar.unregister(&instance).expect("unregister");
 }

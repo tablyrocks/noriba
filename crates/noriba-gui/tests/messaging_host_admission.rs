@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use noriba_gui::messaging::admission::AdmissionLimits;
 use noriba_gui::messaging::guard::{FakeClock, ProjectGuard, SystemClock};
-use noriba_gui::messaging::{HostParts, MessagingHost, SendKit, send_to};
+use noriba_gui::messaging::{Destination, HostParts, MessagingHost, SendKit, send_to};
 use noriba_messaging::cpace::CI_LAN;
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::DiscoveryService;
@@ -63,6 +63,10 @@ fn addr_of(host: &MessagingHost) -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], host.listener_port()))
 }
 
+fn addr4_of(host: &MessagingHost) -> std::net::SocketAddrV4 {
+    std::net::SocketAddrV4::new(Ipv4Addr::LOCALHOST, host.listener_port())
+}
+
 fn connect(host: &MessagingHost) -> TcpStream {
     TcpStream::connect(addr_of(host)).expect("connect")
 }
@@ -98,7 +102,7 @@ fn send_one(host: &MessagingHost) -> SendOutcome {
     let kit = SendKit::new();
     let key = key();
     send_to(
-        addr_of(host),
+        &Destination::at(addr4_of(host), host.instance()),
         &kit.env(&key, SENDER, 0),
         &payload(),
         Duration::from_secs(3),
@@ -496,7 +500,7 @@ fn a_full_cpace_with_a_known_peer_lifts_the_attempt_stops_on_its_verified_listen
     let kit = SendKit::new();
     let key = key();
     let sent = send_to(
-        addr_of(&host),
+        &Destination::at(addr4_of(&host), host.instance()),
         &kit.env(&key, peer, 0),
         &payload(),
         Duration::from_secs(3),

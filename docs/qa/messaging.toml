@@ -209,17 +209,16 @@ tests = [
 
 [[item]]
 id = "MSG-012"
-title = "Sender destination choice: exact id (case-insensitive) or an id prefix of at least 8 chars, never a substring, an ambiguous prefix selects nobody without --all, a role keeps every peer with that role in browse order and the plan is delivered to the first one that takes the frame unless --all, and each payload is addressed to the peer's exact id with its candidate addresses and names the requested role only for a role-addressed send"
+title = "Sender destination choice over the directory's terminals: exact id (case-insensitive) or an id prefix of at least 8 chars, never a substring, an ambiguous prefix selects nobody without --all, a role keeps every terminal with that role (live rows first) and the plan is delivered to the first one that takes the frame unless --all, and each payload is addressed to the terminal's exact id and names the requested role only for a role-addressed send"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[test:messaging_host]::select_targets_matches_the_exact_id_case_insensitively_and_never_a_substring",
-  "noriba-gui[test:messaging_host]::select_targets_accepts_an_id_prefix_of_at_least_eight_chars",
-  "noriba-gui[test:messaging_host]::select_targets_by_role_keeps_every_peer_with_that_role_in_order",
-  "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates",
-  "noriba-gui[test:messaging_host]::plan_deliveries_carries_the_requested_role_of_a_role_addressed_send",
-  "noriba-gui[test:messaging_host]::deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::an_id_matches_exactly_case_insensitively_and_never_as_a_substring",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::an_id_prefix_needs_eight_characters_and_one_match",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::a_role_keeps_every_terminal_with_that_role_live_rows_first",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::the_payload_is_addressed_to_the_exact_uuid_and_names_the_requested_role",
+  "noriba-gui[test:messaging_host]::deliver_plan_stops_at_the_first_destination_that_takes_the_frame_unless_all",
 ]
 
 [[item]]
@@ -296,14 +295,19 @@ tests = [
 
 [[item]]
 id = "MSG-017"
-title = "Delivery addresses: a peer on this host is tried over loopback first, then private IPv4 (192.168/16, 10/8, then 172.16/12), other IPv4, link-local last, IPv6 and duplicates never; a peer with no IPv4 is skipped; a refused candidate falls through to the next one and no reachable candidate is a failed delivery"
+title = "Delivery offer sequence (#357): a destination is dialled at its directory row's address only, expecting the row's instance; the tickets of that instance go first (newest used first, then newest first, four at most), each on a fresh connection after a refusal, then one bare try on a send lease that keeps expect, no lease and no connection; the first end that is not a refusal stops the tickets"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[test:messaging_host]::candidate_addrs_puts_loopback_first_on_the_same_host_then_private_ipv4_and_skips_ipv6",
-  "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates",
-  "noriba-gui[test:messaging_host]::delivery_falls_through_a_refused_candidate_to_the_next_one",
+  "noriba-gui[lib]::messaging::host::net_send::tests::the_offer_sequence_is_newest_used_first_then_newest_first_four_at_most_then_one_bare",
+  "noriba-gui[lib]::messaging::host::net_send::tests::every_refusal_is_followed_by_a_fresh_connection",
+  "noriba-gui[lib]::messaging::host::net_send::tests::the_first_non_refusal_end_stops_the_tickets_at_that_address",
+  "noriba-gui[lib]::messaging::host::net_send::tests::the_bare_try_keeps_expect_so_a_restarted_peer_is_not_taken_for_the_row",
+  "noriba-gui[lib]::messaging::host::net_send::tests::the_ticketed_offer_expects_the_rows_instance_too",
+  "noriba-gui[lib]::messaging::host::net_send::tests::an_empty_budget_makes_no_bare_connection_and_answers_no_budget",
+  "noriba-gui[lib]::messaging::host::net_send::tests::an_accepted_ticket_needs_no_bare_try_and_no_budget",
+  "noriba-gui[lib]::messaging::host::net_send::tests::refusals_are_not_remembered_by_the_next_send",
 ]
 
 [[item]]
@@ -330,13 +334,17 @@ tests = [
 
 [[item]]
 id = "MSG-020"
-title = "First-event delivery (v0.5.6 hotfix): a send without --all waits on the PeerTable (fed by the continuous browse, never stopped) until send_can_stop holds, i.e. a selected peer has an address candidate_addrs would try (IPv4, or loopback for a same-host peer), never on an id match alone; proven at the unit level over IPv6-only / IPv4 / same-host / wrong-id / role records, and with a real mDNS daemon the continuous browse of a peer registered under another host name fills a PeerTable whose record satisfies the send predicate with an IPv4 candidate"
+title = "First-event delivery (v0.5.6 hotfix, redone for the directory in #357): a send without --all waits on the authenticated directory until a row has a terminal that matches, never on the mDNS PeerTable; a change of the directory wakes the wait, --all waits the whole window, and a host being dropped ends it at once; an mDNS record is never a destination"
 introduced = "v0.5.6"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[test:messaging_host]::send_can_stop_only_once_a_matching_peer_has_a_deliverable_address",
-  "noriba-gui[test:messaging_loopback]::a_send_to_a_peer_on_another_host_never_stops_browsing_before_it_has_an_ipv4_address",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::the_wait_reads_the_directory_and_leaves_out_what_was_tried",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::a_directory_change_wakes_the_wait",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::a_send_to_everyone_waits_the_whole_window",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::a_host_being_dropped_ends_the_wait_at_once",
+  "noriba-gui[test:messaging_send]::an_mdns_record_is_never_a_destination_whatever_it_claims",
+  "noriba-gui[test:messaging_send]::a_row_that_arrives_while_the_send_waits_ends_the_wait",
 ]
 
 [[item]]
@@ -361,8 +369,7 @@ tests = [
   "noriba-gui[lib]::app::tests::messaging_hosts::status_reports_whether_the_sender_header_is_on",
   "noriba-gui[lib]::app::tests::messaging_hosts::renaming_the_project_rebuilds_the_host_and_keeps_the_join",
   "noriba-gui[test:messaging_host]::an_incoming_message_is_queued_and_wakes_the_app",
-  "noriba-gui[test:messaging_host]::plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates",
-  "noriba-gui[test:messaging_host]::plan_deliveries_carries_the_requested_role_of_a_role_addressed_send",
+  "noriba-gui[lib]::messaging::host::net_send::select_tests::the_payload_is_addressed_to_the_exact_uuid_and_names_the_requested_role",
   "noriba-gui[test:messaging_loopback]::a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp",
 ]
 
@@ -375,7 +382,7 @@ kind = "auto"
 tests = [
   "noriba-gui[test:messaging_host]::list_answers_from_the_directory_without_waiting",
   "noriba-gui[test:messaging_host]::an_empty_directory_with_no_candidate_makes_list_answer_at_once",
-  "noriba-gui[test:messaging_host]::send_waits_for_the_table_to_fill_then_delivers",
+  "noriba-gui[test:messaging_host]::send_waits_for_the_directory_to_fill_then_delivers",
   "noriba-gui[test:messaging_host]::send_all_waits_the_whole_window_and_reaches_a_late_peer",
 ]
 
@@ -1615,4 +1622,30 @@ os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::app::tests::passcode_store::a_loaded_passcode_starts_the_host_in_the_same_pass",
+]
+
+[[item]]
+id = "MSG-091"
+title = "msg send through authenticated peers (#357): the attempt stop and address backoff apply to bare tries only and a live directory entry ignores them, a stale one needs the shared hourly retry; a route refusal reaches record_route_refusal; every end settles with the epoch captured at dial; a full CPace lifts the stops on the peer's verified listeners; a message connection installs no ticket and records no verified listener; the body is written only while the registry still holds the epoch (cutover gives NotSent, nothing written); an oversized message is a local refusal before any connection; a restarted peer at a row's address gets nothing"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::host::net_send::tests::a_live_directory_entry_ignores_the_attempt_stop",
+  "noriba-gui[lib]::messaging::host::net_send::tests::a_stale_entry_respects_the_attempt_stop_but_still_offers_tickets",
+  "noriba-gui[lib]::messaging::host::net_send::tests::the_hourly_retry_is_shared_so_there_is_never_a_second_concurrent_one",
+  "noriba-gui[lib]::messaging::host::net_send::tests::a_send_that_takes_the_hourly_retry_leaves_none_for_the_watcher",
+  "noriba-gui[lib]::messaging::host::net_send::tests::the_bad_tag_of_an_hourly_retry_is_marked_as_such",
+  "noriba-gui[lib]::messaging::host::net_send::tests::a_route_refusal_reaches_record_route_refusal_and_opens_no_connection",
+  "noriba-gui[lib]::messaging::host::net_send::tests::the_settlement_uses_the_epoch_captured_when_the_dial_started",
+  "noriba-gui[lib]::messaging::host::net_send::tests::a_full_cpace_lifts_the_stops_on_the_peers_verified_listeners",
+  "noriba-gui[lib]::messaging::host::net_send::tests::a_message_connection_installs_no_ticket_and_records_no_verified_listener",
+  "noriba-gui[lib]::messaging::host::net_send::tests::a_cutover_between_the_handshake_and_the_body_gives_not_sent_and_writes_no_body",
+  "noriba-gui[lib]::messaging::host::net_send::tests::a_registry_cut_over_before_the_dial_gives_not_sent_and_no_body",
+  "noriba-gui[lib]::messaging::host::net_send::tests::a_stream_registers_before_its_first_io_and_is_released_after_the_send",
+  "noriba-gui[lib]::messaging::host::net_send::tests::an_oversized_message_is_a_local_not_sent_before_any_connection",
+  "noriba-gui[test:messaging_send]::a_role_send_reaches_the_terminal_of_an_authenticated_row_with_its_exact_id",
+  "noriba-gui[test:messaging_send]::a_send_by_id_uses_the_ticket_the_mirror_session_installed",
+  "noriba-gui[test:messaging_send]::an_oversized_message_is_not_sent_and_costs_no_connection",
+  "noriba-gui[test:messaging_send]::the_row_decides_the_instance_a_restarted_peer_at_the_address_gets_nothing",
 ]

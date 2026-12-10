@@ -35,11 +35,12 @@ use super::watch_targets::WatchTargets;
 use crate::state::ids::{ProjectId, TerminalId};
 use host_serve::{ServeCtx, accept_loop};
 use net_jobs::NetContext;
+pub use net_jobs::{NetJob, NetReply};
 #[cfg(any(test, feature = "test-support"))]
-pub use net_jobs::SendKit;
-pub use net_jobs::{
-    ID_PREFIX_MIN, NetJob, NetReply, SendEnv, Sender, candidate_addrs, deliver_first_reachable,
-    deliver_plan, plan_deliveries, select_targets, send_can_stop, send_to,
+pub use net_send::SendKit;
+pub use net_send::{
+    Destination, ID_PREFIX_MIN, SendEnv, Sender, TriedKey, deliver_plan, plan_payloads,
+    select_destinations, send_to,
 };
 
 /// How long `msg list` waits for a PC that may be about to appear (no other PC in the directory, a dial or claim pending).
@@ -209,7 +210,6 @@ impl MessagingHost {
         let (jobs, job_rx) = mpsc::sync_channel::<(NetJob, NetReply)>(JOB_QUEUE_DEPTH);
         let worker_thread = {
             let ctx = NetContext {
-                peers: peers.clone(),
                 master_key,
                 instance,
                 listener_port,
@@ -218,6 +218,8 @@ impl MessagingHost {
                 guard: parts.guard.clone(),
                 net: parts.net.clone(),
                 directory: parts.directory.clone(),
+                registry: parts.registry.clone(),
+                wake: wake.clone(),
                 candidates: candidates.clone(),
                 list_wait_ms: list_wait_ms.clone(),
             };
@@ -578,3 +580,5 @@ mod host_mirror;
 mod host_serve;
 #[path = "net_jobs.rs"]
 mod net_jobs;
+#[path = "net_send.rs"]
+mod net_send;

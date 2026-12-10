@@ -1,6 +1,7 @@
 //! Messaging state and background daemon coordination for noriba-gui.
 
 pub mod admission;
+pub(crate) mod dial_step;
 pub mod directory;
 pub mod guard;
 pub mod header;
