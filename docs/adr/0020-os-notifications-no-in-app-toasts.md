@@ -20,7 +20,7 @@ After v0.5.2, in-app toasts remained for 4 uses. The #213 design spec listed 3 p
 **Everything that notifies outside the window goes through OS-native notifications only. One OS-independent planner decides what to show and when. Notices inside the window go in the header, and no floating toasts are made** (v0.5.2 design spec D4 / D10, #213 design spec §2 / §3).
 
 - **Method (D4)**: on Windows, WinRT `ToastNotificationManager` with the HKCU AUMID `rocks.tably.noriba`; on macOS, `UNUserNotificationCenter`.
-- **Decision logic (D10, §3)**: only `os_notify::OsNotifyPlanner` decides to show, replace or remove. The OS layer only relays "show, remove, clicked".
+- **Decision logic (D10, §3)**: only `os_notify::OsNotifyPlanner` decides to show, replace or remove terminal notices. The OS layer only relays "show, remove, clicked". Since #357 two project-scoped passcode notices (keys `pm:` / `pp:`, click = bring the window forward) are posted by the UI thread outside the planner; see invariants.md.
 - **Windows (§4.1)**: the AUMID is written at every launch, because without the registration notifications are dropped without an error, and whether it is registered cannot be detected (spike). The process is not given an AUMID, and COM is not initialized for notifications.
 - **macOS (§5.1)**: `UNUserNotificationCenter` is touched only when there is a bundle ID, because it aborts outside a bundle (spike). Under `cargo run`, only the Dock bounce happens.
 - **Remove only this instance's notifications (D7, §4.2 / §5.3)**: Windows removes only the `noriba-<instance key>` group, and macOS removes only its own identifiers, so that notifications from another noriba with the same AUMID / bundle ID are not removed.
