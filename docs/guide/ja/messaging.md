@@ -158,7 +158,7 @@ noriba-cli msg list [--role <ロール>]
 
 同じプロジェクトで参加しているターミナルを一覧にします。この noriba のターミナルと、**パスコードを知っていると認証できた**ほかのマシンのターミナルが対象です (v0.14.0 から)。LAN に名乗り出ているだけのマシンや、パスコードが違うマシンの行は出ません。noriba はほかのマシンとつないだままにしているので、すぐに答えが返ります (ひとつもマシンを知らないとき、たとえば起動した直後だけ、少し待ちます)。`ID` / `ROLE` / `HOST` / `PORT` の表で表示され、だれも見つからないときは見出しの行だけが表示されます。
 
-表の下に、1 行出ることがあります。`N unauthenticated candidate(s) (attempt stop a, budget wait b, connecting c)` は、見つけたがまだ認証できていないマシンの数です (パスコードが違う、アドレスの試行を止めている、接続の途中)。`*` の行は、ほかのマシンのターミナルのうち、この noriba のターミナルと同じ ID のものです。ID では送れないので、ロールで送ってください。
+表の下に、1 行出ることがあります。`N unauthenticated candidate(s) (attempt stop a, budget wait b, connecting c)` は、見つけたがまだ認証できていないマシンの数です (パスコードが違う、アドレスの試行を止めている、接続の途中)。HOST の前に `*` が付いた行は、ほかのマシンのターミナルのうち、この noriba のターミナルと同じ ID のものです (表の下の行にも説明が出ます)。ID では送れないので、ロールで送ってください。ロールが空のターミナルは `?` と表示されます。
 
 - `--role` で、そのロールのターミナルだけに絞れます (大文字小文字は区別しません)。
 - 参加していないターミナルからでも実行できます。
@@ -359,6 +359,7 @@ noriba-cli msg join --role runner --raw --auto-enter
 | `waiting for the passcode from the OS credential store (answer the keychain dialog), retry` | noriba がまだパスコードを読んでいる途中です。キーチェーンのダイアログに答えてから、もう一度実行してください |
 | `the passcode could not be read from the OS credential store; enter it again in the project settings` | 読み出しが拒否されたか、失敗しました。プロジェクトの設定 (Rename Project) を開いて、パスコードを入力し直してください。パスコード欄にはヒントが表示されます。欄を空のまま確定しても読めないパスコードはそのまま残ります。メッセージングをやめたいときは、何かパスコードを入れて確定してから、空にしてください |
 | `the project passcode does not meet the requirements (10+ characters, not a common password, not the project name); change it in the project settings` | プロジェクトに保存されているパスコードが、パスコードの決まりに合っていません (古い noriba では許されていた、またはプロジェクト名を変えた、など)。noriba はそのパスコードを消さずに残しますが、そのプロジェクトではメッセージングを動かしません。通知は、OS の通知が有効なら、プロジェクトごとに 1 回の起動につき 1 回出ます。`msg leave` は使えます。プロジェクトの設定 (Rename Project) を開いて、決まりに合うパスコードを入れてください (Generate ボタンで作れます)。各ターミナルの保存済みの join は、自動で戻ります |
+| `the project name matches another project's name once case and Unicode forms are ignored; rename one of them in the project settings` | 別のプロジェクトと、英大文字小文字や合成・分解文字の違いを除くと同じ名前になっているため、重なったどのプロジェクトでもメッセージングを動かしません。OS 通知がオンなら、実行ごとに 1 回通知します。どちらかをプロジェクト設定 (Rename Project) で改名してください。ターミナルの保存済みの参加は自動で戻り、`msg leave` はそのまま使えます |
 | `failed to send message: no matching destination terminals found` | 宛先が見つかりません。相手が参加していない、ロールや ID が違う、ID の先頭部分が複数に当てはまる、のどれかです。`msg list` で確かめてください。一覧に出ているのに届かないときは `--wait 3` で送り直してください |
 | `failed to send message: failed to deliver message to target terminals` | 相手は見つかったが、受け取ってもらえませんでした。パスコードが違う、相手の noriba が終了した、ファイアウォールで遮られている、などが考えられます |
 | `failed to send message: address paused after an authentication failure; retrying after HH:MM` | 宛先のアドレスは、認証に失敗したため止めています。たいていはそのマシンのパスコードが違います。何も送られていません。そちらのパスコードを確かめてください。表示された時刻のあとに noriba がもう一度試します |
