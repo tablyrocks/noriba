@@ -208,34 +208,6 @@ fn a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_a
     assert!(wait_for_incoming(&receiver).is_empty());
 }
 
-/// A host started now (empty mDNS cache) whose browse holds a record of the peer on `peer_port` that names an
-/// IPv4 address. The peer answers a query once per interface and each answer carries only that interface's
-/// addresses, so on a PC with several interfaces (both hosts of this test share one) the first record a late
-/// browse resolves can hold IPv6 or loopback-v6 addresses only. The watcher dials IPv4 candidates only and the
-/// browse completes a record at its next re-issue (`REQUERY_EVERY`, minutes), so such a host cannot reach the
-/// peer inside the send's wait; it is dropped and a fresh one is started, as a later start would be.
-fn late_host_that_resolved_a_dialable_address(project: &str, peer_port: u16) -> MessagingHost {
-    const ATTEMPTS: usize = 8;
-    for _ in 0..ATTEMPTS {
-        let (host, _) = real_host(project, PASSCODE);
-        let peers = host.peers();
-        let deadline = Instant::now() + Duration::from_millis(1500);
-        while Instant::now() < deadline {
-            let dialable = peers.snapshot().iter().any(|p| {
-                p.port == peer_port
-                    && p.addresses
-                        .iter()
-                        .any(|a| matches!(a, std::net::IpAddr::V4(_)))
-            });
-            if dialable {
-                return host;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-    panic!("no late browse resolved an IPv4 address of the peer in {ATTEMPTS} fresh hosts");
-}
-
 /// v0.5.5: the round trip above lists the terminal right after it joined,
 /// while its daemon is still announcing, so even the subtype browse of
 /// v0.5.4 found it (the announcement carries the subtype PTR in its answers)
@@ -257,16 +229,19 @@ fn a_terminal_that_joined_long_ago_is_reached_by_a_host_started_later_and_not_li
     // later; nothing unsolicited goes out after that.
     std::thread::sleep(Duration::from_secs(4));
 
-    let sender = late_host_that_resolved_a_dialable_address(PROJECT, receiver.listener_port());
-    // The directory is empty before and after the list, so the peer had no authenticated entry while the list
-    // was read: whatever the browse knows of it must not be a row. (A claim that lands during the list's wait is
-    // a legitimate row, and then there is nothing to say about mDNS alone.)
-    let before = sender.directory().snapshot().is_empty();
+    let (sender, _) = real_host(PROJECT, PASSCODE);
+    // An mDNS record is no row (spec 4 章 6): the receiver's terminal may be listed only when the sender's
+    // authenticated directory holds an entry of the receiver's instance that carries it. The directory is read
+    // after the list; a claim that lands during the list's wait is a legitimate row, and an entry is never
+    // removed while the receiver lives, so a row without its entry here could only have come from the browse.
     let (rows, _) = list_text(&sender);
-    if before && sender.directory().snapshot().is_empty() {
+    if rows.iter().any(|r| r.starts_with(&id)) {
+        let uuid = *tid.into_uuid().as_bytes();
         assert!(
-            !rows.iter().any(|r| r.starts_with(&id)),
-            "an mDNS record is no row: {rows:?}"
+            sender.directory().snapshot().iter().any(|row| {
+                row.instance == receiver.instance() && row.terminals.iter().any(|(t, _)| *t == uuid)
+            }),
+            "a listed row must be backed by an authenticated directory entry: {rows:?}"
         );
     }
 
