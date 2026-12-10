@@ -158,16 +158,19 @@ pub(super) fn fake_peer(
                     st.push(ConnRec::default());
                     st.len() - 1
                 };
-                if idx == 0 && !stall_first.is_zero() {
-                    thread::sleep(stall_first);
-                }
                 let me = Recording {
                     guard: guard.clone(),
                     seen: seen.clone(),
                     idx,
                 };
                 let key = key.clone();
-                thread::spawn(move || serve(s, mode, key, me, instance));
+                thread::spawn(move || {
+                    // Only the first connection stalls, on its own thread: the accept loop goes on at once.
+                    if idx == 0 && !stall_first.is_zero() {
+                        thread::sleep(stall_first);
+                    }
+                    serve(s, mode, key, me, instance)
+                });
             }
         });
     }

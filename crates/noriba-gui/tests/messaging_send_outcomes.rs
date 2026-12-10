@@ -233,7 +233,7 @@ const UNCERTAIN: &str = "delivery uncertain: the connection to another-host brok
 
 #[test]
 fn a_role_send_stops_at_an_uncertain_peer_and_the_next_candidate_gets_nothing() {
-    let broken = ResettingPeer::start([0x01; 16]);
+    let broken = ResettingPeer::start([0x00; 16]);
     let (sender, reached_body) = sender(&broken);
     let healthy = host();
     add_row(
@@ -245,7 +245,7 @@ fn a_role_send_stops_at_an_uncertain_peer_and_the_next_candidate_gets_nothing() 
         true,
     );
     row_at(&sender, &healthy, B, "worker");
-    // Hosts sort by name, then instance: the resetting peer ([0x01; ..]) is tried first.
+    // Hosts sort by name, then instance: the resetting peer ([0x00; ..], below any random v4 instance) is tried first.
     assert!(healthy.instance() > broken.instance);
     let resp = run(
         &sender,
@@ -267,7 +267,7 @@ fn a_role_send_stops_at_an_uncertain_peer_and_the_next_candidate_gets_nothing() 
 #[test]
 fn a_late_peer_of_the_role_is_not_sent_to_after_an_uncertain_delivery() {
     // The #40 retry looks again for a peer that joined late; after an `Unknown` it must not.
-    let broken = ResettingPeer::start([0x01; 16]);
+    let broken = ResettingPeer::start([0x00; 16]);
     let (sender, reached_body) = sender(&broken);
     let late = host();
     add_row(
@@ -307,7 +307,7 @@ fn a_late_peer_of_the_role_is_not_sent_to_after_an_uncertain_delivery() {
 
 #[test]
 fn a_send_by_id_to_an_uncertain_peer_says_so_in_the_same_words() {
-    let broken = ResettingPeer::start([0x01; 16]);
+    let broken = ResettingPeer::start([0x00; 16]);
     let (sender, _) = sender(&broken);
     add_row(
         &sender,
@@ -326,7 +326,7 @@ fn a_send_by_id_to_an_uncertain_peer_says_so_in_the_same_words() {
 
 #[test]
 fn all_goes_on_past_an_uncertain_peer_and_reports_both_counts() {
-    let broken = ResettingPeer::start([0x01; 16]);
+    let broken = ResettingPeer::start([0x00; 16]);
     let (sender, reached_body) = sender(&broken);
     let healthy = host();
     add_row(
@@ -338,6 +338,7 @@ fn all_goes_on_past_an_uncertain_peer_and_reports_both_counts() {
         true,
     );
     row_at(&sender, &healthy, B, "worker");
+    assert!(healthy.instance() > broken.instance);
     let resp = run(&sender, send_job(None, None, true, "echo all", 1));
     assert!(resp.ok, "{resp:?}");
     assert_eq!(
@@ -384,17 +385,17 @@ fn all_with_every_target_not_sent_fails_as_before() {
 fn a_not_sent_candidate_is_passed_and_the_next_one_gets_the_message() {
     let sender = host();
     let healthy = host();
-    // The closed port's row sorts first (instance [0x01; ..]).
+    // The closed port's row sorts first (instance [0x00; ..], below any random v4 instance).
     add_row(
         &sender,
-        [0x01; 16],
+        [0x00; 16],
         loopback(closed_port()),
         A,
         "worker",
         true,
     );
     row_at(&sender, &healthy, B, "worker");
-    assert!(healthy.instance() > [0x01; 16]);
+    assert!(healthy.instance() > [0x00; 16]);
     let resp = run(
         &sender,
         send_job(None, Some("worker"), false, "echo next", 2),

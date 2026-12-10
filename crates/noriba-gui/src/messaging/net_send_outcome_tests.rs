@@ -147,13 +147,12 @@ fn a_not_sent_moves_on_without_extending_the_first_deadline() {
     let b = fake_peer(THIRD, Mode::Normal, key(), stall);
     let c = fake([0xC4; 16]);
     let k = kit();
+    // The key derivation (Argon2id) is not part of the timed plan.
+    let sender_key = key();
+    let env = k.env(&sender_key, OWN, 1);
+    let plan = plan(&[&a.dest(true), &b.dest(true), &c.dest(true)], "x");
     let started = Instant::now();
-    let report = deliver_plan(
-        &plan(&[&a.dest(true), &b.dest(true), &c.dest(true)], "x"),
-        &k.env(&key(), OWN, 1),
-        Duration::from_secs(3),
-        false,
-    );
+    let report = deliver_plan(&plan, &env, Duration::from_secs(3), false);
     let took = started.elapsed();
     assert_eq!(report.attempts.len(), 2, "{:?}", outcomes(&report));
     assert!(
