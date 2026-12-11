@@ -299,8 +299,13 @@ pub(crate) fn run_controller_with(
     });
     show::line(out, Style::Plain, summary(&result).trim_end());
     if !cfg.check && !interrupted {
+        // What was typed before this point is not an answer to the prompt; a
+        // Ctrl+C among it still ends the demo.
+        let stopped = drain_queued(&inbox);
         show::line(out, Style::Dim, "Press Enter to close this demo");
-        wait_for_enter(&inbox);
+        if !stopped {
+            wait_for_enter(&inbox);
+        }
     }
     if interrupted {
         ExitCode::from(EXIT_INTERRUPTED)
@@ -342,6 +347,16 @@ fn clean_up(stage: &mut CliStage<'_>, outcome: &Outcome) -> Option<String> {
     }
     let text = format!("cleanup: {}", failures.join("; ")).replace('\n', " ");
     Some(display_safe(&text, 1, ERROR_COLS))
+}
+
+/// Drops what is already queued (an Enter typed early, a late message, an
+/// oversized input); true when a Ctrl+C was among it, which ends the demo.
+fn drain_queued(inbox: &Receiver<InputEvent>) -> bool {
+    let mut interrupted = false;
+    while let Ok(event) = inbox.try_recv() {
+        interrupted |= event == InputEvent::Interrupt;
+    }
+    interrupted
 }
 
 /// The last thing a demo does: wait for Enter. Ctrl+C or a closed input end

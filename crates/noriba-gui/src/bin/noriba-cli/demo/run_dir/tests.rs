@@ -198,3 +198,15 @@ fn remove_deletes_the_directory_and_what_is_in_it() {
     dir.remove().unwrap();
     assert!(!path.exists());
 }
+
+#[test]
+fn write_result_goes_through_a_tmp_file_and_a_rename() {
+    let base = base();
+    let dir = RunDir::create(base.path()).unwrap();
+    // A directory where the tmp file belongs: only a write to that name can fail,
+    // and a direct write to `result.json` would not touch it.
+    std::fs::create_dir(dir.path().join("result.json.tmp")).unwrap();
+    let doc = json!({ "schema": 1 });
+    assert!(dir.write_result(&doc).is_err());
+    assert!(!dir.path().join("result.json").exists());
+}

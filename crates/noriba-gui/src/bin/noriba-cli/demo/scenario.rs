@@ -127,7 +127,8 @@ pub(crate) trait Stage {
     /// failing `msg list` is retried until the timeout, not an end of the wait.
     /// `Err` at the timeout names the IDs still listed, or the last list error.
     fn wait_unlisted(&mut self, tids: &[&str], timeout: Duration) -> Result<(), String>;
-    /// Demo pacing and the sidebar update before `step`; a no-op in check mode.
+    /// Logs and shows the step; in demo mode also the pacing and the sidebar
+    /// update. Must not read the inbox.
     fn before_step(&mut self, step: StepName);
 }
 
