@@ -240,8 +240,9 @@ fn a_controller_never_listed_fails_only_after_the_grace() {
 
 #[test]
 fn a_result_appearing_wins_over_absence() {
-    // The controller leaves right after writing the result: the third absent
-    // look is followed by one more read of the directory.
+    // The controller leaves right after writing the result: the result is
+    // read before the third absent look, so the run passes. (The extra read
+    // after the third absent look is not reached by this script.)
     let ran = run(
         |n| {
             if n < 1 {
@@ -275,4 +276,11 @@ fn msg_list_is_asked_about_once_a_second_not_every_poll() {
     );
     assert!(ran.code.contains('0'), "{} / {}", ran.code, ran.err);
     assert!((9..=13).contains(&ran.lists), "{} lists", ran.lists);
+}
+
+#[test]
+fn the_production_controller_check_timing_is_pinned() {
+    // MSG-102 names these values.
+    assert_eq!(TIMING.controller_grace, Duration::from_secs(15));
+    assert_eq!(TIMING.controller_check, Duration::from_secs(1));
 }

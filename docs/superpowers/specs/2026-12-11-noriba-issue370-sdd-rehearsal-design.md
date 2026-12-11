@@ -127,7 +127,7 @@ noriba-cli demo sdd
 ### 5.2 入口 (`demo sdd`) の流れ
 
 1. **前提チェック**: `msg status` 相当の IPC で、プロジェクトのメッセージングが使えるかを確かめる。使えなければ noriba のエラー文 (パスコード未設定、パスコードが決まりに合わない、資格情報ストアから読めない、など) をそのまま出し、その下に `noriba-cli: demo sdd needs messaging for this project (set a passcode in the project settings)` を添えて 2 で終える。エラー文を自分で言い換えないので、noriba 側で種類が増えても追従できる。「starting」の間は既存の再試行 (5 秒) に任せる。
-2. **run dir**: 一時フォルダに `noriba-demo-<uuid>` を新規作成。中身は `intro.md` などの解説 (デモのみ)、`terminals.txt` (開いた TID の記録)、`result.json` (結果)、`controller.log` (段階ごとの 1 行ログ)。成功したら最後に消す。失敗したら残してパスを表示する。
+2. **run dir**: 一時フォルダに `noriba-demo-<uuid>` を新規作成。中身は `intro.md` などの解説 (デモのみ)、`terminals.txt` (開いた TID の記録)、`result.json` (結果)、`controller.log` (controller のログ: 開始、各段階、表示と破棄、終わり)。成功したら最後に消す。失敗したら残してパスを表示する。
 3. **controller タブを開く**: `terminal open --role demo-controller --close-on-exit --shell <native> [--background] -- <exe> demo controller --run-dir <dir> --origin <自分の TID> --origin-pid <自分の PID> [--check]`。
    - `<native>` は Windows では `powershell` (PS 5 は常にある。#359)、macOS では `login`。呼び出し元が WSL のタブでも Windows 側の exe パスがそのまま動くようにするため。
    - デモでは前面、`--check` では `--background`。
@@ -137,6 +137,7 @@ noriba-cli demo sdd
    - 入口のタブを閉じる (閉じるとその ConPTY ごと入口も死ぬ) か、入口を強制終了する (`Stop-Process -Force`、`kill -9`) と、入口は後片付けをせずに死ぬ。controller は noriba が起動した別のタブで動くので生き残り、見る人のいないまま最後まで演じてしまう。そこで **controller が入口のプロセスを見張る** (エージェントが controller を見張るのと同じ形、`demo/origin.rs`): Windows は `OpenProcess` のハンドル、Unix は `kill(pid, 0)` (`EPERM` は生きている扱い)。見張りは、間の待ち・返信待ちの一区切りごと・`wait_unlisted` の確認ごと・送信の前に見る。入口が消えたら、いまの段階を失敗にして (`RunResult.error` に `the demo sdd command that started this run is gone`)、通常の後片付けでエージェントのタブをすべて閉じ、`result.json` (ok false) を書き、最後の Enter 待ちは (どちらのモードでも) せずに終える。`result.json` を書いたあとで消えたと分かった場合は何も変えない (ビューアがまだ読んでいるかもしれないので Enter 待ちは残る)。入口のタブを閉じた場合は、入口自身の閉じるイベントの後片付けが先に全タブを閉じるので、見張りは強制終了のときの保険になる。
 5. **終わり方**:
    - `result.json` あり: 要約を出し (`--json` なら JSON そのもの)、`ok` に応じて 0 / 1。
+   - `result.json` が無いまま controller タブが `msg list` から消えた (結果を書く前に終了コード 0 で終わった): 約 1 秒ごとに `msg list` を見て、一度載ったあと (または開いてから 15 秒後) から 3 回続けて載っていなければ、タイムアウトと同じく閉じて run dir を残し 1 で終える (`msg list` の失敗は「不明」で、消えたとは数えない)。0 以外で終わったタブは Dead のまま一覧に残るので、この場合は `--timeout` まで待つ。
    - タイムアウト or Ctrl+C or 閉じるイベント (コンソールのタブを閉じる、ログオフ、シャットダウン): `terminals.txt` の TID を逆順にすべて `terminal close` し (`terminal not found` は閉じ済みとみなす)、タイムアウトなら 1、Ctrl+C なら 130 で終える。
 
 ### 5.3 controller の流れ (シナリオ)

@@ -8,13 +8,17 @@
 //! (or the JSON); a timeout or Ctrl+C closes every terminal the run registered,
 //! newest first, and keeps the directory.
 //!
-//! A controller tab that leaves `msg list` without writing a result (it died
-//! at start-up, or failed in `controller_end`) ends the run at once: while
+//! A controller tab that leaves `msg list` without writing a result (its
+//! command ended with exit 0 before the result, see `demo::exit_for_tab`)
+//! ends the run at once: while
 //! `result.json` is missing the entry looks at `msg list` about once a second,
 //! and three looks in a row that do not list the controller, counted once it
 //! was listed or 15 s after the open, close the run as on a timeout (exit 1,
 //! directory kept, the tail of `controller.log` printed). A `msg list` that
-//! fails is unknown, never absence.
+//! fails is unknown, never absence. A tab whose command exits non-zero stays
+//! in `msg list` as a Dead tab (#213), so that case still waits for
+//! `--timeout`. A gap of a few seconds in the mDNS peer table can also read as
+//! absence; the agents already leave after two such misses.
 //!
 //! Everything read from the directory is data written by another process of
 //! ours: it is printed through `display_safe` and parsed without trust.
@@ -27,7 +31,8 @@
 //! child `noriba-cli` calls, and a child call is bounded only by noriba-cli's
 //! own IPC timeouts, so a run can end up to one child call later than its
 //! limit. The `--timeout` clock starts at the top of the run, before the
-//! messaging check, so it is the limit of the whole command.
+//! messaging check and limits the run up to the result; the demo-mode Enter
+//! wait and the check-mode leave limit come after it.
 //!
 //! Exit codes: 0 the rehearsal passed, 1 a step failed, the run timed out or
 //! the entry itself failed (a controller tab that ended without a result
@@ -71,7 +76,7 @@ const CHECK_LEAVE_LIMIT: Duration = Duration::from_secs(5);
 const CONTROLLER_CHECK: Duration = Duration::from_secs(1);
 
 /// How long after the open an unlisted controller already counts as gone,
-/// when it was never listed (a tab that died before it could join).
+/// when it was never listed (the peer table may not show a new tab at once).
 const CONTROLLER_GRACE: Duration = Duration::from_secs(15);
 
 /// Looks in a row that must find the controller unlisted before the run fails.
