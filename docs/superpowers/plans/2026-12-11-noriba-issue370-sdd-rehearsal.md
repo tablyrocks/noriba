@@ -321,9 +321,9 @@
 - Produces: `pub(crate) fn progress_rows(current: usize, results: &[StepResult]) -> String` (`list set` stdin: one `[x] ` / `[>] ` / `[ ] ` / `[!] ` row per step, no TAB, so `--display-only` rows have no target), `pub(crate) fn section_for(step: StepName) -> Option<&'static str>` (the heading `view find` jumps to).
 - Demo `before_step`: `list set --title "noriba SDD demo" --display-only` with `progress_rows`, `view find "<heading>"` when `section_for` is `Some`, then sleep 1.5 s. At start: write `intro.md` into the run dir and `view open` it. Failures of these display calls are logged and never fail the scenario.
 
-- [ ] **Step 1: Failing tests**: `progress_rows` markers for before / current / passed / failed; every `section_for` heading exists in `intro.md`; the asset contains none of `mDNS`, `TCP`, `CPace`, `encrypt` (spec §5.8).
-- [ ] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
-- [ ] **Step 5: Commit, push, post review.** Commit: `feat(cli): show the rehearsal progress in the sidebar list and the viewer (#370)`
+- [x] **Step 1: Failing tests**: `progress_rows` markers for before / current / passed / failed; every `section_for` heading exists in `intro.md`; the asset contains none of `mDNS`, `TCP`, `CPace`, `encrypt` (spec §5.8).
+- [x] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
+- [x] **Step 5: Commit, push, post review.** Commit: `feat(cli): show the rehearsal progress in the sidebar list and the viewer (#370)`
 
 ### Task 13: the entry command `demo sdd`
 
