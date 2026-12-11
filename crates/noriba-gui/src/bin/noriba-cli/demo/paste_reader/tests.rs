@@ -109,3 +109,27 @@ fn an_escape_that_is_not_a_marker_is_kept_as_content() {
     let ev = r.feed(b"\x1b[200~[noriba msg from w@h id]\x1b[2x\x1b\x1b[201~\r");
     assert_eq!(ev, vec![msg("[noriba msg from w@h id]\x1b[2x\x1b")]);
 }
+
+#[test]
+fn invalid_utf8_is_replaced_lossily() {
+    let mut r = PasteReader::new();
+    let ev = r.feed(b"[noriba msg from w@h id]\xff\r");
+    assert_eq!(ev, vec![msg("[noriba msg from w@h id]\u{fffd}")]);
+}
+
+#[test]
+fn a_message_of_exactly_the_limit_arrives_and_one_byte_more_is_oversized() {
+    let header = b"[noriba msg from w@h id]";
+    let mut at_limit = header.to_vec();
+    at_limit.resize(MAX_MESSAGE_BYTES, b'a');
+    let mut r = PasteReader::new();
+    at_limit.push(b'\r');
+    let ev = r.feed(&at_limit);
+    assert_eq!(ev.len(), 1);
+    assert!(matches!(&ev[0], InputEvent::Message(t) if t.len() == MAX_MESSAGE_BYTES));
+
+    let mut over = header.to_vec();
+    over.resize(MAX_MESSAGE_BYTES + 1, b'a');
+    over.push(b'\r');
+    assert_eq!(r.feed(&over), vec![InputEvent::Oversized]);
+}

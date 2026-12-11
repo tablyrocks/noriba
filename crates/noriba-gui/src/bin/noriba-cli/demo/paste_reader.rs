@@ -27,6 +27,8 @@ pub(crate) enum InputEvent {
     Oversized,
 }
 
+/// Reads delivered messages out of terminal input. Ctrl+C outside a paste
+/// abandons whatever is buffered, an overflowed message being dropped included.
 pub(crate) struct PasteReader {
     in_paste: bool,
     /// Content of the message being read.
