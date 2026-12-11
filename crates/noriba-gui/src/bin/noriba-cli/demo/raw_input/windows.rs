@@ -25,6 +25,14 @@ fn mode_of(handle: HANDLE) -> io::Result<CONSOLE_MODE> {
     Ok(mode)
 }
 
+/// True while stdin is a console (a lost console, a pipe or a file is not).
+pub(super) fn stdin_is_console() -> bool {
+    // SAFETY: GetStdHandle has no preconditions.
+    unsafe { GetStdHandle(STD_INPUT_HANDLE) }
+        .ok()
+        .is_some_and(|h| mode_of(h).is_ok())
+}
+
 fn set_mode(handle: HANDLE, mode: CONSOLE_MODE) -> io::Result<()> {
     // SAFETY: `handle` is a standard handle of this process; the call only
     // changes console flags and reports failure through its Result.

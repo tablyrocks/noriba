@@ -24,6 +24,12 @@ pub(crate) struct RawInputGuard {
     saved: imp::Saved,
 }
 
+/// True while stdin is a live Windows console (`GetConsoleMode` succeeds on it).
+#[cfg(windows)]
+pub(crate) fn stdin_is_console() -> bool {
+    imp::stdin_is_console()
+}
+
 /// Puts stdin in raw mode and writes `ESC[?2004h` to stdout. Fails when stdin
 /// is not a console / tty.
 pub(crate) fn enter_raw_input() -> io::Result<RawInputGuard> {

@@ -125,7 +125,7 @@ fn a_read_error_ends_the_input_after_the_events_before_it() {
         Err(io::Error::from(ErrorKind::InvalidData)),
         Ok(ONE.to_vec()),
     ]);
-    let rx = spawn_inbox_from(script, ZeroRead::Retry);
+    let rx = spawn_inbox_from(script, ZeroRead::RetryWhile(|| true));
     assert_eq!(collect(&rx), vec![msg("[noriba msg from a@h 1]\nhi")]);
 }
 
@@ -137,9 +137,9 @@ fn a_zero_read_ends_the_input_under_end_of_input() {
 }
 
 #[test]
-fn a_zero_read_is_skipped_under_retry() {
+fn a_zero_read_is_skipped_while_the_check_says_console() {
     let script = Script::new(vec![Ok(Vec::new()), Ok(ONE.to_vec()), Ok(Vec::new())]);
-    let rx = spawn_inbox_from(script, ZeroRead::Retry);
+    let rx = spawn_inbox_from(script, ZeroRead::RetryWhile(|| true));
     assert_eq!(collect(&rx), vec![msg("[noriba msg from a@h 1]\nhi")]);
 }
 
@@ -150,9 +150,16 @@ fn the_thread_ends_when_the_receiver_is_dropped() {
     let mut script = Script::new(vec![Ok(ONE.to_vec()), Ok(ONE.to_vec())]);
     script.dropped = Some(dropped_tx);
     script.gate = Some(gate_rx);
-    let rx = spawn_inbox_from(script, ZeroRead::Retry);
+    let rx = spawn_inbox_from(script, ZeroRead::RetryWhile(|| true));
     drop(rx);
     gate_tx.send(()).unwrap();
     // Only the thread ending drops the reader it owns.
     assert_eq!(dropped_rx.recv_timeout(WAIT), Ok(()));
+}
+
+#[test]
+fn a_zero_read_ends_the_input_once_the_check_says_no_console() {
+    let script = Script::new(vec![Ok(Vec::new()), Ok(ONE.to_vec())]);
+    let rx = spawn_inbox_from(script, ZeroRead::RetryWhile(|| false));
+    assert_eq!(collect(&rx), Vec::new());
 }
