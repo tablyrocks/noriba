@@ -1,9 +1,11 @@
 //! `noriba-cli demo`: the SDD terminal-flow rehearsal (#370).
 //!
-//! Child modules: `paste_reader` (the state machine that turns the bytes a
-//! terminal program reads into delivered messages), `raw_input` (raw console
-//! mode with bracketed paste on), `inbox` (the reader thread) and `probe`
-//! (a temporary receive-only loop, removed in Task 8).
+//! Child modules: `message` (the `demo:` request line, the status lines and
+//! the helpers that read a delivered message), `paste_reader` (the state
+//! machine that turns the bytes a terminal program reads into delivered
+//! messages), `raw_input` (raw console mode with bracketed paste on), `inbox`
+//! (the reader thread) and `probe` (a temporary receive-only loop, removed in
+//! Task 8).
 //!
 //! Until Task 8 wires the real command, only debug builds (and tests) use the
 //! reader, so release builds leave these modules out instead of carrying
@@ -11,6 +13,10 @@
 
 #[cfg(any(test, debug_assertions))]
 pub(crate) mod inbox;
+// Nothing outside the tests uses `message` until Task 8, not even the debug
+// probe, so it is compiled for tests only (no `#[allow]`).
+#[cfg(test)]
+pub(crate) mod message;
 #[cfg(any(test, debug_assertions))]
 pub(crate) mod paste_reader;
 #[cfg(debug_assertions)]
