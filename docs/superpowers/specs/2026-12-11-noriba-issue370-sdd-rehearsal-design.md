@@ -104,7 +104,7 @@ noriba-cli demo sdd
 | 観点 | 該当 | 内容と監査基準 |
 |---|---|---|
 | Named Pipe / UDS / DACL | いいえ | 既存の `noriba-cli` の IPC クライアントをそのまま使う。新しいエンドポイントは作らない |
-| シェルコマンド・引数・環境変数 | はい | タブのコマンドは `std::env::current_exe()` の絶対パスと固定の引数 (`demo controller --run-dir <dir>` など) だけ。ユーザー入力を混ぜない。クォートは既存の `synthesize_powershell_command` / `synthesize_posix_command` に任せる。**監査**: パスに空白・`'`・`$` を含む場合 (例 `C:\Users\a b\`) もコマンドが 1 つの引数として届くこと |
+| シェルコマンド・引数・環境変数 | はい | タブのコマンドは `std::env::current_exe()` の絶対パスと固定の引数 (`demo controller --run-dir <dir>` など) だけ。ユーザー入力を混ぜない。クォートは既存の `synthesize_powershell_command` / `synthesize_posix_command` に任せる。**監査**: パスに空白・`'`・`$` を含む場合 (例 `C:\Users\a b\`) もコマンドが 1 つの引数として届くこと。PowerShell が単一引用符として読む曲線引用符 (U+2018 / U+2019 / U+201A / U+201B、例 `O’Brien`) も同じ扱いで、`powershell_quote_arg` が二重にして守る |
 | 暗号・鍵 | いいえ | 暗号・鍵のコードに触れない (`noriba-messaging` に足すのはヘッダーの解析だけ、§5.6)。配送の経路は noriba に任せる |
 | WebView へのファイル公開 | 間接的に | 解説の Markdown を run dir に書き、既存の `view open` で開く。**監査**: run dir は推測できない名前 (`noriba-demo-<uuid v4>`) で新規作成し、既にあれば失敗する (シンボリックリンクを辿らない)。書くのは埋め込みの固定テキストだけ |
 | リンク・OSC | いいえ | 出力に OSC 8 などは出さない |
