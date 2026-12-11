@@ -215,9 +215,9 @@
 **Interfaces:**
 - Produces: `pub(crate) enum AgentKind { Worker, Reviewer }`; `--timeout` accepts 10..=600 (default 120); `--run-dir`, `--origin`, `--controller`, `--kind` required on the hidden commands (usage error 2 otherwise); `--json` is a declared flag of `demo sdd` (so the tokenizer's "not implemented yet" path is not hit).
 
-- [ ] **Step 1: Failing tests**: each form parses; missing required flags, `--timeout 5`, `--timeout 601`, `--kind boss` are usage errors; bare `demo` lists its visible children; `demo --help` is the group help.
-- [ ] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
-- [ ] **Step 5: Commit, push, post review.** Commit: `feat(cli): parse the demo commands (#370)`
+- [x] **Step 1: Failing tests**: each form parses; missing required flags, `--timeout 5`, `--timeout 601`, `--kind boss` are usage errors; bare `demo` lists its visible children; `demo --help` is the group help.
+- [x] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
+- [x] **Step 5: Commit, push, post review.** Commit: `feat(cli): parse the demo commands (#370)`
 
 ### Task 8: the fake agent
 
