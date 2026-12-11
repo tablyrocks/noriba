@@ -117,11 +117,12 @@ noriba-cli demo sdd
 | コマンド | 公開 | 用途 |
 |---|---|---|
 | `noriba-cli demo sdd [--check] [--json] [--timeout <secs>]` | `--help` に載せる | 入口。`--json` は結果の JSON を標準出力に出す (`--check` 以外でも可)。`--timeout` は全体の上限 (既定 120 秒、10〜600) |
-| `noriba-cli demo controller --run-dir <dir> --origin <TID> [--check]` | 載せない (内部) | controller タブの中身 |
+| `noriba-cli demo controller --run-dir <dir> --origin <TID> --origin-pid <PID> [--check]` | 載せない (内部) | controller タブの中身。`--origin-pid` は入口 (`demo sdd`) のプロセス ID で、controller が入口の消失を見張るのに使う (§5.2) |
 | `noriba-cli demo agent --kind worker\|reviewer --run-dir <dir> --controller <TID> [--check]` | 載せない (内部) | 偽エージェント |
 
 - 使い方の表 (`usage/mod.rs` の `Group`) に `Group::Demo` (`"demo"`、説明 `rehearse noriba's multi-terminal agent workflow`) を足す。内部の 2 つは表に行を持つが、`CommandSpec` に新しく足す `hidden: bool` を `true` にして `--help` とグループの help から外す (`--help` を表から生成する #221 の形を保つ。既存の行はすべて `false`)。
 - 内部コマンドを直接打たれても壊れないよう、必須引数が無ければ使い方エラー (2) にする。
+- **タブのコマンドの終了コード**: 内部の 2 つ (`demo controller` / `demo agent`) は、自分で終わるときは結果にかかわらずプロセスを 0 で終える (使い方エラーの 2 だけ例外。入口は内部コマンドを必ず正しい引数で起動するので、2 になるのは手で打ったときだけ)。noriba は `--close-on-exit` のタブを、プログラムが 0 で終わったときしか閉じない (#213、`terminal_ops.rs` の `reap_exited_sessions`)。0 以外で終わると Dead のタブが残り、`msg list` にも残るので、失敗した実行・入口の消失・諦めた偽エージェント・タブの中の Ctrl+C のたびにタブが残り、デモモードでは入口の「controller が一覧から消えるまで待つ」が終わらなくなる。結果は `result.json` / `controller.log` / 画面に残り、内部の終了コード (0 成功、1 失敗、130 Ctrl+C) は関数の戻り値とテストのために保ち、終わるときに 1 行表示する。
 
 ### 5.2 入口 (`demo sdd`) の流れ
 
@@ -131,10 +132,13 @@ noriba-cli demo sdd
    - `<native>` は Windows では `powershell` (PS 5 は常にある。#359)、macOS では `login`。呼び出し元が WSL のタブでも Windows 側の exe パスがそのまま動くようにするため。
    - デモでは前面、`--check` では `--background`。
    - 開いた TID は `terminals.txt` の 1 行目に書く。
-4. **待つ**: `result.json` ができるまで 200 ms ごとに見る。デモでは待つ間 `controller.log` の新しい行を自分の端末にも出す (どこまで進んだか呼び出し元でも分かる)。
+   - controller には自分の TID (`--origin`) に加えて自分のプロセス ID (`--origin-pid`) を渡す。
+4. **待つ**: `result.json` ができるまで 200 ms ごとに見る。
+   - 入口のタブを閉じる (閉じるとその ConPTY ごと入口も死ぬ) か、入口を強制終了する (`Stop-Process -Force`、`kill -9`) と、入口は後片付けをせずに死ぬ。controller は noriba が起動した別のタブで動くので生き残り、見る人のいないまま最後まで演じてしまう。そこで **controller が入口のプロセスを見張る** (エージェントが controller を見張るのと同じ形、`demo/origin.rs`): Windows は `OpenProcess` のハンドル、Unix は `kill(pid, 0)` (`EPERM` は生きている扱い)。見張りは、間の待ち・返信待ちの一区切りごと・`wait_unlisted` の確認ごと・送信の前に見る。入口が消えたら、いまの段階を失敗にして (`RunResult.error` に `the demo sdd command that started this run is gone`)、通常の後片付けでエージェントのタブをすべて閉じ、`result.json` (ok false) を書き、最後の Enter 待ちは (どちらのモードでも) せずに終える。`result.json` を書いたあとで消えたと分かった場合は何も変えない (ビューアがまだ読んでいるかもしれないので Enter 待ちは残る)。入口のタブを閉じた場合は、入口自身の閉じるイベントの後片付けが先に全タブを閉じるので、見張りは強制終了のときの保険になる。
+デモでは待つ間 `controller.log` の新しい行を自分の端末にも出す (どこまで進んだか呼び出し元でも分かる)。
 5. **終わり方**:
    - `result.json` あり: 要約を出し (`--json` なら JSON そのもの)、`ok` に応じて 0 / 1。
-   - タイムアウト or Ctrl+C: `terminals.txt` の TID を逆順にすべて `terminal close` し (`terminal not found` は閉じ済みとみなす)、タイムアウトなら 1、Ctrl+C なら 130 で終える。
+   - タイムアウト or Ctrl+C or 閉じるイベント (コンソールのタブを閉じる、ログオフ、シャットダウン): `terminals.txt` の TID を逆順にすべて `terminal close` し (`terminal not found` は閉じ済みとみなす)、タイムアウトなら 1、Ctrl+C なら 130 で終える。
 
 ### 5.3 controller の流れ (シナリオ)
 
@@ -241,18 +245,26 @@ Status 行は SDD スキルの正規化文字列 (`references/messaging-protocol
 
 | ファイル | 中身 |
 |---|---|
-| `bin/noriba-cli/demo/mod.rs` | 入口の振り分け、共通の型 |
+| `bin/noriba-cli/demo/mod.rs` | 入口・controller・偽エージェントの振り分け、タブのコマンドの終了コード (`exit_for_tab`) |
 | `demo/entry.rs` | `demo sdd`: 前提チェック、run dir、controller を開く、待つ、後片付け |
-| `demo/controller.rs` | シナリオの実行 (IPC を呼ぶ側) |
-| `demo/scenario.rs` | 段階の表と判定 (純粋、テスト可能) |
+| `demo/controller.rs` | シナリオの実行 (IPC を呼ぶ側)、入口の見張り、後片付け |
+| `demo/scenario.rs` | 段階の表と判定 (`Stage` の継ぎ目の上の状態機械、テスト可能) |
 | `demo/agent.rs` | 偽エージェント |
-| `demo/message.rs` | `demo:` 行・Status 行の解析と生成 (純粋) |
+| `demo/message.rs` | `demo:` 行・Status 行の解析と生成、受信文の表示用の整形 (純粋) |
 | `noriba-messaging/src/header.rs` | `parse_sender_header` (純粋。§5.6) |
 | `demo/paste_reader.rs` | bracketed paste の状態機械 (純粋) |
-| `demo/raw_input.rs` (+ `raw_input_windows.rs` / `raw_input_unix.rs`) | 生入力モードと復元 |
+| `demo/inbox.rs` | 標準入力を読む 1 本のスレッドとイベントの受け皿 |
+| `demo/raw_input.rs` (+ `raw_input/windows.rs` / `raw_input/unix.rs`) | 生入力モードと復元 |
+| `demo/interrupt.rs` (+ `interrupt/windows.rs` / `interrupt/unix.rs`) | 入口の Ctrl+C・閉じるイベント・SIGTERM / SIGHUP の処理 |
+| `demo/origin.rs` (+ `origin/windows.rs` / `origin/unix.rs`) | 入口のプロセスがまだ生きているかの見張り |
 | `demo/report.rs` | 結果 JSON と要約 (純粋) |
-| `demo/show.rs` | サイドバーリスト・ビューア・スピナー・色 |
-| `demo/assets/*.md` | 埋め込みの解説 |
+| `demo/run_dir.rs` | run dir の作成・ログ・`terminals.txt` (開いた TID の記録)・`result.json` |
+| `demo/cli_ops.rs` | `CliRunner` の継ぎ目の向こうで、子の `noriba-cli` を動かす端末・メッセージングの呼び出し |
+| `demo/clock.rs`, `demo/tid.rs` | 「いま」の取り方、端末 ID の規則 (1 か所) |
+| `demo/present.rs` | デモのサイドバーリストとビューアの解説ページ |
+| `demo/show.rs` | 色・スピナー・段階の行 |
+| `demo/assets/intro.md` | 埋め込みの解説 |
+| `args/demo.rs` | `demo` の引数の解析 |
 | `usage/demo.rs` | help の行 |
 
 `main.rs` (491 行) と `args.rs` (606 行) には振り分けの数行だけ足す。引数の解析は `args/` の下に `demo.rs` として分ける。

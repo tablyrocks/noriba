@@ -255,6 +255,28 @@ The main header shows the badge with the role, such as `⚡ worker`.
 - Write a request that stands on its own: what to do, where (repository, branch), and how and where to return the result ("reply to role win"). The agent on the other side then does not have to guess.
 - Delivered text runs automatically, so take extra care when asking for destructive operations (deletions, force pushes and so on). An agent with the skill installed asks its own user before carrying out such a request.
 
+### 6.3 Rehearse the workflow
+
+`noriba-cli demo sdd` rehearses the multi-terminal workflow of the [`noriba-subagent-driven-development`](../../../skills/noriba-subagent-driven-development/SKILL.md) skill without any AI. It opens a controller tab, which opens a fake worker and fake reviewers in their own tabs, sends them requests over messaging, reads their replies, and closes every tab it opened. Nothing leaves this PC's noriba: no AI model, no network beyond the messaging of this PC. The terminal you run it in is never joined to messaging, and its sidebar list and viewer are left alone.
+
+It is a quick way to see that messaging, delivery and tab control work in this project, before you start real agents or after you change noriba.
+
+```sh
+noriba-cli demo sdd                      # demo mode: sidebar list, viewer, pauses between steps
+noriba-cli demo sdd --check              # no pauses, no viewer or list, just the result
+noriba-cli demo sdd --check --json       # the result as JSON on stdout
+noriba-cli demo sdd --timeout 300        # the whole run may take up to 300 s
+```
+
+- **Demo mode vs `--check`.** The demo shows the steps in the sidebar list of the controller tab, opens an explanation page in the viewer, and shows what each fake agent receives and sends. At the end the controller tab waits for you: press Enter in it, and the tabs close. The command you ran waits until that tab is closed. `--check` skips all of that and takes about 15 seconds; when the run is over it closes the controller tab itself after 5 seconds.
+- **`--json`.** stdout holds only the result JSON. Everything else (the progress lines, warnings) goes to stderr.
+- **`--timeout <secs>`.** The limit for the whole run, counted from the start: 10 to 600 seconds, 120 by default. When it runs out, every demo tab is closed and the command exits with 1.
+- **Exit codes.** `0` all steps passed, `1` a step failed or the run timed out, `2` a usage error or messaging is not usable in this project, `130` interrupted with Ctrl+C.
+- **The passcode.** Messaging must work in this project, so it needs a passcode (see [Give the project a passcode](#give-the-project-a-passcode)). If it does not, the command prints noriba's own message, then `noriba-cli: demo sdd needs messaging for this project (set a passcode in the project settings)`, exits with 2 and opens no tab.
+- **The run directory.** Each run works in `<temp folder>/noriba-demo-<uuid>`. It is removed when the run passes. Otherwise it is kept and its path is printed: `result.json` is the result, `controller.log` is one line per step, and `terminals.txt` lists the tabs that may still be open (close them by hand if one is).
+- **Interrupting.** Ctrl+C in the terminal where you ran it, or closing that terminal's tab, closes every demo tab. If the command is killed outright, the controller notices within seconds, closes the other demo tabs, writes a failed result and closes itself. After Ctrl+C the sidebar list of the controller tab may stay on its last step; it goes away with that tab.
+- **Same PC only.** The rehearsal talks to the noriba on this PC. It does not touch terminals on other machines.
+
 ## 7. Sending commands to a plain shell
 
 To have an ordinary shell, rather than an agent, run delivered commands as they are, join the receiver with `--raw` and `--auto-enter`:
