@@ -301,7 +301,8 @@ fn send_refuses_a_tid_that_is_not_a_uuid_without_spawning() {
     // An empty FakeRunner panics on any call.
     let r = FakeRunner::new(vec![]);
     for tid in ["--all", "--role", "", "tid-1"] {
-        assert!(send(&r, tid, "x").is_err(), "{tid}");
+        let e = send(&r, tid, "x").expect_err(tid);
+        assert!(e.contains("not a terminal ID"), "{tid}: {e}");
     }
 }
 
@@ -309,9 +310,24 @@ fn send_refuses_a_tid_that_is_not_a_uuid_without_spawning() {
 fn close_terminal_refuses_a_tid_that_is_not_a_uuid_without_spawning() {
     let r = FakeRunner::new(vec![]);
     for tid in ["--all", "", "tid-1"] {
-        assert!(
-            matches!(close_terminal(&r, tid), CloseOutcome::Failed(_)),
-            "{tid}"
-        );
+        match close_terminal(&r, tid) {
+            CloseOutcome::Failed(e) => assert!(e.contains("not a terminal ID"), "{tid}: {e}"),
+            other => panic!("{tid}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn send_and_close_pass_the_hyphenated_lowercase_tid_to_argv() {
+    let raw = [
+        A.to_uppercase(),
+        A.replace('-', ""),
+        format!("{{{}}}", A.to_uppercase()),
+    ];
+    for tid in raw {
+        let r = one(&["msg", "send", A, "-"], Some("x"), out(0, "", ""));
+        assert_eq!(send(&r, &tid, "x"), Ok(()), "{tid}");
+        let r = one(&["terminal", "close", A], None, out(0, "", ""));
+        assert_eq!(close_terminal(&r, &tid), CloseOutcome::Closed, "{tid}");
     }
 }

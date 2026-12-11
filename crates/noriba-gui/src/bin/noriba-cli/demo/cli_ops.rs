@@ -138,10 +138,11 @@ pub(crate) enum CloseOutcome {
 
 pub(crate) fn close_terminal(r: &dyn CliRunner, tid: &str) -> CloseOutcome {
     // A bare positional could be read as an option, so only a UUID is passed on.
-    if let Err(e) = checked_tid(tid) {
-        return CloseOutcome::Failed(e);
-    }
-    let o = r.run(&argv(&["terminal", "close", tid]), None);
+    let tid = match checked_tid(tid) {
+        Ok(t) => t,
+        Err(e) => return CloseOutcome::Failed(e),
+    };
+    let o = r.run(&argv(&["terminal", "close", &tid]), None);
     if o.code == 0 {
         CloseOutcome::Closed
     } else if o.stderr.contains("terminal not found") {
@@ -153,9 +154,9 @@ pub(crate) fn close_terminal(r: &dyn CliRunner, tid: &str) -> CloseOutcome {
 
 /// `msg send <tid> -` with the text on stdin; Err on ANY non-zero code; never retries.
 pub(crate) fn send(r: &dyn CliRunner, tid: &str, text: &str) -> Result<(), String> {
-    checked_tid(tid)?;
+    let tid = checked_tid(tid)?;
     // A non-zero code may mean "uncertain", so the caller never resends.
-    let o = r.run(&argv(&["msg", "send", tid, "-"]), Some(text));
+    let o = r.run(&argv(&["msg", "send", &tid, "-"]), Some(text));
     if o.code == 0 {
         return Ok(());
     }
@@ -190,10 +191,10 @@ pub(crate) fn messaging_ready(r: &dyn CliRunner) -> Result<(), String> {
     if o.code == 0 { Ok(()) } else { Err(o.stderr) }
 }
 
-/// `tid` unchanged when it is a UUID; anything else (an option such as `--all`, an empty string) is refused before a child is spawned.
-fn checked_tid(tid: &str) -> Result<(), String> {
+/// `tid` as the hyphenated lowercase UUID noriba prints when it is a UUID in any accepted spelling (simple, braced, uppercase); anything else (an option such as `--all`, an empty string) is refused before a child is spawned.
+fn checked_tid(tid: &str) -> Result<String, String> {
     match uuid::Uuid::parse_str(tid) {
-        Ok(_) => Ok(()),
+        Ok(id) => Ok(id.hyphenated().to_string()),
         Err(_) => Err(format!("not a terminal ID: {tid}")),
     }
 }
