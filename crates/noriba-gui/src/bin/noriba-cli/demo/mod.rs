@@ -5,11 +5,11 @@
 //! step lines), `message` (the `demo:` request line, the status lines and the
 //! helpers that read a delivered message), `cli_ops` (terminal and messaging
 //! calls run as child `noriba-cli` processes behind a `CliRunner` seam), `clock`
-//! (the shared source of "now"), `scenario` (the 12 steps as a state machine over
-//! a `Stage` seam), `tid`
-//! (the one terminal ID rule), `paste_reader` (the state machine that turns
-//! the bytes a terminal program reads into delivered messages), `raw_input`
-//! (raw console mode with bracketed paste on) and `inbox` (the reader thread).
+//! (the shared source of "now"), `scenario` (the 12 steps as a state machine
+//! over a `Stage` seam), `tid` (the one terminal ID rule), `paste_reader` (the
+//! state machine that turns the bytes a terminal program reads into delivered
+//! messages), `raw_input` (raw console mode with bracketed paste on) and
+//! `inbox` (the reader thread).
 //! `run` dispatches the parsed demo commands: `demo agent` is wired here,
 //! `demo controller` and `demo sdd` are stubs until Tasks 11 and 13.
 

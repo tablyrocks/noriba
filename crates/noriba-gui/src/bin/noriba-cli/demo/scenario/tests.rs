@@ -82,8 +82,8 @@ impl<'a> FakeStage<'a> {
 }
 
 impl Stage for FakeStage<'_> {
-    fn open(&mut self, role: &str) -> Result<String, String> {
-        self.calls.push(format!("open:{role}"));
+    fn open(&mut self, kind: AgentKind) -> Result<String, String> {
+        self.calls.push(format!("open:{}", role(kind)));
         self.clock.advance(OPEN_MS);
         self.opens.pop_front().expect("unexpected open")
     }
@@ -159,22 +159,7 @@ const STEP_NAMES: [&str; 12] = [
 
 #[test]
 fn as_str_gives_the_twelve_spec_names() {
-    use StepName::*;
-    let all = [
-        OpenWorker,
-        SendTask,
-        WorkerReady1,
-        OpenReviewer1,
-        Review1,
-        CloseReviewer1,
-        SendFix,
-        WorkerReady2,
-        OpenReviewer2,
-        Review2,
-        CloseAll,
-        CloseAgain,
-    ];
-    let got: Vec<_> = all.iter().map(|s| s.as_str()).collect();
+    let got: Vec<_> = StepName::ALL.iter().map(|s| s.as_str()).collect();
     assert_eq!(got, STEP_NAMES);
 }
 
@@ -499,7 +484,7 @@ fn reviewer_2_with_the_tid_of_reviewer_1_fails_and_is_still_listed_open() {
         "{}",
         last(&o).detail
     );
-    // The same TID twice: the caller still gets it to close.
+    // Reviewer 1 was closed at step 6; the reused TID is open again and the caller closes it.
     assert_eq!(o.open_tids, strs(&[W, R1]));
 }
 

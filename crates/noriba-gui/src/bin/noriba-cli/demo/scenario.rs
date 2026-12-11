@@ -9,6 +9,8 @@
 
 use std::time::Duration;
 
+use crate::args::AgentKind;
+
 use super::cli_ops::CloseOutcome;
 use super::clock::{Clock, SystemClock};
 use super::message::{DemoRequest, display_safe, ready_status, review_status};
@@ -49,21 +51,23 @@ impl StepName {
     }
 }
 
-/// The steps in the order they run.
-const ORDER: [StepName; 12] = [
-    StepName::OpenWorker,
-    StepName::SendTask,
-    StepName::WorkerReady1,
-    StepName::OpenReviewer1,
-    StepName::Review1,
-    StepName::CloseReviewer1,
-    StepName::SendFix,
-    StepName::WorkerReady2,
-    StepName::OpenReviewer2,
-    StepName::Review2,
-    StepName::CloseAll,
-    StepName::CloseAgain,
-];
+impl StepName {
+    /// The steps in the order they run.
+    pub(crate) const ALL: [StepName; 12] = [
+        StepName::OpenWorker,
+        StepName::SendTask,
+        StepName::WorkerReady1,
+        StepName::OpenReviewer1,
+        StepName::Review1,
+        StepName::CloseReviewer1,
+        StepName::SendFix,
+        StepName::WorkerReady2,
+        StepName::OpenReviewer2,
+        StepName::Review2,
+        StepName::CloseAll,
+        StepName::CloseAgain,
+    ];
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StepResult {
@@ -77,15 +81,37 @@ pub(crate) struct StepResult {
 /// The effects the scenario needs; the controller implements it over
 /// `CliRunner` and the inbox, tests over fakes. An `Err` carries the text the
 /// step shows as its detail.
+///
+/// The scenario's cleanup relies on three promises, which every implementation
+/// must keep:
+/// - `open` returns `Err` only when no terminal is left open. An
+///   implementation whose later setup fails after the terminal opened (say,
+///   registering it) must close it itself or still return `Ok(tid)`; otherwise
+///   the ID never reaches `Outcome::open_tids` and the terminal leaks.
+/// - `close` returning `Failed` means the terminal may still be open (it stays
+///   in `open_tids` and the caller closes it again); `Closed` and
+///   `AlreadyGone` mean it is gone.
+/// - `await_reply` and `wait_unlisted` fail with a detail the step shows, as
+///   documented on each method.
 pub(crate) trait Stage {
-    /// Opens a terminal with `role`; the new terminal ID.
-    fn open(&mut self, role: &str) -> Result<String, String>;
+    /// Opens a terminal running the fake agent of `kind` (its role is
+    /// `role(kind)`); the new terminal ID. `Err` only when no terminal is left
+    /// open.
+    fn open(&mut self, kind: AgentKind) -> Result<String, String>;
     /// Sends `req` to `tid` once; never retried (a failure may still have delivered it).
     fn send(&mut self, tid: &str, req: &DemoRequest) -> Result<(), String>;
-    /// The body of the next message whose header id is `from`; messages from any other terminal are ignored.
+    /// The body of the next message whose header id is `from`. Messages from
+    /// any other terminal are dropped, not buffered. An `Oversized` input is
+    /// logged and the wait goes on. `Err` on the timeout, and on an
+    /// `Interrupt` (Ctrl+C in the controller tab fails the current step and the
+    /// caller cleans up).
     fn await_reply(&mut self, from: &str, timeout: Duration) -> Result<String, String>;
+    /// Closes `tid`: `Failed` means it may still be open; `Closed` and
+    /// `AlreadyGone` mean it is gone.
     fn close(&mut self, tid: &str) -> CloseOutcome;
-    /// Waits until none of `tids` is in the `msg list` table any more.
+    /// Waits until none of `tids` is in the `msg list` table any more. A
+    /// failing `msg list` is retried until the timeout, not an end of the wait.
+    /// `Err` at the timeout names the IDs still listed, or the last list error.
     fn wait_unlisted(&mut self, tids: &[&str], timeout: Duration) -> Result<(), String>;
     /// Demo pacing and the sidebar update before `step`; a no-op in check mode.
     fn before_step(&mut self, step: StepName);
@@ -105,6 +131,14 @@ pub(crate) const TASK: &str = "demo-1";
 pub(crate) const WORKER_ROLE: &str = "demo-worker";
 pub(crate) const REVIEWER_ROLE: &str = "demo-reviewer";
 
+/// The messaging role of the terminal that runs the agent of `kind`.
+pub(crate) fn role(kind: AgentKind) -> &'static str {
+    match kind {
+        AgentKind::Worker => WORKER_ROLE,
+        AgentKind::Reviewer => REVIEWER_ROLE,
+    }
+}
+
 /// Runs the scenario on the real clock; stops at the first failed step.
 pub(crate) fn run_scenario(stage: &mut dyn Stage) -> Outcome {
     run_scenario_with(stage, &SystemClock)
@@ -120,7 +154,7 @@ pub(crate) fn run_scenario_with(stage: &mut dyn Stage, clock: &dyn Clock) -> Out
         open_tids: Vec::new(),
     };
     let mut steps = Vec::new();
-    for name in ORDER {
+    for name in StepName::ALL {
         run.stage.before_step(name);
         // Measured after `before_step` returns, so demo pacing does not count.
         let start = clock.now();
@@ -167,14 +201,14 @@ impl Run<'_> {
     fn execute(&mut self, name: StepName) -> StepOutcome {
         match name {
             StepName::OpenWorker => {
-                let tid = self.open(WORKER_ROLE)?;
+                let tid = self.open(AgentKind::Worker)?;
                 self.worker = Some(tid.clone());
                 Ok(tid)
             }
             StepName::SendTask => self.send(&Who::Worker, &DemoRequest::Task { task: TASK.into() }),
             StepName::WorkerReady1 => self.expect(&Who::Worker, ready_status(TASK, 1)),
             StepName::OpenReviewer1 => {
-                let tid = self.open(REVIEWER_ROLE)?;
+                let tid = self.open(AgentKind::Reviewer)?;
                 self.reviewer1 = Some(tid.clone());
                 Ok(tid)
             }
@@ -208,15 +242,15 @@ impl Run<'_> {
     }
 
     /// Opens a terminal; it counts as open from here on, whatever the step decides next.
-    fn open(&mut self, role: &str) -> Result<String, String> {
-        let tid = self.stage.open(role)?;
+    fn open(&mut self, kind: AgentKind) -> Result<String, String> {
+        let tid = self.stage.open(kind)?;
         self.open_tids.push(tid.clone());
         Ok(tid)
     }
 
-    /// `tid` is no longer open (the last entry of that ID, should one repeat).
+    /// `tid` is no longer open.
     fn forget(&mut self, tid: &str) {
-        if let Some(at) = self.open_tids.iter().rposition(|t| t == tid) {
+        if let Some(at) = self.open_tids.iter().position(|t| t == tid) {
             self.open_tids.remove(at);
         }
     }
@@ -278,7 +312,7 @@ impl Run<'_> {
     }
 
     fn open_reviewer2(&mut self) -> StepOutcome {
-        let tid = self.open(REVIEWER_ROLE)?;
+        let tid = self.open(AgentKind::Reviewer)?;
         self.reviewer2 = Some(tid.clone());
         // Listed open first, so the caller still closes it.
         if Some(&tid) == self.reviewer1.as_ref() {

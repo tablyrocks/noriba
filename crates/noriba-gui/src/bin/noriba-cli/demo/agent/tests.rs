@@ -435,6 +435,29 @@ fn a_failed_list_between_two_misses_is_not_a_miss_and_does_not_clear_one() {
 }
 
 #[test]
+fn a_failed_list_before_the_first_miss_is_not_a_miss() {
+    let n = Cell::new(0);
+    let r = ScriptedRunner::new(|_, _| {
+        n.set(n.get() + 1);
+        // fail, absent, present forever: the fail is no miss, so one miss only.
+        match n.get() {
+            1 => fail("busy"),
+            2 => ok(&format!("{OTHER}  x  host  1\n")),
+            _ => ok(&format!("{CTRL}  fmv  host  1\n")),
+        }
+    });
+    let ran = run_stepped(
+        AgentKind::Worker,
+        Duration::from_millis(600),
+        vec![],
+        &r,
+        10,
+    );
+    assert_eq!(ran.code, 1, "only the idle limit ends it: {}", ran.shown);
+    assert!(!ran.shown.contains("controller left"), "{}", ran.shown);
+}
+
+#[test]
 fn it_exits_0_when_the_controller_leaves_later() {
     let n = Cell::new(0);
     let r = ScriptedRunner::new(|_, _| {
