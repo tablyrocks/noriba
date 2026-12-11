@@ -5,7 +5,8 @@
 //! machine that turns the bytes a terminal program reads into delivered
 //! messages), `raw_input` (raw console mode with bracketed paste on), `inbox`
 //! (the reader thread) and `probe` (a temporary receive-only loop, removed in
-//! Task 8).
+//! Task 8). `run` dispatches the parsed demo commands (stubs until Tasks 8,
+//! 11 and 13).
 //!
 //! Until Task 8 wires the real command, only debug builds (and tests) use the
 //! reader, so release builds leave these modules out instead of carrying

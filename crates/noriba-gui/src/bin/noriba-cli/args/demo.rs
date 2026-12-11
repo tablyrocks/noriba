@@ -10,13 +10,18 @@ use super::{AgentKind, Cli, Stop, Tokens, no_positionals, spec, stop_err, tokeni
 use crate::usage::Group;
 
 /// The smallest and largest `--timeout` of `demo sdd`, in seconds.
-const TIMEOUT_RANGE: std::ops::RangeInclusive<u64> = 10..=600;
-const DEFAULT_TIMEOUT_SECS: u64 = 120;
+pub(super) const TIMEOUT_RANGE: std::ops::RangeInclusive<u64> = 10..=600;
+pub(super) const DEFAULT_TIMEOUT_SECS: u64 = 120;
 
 /// A flag the command cannot run without.
 fn required<'a>(t: &'a Tokens, sub: &str, flag: &str) -> Result<&'a str, Stop> {
-    t.value(flag)
-        .ok_or_else(|| stop_err(format!("demo {sub}: missing required flag {flag}")))
+    match t.value(flag) {
+        None => Err(stop_err(format!(
+            "demo {sub}: missing required flag {flag}"
+        ))),
+        Some("") => Err(stop_err(format!("demo {sub}: {flag} must not be empty"))),
+        Some(v) => Ok(v),
+    }
 }
 
 /// A terminal ID flag: parsed as a UUID and kept hyphenated lowercase, so no

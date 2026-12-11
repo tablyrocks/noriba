@@ -1,7 +1,8 @@
 //! Tests for the `demo` command group of `parse_args` (#370).
 
+use super::demo::{DEFAULT_TIMEOUT_SECS, TIMEOUT_RANGE};
 use super::{AgentKind, Cli, HelpTopic, UsageError, parse_args};
-use crate::usage::{Group, commands, render_group};
+use crate::usage::{Group, command, commands, render_group};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -281,4 +282,103 @@ fn unknown_subcommand_lists_visible_rows_only() {
 #[test]
 fn probe_is_unknown_in_release() {
     assert!(err(&["demo", "probe"]).contains("unknown subcommand"));
+}
+
+#[test]
+fn terminal_id_flags_refuse_non_ids() {
+    // The inline form reaches the parser; the spaced form of `--all` is
+    // already refused by the tokenizer.
+    let agent = |id: &str| {
+        err(&[
+            "demo",
+            "agent",
+            "--kind",
+            "worker",
+            "--run-dir",
+            "d",
+            &format!("--controller={id}"),
+        ])
+    };
+    for bad in ["--all", "not-a-uuid", "x; rm -rf /"] {
+        let e = agent(bad);
+        assert!(
+            e.contains("--controller must be a terminal ID"),
+            "{bad}: {e}"
+        );
+    }
+    let e = err(&[
+        "demo",
+        "agent",
+        "--kind",
+        "worker",
+        "--run-dir",
+        "d",
+        "--controller",
+        "not-a-uuid",
+    ]);
+    assert!(e.contains("--controller must be a terminal ID"), "{e}");
+    let e = err(&["demo", "controller", "--run-dir", "d", "--origin=--all"]);
+    assert!(e.contains("--origin must be a terminal ID"), "{e}");
+}
+
+#[test]
+fn kind_is_matched_exactly() {
+    for bad in ["Worker", "REVIEWER", "workers", ""] {
+        let e = err(&[
+            "demo",
+            "agent",
+            "--kind",
+            bad,
+            "--run-dir",
+            "d",
+            "--controller",
+            ID_A,
+        ]);
+        assert!(e.contains("--kind"), "{bad}: {e}");
+    }
+}
+
+#[test]
+fn sdd_switches_are_independent() {
+    assert_eq!(ok(&["demo", "sdd", "--check"]), sdd(true, false, 120));
+    assert_eq!(ok(&["demo", "sdd", "--json"]), sdd(false, true, 120));
+}
+
+#[test]
+fn empty_required_values_are_refused() {
+    let e = err(&["demo", "controller", "--run-dir=", "--origin", ID_A]);
+    assert!(
+        e.contains("demo controller: --run-dir must not be empty"),
+        "{e}"
+    );
+    let e = err(&[
+        "demo",
+        "agent",
+        "--kind=",
+        "--run-dir",
+        "d",
+        "--controller",
+        ID_A,
+    ]);
+    assert!(e.contains("demo agent: --kind must not be empty"), "{e}");
+    let e = err(&["demo", "controller", "--run-dir", "d", "--origin="]);
+    assert!(
+        e.contains("demo controller: --origin must not be empty"),
+        "{e}"
+    );
+}
+
+#[test]
+fn timeout_help_names_the_constants() {
+    let help = command(Group::Demo, "sdd")
+        .and_then(|c| c.flags.iter().find(|f| f.name == "--timeout"))
+        .map(|f| f.help)
+        .expect("demo sdd has --timeout");
+    for n in [
+        DEFAULT_TIMEOUT_SECS,
+        *TIMEOUT_RANGE.start(),
+        *TIMEOUT_RANGE.end(),
+    ] {
+        assert!(help.contains(&n.to_string()), "{help}");
+    }
 }
