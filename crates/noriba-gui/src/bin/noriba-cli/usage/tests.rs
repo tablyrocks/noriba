@@ -397,6 +397,7 @@ fn demo_sdd_help_states_flags_exit_codes_and_the_passcode_note() {
         "130 interrupted",
         "messaging passcode",
         "never joined or changed",
+        "two reviewers",
         "noriba-cli demo sdd --check --json",
     ] {
         assert!(sdd.contains(needle), "{needle}\n{sdd}");
@@ -405,7 +406,7 @@ fn demo_sdd_help_states_flags_exit_codes_and_the_passcode_note() {
 
 #[test]
 fn hiding_is_a_demo_only_exception() {
-    for g in [Group::View, Group::Msg, Group::Terminal, Group::List] {
+    for g in GROUPS.into_iter().filter(|g| *g != Group::Demo) {
         for spec in commands(g) {
             assert!(!spec.hidden, "{} {} is hidden", g.word(), spec.name);
         }

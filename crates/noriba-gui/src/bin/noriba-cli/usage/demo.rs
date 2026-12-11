@@ -31,7 +31,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             },
         ],
         notes: &[
-            "It opens a worker and a reviewer, sends, waits for replies, closes.",
+            "It opens a worker and two reviewers in turn, swaps messages, closes.",
             "The project needs a messaging passcode. The calling terminal is",
             "never joined or changed.",
         ],
