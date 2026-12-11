@@ -135,11 +135,11 @@
   ```
 - `noriba-gui`'s `SENDER_HEADER_PREFIX` stays where it is (public API); its test asserts it equals the new constant.
 
-- [ ] **Step 1: Failing tests** in `header.rs`: joined sender, dashes become `None`, a line without the prefix or without `]` is `None`, a role containing `@` is rejected (`validate_role` forbids it). In `sender_header.rs`: `parse_sender_header(&format_sender_header(h, Some(ID), Some(r)))` round-trips for the existing test inputs, and the two prefix constants are equal.
-- [ ] **Step 2: Run** `cargo test -p noriba-messaging header` and `cargo test -p noriba-gui sender_header` — expect failures.
-- [ ] **Step 3: Implement** (strip prefix, strip trailing `]`, `rsplit_once(' ')` for the id, `split_once('@')` for role / host).
-- [ ] **Step 4: Run tests and checks.**
-- [ ] **Step 5: Commit, push, post review.** Commit: `feat(messaging): parse the sender header line (#370)`
+- [x] **Step 1: Failing tests** in `header.rs`: joined sender, dashes become `None`, a line without the prefix or without `]` is `None`, a role containing `@` is rejected (`validate_role` forbids it). In `sender_header.rs`: `parse_sender_header(&format_sender_header(h, Some(ID), Some(r)))` round-trips for the existing test inputs, and the two prefix constants are equal.
+- [x] **Step 2: Run** `cargo test -p noriba-messaging header` and `cargo test -p noriba-gui sender_header` — expect failures.
+- [x] **Step 3: Implement** (strip prefix, strip trailing `]`, `rsplit_once(' ')` for the id, `split_once('@')` for role / host).
+- [x] **Step 4: Run tests and checks.**
+- [x] **Step 5: Commit, push, post review.** Commit: `feat(messaging): parse the sender header line (#370)`
 
 ### Task 4: `demo/message.rs` — the `demo:` line and the status lines
 
