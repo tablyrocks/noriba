@@ -50,3 +50,28 @@ fn the_entry_config_carries_every_demo_sdd_argument() {
     assert!(!cfg.check && cfg.json);
     assert_eq!(cfg.timeout, Duration::from_secs(600));
 }
+
+#[test]
+fn a_tab_command_that_finished_exits_zero_whatever_its_outcome() {
+    for code in [0u8, 1, 2, 130, 255] {
+        assert_eq!(
+            format!("{:?}", exit_for_tab(code)),
+            format!("{:?}", ExitCode::SUCCESS),
+            "code {code}"
+        );
+    }
+}
+
+#[test]
+fn only_a_usage_error_keeps_a_non_zero_process_exit() {
+    assert_eq!(
+        format!("{:?}", tab_end("demo agent", TabEnd::Usage)),
+        format!("{:?}", ExitCode::from(2))
+    );
+    for code in [0u8, 1, 130] {
+        assert_eq!(
+            format!("{:?}", tab_end("demo controller", TabEnd::Done(code))),
+            format!("{:?}", ExitCode::SUCCESS)
+        );
+    }
+}

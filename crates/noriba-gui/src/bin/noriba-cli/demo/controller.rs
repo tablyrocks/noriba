@@ -17,7 +17,6 @@
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
@@ -284,8 +283,9 @@ impl Stage for CliStage<'_> {
     }
 }
 
-/// Runs the scenario in this tab and returns the exit code: 0 for a run that
-/// passed, 1 for one that did not, 130 after Ctrl+C. Every terminal opened is
+/// Runs the scenario in this tab and returns the internal outcome code: 0 for a
+/// run that passed, 1 for one that did not, 130 after Ctrl+C. The process does
+/// not exit with it (`demo::exit_for_tab` maps it to 0, see there). Every terminal opened is
 /// closed whatever happens, and `result.json` is written last.
 ///
 /// Deadlines (`REPLY_TIMEOUT` for a reply, `UNLIST_TIMEOUT` for a terminal to
@@ -313,7 +313,7 @@ pub(crate) fn run_controller(
     inbox: Receiver<InputEvent>,
     out: &mut dyn Write,
     watch: &dyn OriginWatch,
-) -> ExitCode {
+) -> u8 {
     run_controller_with(dir, cfg, runner, inbox, out, &TIMING, watch)
 }
 
@@ -326,7 +326,7 @@ pub(crate) fn run_controller_with(
     out: &mut dyn Write,
     timing: &Timing<'_>,
     watch: &dyn OriginWatch,
-) -> ExitCode {
+) -> u8 {
     let started = timing.clock.now();
     let mode = if cfg.check { Mode::Check } else { Mode::Demo };
     let _ = dir.log(&format!(
@@ -399,14 +399,14 @@ pub(crate) fn run_controller_with(
         }
     }
     if written.is_err() || (origin_gone && !interrupted) {
-        return ExitCode::from(1);
+        return 1;
     }
     if interrupted {
-        ExitCode::from(EXIT_INTERRUPTED)
+        EXIT_INTERRUPTED
     } else if result.ok {
-        ExitCode::SUCCESS
+        0
     } else {
-        ExitCode::from(1)
+        1
     }
 }
 

@@ -193,7 +193,7 @@ struct Ran {
 
 impl Ran {
     fn exited(&self, n: u8) -> bool {
-        self.code == format!("{:?}", ExitCode::from(n))
+        self.code == n.to_string()
     }
 
     fn file(&self, name: &str) -> String {
@@ -348,7 +348,7 @@ fn run_watched(
         let sleeps = sleeps.into_inner();
         let open = world.open.borrow().clone();
         Ran {
-            code: format!("{code:?}"),
+            code: code.to_string(),
             out: String::from_utf8(screen.text).unwrap(),
             dir: path,
             calls,

@@ -797,5 +797,5 @@ fn run_agent_returns_the_loop_code() {
         &r,
         &mut buf,
     );
-    assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(130)));
+    assert_eq!(code, 130);
 }

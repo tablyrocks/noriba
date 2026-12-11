@@ -18,6 +18,13 @@
 //! entry).
 //! `run` dispatches the parsed demo commands: `demo sdd`, `demo controller`
 //! and `demo agent` are wired here.
+//!
+//! The tab commands (`demo controller`, `demo agent`) end the process with exit
+//! 0 whenever they finish on their own, whatever the outcome (`exit_for_tab`):
+//! noriba closes a `--close-on-exit` tab only on exit 0 (#213), and a failed
+//! tab would stay Dead in `msg list`. `run_controller` / `run_agent` keep
+//! returning their internal codes, printed at the boundary. The one exception
+//! is a usage error (exit 2) from a launch the entry never makes.
 
 pub(crate) mod agent;
 pub(crate) mod cli_ops;
@@ -138,10 +145,50 @@ fn agent_config(kind: AgentKind, controller: String, check: bool) -> AgentConfig
     }
 }
 
+/// How a tab command (`demo controller`, `demo agent`) ended.
+enum TabEnd {
+    /// A launch the entry command never makes (a bad `--run-dir` or terminal
+    /// ID): a usage error, exit 2, already printed. Only such a hand-made
+    /// launch can hit it, so no tab of the rehearsal is left behind by it.
+    Usage,
+    /// The command ran (or could not start) and has this internal outcome
+    /// code: 0 passed, 1 failed or could not start, 130 Ctrl+C.
+    Done(u8),
+}
+
+/// The process exit code of a tab command that finished on its own, whatever
+/// its outcome. noriba closes a `--close-on-exit` tab only when the program
+/// exits 0 (#213); a non-zero exit leaves a Dead tab that stays in `msg list`,
+/// so a failed run, a lost entry, an agent that gave up or Ctrl+C would leave
+/// tabs behind (and the entry's wait for the controller to leave would never
+/// end in demo mode). The outcome lives in `result.json`, `controller.log` and
+/// on the screen; the internal code is printed by `tab_end`.
+pub(crate) fn exit_for_tab(_code: u8) -> ExitCode {
+    ExitCode::SUCCESS
+}
+
+/// The process boundary of a tab command: prints the internal code and maps it.
+fn tab_end(who: &str, end: TabEnd) -> ExitCode {
+    match end {
+        TabEnd::Usage => ExitCode::from(2),
+        TabEnd::Done(code) => {
+            // Not written to `controller.log`: `result.json` is the last write of a run.
+            println!(
+                "noriba-cli: {who}: finished with code {code}; exiting 0 so noriba closes this tab"
+            );
+            exit_for_tab(code)
+        }
+    }
+}
+
 /// `demo agent`: raw input and one inbox for the whole process, replies through
 /// child `noriba-cli msg send` calls, output on the process's own stdout (never
 /// redirected, the Windows console input depends on it).
 fn run_demo_agent(kind: AgentKind, run_dir: &Path, controller: String, check: bool) -> ExitCode {
+    tab_end("demo agent", agent_end(kind, run_dir, controller, check))
+}
+
+fn agent_end(kind: AgentKind, run_dir: &Path, controller: String, check: bool) -> TabEnd {
     // `run_dir` is only checked: the controller writes there and the agent has
     // nothing to read or write in it.
     if !run_dir.is_dir() {
@@ -149,13 +196,13 @@ fn run_demo_agent(kind: AgentKind, run_dir: &Path, controller: String, check: bo
             "noriba-cli: demo agent: --run-dir is not an existing directory: {}",
             run_dir.display()
         );
-        return ExitCode::from(2);
+        return TabEnd::Usage;
     }
     let runner = match ProcessRunner::current() {
         Ok(runner) => runner,
         Err(e) => {
             eprintln!("noriba-cli: demo agent: cannot find its own executable: {e}");
-            return ExitCode::from(1);
+            return TabEnd::Done(1);
         }
     };
     // Held until this function returns: its drop restores the console.
@@ -163,16 +210,21 @@ fn run_demo_agent(kind: AgentKind, run_dir: &Path, controller: String, check: bo
         Ok(guard) => guard,
         Err(e) => {
             eprintln!("noriba-cli: demo agent needs a console on stdin: {e}");
-            return ExitCode::from(1);
+            return TabEnd::Done(1);
         }
     };
     let cfg = agent_config(kind, controller, check);
     // An unlocked handle: the guard's drop writes to stdout too.
-    run_agent(cfg, spawn_inbox(), &runner, &mut std::io::stdout())
+    TabEnd::Done(run_agent(
+        cfg,
+        spawn_inbox(),
+        &runner,
+        &mut std::io::stdout(),
+    ))
 }
 
-/// `demo controller`: opens the run directory the entry command made (exit 2
-/// when it is not one), then runs the scenario with raw input and one inbox
+/// `demo controller`: opens the run directory the entry command made (a usage
+/// error, exit 2, when it is not one), then runs the scenario with raw input and one inbox
 /// for the whole process, on the process's own stdout.
 fn run_demo_controller(
     run_dir: &Path,
@@ -181,22 +233,35 @@ fn run_demo_controller(
     check: bool,
     terminal: &str,
 ) -> ExitCode {
+    tab_end(
+        "demo controller",
+        controller_end(run_dir, origin, origin_pid, check, terminal),
+    )
+}
+
+fn controller_end(
+    run_dir: &Path,
+    origin: String,
+    origin_pid: u32,
+    check: bool,
+    terminal: &str,
+) -> TabEnd {
     let dir = match RunDir::open_existing(run_dir) {
         Ok(dir) => dir,
         Err(e) => {
             eprintln!("noriba-cli: demo controller: --run-dir: {e}");
-            return ExitCode::from(2);
+            return TabEnd::Usage;
         }
     };
     let Some(own_tid) = normalise_tid(terminal) else {
         eprintln!("noriba-cli: demo controller: NORIBA_TERMINAL_ID is not a terminal ID");
-        return ExitCode::from(2);
+        return TabEnd::Usage;
     };
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(e) => {
             eprintln!("noriba-cli: demo controller: cannot find its own executable: {e}");
-            return ExitCode::from(1);
+            return TabEnd::Done(1);
         }
     };
     // The entry command, watched for the whole run. One that cannot be
@@ -209,7 +274,7 @@ fn run_demo_controller(
             eprintln!(
                 "noriba-cli: demo controller: the demo sdd command that started this run is gone ({e})"
             );
-            return ExitCode::from(1);
+            return TabEnd::Done(1);
         }
     };
     // Held until this function returns: its drop restores the console.
@@ -217,7 +282,7 @@ fn run_demo_controller(
         Ok(guard) => guard,
         Err(e) => {
             eprintln!("noriba-cli: demo controller needs a console on stdin: {e}");
-            return ExitCode::from(1);
+            return TabEnd::Done(1);
         }
     };
     let runner = ProcessRunner::with_exe(exe.clone());
@@ -228,14 +293,14 @@ fn run_demo_controller(
         check,
     };
     // An unlocked handle: the guard's drop writes to stdout too.
-    run_controller(
+    TabEnd::Done(run_controller(
         dir,
         &cfg,
         &runner,
         spawn_inbox(),
         &mut std::io::stdout(),
         &*watch,
-    )
+    ))
 }
 
 #[cfg(test)]

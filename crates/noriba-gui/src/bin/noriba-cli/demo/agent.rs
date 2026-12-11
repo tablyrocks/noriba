@@ -8,7 +8,6 @@
 //! `display_safe` (spec section 4).
 
 use std::io::Write;
-use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -120,8 +119,8 @@ pub(crate) fn run_agent(
     inbox: Receiver<InputEvent>,
     runner: &dyn CliRunner,
     out: &mut dyn Write,
-) -> ExitCode {
-    ExitCode::from(agent_loop(cfg, inbox, runner, out, TIMING))
+) -> u8 {
+    agent_loop(cfg, inbox, runner, out, TIMING)
 }
 
 /// `run_agent` with a clock of its own. The idle limit counts from the start

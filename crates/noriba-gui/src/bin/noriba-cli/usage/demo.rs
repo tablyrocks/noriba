@@ -78,7 +78,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         notes: &[],
         usage_notes: &[],
         examples: &["noriba-cli demo controller --run-dir <DIR> --origin <TID> --origin-pid <PID>"],
-        exit: "0 the scenario passed, 1 it failed or there is no console, 2 usage error\n      (bad run directory or terminal ID), 130 interrupted",
+        exit: "0 whenever it finished on its own (the outcome is in result.json and on\n      screen: noriba closes only a tab that exits 0), 2 usage error (bad run\n      directory or terminal ID; the entry never makes one)",
         hidden: true,
     },
     CommandSpec {
@@ -119,7 +119,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         notes: &[],
         usage_notes: &[],
         examples: &["noriba-cli demo agent --kind worker --run-dir <DIR> --controller <TID>"],
-        exit: "0 the controller left, 1 idle too long, noriba not answering, no console\n      or input closed, 2 usage error, 130 interrupted",
+        exit: "0 whenever it finished on its own (noriba closes only a tab that exits 0),\n      2 usage error (the entry never makes one)",
         hidden: true,
     },
 ];
