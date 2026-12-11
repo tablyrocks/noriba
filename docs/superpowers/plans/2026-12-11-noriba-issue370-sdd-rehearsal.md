@@ -101,19 +101,21 @@
 - Windows: input mode `(old & !(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT)) | ENABLE_VIRTUAL_TERMINAL_INPUT`; output mode `| ENABLE_VIRTUAL_TERMINAL_PROCESSING`.
 - unix: clear `ICANON | ECHO | ISIG | IEXTEN` in `c_lflag`, clear `ICRNL | IXON` in `c_iflag` (so `\r` stays `\r`), `VMIN = 1`, `VTIME = 0`.
 
-- [ ] **Step 1: Write failing tests**: `inbox` over an in-memory reader (`spawn_inbox_from(reader)`) yields the events of Task 1; `RawInputGuard` construction is not unit tested (OS state).
-- [ ] **Step 2: Run** — expect failures.
-- [ ] **Step 3: Implement** raw input, inbox and the debug-only `noriba-cli demo probe`, which enters raw input, prints `probe: waiting`, and prints each `InputEvent` as one line (control characters escaped) until `Interrupt`.
-- [ ] **Step 4: T1 — verify on real noriba (Windows and macOS)**, in a project with a passcode:
+- [x] **Step 1: Write failing tests**: `inbox` over an in-memory reader (`spawn_inbox_from(reader)`) yields the events of Task 1; `RawInputGuard` construction is not unit tested (OS state).
+- [x] **Step 2: Run** — expect failures.
+- [x] **Step 3: Implement** raw input, inbox and the debug-only `noriba-cli demo probe`, which enters raw input, prints `probe: waiting`, and prints each `InputEvent` as one line (control characters escaped) until `Interrupt`.
+- [x] **Step 4: T1 — verify on real noriba (Windows and macOS)**, in a project with a passcode:
   1. `TID=$(noriba-cli terminal open --role probe -- <debug noriba-cli> demo probe)`
   2. `noriba-cli msg send "$TID" "hello"` and a two-line message from a file.
   3. Expect: the send is not lost (held until the probe printed and went quiet), each message is printed once with its header and its inner newline, no stray echo.
   4. Repeat from a WSL tab (Windows) and a path containing a space.
   Record the outcome in this plan under "T1 result". If `ESC[200~` does not reach the child, R3's plain path must still pass; if `\r` arrives as `\n`, fix the mode flags before going on.
-- [ ] **Step 5: Commit, push, post the T1 result and review verdict to the PR**
+- [x] **Step 5: Commit, push, post the T1 result and review verdict to the PR**
   Commit: `feat(cli): read delivered messages in raw console mode (#370)`
 
-**T1 result:** _(filled in by Task 2)_
+**T1 result (Windows, 2026-12-11):** passed. A probe opened with `terminal open --role probe -- pwsh -NoProfile -Command "$env:NORIBA_DEMO_PROBE_LOG='<log>'; & '<exe>' demo probe"` received `hello` and a two-line message once each, header intact, inner `\n` kept; the bracketed-paste markers and the separate `\r` reach the child through ConPTY. A `--no-enter` delivery followed by a normal one yields only the second (Task 1 paste-start rule, confirmed live). Re-run by the controller on `b30fe178` and `dcf0445d`. A probe inside a `--shell wsl` tab is not a design case (tabs always open with `--shell powershell`, spec §5.2); the WSL invoking side and the macOS termios path are checked in Task 14.
+
+**Windows stdin facts learned in review (apply in Tasks 8, 11, 13):** std strips a trailing Ctrl+Z from every console read, and a lost console reads as `Ok(0)`, never as an error; so `spawn_inbox` retries an empty read only while `GetConsoleMode` on stdin still succeeds (`ZeroRead::RetryWhile`). Read stdin through one inbox per process only (the reader thread holds std's stdin lock). Never redirect the demo's stdout (`ESC[?2004h` must reach the terminal). Exit paths that skip `Drop` (Ctrl+Break, closing the window, SIGTERM / SIGHUP) leave the console raw: install handlers where a command returns to an interactive shell (R2).
 
 ### Task 3: `parse_sender_header` in `noriba-messaging`
 
