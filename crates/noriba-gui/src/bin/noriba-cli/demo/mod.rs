@@ -11,6 +11,10 @@
 //! reader, so release builds leave these modules out instead of carrying
 //! dead code.
 
+// Nothing outside the tests uses `cli_ops` until Task 8 wires the real
+// command, so it is compiled for tests only (no `#[allow]`).
+#[cfg(test)]
+pub(crate) mod cli_ops;
 #[cfg(any(test, debug_assertions))]
 pub(crate) mod inbox;
 // Nothing outside the tests uses `message` until Task 8, not even the debug
