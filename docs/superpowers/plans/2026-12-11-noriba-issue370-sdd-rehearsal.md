@@ -202,9 +202,9 @@
 **Interfaces:**
 - Produces: rows `demo sdd` (visible; flags `--check`, `--json`, `--timeout <SECS>`; exit `0 rehearsal passed, 1 a step failed or timed out, 2 usage error or messaging unavailable, 130 interrupted`), `demo controller` and `demo agent` (hidden; flags as spec §5.1).
 
-- [ ] **Step 1: Failing tests**: `--help` lists `demo sdd` and its summary; neither `--help` nor `demo --help` mentions `controller` or `agent`; `render_command` of a hidden row still renders (for `demo agent --help`); every existing help test passes for the new group.
-- [ ] **Step 2: Run** `cargo test -p noriba-gui --bin noriba-cli usage` — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
-- [ ] **Step 5: Commit, push, post review.** Commit: `feat(cli): add the demo command group with hidden internal rows (#370)`
+- [x] **Step 1: Failing tests**: `--help` lists `demo sdd` and its summary; neither `--help` nor `demo --help` mentions `controller` or `agent`; `render_command` of a hidden row still renders (for `demo agent --help`); every existing help test passes for the new group.
+- [x] **Step 2: Run** `cargo test -p noriba-gui --bin noriba-cli usage` — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
+- [x] **Step 5: Commit, push, post review.** Commit: `feat(cli): add the demo command group with hidden internal rows (#370)`
 
 ### Task 7: parse `demo sdd / controller / agent` and dispatch
 
