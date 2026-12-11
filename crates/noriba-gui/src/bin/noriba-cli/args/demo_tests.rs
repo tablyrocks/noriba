@@ -1,0 +1,284 @@
+//! Tests for the `demo` command group of `parse_args` (#370).
+
+use super::{AgentKind, Cli, HelpTopic, UsageError, parse_args};
+use crate::usage::{Group, commands, render_group};
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+const ID_A: &str = "6f61aa13-6783-47a2-a813-9cf1a7d5fc47";
+const ID_B: &str = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+fn parse(line: &[&str]) -> Result<Cli, UsageError> {
+    let args: Vec<OsString> = line.iter().map(OsString::from).collect();
+    parse_args(&args)
+}
+
+fn ok(line: &[&str]) -> Cli {
+    parse(line).unwrap_or_else(|e| panic!("{line:?}: {e:?}"))
+}
+
+fn err(line: &[&str]) -> String {
+    match parse(line) {
+        Err(UsageError(t)) => t,
+        Ok(cli) => panic!("{line:?} parsed: {cli:?}"),
+    }
+}
+
+fn sdd(check: bool, json: bool, timeout_secs: u64) -> Cli {
+    Cli::DemoSdd {
+        check,
+        json,
+        timeout_secs,
+    }
+}
+
+#[test]
+fn sdd_defaults_and_flags() {
+    assert_eq!(ok(&["demo", "sdd"]), sdd(false, false, 120));
+    assert_eq!(
+        ok(&["demo", "sdd", "--check", "--json", "--timeout", "30"]),
+        sdd(true, true, 30)
+    );
+    assert_eq!(ok(&["demo", "sdd", "--timeout=45"]), sdd(false, false, 45));
+}
+
+#[test]
+fn sdd_timeout_range_is_10_to_600() {
+    assert_eq!(
+        ok(&["demo", "sdd", "--timeout", "10"]),
+        sdd(false, false, 10)
+    );
+    assert_eq!(
+        ok(&["demo", "sdd", "--timeout", "600"]),
+        sdd(false, false, 600)
+    );
+    for bad in ["9", "601", "5", "x", "-5", "1.5", ""] {
+        let e = err(&["demo", "sdd", "--timeout", bad]);
+        assert!(
+            e.contains("--timeout") && e.contains("10") && e.contains("600"),
+            "{bad}: {e}"
+        );
+    }
+    let e = err(&["demo", "sdd", "--timeout"]);
+    assert!(e.contains("--timeout needs a value"), "{e}");
+}
+
+#[test]
+fn controller_parses_and_normalises_the_origin() {
+    assert_eq!(
+        ok(&[
+            "demo",
+            "controller",
+            "--run-dir",
+            "C:/tmp/run",
+            "--origin",
+            ID_A
+        ]),
+        Cli::DemoController {
+            run_dir: PathBuf::from("C:/tmp/run"),
+            origin: ID_A.into(),
+            check: false,
+        }
+    );
+    assert_eq!(
+        ok(&[
+            "demo",
+            "controller",
+            "--check",
+            "--origin",
+            &ID_A.to_uppercase(),
+            "--run-dir",
+            "r"
+        ]),
+        Cli::DemoController {
+            run_dir: PathBuf::from("r"),
+            origin: ID_A.into(),
+            check: true,
+        }
+    );
+}
+
+#[test]
+fn agent_parses_both_kinds() {
+    for (word, kind) in [
+        ("worker", AgentKind::Worker),
+        ("reviewer", AgentKind::Reviewer),
+    ] {
+        assert_eq!(
+            ok(&[
+                "demo",
+                "agent",
+                "--kind",
+                word,
+                "--run-dir",
+                "d",
+                "--controller",
+                &ID_B.to_uppercase()
+            ]),
+            Cli::DemoAgent {
+                kind,
+                run_dir: PathBuf::from("d"),
+                controller: ID_B.into(),
+                check: false,
+            }
+        );
+    }
+    assert!(matches!(
+        ok(&[
+            "demo",
+            "agent",
+            "--kind",
+            "worker",
+            "--run-dir",
+            "d",
+            "--controller",
+            ID_B,
+            "--check"
+        ]),
+        Cli::DemoAgent { check: true, .. }
+    ));
+}
+
+#[test]
+fn missing_required_flags_name_the_flag() {
+    let e = err(&["demo", "controller", "--origin", ID_A]);
+    assert!(e.contains("missing required flag --run-dir"), "{e}");
+    let e = err(&["demo", "controller", "--run-dir", "d"]);
+    assert!(e.contains("missing required flag --origin"), "{e}");
+    let e = err(&["demo", "agent", "--run-dir", "d", "--controller", ID_A]);
+    assert!(e.contains("missing required flag --kind"), "{e}");
+    let e = err(&["demo", "agent", "--kind", "worker", "--controller", ID_A]);
+    assert!(e.contains("missing required flag --run-dir"), "{e}");
+    let e = err(&["demo", "agent", "--kind", "worker", "--run-dir", "d"]);
+    assert!(e.contains("missing required flag --controller"), "{e}");
+}
+
+#[test]
+fn bad_values_are_usage_errors() {
+    let e = err(&[
+        "demo",
+        "agent",
+        "--kind",
+        "boss",
+        "--run-dir",
+        "d",
+        "--controller",
+        ID_A,
+    ]);
+    assert!(
+        e.contains("--kind") && e.contains("worker") && e.contains("reviewer"),
+        "{e}"
+    );
+    let e = err(&[
+        "demo",
+        "controller",
+        "--run-dir",
+        "d",
+        "--origin",
+        "not-a-uuid",
+    ]);
+    assert!(e.contains("--origin"), "{e}");
+    let e = err(&[
+        "demo",
+        "agent",
+        "--kind",
+        "worker",
+        "--run-dir",
+        "d",
+        "--controller",
+        "--all",
+    ]);
+    assert!(e.contains("--controller"), "{e}");
+}
+
+#[test]
+fn positional_arguments_are_refused() {
+    for line in [
+        &["demo", "sdd", "extra"][..],
+        &[
+            "demo",
+            "controller",
+            "--run-dir",
+            "d",
+            "--origin",
+            ID_A,
+            "extra",
+        ],
+        &[
+            "demo",
+            "agent",
+            "--kind",
+            "worker",
+            "--run-dir",
+            "d",
+            "--controller",
+            ID_A,
+            "extra",
+        ],
+    ] {
+        assert!(err(line).contains("unexpected argument"), "{line:?}");
+    }
+}
+
+#[test]
+fn bare_demo_lists_only_visible_children() {
+    let e = err(&["demo"]);
+    assert_eq!(e, render_group(Group::Demo));
+    assert!(e.contains("sdd"), "{e}");
+    // The group summary says "agent", so look at the listed rows only.
+    assert!(!e.contains("controller"), "{e}");
+    assert!(
+        e.lines().all(|l| !l.trim_start().starts_with("agent ")),
+        "{e}"
+    );
+}
+
+#[test]
+fn help_forms() {
+    assert_eq!(
+        ok(&["demo", "--help"]),
+        Cli::Help(HelpTopic::Group(Group::Demo))
+    );
+    assert_eq!(
+        ok(&["demo", "-h"]),
+        Cli::Help(HelpTopic::Group(Group::Demo))
+    );
+    assert_eq!(
+        ok(&["demo", "sdd", "--help"]),
+        Cli::Help(HelpTopic::Command(Group::Demo, "sdd"))
+    );
+    assert_eq!(
+        ok(&["demo", "agent", "--help"]),
+        Cli::Help(HelpTopic::Command(Group::Demo, "agent"))
+    );
+}
+
+#[test]
+fn unknown_subcommand_lists_visible_rows_only() {
+    let e = err(&["demo", "boss"]);
+    assert!(e.contains("unknown subcommand") && e.contains("sdd"), "{e}");
+    assert!(!e.contains("controller") && !e.contains("agent"), "{e}");
+    for g in [
+        Group::View,
+        Group::Msg,
+        Group::Terminal,
+        Group::List,
+        Group::Demo,
+    ] {
+        let e = err(&[g.word(), "zzz"]);
+        for c in commands(g).filter(|c| c.hidden) {
+            assert!(
+                !e.contains(c.name),
+                "{} lists hidden {}: {e}",
+                g.word(),
+                c.name
+            );
+        }
+    }
+}
+
+#[cfg(not(debug_assertions))]
+#[test]
+fn probe_is_unknown_in_release() {
+    assert!(err(&["demo", "probe"]).contains("unknown subcommand"));
+}

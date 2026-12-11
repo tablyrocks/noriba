@@ -13,6 +13,9 @@ use crate::usage::{
 };
 use crate::web::is_url_arg;
 
+mod demo;
+use demo::parse_demo;
+
 /// Which help text was asked for.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum HelpTopic {
@@ -32,6 +35,13 @@ pub(crate) enum MessageSource {
     StdinToEof,
 }
 
+/// Which scripted agent `demo agent` plays (#370).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AgentKind {
+    Worker,
+    Reviewer,
+}
+
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Cli {
@@ -40,6 +50,25 @@ pub(crate) enum Cli {
     /// `demo probe` (debug builds only, #370): print what a terminal delivers.
     #[cfg(debug_assertions)]
     DemoProbe,
+    /// `demo sdd` (#370): the rehearsal started from the user's terminal.
+    DemoSdd {
+        check: bool,
+        json: bool,
+        timeout_secs: u64,
+    },
+    /// `demo controller` (#370, internal): the scenario in its own tab.
+    DemoController {
+        run_dir: PathBuf,
+        origin: String,
+        check: bool,
+    },
+    /// `demo agent` (#370, internal): a scripted worker or reviewer.
+    DemoAgent {
+        kind: AgentKind,
+        run_dir: PathBuf,
+        controller: String,
+        check: bool,
+    },
     Open {
         path: OsString,
         at: Option<Location>,
@@ -159,6 +188,7 @@ fn spec(group: Group, sub: &str) -> &'static CommandSpec {
 /// The child names of `group` as listed by "unknown subcommand" errors.
 fn names(group: Group) -> String {
     commands(group)
+        .filter(|c| !c.hidden)
         .map(|c| c.name)
         .collect::<Vec<_>>()
         .join(", ")
@@ -590,6 +620,7 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
         [Some("msg"), Some("--help" | "-h"), ..] => group_help(Group::Msg),
         [Some("terminal" | "term"), Some("--help" | "-h"), ..] => group_help(Group::Terminal),
         [Some("list"), Some("--help" | "-h"), ..] => group_help(Group::List),
+        [Some("demo"), Some("--help" | "-h"), ..] => group_help(Group::Demo),
         [Some("view"), Some("open"), ..] => parse_view_open(&args[2..]),
         [Some("view"), Some(sub), ..] => parse_view(sub, &args[2..]),
         [Some("terminal"), Some(sub), rest @ ..] | [Some("term"), Some(sub), rest @ ..] => {
@@ -597,15 +628,21 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
         }
         [Some("msg"), Some(sub), rest @ ..] => parse_msg(sub, &utf8_words(rest, Group::Msg)?),
         [Some("list"), Some(sub), rest @ ..] => parse_list(sub, &utf8_words(rest, Group::List)?),
+        // After the debug-only `demo probe` arm above, so a release build
+        // reports `probe` as an unknown subcommand.
+        [Some("demo"), Some(sub), rest @ ..] => parse_demo(sub, &utf8_words(rest, Group::Demo)?),
         // A bare group names its children on stderr (exit 2).
         [Some("view")] => bare_group(Group::View),
         [Some("msg")] => bare_group(Group::Msg),
         [Some("terminal")] | [Some("term")] => bare_group(Group::Terminal),
         [Some("list")] => bare_group(Group::List),
+        [Some("demo")] => bare_group(Group::Demo),
         _ => Err(Stop::Usage(UsageError(render_usage()))),
     }
 }
 
+#[cfg(test)]
+mod demo_tests;
 #[cfg(test)]
 mod help_tests;
 #[cfg(test)]

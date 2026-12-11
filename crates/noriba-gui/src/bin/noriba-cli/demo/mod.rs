@@ -27,3 +27,21 @@ pub(crate) mod paste_reader;
 pub(crate) mod probe;
 #[cfg(debug_assertions)]
 pub(crate) mod raw_input;
+
+use std::process::ExitCode;
+
+use crate::args::Cli;
+
+/// Run one of the rehearsal commands. Until Tasks 8, 11 and 13 fill them in,
+/// each prints that it is not implemented and fails; none touches messaging
+/// or opens anything.
+pub(crate) fn run(cli: Cli, _terminal: &str) -> ExitCode {
+    let sub = match cli {
+        Cli::DemoSdd { .. } => "sdd",
+        Cli::DemoController { .. } => "controller",
+        Cli::DemoAgent { .. } => "agent",
+        _ => unreachable!("main dispatches only the demo commands here"),
+    };
+    eprintln!("noriba-cli demo {sub}: not implemented yet");
+    ExitCode::from(1)
+}
