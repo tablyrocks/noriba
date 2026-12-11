@@ -1,0 +1,115 @@
+//! Table rows of `noriba-cli demo`: the visible `sdd` rehearsal and the two
+//! internal rows its own tabs run (hidden from every listing).
+
+use super::{CommandSpec, FlagSpec, Group};
+
+pub(super) static COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        group: Group::Demo,
+        name: "sdd",
+        summary: "rehearse the SDD terminal flow (open, send, reply, close)\nwith scripted agents",
+        synopsis: &["noriba-cli demo sdd [--check] [--json] [--timeout <SECS>]"],
+        args: &[],
+        flags: &[
+            FlagSpec {
+                name: "--check",
+                aliases: &[],
+                value: None,
+                help: "no pauses, no viewer or sidebar, just the result",
+            },
+            FlagSpec {
+                name: "--json",
+                aliases: &[],
+                value: None,
+                help: "print the result JSON on stdout",
+            },
+            FlagSpec {
+                name: "--timeout",
+                aliases: &[],
+                value: Some("<SECS>"),
+                help: "whole-run limit (default 120, 10 to 600)",
+            },
+        ],
+        notes: &[
+            "The project needs a messaging passcode. The calling terminal is",
+            "never joined or changed.",
+        ],
+        usage_notes: &[],
+        examples: &["noriba-cli demo sdd", "noriba-cli demo sdd --check --json"],
+        exit: "0 rehearsal passed, 1 a step failed or timed out,\n      2 usage error or messaging unavailable, 130 interrupted",
+        hidden: false,
+    },
+    CommandSpec {
+        group: Group::Demo,
+        name: "controller",
+        summary: "internal: runs the rehearsal scenario\ninside its own tab",
+        synopsis: &["noriba-cli demo controller --run-dir <DIR> --origin <TID> [--check]"],
+        args: &[],
+        flags: &[
+            FlagSpec {
+                name: "--run-dir",
+                aliases: &[],
+                value: Some("<DIR>"),
+                help: "the run's temporary directory",
+            },
+            FlagSpec {
+                name: "--origin",
+                aliases: &[],
+                value: Some("<TID>"),
+                help: "the terminal that started the rehearsal",
+            },
+            FlagSpec {
+                name: "--check",
+                aliases: &[],
+                value: None,
+                help: "no pauses, no viewer or sidebar",
+            },
+        ],
+        notes: &[],
+        usage_notes: &[],
+        examples: &["noriba-cli demo controller --run-dir <DIR> --origin <TID>"],
+        exit: super::EXIT,
+        hidden: true,
+    },
+    CommandSpec {
+        group: Group::Demo,
+        name: "agent",
+        summary: "internal: a scripted agent of the rehearsal",
+        synopsis: &[
+            "noriba-cli demo agent --kind worker|reviewer --run-dir <DIR>",
+            "                      --controller <TID> [--check]",
+        ],
+        args: &[],
+        flags: &[
+            FlagSpec {
+                name: "--kind",
+                aliases: &[],
+                value: Some("worker|reviewer"),
+                help: "which scripted agent to play",
+            },
+            FlagSpec {
+                name: "--run-dir",
+                aliases: &[],
+                value: Some("<DIR>"),
+                help: "the run's temporary directory",
+            },
+            FlagSpec {
+                name: "--controller",
+                aliases: &[],
+                value: Some("<TID>"),
+                help: "the terminal to report to",
+            },
+            FlagSpec {
+                name: "--check",
+                aliases: &[],
+                value: None,
+                help: "no pauses",
+            },
+        ],
+        notes: &[],
+        usage_notes: &[],
+        examples: &["noriba-cli demo agent --kind worker --run-dir <DIR> --controller <TID>"],
+        exit: super::EXIT,
+        hidden: true,
+    },
+];

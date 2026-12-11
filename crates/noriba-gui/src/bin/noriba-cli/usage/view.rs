@@ -42,6 +42,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             "noriba-cli view open http://localhost:3000",
         ],
         exit: EXIT,
+        hidden: false,
     },
     CommandSpec {
         group: Group::View,
@@ -63,6 +64,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         usage_notes: &[],
         examples: &["noriba-cli view goto 40-52", "noriba-cli view goto p.7"],
         exit: EXIT,
+        hidden: false,
     },
     CommandSpec {
         group: Group::View,
@@ -109,6 +111,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             "noriba-cli view find --next",
         ],
         exit: EXIT,
+        hidden: false,
     },
     CommandSpec {
         group: Group::View,
@@ -121,6 +124,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         usage_notes: &[],
         examples: &["noriba-cli view outline"],
         exit: EXIT,
+        hidden: false,
     },
     CommandSpec {
         group: Group::View,
@@ -149,6 +153,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         usage_notes: &[],
         examples: &["noriba-cli view status", "noriba-cli view status --web"],
         exit: EXIT,
+        hidden: false,
     },
     CommandSpec {
         group: Group::View,
@@ -177,5 +182,6 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         usage_notes: &[],
         examples: &["noriba-cli view close", "noriba-cli view close --web"],
         exit: EXIT,
+        hidden: false,
     },
 ];

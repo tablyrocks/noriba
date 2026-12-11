@@ -2,7 +2,13 @@
 
 use super::{Group, command, commands, flag_label, render_command, render_group, render_usage};
 
-const GROUPS: [Group; 4] = [Group::View, Group::Msg, Group::Terminal, Group::List];
+const GROUPS: [Group; 5] = [
+    Group::View,
+    Group::Msg,
+    Group::Terminal,
+    Group::List,
+    Group::Demo,
+];
 
 fn all_commands() -> Vec<&'static super::CommandSpec> {
     GROUPS.into_iter().flat_map(commands).collect()
@@ -68,9 +74,11 @@ fn group_help_lists_every_child_with_its_summary() {
             "{text}"
         );
         assert!(text.contains("COMMANDS:"), "{text}");
-        for spec in commands(g) {
+        for spec in commands(g).filter(|c| !c.hidden) {
             assert!(text.contains(spec.name), "{} missing\n{text}", spec.name);
-            assert!(text.contains(spec.summary), "{} summary\n{text}", spec.name);
+            for line in spec.summary.lines() {
+                assert!(text.contains(line), "{} summary\n{text}", spec.name);
+            }
         }
         assert!(
             text.contains(&format!("noriba-cli {} <command> --help", g.word())),
@@ -82,7 +90,7 @@ fn group_help_lists_every_child_with_its_summary() {
 #[test]
 fn top_level_usage_keeps_every_synopsis_and_points_at_per_command_help() {
     let text = render_usage();
-    for spec in all_commands() {
+    for spec in all_commands().into_iter().filter(|c| !c.hidden) {
         for s in spec.synopsis {
             assert!(text.contains(s), "synopsis missing: {s}");
         }
@@ -119,6 +127,7 @@ fn command_lookup_finds_every_row_and_nothing_else() {
     assert_eq!(commands(Group::Msg).count(), 5);
     assert_eq!(commands(Group::Terminal).count(), 2);
     assert_eq!(commands(Group::List).count(), 2);
+    assert_eq!(commands(Group::Demo).count(), 3);
 }
 
 #[test]
@@ -328,4 +337,86 @@ fn list_set_help_explains_the_row_format_and_the_stdin_wait() {
         usage.contains("noriba-cli list set [--title <TEXT>] [--display-only] [-]"),
         "{usage}"
     );
+}
+
+#[test]
+fn top_level_help_lists_demo_sdd_with_its_summary_and_hides_the_internal_rows() {
+    let usage = render_usage();
+    let sdd = command(Group::Demo, "sdd").expect("demo sdd row");
+    assert!(!sdd.hidden);
+    assert!(usage.contains("noriba-cli demo sdd"), "{usage}");
+    for line in sdd.summary.lines() {
+        assert!(usage.contains(line), "{usage}");
+    }
+    for hidden in ["demo agent", "demo controller", "--run-dir"] {
+        assert!(!usage.contains(hidden), "{hidden} leaked\n{usage}");
+    }
+}
+
+#[test]
+fn demo_group_help_lists_sdd_only() {
+    let text = render_group(Group::Demo);
+    assert!(text.contains("rehearse noriba's multi-terminal agent workflow"));
+    assert!(text.contains("  sdd  "), "{text}");
+    // The group summary says "agent", so look at the command rows.
+    for row in ["  agent", "  controller"] {
+        assert!(!text.contains(row), "{row:?} leaked\n{text}");
+    }
+    assert!(!text.contains("--run-dir"), "{text}");
+}
+
+#[test]
+fn a_hidden_row_still_renders_its_own_help() {
+    let agent = render_command(command(Group::Demo, "agent").expect("demo agent row"));
+    for needle in [
+        "noriba-cli demo agent: internal: a scripted agent of the rehearsal",
+        "--kind worker|reviewer",
+        "--run-dir <DIR>",
+        "--controller <TID>",
+        "--check",
+    ] {
+        assert!(agent.contains(needle), "{needle}\n{agent}");
+    }
+    let controller =
+        render_command(command(Group::Demo, "controller").expect("demo controller row"));
+    for needle in [
+        "internal: runs the rehearsal scenario\n  inside its own tab",
+        "--run-dir <DIR>",
+        "--origin <TID>",
+        "--check",
+    ] {
+        assert!(controller.contains(needle), "{needle}\n{controller}");
+    }
+}
+
+#[test]
+fn demo_sdd_help_states_flags_exit_codes_and_the_passcode_note() {
+    let sdd = render_command(command(Group::Demo, "sdd").unwrap());
+    for needle in [
+        "--check",
+        "--json",
+        "--timeout <SECS>",
+        "default 120, 10 to 600",
+        "0 rehearsal passed",
+        "130 interrupted",
+        "messaging passcode",
+        "never joined or changed",
+        "noriba-cli demo sdd --check --json",
+    ] {
+        assert!(sdd.contains(needle), "{needle}\n{sdd}");
+    }
+}
+
+#[test]
+fn hiding_is_a_demo_only_exception() {
+    for g in [Group::View, Group::Msg, Group::Terminal, Group::List] {
+        for spec in commands(g) {
+            assert!(!spec.hidden, "{} {} is hidden", g.word(), spec.name);
+        }
+    }
+    let hidden: Vec<&str> = commands(Group::Demo)
+        .filter(|c| c.hidden)
+        .map(|c| c.name)
+        .collect();
+    assert_eq!(hidden, ["controller", "agent"]);
 }

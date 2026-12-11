@@ -57,6 +57,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         ],
         examples: &["noriba-cli msg join --role mac --auto-enter"],
         exit: EXIT,
+        hidden: false,
     },
     CommandSpec {
         group: Group::Msg,
@@ -69,6 +70,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         usage_notes: &[],
         examples: &["noriba-cli msg leave"],
         exit: EXIT,
+        hidden: false,
     },
     CommandSpec {
         group: Group::Msg,
@@ -81,6 +83,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         usage_notes: &[],
         examples: &["noriba-cli msg status"],
         exit: EXIT,
+        hidden: false,
     },
     CommandSpec {
         group: Group::Msg,
@@ -98,6 +101,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         usage_notes: &[],
         examples: &["noriba-cli msg list", "noriba-cli msg list --role mac"],
         exit: EXIT,
+        hidden: false,
     },
     CommandSpec {
         group: Group::Msg,
@@ -159,5 +163,6 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             "slow-command | noriba-cli msg send --role mac -",
         ],
         exit: "0 delivered, 1 not delivered, 2 usage error",
+        hidden: false,
     },
 ];
