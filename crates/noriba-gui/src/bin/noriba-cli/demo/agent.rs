@@ -111,10 +111,10 @@ const TIMING: Timing<'static> = Timing {
 fn tag(kind: AgentKind) -> String {
     format!("[{}]", role(kind))
 }
+
 /// Runs the agent until it ends and returns its internal code (the process
 /// exits 0, see `exit_for_tab`): 0 when the controller left, 1 when it gave up
 /// (idle limit, `msg list` failing repeatedly, input closed), 130 on Ctrl+C.
-/// up (idle limit, `msg list` failing repeatedly, input closed), 130 on Ctrl+C.
 pub(crate) fn run_agent(
     cfg: AgentConfig,
     inbox: Receiver<InputEvent>,

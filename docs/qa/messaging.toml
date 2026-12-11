@@ -1827,7 +1827,7 @@ tests_macos = [
 
 [[item]]
 id = "MSG-096"
-title = "The rehearsal runs terminal and messaging calls as child noriba-cli processes: arguments are built exactly, a terminal ID that is not a UUID is refused before anything is spawned, output is read back, failures keep their text, and a failed send is never retried (#370)"
+title = "The rehearsal runs terminal and messaging calls as child noriba-cli processes: arguments are built exactly, a terminal ID that is not a UUID is refused before anything is spawned, output is read back, failures keep their text, a failed send is never retried, and a message sent to a terminal ID with a dash is read from the pipe (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1862,6 +1862,7 @@ tests = [
   "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::send_err_keeps_the_exit_code_and_the_trimmed_stderr",
   "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::send_pipes_the_text_on_stdin",
   "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::send_refuses_a_tid_that_is_not_a_uuid_without_spawning",
+  "noriba-gui[test:noriba_cli_demo]::a_dash_message_to_a_terminal_id_is_read_from_the_pipe_and_the_exit_code_follows_the_host",
 ]
 
 [[item]]
@@ -2021,7 +2022,7 @@ tests = [
 
 [[item]]
 id = "MSG-102"
-title = "noriba-cli demo sdd prints the summary and exits 0 or 1, prints only the result JSON on stdout with --json, bounds the whole run with --timeout, answers a project without messaging with noriba's text and exit 2, and on an interrupt, a timeout or a failed open closes every registered terminal newest first with the controller last and keeps the run directory (#370)"
+title = "noriba-cli demo sdd prints the summary and exits 0 or 1, prints only the result JSON on stdout with --json, bounds the whole run with --timeout, answers a project without messaging with noriba's text and exit 2, on an interrupt or a timeout closes every registered terminal newest first with the controller last and keeps the run directory, and a failed controller open removes the run directory and exits 1 (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -2120,13 +2121,14 @@ tests = [
 
 [[item]]
 id = "MSG-105"
-title = "Against a fake IPC server, demo sdd exits 2 with noriba's text and its hint and opens nothing when messaging is not ready, and opens the controller tab with the fixed role, close-on-exit, shell and command (#370)"
+title = "Against a fake IPC server, demo sdd exits 2 with noriba's text and its hint and opens nothing when messaging is not ready, exits 2 without any request when NORIBA_TERMINAL_ID is not a terminal ID, and opens the controller tab with the fixed role, close-on-exit, shell and command (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:noriba_cli_demo]::messaging_not_ready_exits_two_with_noribas_text_and_the_hint_and_opens_nothing",
   "noriba-gui[test:noriba_cli_demo]::the_controller_tab_is_opened_with_the_fixed_command",
+  "noriba-gui[test:noriba_cli_demo]::a_caller_that_is_not_a_terminal_id_is_a_usage_error_before_any_request",
 ]
 
 [[item]]
@@ -2169,7 +2171,7 @@ steps = """
 2. Watch the controller tab, the worker and reviewer tabs, the sidebar list of the controller tab and the viewer.
 3. When the controller tab asks for Enter, press it there.
 """
-expect = "The tabs open and close step by step, the sidebar list marks the steps as they pass, the viewer shows the intro page and moves to the section of each step, and the fake agents show what they received and sent. After Enter the controller tab closes, the command in the first tab prints the summary and exits 0, and the temp folder holds no noriba-demo-* directory."
+expect = "The tabs open and close step by step, the sidebar list marks the steps as they pass, the viewer shows the intro page and moves to the section of each step, and the fake agents show what they received and sent. The command in the first tab prints the summary when the result is ready, before the Enter prompt. After Enter the controller tab closes, the command exits 0 and the temp folder holds no noriba-demo-* directory."
 
 [[item]]
 id = "MSG-108"
@@ -2210,7 +2212,7 @@ steps = """
 2. Run it again and press Ctrl+C in the middle of the steps (for example while the agents are working).
 3. Run it again and press Ctrl+C after the final step, while the controller tab waits for Enter; then once more, pressing Ctrl+C twice in a row.
 """
-expect = "Every time, all demo tabs close within a few seconds, the command exits 130 and msg list shows no demo terminal. The run directory is kept and named, with a terminals.txt that lists nothing that is still open. The sidebar list of the controller may stay at the current step until its tab closes."
+expect = "After steps 1 and 2 (and after the double Ctrl+C), all demo tabs close within a few seconds, the command exits 130 and msg list shows no demo terminal; the run directory is kept and named, with a terminals.txt that lists nothing that is still open. After step 3 the result is already printed: Ctrl+C only closes the controller tab, and the exit code stays the result's (0 and the run directory removed when the run passed, 1 and the directory kept when it failed). The sidebar list of the controller may stay at the current step until its tab closes."
 
 [[item]]
 id = "MSG-110"

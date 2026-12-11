@@ -133,9 +133,8 @@ noriba-cli demo sdd
    - デモでは前面、`--check` では `--background`。
    - 開いた TID は `terminals.txt` の 1 行目に書く。
    - controller には自分の TID (`--origin`) に加えて自分のプロセス ID (`--origin-pid`) を渡す。
-4. **待つ**: `result.json` ができるまで 200 ms ごとに見る。
+4. **待つ**: `result.json` ができるまで 200 ms ごとに見る。デモでは待つ間 `controller.log` の新しい行を自分の端末にも出す (どこまで進んだか呼び出し元でも分かる)。
    - 入口のタブを閉じる (閉じるとその ConPTY ごと入口も死ぬ) か、入口を強制終了する (`Stop-Process -Force`、`kill -9`) と、入口は後片付けをせずに死ぬ。controller は noriba が起動した別のタブで動くので生き残り、見る人のいないまま最後まで演じてしまう。そこで **controller が入口のプロセスを見張る** (エージェントが controller を見張るのと同じ形、`demo/origin.rs`): Windows は `OpenProcess` のハンドル、Unix は `kill(pid, 0)` (`EPERM` は生きている扱い)。見張りは、間の待ち・返信待ちの一区切りごと・`wait_unlisted` の確認ごと・送信の前に見る。入口が消えたら、いまの段階を失敗にして (`RunResult.error` に `the demo sdd command that started this run is gone`)、通常の後片付けでエージェントのタブをすべて閉じ、`result.json` (ok false) を書き、最後の Enter 待ちは (どちらのモードでも) せずに終える。`result.json` を書いたあとで消えたと分かった場合は何も変えない (ビューアがまだ読んでいるかもしれないので Enter 待ちは残る)。入口のタブを閉じた場合は、入口自身の閉じるイベントの後片付けが先に全タブを閉じるので、見張りは強制終了のときの保険になる。
-デモでは待つ間 `controller.log` の新しい行を自分の端末にも出す (どこまで進んだか呼び出し元でも分かる)。
 5. **終わり方**:
    - `result.json` あり: 要約を出し (`--json` なら JSON そのもの)、`ok` に応じて 0 / 1。
    - タイムアウト or Ctrl+C or 閉じるイベント (コンソールのタブを閉じる、ログオフ、シャットダウン): `terminals.txt` の TID を逆順にすべて `terminal close` し (`terminal not found` は閉じ済みとみなす)、タイムアウトなら 1、Ctrl+C なら 130 で終える。

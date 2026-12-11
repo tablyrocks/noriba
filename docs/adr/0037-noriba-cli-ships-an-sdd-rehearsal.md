@@ -18,7 +18,7 @@ SDD runs on visible noriba tabs over the messaging bus ([ADR 0033](0033-sdd-on-v
 - **The controller has a tab of its own** (§3, §5.3): replies come back through the real delivery path into the controller's terminal. The terminal that ran the command is never joined, so its messaging state, sidebar list and viewer are left alone.
 - **The controller watches the entry** (§5.2, found in the Task 14 live runs): the entry can die without cleaning up (its tab is closed, or it is killed). The controller gets `--origin-pid`, checks the process at its waits and sends, and on its loss fails the current step, closes the agent tabs, writes a failed `result.json` and ends without the Enter wait.
 - **The tab commands exit 0** (§5.1): noriba closes a `--close-on-exit` tab only when the program exits 0 (#213). A non-zero exit would leave a Dead tab that also stays in `msg list`, and in demo mode the entry's wait for the controller to leave would never end. So `demo controller` and `demo agent` exit 0 whenever they finish on their own; the outcome is in `result.json`, `controller.log` and on the screen. Only a usage error from a hand-typed launch exits 2.
-- **No new IPC op**: the rehearsal calls only existing commands (`terminal open` / `close`, `msg status` / `list` / `send`, `list set`, `view open`). It does not narrow [ADR 0017](0017-noriba-cli-drives-gui-over-local-ipc.md): `noriba-cli` stays a thin IPC client, and the GUI gains no code for it.
+- **No new IPC op**: the rehearsal calls only existing commands (`terminal open` / `close`, `msg status` / `list` / `send`, `list set`, `view open` / `view find`). It does not narrow [ADR 0017](0017-noriba-cli-drives-gui-over-local-ipc.md): `noriba-cli` stays a thin IPC client, and the GUI gains no code for it.
 - **Independent of the delivery path**: it checks the behaviour a user sees through the CLI (a message arrives as bracketed paste and Enter, [ADR 0023](0023-messages-arrive-as-keyboard-input.md), over the P2P messaging of [ADR 0021](0021-messaging-p2p-inside-gui.md)). It does not assume how a message travels, so a change to the delivery path (the reworked messaging of #357 included) does not change the rehearsal.
 - **Same PC only**: the LAN mode, which needs two machines and its own QA, was left for a later Issue (§3).
 
@@ -34,7 +34,7 @@ SDD runs on visible noriba tabs over the messaging bus ([ADR 0033](0033-sdd-on-v
 ## Consequences
 
 - **Good**: a one-command check of the SDD terminal flow (`--check` takes about 15 seconds and `--json` is machine-readable). The SDD skill runs it in Phase 0, and `docs/qa/messaging.toml` has manual items that name it as the quick check after a change to delivery or messaging.
-- **Cost**: a second role of `noriba-cli` (about 3,600 lines of source in `bin/noriba-cli/demo/` with their tests), run-directory files in the temp folder, and OS-specific code for raw input, interrupts and the process watch.
+- **Cost**: a second role of `noriba-cli` (about 3,800 lines of source in `bin/noriba-cli/demo/` (about 9,700 with their tests)), run-directory files in the temp folder, and OS-specific code for raw input, interrupts and the process watch.
 - **Limits**: macOS has been checked by `cargo check-mac` and the cross-platform tests only; the Unix-only tests and a live macOS run were not done when it was written (#370).
 - **Rules**: `.agents/rules/invariants.md` §17 (the rehearsal leaves the caller's terminal alone; the tab commands exit 0).
 
