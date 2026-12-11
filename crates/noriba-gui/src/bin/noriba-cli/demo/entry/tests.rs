@@ -386,6 +386,10 @@ fn run_unbounded(case: Case) -> Ran {
         poll: Duration::from_millis(200),
         list_poll: Duration::from_millis(200),
         check_leave_limit: Duration::from_secs(5),
+        // The look at `msg list` while waiting for a result is switched off
+        // here: `entry/gone_tests.rs` covers it.
+        controller_check: Duration::from_secs(86_400),
+        controller_grace: Duration::from_secs(86_400),
         done: &signal_done,
     };
     let cfg = EntryConfig {

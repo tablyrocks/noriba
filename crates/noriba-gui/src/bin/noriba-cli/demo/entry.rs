@@ -8,6 +8,14 @@
 //! (or the JSON); a timeout or Ctrl+C closes every terminal the run registered,
 //! newest first, and keeps the directory.
 //!
+//! A controller tab that leaves `msg list` without writing a result (it died
+//! at start-up, or failed in `controller_end`) ends the run at once: while
+//! `result.json` is missing the entry looks at `msg list` about once a second,
+//! and three looks in a row that do not list the controller, counted once it
+//! was listed or 15 s after the open, close the run as on a timeout (exit 1,
+//! directory kept, the tail of `controller.log` printed). A `msg list` that
+//! fails is unknown, never absence.
+//!
 //! Everything read from the directory is data written by another process of
 //! ours: it is printed through `display_safe` and parsed without trust.
 //!
@@ -22,7 +30,8 @@
 //! messaging check, so it is the limit of the whole command.
 //!
 //! Exit codes: 0 the rehearsal passed, 1 a step failed, the run timed out or
-//! the entry itself failed, 2 messaging is not ready, 130 interrupted.
+//! the entry itself failed (a controller tab that ended without a result
+//! included), 2 messaging is not ready, 130 interrupted.
 
 use std::fs;
 use std::io::{self, Write};
@@ -55,6 +64,20 @@ const LIST_POLL: Duration = Duration::from_millis(200);
 
 /// How long check mode lets the controller tab leave by itself before it is closed.
 const CHECK_LEAVE_LIMIT: Duration = Duration::from_secs(5);
+
+/// How often `msg list` is asked while the entry waits for a result, to see
+/// whether the controller tab is still there.
+const CONTROLLER_CHECK: Duration = Duration::from_secs(1);
+
+/// How long after the open an unlisted controller already counts as gone,
+/// when it was never listed (a tab that died before it could join).
+const CONTROLLER_GRACE: Duration = Duration::from_secs(15);
+
+/// Looks in a row that must find the controller unlisted before the run fails.
+const GONE_LOOKS: u32 = 3;
+
+/// The lines of `controller.log` printed when the controller left without a result.
+const LOG_TAIL_LINES: usize = 10;
 
 /// `msg list` failures in a row after which the wait for the controller to
 /// leave ends (noriba does not answer, so there is nothing left to wait on).
@@ -93,6 +116,10 @@ pub(crate) struct Timing<'a> {
     pub list_poll: Duration,
     /// Check mode: how long the controller may stay listed before it is closed.
     pub check_leave_limit: Duration,
+    /// The time between two `msg list` calls while waiting for a result.
+    pub controller_check: Duration,
+    /// How long after the open a never-listed controller counts as gone.
+    pub controller_grace: Duration,
     /// Called once, right before the entry returns.
     pub done: &'a dyn Fn(),
 }
@@ -103,6 +130,8 @@ const TIMING: Timing<'static> = Timing {
     poll: POLL,
     list_poll: LIST_POLL,
     check_leave_limit: CHECK_LEAVE_LIMIT,
+    controller_check: CONTROLLER_CHECK,
+    controller_grace: CONTROLLER_GRACE,
     done: &interrupt::signal_cleaned,
 };
 
@@ -257,6 +286,7 @@ impl Entry<'_> {
     fn watch(&mut self, dir: RunDir, controller: &str, deadline: Instant) -> ExitCode {
         let clock = self.timing.clock;
         let mut log = LogTail::new(dir.path().join("controller.log"));
+        let mut presence = Presence::new(clock.now(), self.timing);
         loop {
             // The result is read before the log: the controller writes the
             // log first, so a result seen here means every line is readable.
@@ -271,14 +301,50 @@ impl Entry<'_> {
                 self.warn("noriba-cli: demo sdd interrupted");
                 return self.abort(&dir, controller, EXIT_INTERRUPTED);
             }
-            if clock.now() >= deadline {
+            let now = clock.now();
+            if now >= deadline {
                 self.warn(&format!(
                     "noriba-cli: demo sdd timed out after {} s",
                     self.cfg.timeout.as_secs()
                 ));
                 return self.abort(&dir, controller, 1);
             }
+            if presence.gone(now, self.runner, controller) {
+                // The controller may have written its result and left between
+                // the read above and the look at `msg list`: the result wins.
+                match result_file(&dir) {
+                    Found::Text(text) => {
+                        self.echo(&mut log);
+                        return self.finish(dir, controller, &text);
+                    }
+                    Found::Refused(why) => return self.defect(dir, controller, &why),
+                    Found::Missing => {}
+                }
+                self.echo(&mut log);
+                self.warn("noriba-cli: demo sdd: the controller tab ended without a result");
+                self.print_log_tail(&dir);
+                return self.abort(&dir, controller, 1);
+            }
             (self.timing.sleep)(self.timing.poll);
+        }
+    }
+
+    /// The last lines of `controller.log`, when there is one: what the
+    /// controller managed before it ended.
+    fn print_log_tail(&mut self, dir: &RunDir) {
+        let path = dir.path().join("controller.log");
+        let Ok(bytes) = fs::read(&path) else {
+            return;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        let from = lines.len().saturating_sub(LOG_TAIL_LINES);
+        if lines.is_empty() {
+            return;
+        }
+        self.warn(&format!("last lines of {}:", path.display()));
+        for line in &lines[from..] {
+            self.warn(&format!("  > {}", display_safe(line, 1, LINE_COLS)));
         }
     }
 
@@ -503,6 +569,51 @@ fn result_file(dir: &RunDir) -> Found {
     }
 }
 
+/// Whether the controller tab has left `msg list` before it wrote a result.
+/// Asked about once a second, not on every poll. A look counts as "absent"
+/// only after the controller was listed once, or after the grace since the
+/// open; a failing `msg list` is unknown, and breaks the run of looks.
+struct Presence {
+    opened: Instant,
+    next: Instant,
+    every: Duration,
+    grace: Duration,
+    listed: bool,
+    absent: u32,
+}
+
+impl Presence {
+    fn new(opened: Instant, timing: &Timing<'_>) -> Self {
+        Self {
+            opened,
+            next: opened + timing.controller_check,
+            every: timing.controller_check,
+            grace: timing.controller_grace,
+            listed: false,
+            absent: 0,
+        }
+    }
+
+    /// True once the controller has been unlisted for `GONE_LOOKS` looks in a row.
+    fn gone(&mut self, now: Instant, runner: &dyn CliRunner, controller: &str) -> bool {
+        if now < self.next {
+            return false;
+        }
+        self.next = now + self.every;
+        match listed_ids(runner) {
+            Ok(ids) if ids.iter().any(|id| id == controller) => {
+                self.listed = true;
+                self.absent = 0;
+            }
+            Ok(_) if self.listed || now.saturating_duration_since(self.opened) >= self.grace => {
+                self.absent += 1;
+            }
+            Ok(_) | Err(_) => self.absent = 0,
+        }
+        self.absent >= GONE_LOOKS
+    }
+}
+
 /// The complete lines `controller.log` gained since the last look.
 struct LogTail {
     path: PathBuf,
@@ -534,5 +645,7 @@ impl LogTail {
     }
 }
 
+#[cfg(test)]
+mod gone_tests;
 #[cfg(test)]
 mod tests;
