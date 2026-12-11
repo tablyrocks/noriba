@@ -244,6 +244,8 @@ fn run_stepped(
     run_loop_with(kind, idle_limit, events, runner, step_timing(&clock))
 }
 
+/// Feeds `events` and runs the loop; the sender stays alive until it returns,
+/// so only the loop's own exits end it.
 fn run_loop_with(
     kind: AgentKind,
     idle_limit: Duration,
@@ -413,6 +415,25 @@ fn one_missing_row_does_not_end_the_agent() {
     assert!(ran.shown.contains("not listed"), "{}", ran.shown);
     assert!(r.calls().len() >= 4);
 }
+
+#[test]
+fn a_failed_list_between_two_misses_is_not_a_miss_and_does_not_clear_one() {
+    let n = Cell::new(0);
+    let r = ScriptedRunner::new(|_, _| {
+        n.set(n.get() + 1);
+        // absent, fail, absent: the fail neither counts nor resets, so two misses.
+        if n.get() == 2 {
+            fail("busy")
+        } else {
+            ok(&format!("{OTHER}  x  host  1\n"))
+        }
+    });
+    let ran = run_loop(AgentKind::Worker, Duration::from_secs(5), vec![], &r);
+    assert_eq!(ran.code, 0, "{}", ran.shown);
+    assert_eq!(r.calls().len(), 3, "absent, fail, absent");
+    assert!(ran.shown.contains("controller left"), "{}", ran.shown);
+}
+
 #[test]
 fn it_exits_0_when_the_controller_leaves_later() {
     let n = Cell::new(0);
@@ -428,6 +449,7 @@ fn it_exits_0_when_the_controller_leaves_later() {
     assert_eq!(ran.code, 0);
     assert_eq!(r.calls().len(), 4, "two present, then two misses");
 }
+
 #[test]
 fn it_exits_1_after_the_idle_limit() {
     let r = listing_runner(|| ok(""));
@@ -441,6 +463,7 @@ fn it_exits_1_after_the_idle_limit() {
     assert_eq!(ran.code, 1);
     assert!(ran.shown.contains("idle"), "{}", ran.shown);
 }
+
 /// Foreign messages do not keep the agent alive: they never reset the idle limit.
 #[test]
 fn a_flood_of_ignored_messages_does_not_reset_the_idle_limit() {
@@ -463,6 +486,7 @@ fn a_flood_of_ignored_messages_does_not_reset_the_idle_limit() {
         .count();
     assert!(read < 50, "{read} foreign messages were read");
 }
+
 #[test]
 fn an_accepted_message_resets_the_idle_limit() {
     let r = listing_runner(|| ok(""));
@@ -479,6 +503,7 @@ fn an_accepted_message_resets_the_idle_limit() {
     // one was answered only if each accepted message reset it.
     assert_eq!(sends(&r).len(), 30);
 }
+
 #[test]
 fn ctrl_c_exits_130() {
     let r = listing_runner(|| ok(""));
@@ -585,6 +610,7 @@ fn a_list_failure_counts_only_when_consecutive() {
     assert!(!ran.shown.contains("3/3"), "{}", ran.shown);
     assert!(r.calls().len() > 3);
 }
+
 #[test]
 fn a_closed_input_ends_the_agent_with_1() {
     let r = listing_runner(|| ok(""));
@@ -709,6 +735,7 @@ fn a_controller_in_another_spelling_is_a_caller_bug() {
     c.controller = CTRL.to_uppercase();
     agent_loop(c, rx, &r, &mut Vec::new(), sys_timing());
 }
+
 #[test]
 fn run_agent_returns_the_loop_code() {
     let r = listing_runner(|| ok(""));

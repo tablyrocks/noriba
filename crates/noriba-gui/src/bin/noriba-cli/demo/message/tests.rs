@@ -262,7 +262,7 @@ fn a_task_is_a_short_token_of_safe_characters() {
 
 #[cfg(debug_assertions)]
 #[test]
-#[should_panic]
+#[should_panic(expected = "a task is 1-64")]
 fn render_request_refuses_a_task_the_parser_would_refuse() {
     render_request(&task("a\x1bb"));
 }
