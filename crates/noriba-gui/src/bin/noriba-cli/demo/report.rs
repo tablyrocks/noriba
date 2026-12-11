@@ -66,7 +66,8 @@ pub(crate) struct StepRecord {
 impl RunResult {
     /// The one place that decides `ok`: an empty run proved nothing, so it is
     /// never ok. `run_dir` is kept only when the run did not pass (spec section
-    /// 5.7: a passing run removes its directory), so the caller passes it
+    /// 5.2: a passing run removes its directory; section 5.7: `run_dir` is
+    /// written only for a failed run that kept it), so the caller passes it
     /// unconditionally and need not know the verdict first.
     pub(crate) fn new(
         mode: Mode,

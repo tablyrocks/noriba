@@ -87,7 +87,9 @@ pub(crate) struct StepResult {
 /// - `open` returns `Err` only when no terminal is left open. An
 ///   implementation whose later setup fails after the terminal opened (say,
 ///   registering it) must close it itself or still return `Ok(tid)`; otherwise
-///   the ID never reaches `Outcome::open_tids` and the terminal leaks.
+///   the ID never reaches `Outcome::open_tids` and the terminal leaks. The one
+///   exception: when `terminal open` succeeds but prints no terminal ID there
+///   is nothing to close, so a terminal that did open is left to the user.
 /// - `close` returning `Failed` means the terminal may still be open (it stays
 ///   in `open_tids` and the caller closes it again); `Closed` and
 ///   `AlreadyGone` mean it is gone.
@@ -97,8 +99,10 @@ pub(crate) trait Stage {
     /// Opens a terminal running the fake agent of `kind` (its role is
     /// `role(kind)`); the new terminal ID. `Err` only when no terminal is left
     /// open. The `Ok` ID is normalised (`tid::normalise_tid`), because the
-    /// scenario compares IDs as strings; output that is not a terminal ID is an
-    /// `Err`, after closing what was opened.
+    /// scenario compares IDs as strings. When `terminal open` succeeds but
+    /// prints no terminal ID, there is nothing to close: `open` returns `Err`
+    /// naming the printed text, and that terminal, if one opened, is left to
+    /// the user (the only case where an `Err` may leave a terminal open).
     fn open(&mut self, kind: AgentKind) -> Result<String, String>;
     /// Sends `req` to `tid` once; never retried (a failure may still have delivered it).
     fn send(&mut self, tid: &str, req: &DemoRequest) -> Result<(), String>;

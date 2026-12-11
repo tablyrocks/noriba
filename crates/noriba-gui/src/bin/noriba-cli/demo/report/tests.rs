@@ -144,6 +144,17 @@ fn the_verdict_is_decided_once_in_new_and_written_as_it_is() {
 }
 
 #[test]
+fn a_result_whose_ok_disagrees_with_its_steps_is_written_as_it_is() {
+    // result_json holds no second rule: it writes what the model says.
+    let mut r = build(Mode::Check, &failing_at_3(), None, None);
+    r.ok = true;
+    assert_eq!(result_json(&r)["ok"], json!(true));
+    let mut r = build(Mode::Check, &passing(), None, None);
+    r.ok = false;
+    assert_eq!(result_json(&r)["ok"], json!(false));
+}
+
+#[test]
 fn steps_carry_the_spec_names_and_their_fields() {
     let v = json_of(Mode::Check, &passing(), None, None);
     let steps = v["steps"].as_array().unwrap();
@@ -431,4 +442,14 @@ fn a_truncated_document_never_panics() {
             assert!(parse_result(&text[..end]).is_err(), "cut at {end}");
         }
     }
+}
+
+#[test]
+fn a_long_name_and_a_long_error_are_cut_at_their_caps() {
+    let mut v = json_of(Mode::Check, &failing_at_3(), Some(&"e".repeat(300)), None);
+    v["steps"][0]["name"] = json!("n".repeat(60));
+    let text = summary(&parse_result(&v.to_string()).unwrap());
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines[0], format!("  ok      {}…  40 ms", "n".repeat(40)));
+    assert_eq!(lines[3], format!("  error   {}…", "e".repeat(200)));
 }
