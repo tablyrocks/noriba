@@ -1643,7 +1643,7 @@ tests = [
 
 [[item]]
 id = "MSG-092"
-title = "A delivered message splits into sender header and body, the rehearsal's request and status lines render and parse back exactly, text from the screen is shown without control or format characters, and the sender header noriba writes round-trips through parse_sender_header (#370)"
+title = "A delivered message splits into sender header and body, the rehearsal's requests render and parse back exactly and its status lines are exact, text that is shown or logged loses control and hidden format characters and is capped, and the sender header noriba writes round-trips through parse_sender_header (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1771,7 +1771,7 @@ tests = [
 
 [[item]]
 id = "MSG-095"
-title = "The rehearsal's run directory is created new and never reused, refuses a file or a missing path, never follows a planted symlink (proven on macOS; Windows skips those checks without the symlink privilege), appends sanitised log lines, keeps the terminal registry through a temporary file and a rename, and writes result.json the same way (#370)"
+title = "The rehearsal's run directory is created new and never reused, refuses a file or a missing path, never follows a planted symlink (the run-directory check runs on macOS only; the planted-file check also runs on Windows when the symlink privilege is there), appends sanitised log lines, appends to the terminal registry and rewrites it through a temporary file and a rename on unregister, and writes result.json the same way (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1867,7 +1867,7 @@ tests = [
 
 [[item]]
 id = "MSG-097"
-title = "The rehearsal controller runs the scenario over real-terminal calls: it closes every terminal it opened newest first whatever happens, writes result.json last, drops messages from anyone but the expected sender, ends on Ctrl+C or a closed input, and waits for Enter in demo mode only (#370)"
+title = "The rehearsal controller runs the scenario over real-terminal calls: it closes every terminal it opened newest first whatever happens, writes result.json last, drops messages from anyone but the expected sender; a Ctrl+C or a closed input while a reply is awaited fails the step and cleans up, and either one ends the final Enter wait; and it waits for Enter in demo mode only (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -1914,7 +1914,7 @@ tests = [
 
 [[item]]
 id = "MSG-098"
-title = "When the demo sdd command that started a run is gone, the controller fails the current step (during a pause, before a send, while awaiting a reply and while waiting for a terminal to leave the list), cleans up, never leaves a passing result and still waits for Enter after result.json is written (#370)"
+title = "When the demo sdd command that started a run is gone, the controller fails the current step (during a pause, before a send, while awaiting a reply and while waiting for a terminal to leave the list), cleans up, never leaves a passing result and skips the final Enter wait; an origin that goes only after result.json is written changes nothing, so the demo still waits for Enter (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -2070,7 +2070,7 @@ tests = [
 
 [[item]]
 id = "MSG-103"
-title = "noriba-cli demo sdd catches Ctrl+C (on Windows also Ctrl+Break and a closing console, which wait for the cleanup up to a limit) so its cleanup runs, and a second install returns the same flag; the SIGTERM and SIGHUP handlers on macOS have no automated test (#370)"
+title = "noriba-cli demo sdd catches Ctrl+C (on Windows also Ctrl+Break, and a console close, logoff or shutdown, which waits for the cleanup up to 4 s) so its cleanup runs, and a second install returns the same flag; the SIGTERM and SIGHUP handlers on macOS have no automated test (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -2171,7 +2171,7 @@ steps = """
 2. Watch the controller tab, the worker and reviewer tabs, the sidebar list of the controller tab and the viewer.
 3. When the controller tab asks for Enter, press it there.
 """
-expect = "The tabs open and close step by step, the sidebar list marks the steps as they pass, the viewer shows the intro page and moves to the section of each step, and the fake agents show what they received and sent. The command in the first tab prints the summary as soon as the result is ready, without waiting for Enter. After Enter the controller tab closes, the command exits 0 and the temp folder holds no noriba-demo-* directory."
+expect = "The tabs open and close step by step, the sidebar list marks the steps as they pass, the viewer shows the intro page and moves to the matching section as the steps pass, and the fake agents show what they received and sent. The command in the first tab prints the summary as soon as the result is ready, without waiting for Enter. After Enter the controller tab closes, the command exits 0 and the temp folder holds no noriba-demo-* directory."
 
 [[item]]
 id = "MSG-108"
