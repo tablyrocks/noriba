@@ -840,9 +840,9 @@ fn the_finished_line_is_the_last_line_of_the_log() {
 }
 
 #[test]
-fn the_log_is_finished_before_result_json_is_written() {
-    // `result.json.tmp` cannot be written: the write fails, and the log must
-    // already say how the run ended, since nothing may follow `result.json`.
+fn the_finished_line_is_logged_even_when_result_json_cannot_be_written() {
+    // `result.json.tmp` cannot be written: the write fails, and the log still
+    // says how the scenario ended (the exit code is 1 for the write).
     let (_tx, rx) = inbox_of(good_replies());
     let ran = run_in(World::new(), rx, true, |dir| {
         std::fs::create_dir(dir.path().join("result.json.tmp")).unwrap();

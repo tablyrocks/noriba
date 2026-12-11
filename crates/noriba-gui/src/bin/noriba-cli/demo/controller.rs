@@ -285,14 +285,14 @@ pub(crate) fn run_controller_with(
         error.as_deref(),
         Some(dir.path()),
     );
-    // The log is finished first: `result.json` is the last thing written to
-    // the run directory, since the entry removes it as soon as it appears.
-    let _ = dir.log(if result.ok {
+    // `finish` logs first and writes `result.json` last (see its doc). The log
+    // line is the scenario's verdict; the exit code also covers the write.
+    let line = if result.ok {
         "finished: PASS"
     } else {
         "finished: FAIL"
-    });
-    let written = dir.write_result(&result_json(&result));
+    };
+    let written = dir.finish(line, &result_json(&result));
     if let Err(e) = &written {
         show::line(
             out,

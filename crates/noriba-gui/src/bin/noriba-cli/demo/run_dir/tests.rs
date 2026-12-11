@@ -236,3 +236,23 @@ fn unregister_leaves_no_tmp_file_behind() {
     dir.unregister(A).unwrap();
     assert!(!dir.path().join("terminals.txt.tmp").exists());
 }
+
+#[test]
+fn finish_logs_the_line_and_writes_the_result_even_when_the_log_is_unwritable() {
+    let base = base();
+    let dir = RunDir::create(base.path()).unwrap();
+    let doc = json!({
+        "schema": 1, "ok": true, "mode": "check", "noriba_cli": "0", "os": "x",
+        "elapsed_ms": 1, "steps": [], "error": null, "run_dir": null
+    });
+    dir.finish("finished: PASS", &doc).unwrap();
+    let log = std::fs::read_to_string(dir.path().join("controller.log")).unwrap();
+    assert_eq!(log, "finished: PASS\n");
+    assert!(dir.path().join("result.json").is_file());
+
+    // A log that cannot be written (a directory in its place) never stops the result.
+    let other = RunDir::create(base.path()).unwrap();
+    std::fs::create_dir(other.path().join("controller.log")).unwrap();
+    other.finish("finished: PASS", &doc).unwrap();
+    assert!(other.path().join("result.json").is_file());
+}

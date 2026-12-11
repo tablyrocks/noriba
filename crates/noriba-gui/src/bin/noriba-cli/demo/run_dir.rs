@@ -75,8 +75,8 @@ impl RunDir {
         self.append(TERMINALS_FILE, &format!("{tid} {role}"))
     }
 
-    /// Rewrites `terminals.txt` (tmp file, then rename) without the lines of `tid`; a TID that is not
-    /// there (or no file at all) changes nothing.
+    /// Rewrites `terminals.txt` (tmp file, then rename) without the lines of
+    /// `tid`; a TID that is not there (or no file at all) changes nothing.
     pub(crate) fn unregister(&self, tid: &str) -> io::Result<()> {
         let file = self.path.join(TERMINALS_FILE);
         let text = match fs::read_to_string(&file) {
@@ -118,6 +118,17 @@ impl RunDir {
     /// character into a file the entry command prints later.
     pub(crate) fn log(&self, line: &str) -> io::Result<()> {
         self.append(LOG_FILE, &display_safe(line, 1, LOG_LINE_COLS))
+    }
+
+    /// The end of a run: the last log line (`line`), then `result.json`.
+    ///
+    /// The order is the point: the entry removes the run directory as soon as
+    /// `result.json` appears, so nothing may be written after it, and the log
+    /// line is written even when the result cannot be (a failed log write
+    /// never stops the result).
+    pub(crate) fn finish(&self, line: &str, json: &serde_json::Value) -> io::Result<()> {
+        let _ = self.log(line);
+        self.write_result(json)
     }
 
     /// Writes `result.json.tmp`, then renames it to `result.json`: the entry

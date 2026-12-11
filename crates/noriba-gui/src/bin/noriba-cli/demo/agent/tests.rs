@@ -514,7 +514,10 @@ fn a_flood_of_ignored_messages_does_not_reset_the_idle_limit() {
 #[test]
 fn enter_keys_neither_reset_the_idle_limit_nor_show_nor_send_anything() {
     let r = listing_runner(|| ok(""));
-    let events = (0..50).map(|_| InputEvent::Enter).collect();
+    let mut events: Vec<InputEvent> = (0..50).map(|_| InputEvent::Enter).collect();
+    // A visible sentinel: had the Enters reset the limit, all 50 and this one
+    // would have been read before it ran out.
+    events.push(InputEvent::Oversized);
     let ran = run_stepped(
         AgentKind::Worker,
         Duration::from_millis(200),
@@ -525,6 +528,11 @@ fn enter_keys_neither_reset_the_idle_limit_nor_show_nor_send_anything() {
     assert_eq!(ran.code, 1);
     assert!(sends(&r).is_empty());
     assert!(ran.shown.contains("idle for"), "{}", ran.shown);
+    assert!(
+        !ran.shown.contains("over the size limit"),
+        "all Enters were read: {}",
+        ran.shown
+    );
     assert!(!ran.shown.contains("ignored"), "{}", ran.shown);
 }
 

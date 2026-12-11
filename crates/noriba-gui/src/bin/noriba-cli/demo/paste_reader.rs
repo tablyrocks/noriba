@@ -25,7 +25,8 @@ pub(crate) enum InputEvent {
     /// A message larger than MAX_MESSAGE_BYTES was dropped.
     Oversized,
     /// `\r` outside a paste that did not complete a message: an Enter key
-    /// (typed text, an escape sequence or an empty paste before it is dropped).
+    /// (typed text, an escape sequence, an empty paste or a paste without the
+    /// header, a `--raw` delivery, before it is dropped).
     /// The controller's "press Enter to close" waits for it; the agent ignores it.
     Enter,
 }
