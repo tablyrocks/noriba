@@ -4,9 +4,8 @@
 
 use std::path::PathBuf;
 
-use uuid::Uuid;
-
 use super::{AgentKind, Cli, Stop, Tokens, no_positionals, spec, stop_err, tokenize, unknown_sub};
+use crate::demo::tid::normalise_tid;
 use crate::usage::Group;
 
 /// The smallest and largest `--timeout` of `demo sdd`, in seconds.
@@ -28,13 +27,11 @@ fn required<'a>(t: &'a Tokens, sub: &str, flag: &str) -> Result<&'a str, Stop> {
 /// text that is not an ID reaches a later command line.
 fn terminal_id(t: &Tokens, sub: &str, flag: &str) -> Result<String, Stop> {
     let raw = required(t, sub, flag)?;
-    Uuid::parse_str(raw)
-        .map(|id| id.hyphenated().to_string())
-        .map_err(|_| {
-            stop_err(format!(
-                "demo {sub}: {flag} must be a terminal ID, got {raw:?}"
-            ))
-        })
+    normalise_tid(raw).ok_or_else(|| {
+        stop_err(format!(
+            "demo {sub}: {flag} must be a terminal ID, got {raw:?}"
+        ))
+    })
 }
 
 fn parse_timeout(t: &Tokens) -> Result<u64, Stop> {

@@ -10,6 +10,7 @@ const DEMO_PREFIX: &str = "demo: ";
 /// Last line of every request, after the lines that say what to do.
 const REPLY_LINE: &str = "Reply to the controller with a Status line when done.";
 
+/// A request the controller sends; `round` counts from 1.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DemoRequest {
     Task { task: String },
@@ -19,6 +20,19 @@ pub(crate) enum DemoRequest {
 
 /// Human-readable lines, then a trailing `demo: kind=<task|fix|review> task=<id>[ round=<n>]` line.
 pub(crate) fn render_request(req: &DemoRequest) -> String {
+    // The parser reads one whitespace-free word per field, so a task or round
+    // that does not fit would produce a line nobody can parse.
+    match req {
+        DemoRequest::Task { task }
+        | DemoRequest::Fix { task, .. }
+        | DemoRequest::Review { task, .. } => debug_assert!(
+            !task.is_empty() && !task.contains(char::is_whitespace),
+            "a task is a non-empty word: {task:?}"
+        ),
+    }
+    if let DemoRequest::Fix { round, .. } | DemoRequest::Review { round, .. } = req {
+        debug_assert!(*round >= 1, "a round counts from 1");
+    }
     match req {
         DemoRequest::Task { task } => format!(
             "Task {task}: add a greeting to the sample module and report back.\n\
@@ -103,16 +117,27 @@ pub(crate) fn split_delivery(text: &str) -> Option<(SenderHeader, &str)> {
     Some((parse_sender_header(first)?, body))
 }
 
-/// Display-safe text: removes every control character except `\n` (C0, DEL,
-/// C1 including U+009B), keeps at most `max_lines` lines and appends `…` when
-/// it cut.
-pub(crate) fn display_safe(text: &str, max_lines: usize) -> String {
+/// Display-safe text: removes every control and hidden format character
+/// except `\n` (C0, DEL, C1 including U+009B, and the bidi controls,
+/// zero-width and tag characters of `is_hidden_format_char`, #42), keeps at
+/// most `max_lines` lines of at most `max_cols` characters each, and appends
+/// `…` to a line or to the text where it cut.
+pub(crate) fn display_safe(text: &str, max_lines: usize, max_cols: usize) -> String {
     let clean: String = text
         .chars()
-        .filter(|c| *c == '\n' || !c.is_control())
+        .filter(|c| {
+            *c == '\n' || !(c.is_control() || noriba_viewer::link::is_hidden_format_char(*c))
+        })
         .collect();
     let mut lines = clean.lines();
-    let kept: Vec<&str> = lines.by_ref().take(max_lines).collect();
+    let kept: Vec<String> = lines
+        .by_ref()
+        .take(max_lines)
+        .map(|line| match line.char_indices().nth(max_cols) {
+            Some((cut, _)) => format!("{}…", &line[..cut]),
+            None => line.to_string(),
+        })
+        .collect();
     let mut out = kept.join("\n");
     if lines.next().is_some() {
         out.push('…');

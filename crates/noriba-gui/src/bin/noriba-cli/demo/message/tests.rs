@@ -167,28 +167,70 @@ fn a_header_with_no_body_gives_an_empty_body() {
 
 #[test]
 fn display_safe_drops_control_characters_but_keeps_newlines() {
-    assert_eq!(display_safe("a\x1b[31mb", 10), "a[31mb");
-    assert_eq!(display_safe("a\x07b", 10), "ab");
-    assert_eq!(display_safe("a\x7fb", 10), "ab");
-    assert_eq!(display_safe("a\u{9b}31mb", 10), "a31mb");
-    assert_eq!(display_safe("a\u{80}b\u{9f}c", 10), "abc");
-    assert_eq!(display_safe("a\tb\rc", 10), "abc");
-    assert_eq!(display_safe("one\ntwo", 10), "one\ntwo");
+    assert_eq!(display_safe("a\x1b[31mb", 10, 1000), "a[31mb");
+    assert_eq!(display_safe("a\x07b", 10, 1000), "ab");
+    assert_eq!(display_safe("a\x7fb", 10, 1000), "ab");
+    assert_eq!(display_safe("a\u{9b}31mb", 10, 1000), "a31mb");
+    assert_eq!(display_safe("a\u{80}b\u{9f}c", 10, 1000), "abc");
+    assert_eq!(display_safe("a\tb\rc", 10, 1000), "abc");
+    assert_eq!(display_safe("one\ntwo", 10, 1000), "one\ntwo");
 }
 
 #[test]
 fn display_safe_caps_the_lines_and_marks_the_cut() {
-    assert_eq!(display_safe("1\n2\n3\n4", 2), "1\n2…");
-    assert_eq!(display_safe("1\n2", 2), "1\n2");
-    assert_eq!(display_safe("1\n2\n", 2), "1\n2");
-    assert_eq!(display_safe("1\n2\n3", 0), "…");
-    assert_eq!(display_safe("", 3), "");
+    assert_eq!(display_safe("1\n2\n3\n4", 2, 1000), "1\n2…");
+    assert_eq!(display_safe("1\n2", 2, 1000), "1\n2");
+    assert_eq!(display_safe("1\n2\n", 2, 1000), "1\n2");
+    assert_eq!(display_safe("1\n2\n3", 0, 1000), "…");
+    assert_eq!(display_safe("", 3, 1000), "");
 }
 
 #[test]
 fn display_safe_keeps_non_ascii_text() {
     assert_eq!(
-        display_safe("こんにちは\n世界 🎉", 5),
+        display_safe("こんにちは\n世界 🎉", 5, 1000),
         "こんにちは\n世界 🎉"
     );
+}
+
+#[test]
+fn display_safe_drops_hidden_format_characters() {
+    // Bidi override, zero-width space, a tag character and a BOM.
+    assert_eq!(display_safe("a\u{202e}b\u{200b}c", 10, 1000), "abc");
+    assert_eq!(display_safe("a\u{e0041}b\u{feff}c", 10, 1000), "abc");
+}
+
+#[test]
+fn display_safe_caps_each_line_and_marks_the_cut() {
+    let long = "a".repeat(300);
+    assert_eq!(display_safe(&long, 5, 200), format!("{}…", "a".repeat(200)));
+    // Only the long line is cut; a line of exactly the cap is kept whole.
+    let text = format!("{}\nshort\n{}", "b".repeat(200), "c".repeat(201));
+    assert_eq!(
+        display_safe(&text, 5, 200),
+        format!("{}\nshort\n{}…", "b".repeat(200), "c".repeat(200))
+    );
+    // The cap counts characters, not bytes.
+    assert_eq!(display_safe("こんにちは", 5, 3), "こんに…");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic]
+fn render_request_refuses_a_task_with_whitespace() {
+    render_request(&task("demo 1"));
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic]
+fn render_request_refuses_an_empty_task() {
+    render_request(&task(""));
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic]
+fn render_request_refuses_round_zero() {
+    render_request(&review("demo-1", 0));
 }

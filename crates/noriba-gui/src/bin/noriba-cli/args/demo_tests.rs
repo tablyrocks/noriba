@@ -178,7 +178,7 @@ fn bad_values_are_usage_errors() {
         "--origin",
         "not-a-uuid",
     ]);
-    assert!(e.contains("--origin"), "{e}");
+    assert!(e.contains("--origin must be a terminal ID"), "{e}");
     let e = err(&[
         "demo",
         "agent",

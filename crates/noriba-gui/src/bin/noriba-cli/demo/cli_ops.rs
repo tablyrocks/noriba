@@ -6,6 +6,8 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use super::tid::normalise_tid;
+
 /// What one `noriba-cli` child process produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CliOutput {
@@ -193,10 +195,7 @@ pub(crate) fn messaging_ready(r: &dyn CliRunner) -> Result<(), String> {
 
 /// `tid` as the hyphenated lowercase UUID noriba prints when it is a UUID in any accepted spelling (simple, braced, uppercase); anything else (an option such as `--all`, an empty string) is refused before a child is spawned.
 fn checked_tid(tid: &str) -> Result<String, String> {
-    match uuid::Uuid::parse_str(tid) {
-        Ok(id) => Ok(id.hyphenated().to_string()),
-        Err(_) => Err(format!("not a terminal ID: {tid}")),
-    }
+    normalise_tid(tid).ok_or_else(|| format!("not a terminal ID: {tid}"))
 }
 
 fn argv(a: &[&str]) -> Vec<String> {

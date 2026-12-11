@@ -28,6 +28,7 @@ pub(crate) mod paste_reader;
 pub(crate) mod probe;
 #[cfg(debug_assertions)]
 pub(crate) mod raw_input;
+pub(crate) mod tid;
 
 use std::process::ExitCode;
 
