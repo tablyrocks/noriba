@@ -161,9 +161,9 @@
   pub(crate) fn display_safe(text: &str, max_lines: usize) -> String;
   ```
 
-- [ ] **Step 1: Failing tests**: render/parse round trip for the three kinds; unknown kind / missing fields / non-numeric round -> `None`; the status strings match spec §5.5 exactly; `split_delivery` on a Task 1 message; `display_safe` drops `ESC`, `BEL`, C1 and caps lines.
-- [ ] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
-- [ ] **Step 5: Commit, push, post review.** Commit: `feat(cli): add the SDD rehearsal message formats (#370)`
+- [x] **Step 1: Failing tests**: render/parse round trip for the three kinds; unknown kind / missing fields / non-numeric round -> `None`; the status strings match spec §5.5 exactly; `split_delivery` on a Task 1 message; `display_safe` drops `ESC`, `BEL`, C1 and caps lines.
+- [x] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
+- [x] **Step 5: Commit, push, post review.** Commit: `feat(cli): add the SDD rehearsal message formats (#370)`
 
 ### Task 5: `CliRunner` — noriba operations as child processes (R1)
 
