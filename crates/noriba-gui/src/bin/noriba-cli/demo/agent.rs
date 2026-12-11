@@ -13,6 +13,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use super::cli_ops::{CliRunner, listed_ids, send};
+use super::clock::{Clock, SystemClock};
 use super::message::{
     DemoRequest, display_safe, parse_request, ready_status, review_status, split_delivery,
 };
@@ -86,20 +87,6 @@ impl AgentState {
             }
             (AgentKind::Reviewer, _) => AgentAction::Ignore("not a reviewer request"),
         }
-    }
-}
-
-/// The loop's source of "now", so tests need no real sleeps to age the idle
-/// limit or the tick.
-pub(crate) trait Clock {
-    fn now(&self) -> Instant;
-}
-
-pub(crate) struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> Instant {
-        Instant::now()
     }
 }
 

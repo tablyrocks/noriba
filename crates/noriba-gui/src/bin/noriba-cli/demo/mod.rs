@@ -4,7 +4,9 @@
 //! delivered message and the loop around it), `show` (colours, the spinner and
 //! step lines), `message` (the `demo:` request line, the status lines and the
 //! helpers that read a delivered message), `cli_ops` (terminal and messaging
-//! calls run as child `noriba-cli` processes behind a `CliRunner` seam), `tid`
+//! calls run as child `noriba-cli` processes behind a `CliRunner` seam), `clock`
+//! (the shared source of "now"), `scenario` (the 12 steps as a state machine over
+//! a `Stage` seam), `tid`
 //! (the one terminal ID rule), `paste_reader` (the state machine that turns
 //! the bytes a terminal program reads into delivered messages), `raw_input`
 //! (raw console mode with bracketed paste on) and `inbox` (the reader thread).
@@ -13,10 +15,14 @@
 
 pub(crate) mod agent;
 pub(crate) mod cli_ops;
+pub(crate) mod clock;
 pub(crate) mod inbox;
 pub(crate) mod message;
 pub(crate) mod paste_reader;
 pub(crate) mod raw_input;
+// Used by the controller from Task 11; test-only until then.
+#[cfg(test)]
+pub(crate) mod scenario;
 pub(crate) mod show;
 #[cfg(test)]
 pub(crate) mod test_support;
