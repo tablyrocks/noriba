@@ -325,8 +325,6 @@ fn the_agent_commands_carry_the_run_dir_and_the_controller() {
     let opens = ran.calls_of("terminal open");
     assert_eq!(opens.len(), 3);
     let dir = ran.dir.to_string_lossy().into_owned();
-    // The run dir was copied for reading: compare on its name.
-    let name = ran.dir.file_name().unwrap().to_string_lossy().into_owned();
     for (open, kind, role) in [
         (opens[0], "worker", "demo-worker"),
         (opens[1], "reviewer", "demo-reviewer"),
@@ -343,7 +341,7 @@ fn the_agent_commands_carry_the_run_dir_and_the_controller() {
             "{command:?}"
         );
         let run_dir = &command[command.iter().position(|a| a == "--run-dir").unwrap() + 1];
-        assert!(run_dir.contains(&name) || *run_dir == dir, "{run_dir}");
+        assert_eq!(*run_dir, dir);
         let controller = &command[command.iter().position(|a| a == "--controller").unwrap() + 1];
         assert_eq!(controller, OWN);
         assert_eq!(command.last().map(String::as_str), Some("--check"));
@@ -543,7 +541,7 @@ fn demo_mode_paces_every_step_and_waits_for_enter() {
     let ran = run_demo(World::new(), good_replies());
     assert!(ran.exited(0), "{}", ran.out);
     assert_eq!(ran.sleeps, vec![Duration::from_millis(1500); 12]);
-    assert!(ran.out.contains("mode demo") || ran.file("controller.log").contains("mode demo"));
+    assert!(ran.file("controller.log").contains("mode demo"));
     assert!(
         ran.out.contains("Press Enter to close this demo"),
         "{}",
@@ -573,9 +571,9 @@ fn a_closed_input_ends_the_demo() {
 
 #[test]
 fn a_ctrl_c_pressed_at_the_prompt_ends_the_demo() {
-    // `_keep` holds the input open: only the Ctrl+C may end the wait.
-    let (_keep, rx) = inbox_of(good_replies());
-    let tx = _keep.clone();
+    // `keep` holds the input open: only the Ctrl+C may end the wait.
+    let (keep, rx) = inbox_of(good_replies());
+    let tx = keep.clone();
     let hook: Box<dyn FnOnce() + Send> = Box::new(move || {
         let _ = tx.send(InputEvent::Interrupt);
     });
@@ -800,4 +798,87 @@ fn the_cleanup_error_is_one_clean_line() {
     let error = ran.result().error.expect("an error");
     assert!(!error.contains(['\n', '\x1b']), "{error:?}");
     assert!(error.contains("second line"), "{error:?}");
+}
+
+#[test]
+fn the_sweep_leaves_the_controllers_own_tab_alone() {
+    // The entry registers the controller's own tab on line 1 of the registry.
+    let (_tx, rx) = inbox_of(good_replies());
+    let ran = run_in(World::new(), rx, true, |dir| {
+        dir.register(OWN, "demo-controller").unwrap();
+    });
+    assert!(ran.exited(0), "{}", ran.out);
+    assert!(
+        ran.calls_of("terminal close").iter().all(|a| a[2] != OWN),
+        "the controller closed its own tab"
+    );
+    assert_eq!(ran.open, vec![OWN.to_string()]);
+    assert_eq!(ran.registered(), vec![OWN.to_string()]);
+}
+
+#[test]
+fn the_sweep_knows_its_own_tab_in_any_spelling() {
+    let (_tx, rx) = inbox_of(good_replies());
+    let ran = run_in(World::new(), rx, true, |dir| {
+        dir.register(&OWN.to_uppercase(), "demo-controller")
+            .unwrap();
+    });
+    assert!(ran.exited(0), "{}", ran.out);
+    assert_eq!(ran.open, vec![OWN.to_string()]);
+}
+
+#[test]
+fn the_finished_line_is_the_last_line_of_the_log() {
+    let ran = run_check(World::new(), good_replies());
+    let log = ran.file("controller.log");
+    assert_eq!(log.lines().last(), Some("finished: PASS"), "{log}");
+    let ran = run_check(World::new(), vec![]);
+    assert_eq!(
+        ran.file("controller.log").lines().last(),
+        Some("finished: FAIL")
+    );
+}
+
+#[test]
+fn the_log_is_finished_before_result_json_is_written() {
+    // `result.json.tmp` cannot be written: the write fails, and the log must
+    // already say how the run ended, since nothing may follow `result.json`.
+    let (_tx, rx) = inbox_of(good_replies());
+    let ran = run_in(World::new(), rx, true, |dir| {
+        std::fs::create_dir(dir.path().join("result.json.tmp")).unwrap();
+    });
+    assert!(ran.exited(1), "{}", ran.out);
+    assert!(
+        ran.out.contains("could not write result.json"),
+        "{}",
+        ran.out
+    );
+    assert_eq!(
+        ran.file("controller.log").lines().last(),
+        Some("finished: PASS")
+    );
+}
+
+#[test]
+fn a_demo_waits_for_enter_after_result_json_could_not_be_written() {
+    let (tx, rx) = inbox_of(good_replies());
+    let hook: Box<dyn FnOnce() + Send> = Box::new(move || {
+        let _ = tx.send(InputEvent::Enter);
+    });
+    let ran = run_core(
+        World::new(),
+        rx,
+        false,
+        |dir| std::fs::create_dir(dir.path().join("result.json.tmp")).unwrap(),
+        Some(hook),
+    );
+    assert!(ran.exited(1), "{}", ran.out);
+    let shown = &ran.out;
+    let failed = shown
+        .find("could not write result.json")
+        .expect("the error");
+    let prompt = shown
+        .find("Press Enter to close this demo")
+        .expect("the prompt");
+    assert!(failed < prompt, "{shown}");
 }

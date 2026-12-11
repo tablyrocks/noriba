@@ -28,7 +28,7 @@ const SCHEMA: u64 = 1;
 const NAME_COLS: usize = 40;
 
 impl Mode {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Check => "check",
             Self::Demo => "demo",
@@ -148,97 +148,93 @@ pub(crate) fn summary(result: &RunResult) -> String {
 
 // Used by the entry command from Task 13; test-only until then.
 #[cfg(test)]
-/// Reads what `result_json` writes; recomputes nothing. Unknown keys are
-/// ignored so a later writer can add some. Hand-written rather than
-/// `#[derive(Deserialize)]` on purpose: derive turns a missing `Option` field
-/// into `None`, which would accept a document without `error` / `run_dir`.
-pub(crate) fn parse_result(text: &str) -> Result<RunResult, String> {
-    let doc: Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
-    let root = doc.as_object().ok_or("the result is not a JSON object")?;
-    let schema = number(root, "schema")?;
-    if schema != SCHEMA {
-        return Err(format!(
-            "unsupported result schema {schema}, expected {SCHEMA}"
-        ));
+mod parse {
+    use serde_json::Value;
+
+    use super::{Mode, RunResult, SCHEMA, StepRecord};
+
+    /// Reads what `result_json` writes; recomputes nothing. Unknown keys are
+    /// ignored so a later writer can add some. Hand-written rather than
+    /// `#[derive(Deserialize)]` on purpose: derive turns a missing `Option` field
+    /// into `None`, which would accept a document without `error` / `run_dir`.
+    pub(crate) fn parse_result(text: &str) -> Result<RunResult, String> {
+        let doc: Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
+        let root = doc.as_object().ok_or("the result is not a JSON object")?;
+        let schema = number(root, "schema")?;
+        if schema != SCHEMA {
+            return Err(format!(
+                "unsupported result schema {schema}, expected {SCHEMA}"
+            ));
+        }
+        let mode = match string(root, "mode")? {
+            "check" => Mode::Check,
+            "demo" => Mode::Demo,
+            other => return Err(format!("unknown mode {other:?}")),
+        };
+        let steps = field(root, "steps")?
+            .as_array()
+            .ok_or("field `steps` is not an array")?
+            .iter()
+            .enumerate()
+            .map(|(i, v)| step_record(v).map_err(|e| format!("step {}: {e}", i + 1)))
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(RunResult {
+            ok: boolean(root, "ok")?,
+            mode,
+            elapsed_ms: number(root, "elapsed_ms")?,
+            steps,
+            error: nullable_string(root, "error")?,
+            run_dir: nullable_string(root, "run_dir")?,
+        })
     }
-    let mode = match string(root, "mode")? {
-        "check" => Mode::Check,
-        "demo" => Mode::Demo,
-        other => return Err(format!("unknown mode {other:?}")),
-    };
-    let steps = field(root, "steps")?
-        .as_array()
-        .ok_or("field `steps` is not an array")?
-        .iter()
-        .enumerate()
-        .map(|(i, v)| step_record(v).map_err(|e| format!("step {}: {e}", i + 1)))
-        .collect::<Result<Vec<_>, String>>()?;
-    Ok(RunResult {
-        ok: boolean(root, "ok")?,
-        mode,
-        elapsed_ms: number(root, "elapsed_ms")?,
-        steps,
-        error: nullable_string(root, "error")?,
-        run_dir: nullable_string(root, "run_dir")?,
-    })
-}
 
-// Used by the entry command from Task 13; test-only until then.
-#[cfg(test)]
-fn step_record(v: &Value) -> Result<StepRecord, String> {
-    let step = v.as_object().ok_or("not a JSON object")?;
-    Ok(StepRecord {
-        name: string(step, "name")?.to_string(),
-        ok: boolean(step, "ok")?,
-        ms: number(step, "ms")?,
-        detail: string(step, "detail")?.to_string(),
-    })
-}
+    fn step_record(v: &Value) -> Result<StepRecord, String> {
+        let step = v.as_object().ok_or("not a JSON object")?;
+        Ok(StepRecord {
+            name: string(step, "name")?.to_string(),
+            ok: boolean(step, "ok")?,
+            ms: number(step, "ms")?,
+            detail: string(step, "detail")?.to_string(),
+        })
+    }
 
-// Used by the entry command from Task 13; test-only until then.
-#[cfg(test)]
-type Object = serde_json::Map<String, Value>;
+    type Object = serde_json::Map<String, Value>;
 
-// Used by the entry command from Task 13; test-only until then.
-#[cfg(test)]
-fn field<'a>(o: &'a Object, key: &str) -> Result<&'a Value, String> {
-    o.get(key).ok_or_else(|| format!("missing field `{key}`"))
-}
+    fn field<'a>(o: &'a Object, key: &str) -> Result<&'a Value, String> {
+        o.get(key).ok_or_else(|| format!("missing field `{key}`"))
+    }
 
-// Used by the entry command from Task 13; test-only until then.
-#[cfg(test)]
-fn string<'a>(o: &'a Object, key: &str) -> Result<&'a str, String> {
-    field(o, key)?
-        .as_str()
-        .ok_or_else(|| format!("field `{key}` is not a string"))
-}
+    fn string<'a>(o: &'a Object, key: &str) -> Result<&'a str, String> {
+        field(o, key)?
+            .as_str()
+            .ok_or_else(|| format!("field `{key}` is not a string"))
+    }
 
-// Used by the entry command from Task 13; test-only until then.
-#[cfg(test)]
-fn boolean(o: &Object, key: &str) -> Result<bool, String> {
-    field(o, key)?
-        .as_bool()
-        .ok_or_else(|| format!("field `{key}` is not a boolean"))
-}
+    fn boolean(o: &Object, key: &str) -> Result<bool, String> {
+        field(o, key)?
+            .as_bool()
+            .ok_or_else(|| format!("field `{key}` is not a boolean"))
+    }
 
-// Used by the entry command from Task 13; test-only until then.
-#[cfg(test)]
-fn number(o: &Object, key: &str) -> Result<u64, String> {
-    field(o, key)?
-        .as_u64()
-        .ok_or_else(|| format!("field `{key}` is not a non-negative integer"))
-}
+    fn number(o: &Object, key: &str) -> Result<u64, String> {
+        field(o, key)?
+            .as_u64()
+            .ok_or_else(|| format!("field `{key}` is not a non-negative integer"))
+    }
 
-// Used by the entry command from Task 13; test-only until then.
-#[cfg(test)]
-/// A string or `null`; a missing key is an error.
-fn nullable_string(o: &Object, key: &str) -> Result<Option<String>, String> {
-    match field(o, key)? {
-        Value::Null => Ok(None),
-        Value::String(s) => Ok(Some(s.clone())),
-        _ => Err(format!("field `{key}` is neither a string nor null")),
+    /// A string or `null`; a missing key is an error.
+    fn nullable_string(o: &Object, key: &str) -> Result<Option<String>, String> {
+        match field(o, key)? {
+            Value::Null => Ok(None),
+            Value::String(s) => Ok(Some(s.clone())),
+            _ => Err(format!("field `{key}` is neither a string nor null")),
+        }
     }
 }
+
+// Used by the entry command from Task 13; test-only until then.
+#[cfg(test)]
+pub(crate) use parse::parse_result;
 
 #[cfg(test)]
 mod tests;

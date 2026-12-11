@@ -510,6 +510,24 @@ fn a_flood_of_ignored_messages_does_not_reset_the_idle_limit() {
     assert!(read < 50, "{read} foreign messages were read");
 }
 
+/// A bare Enter in the agent's tab is neither a request nor a sign of life.
+#[test]
+fn enter_keys_neither_reset_the_idle_limit_nor_show_nor_send_anything() {
+    let r = listing_runner(|| ok(""));
+    let events = (0..50).map(|_| InputEvent::Enter).collect();
+    let ran = run_stepped(
+        AgentKind::Worker,
+        Duration::from_millis(200),
+        events,
+        &r,
+        10,
+    );
+    assert_eq!(ran.code, 1);
+    assert!(sends(&r).is_empty());
+    assert!(ran.shown.contains("idle for"), "{}", ran.shown);
+    assert!(!ran.shown.contains("ignored"), "{}", ran.shown);
+}
+
 #[test]
 fn an_accepted_message_resets_the_idle_limit() {
     let r = listing_runner(|| ok(""));

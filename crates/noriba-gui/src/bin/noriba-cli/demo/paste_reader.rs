@@ -24,7 +24,8 @@ pub(crate) enum InputEvent {
     Interrupt,
     /// A message larger than MAX_MESSAGE_BYTES was dropped.
     Oversized,
-    /// `\r` outside a paste with nothing read before it: a bare Enter key.
+    /// `\r` outside a paste that did not complete a message: an Enter key
+    /// (typed text, an escape sequence or an empty paste before it is dropped).
     /// The controller's "press Enter to close" waits for it; the agent ignores it.
     Enter,
 }
@@ -149,13 +150,13 @@ impl PasteReader {
         if std::mem::take(&mut self.overflowed) {
             return;
         }
-        if text.is_empty() {
-            events.push(InputEvent::Enter);
-            return;
-        }
         let text = String::from_utf8_lossy(&text);
         if text.starts_with(SENDER_HEADER_PREFIX) {
             events.push(InputEvent::Message(text.into_owned()));
+        } else {
+            // Whatever was typed before is dropped with it, so it cannot
+            // swallow the next Enter.
+            events.push(InputEvent::Enter);
         }
     }
 }

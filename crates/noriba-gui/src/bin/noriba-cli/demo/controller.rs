@@ -65,7 +65,7 @@ pub(crate) struct Timing<'a> {
     pub recv_slice: Duration,
 }
 
-const REAL_TIMING: Timing<'static> = Timing {
+const TIMING: Timing<'static> = Timing {
     clock: &SystemClock,
     sleep: &std::thread::sleep,
     step_pause: STEP_PAUSE,
@@ -231,10 +231,14 @@ impl Stage for CliStage<'_> {
 /// passed, 1 for one that did not, 130 after Ctrl+C. Every terminal opened is
 /// closed whatever happens, and `result.json` is written last.
 ///
-/// Deadlines (30 s for a reply, 5 s for a terminal to leave `msg list`) are
-/// checked between child `noriba-cli` calls, and a child call is bounded only
-/// by noriba-cli's own IPC timeouts: a step can end up to one child call (about
-/// the reply timeout plus 11 s) later than its deadline.
+/// Deadlines (`REPLY_TIMEOUT` for a reply, `UNLIST_TIMEOUT` for a terminal to
+/// leave `msg list`) are checked between child `noriba-cli` calls, and a child
+/// call is bounded only by noriba-cli's own IPC timeouts: a step can end up to
+/// one child call (about the reply timeout plus 11 s) later than its deadline.
+///
+/// Only `await_reply` reads the inbox while the scenario runs, so a Ctrl+C
+/// pressed at any other time (pacing, closes, `wait_unlisted`) is seen only by
+/// the final drain: the run goes on and exits with its own code, not 130.
 pub(crate) fn run_controller(
     dir: RunDir,
     cfg: &ControllerConfig,
@@ -242,7 +246,7 @@ pub(crate) fn run_controller(
     inbox: Receiver<InputEvent>,
     out: &mut dyn Write,
 ) -> ExitCode {
-    run_controller_with(dir, cfg, runner, inbox, out, &REAL_TIMING)
+    run_controller_with(dir, cfg, runner, inbox, out, &TIMING)
 }
 
 /// `run_controller` with a timing of its own, so tests need no real sleeps.
@@ -256,10 +260,10 @@ pub(crate) fn run_controller_with(
 ) -> ExitCode {
     let started = timing.clock.now();
     let mode = if cfg.check { Mode::Check } else { Mode::Demo };
-    let mode_name = if cfg.check { "check" } else { "demo" };
     let _ = dir.log(&format!(
-        "controller started (origin {}, mode {mode_name})",
-        cfg.origin
+        "controller started (origin {}, mode {})",
+        cfg.origin,
+        mode.as_str()
     ));
     let mut stage = CliStage {
         cfg,
@@ -281,7 +285,15 @@ pub(crate) fn run_controller_with(
         error.as_deref(),
         Some(dir.path()),
     );
-    if let Err(e) = dir.write_result(&result_json(&result)) {
+    // The log is finished first: `result.json` is the last thing written to
+    // the run directory, since the entry removes it as soon as it appears.
+    let _ = dir.log(if result.ok {
+        "finished: PASS"
+    } else {
+        "finished: FAIL"
+    });
+    let written = dir.write_result(&result_json(&result));
+    if let Err(e) = &written {
         show::line(
             out,
             Style::Red,
@@ -290,13 +302,7 @@ pub(crate) fn run_controller_with(
                 display_safe(&e.to_string(), 1, 200)
             ),
         );
-        return ExitCode::from(1);
     }
-    let _ = dir.log(if result.ok {
-        "finished: PASS"
-    } else {
-        "finished: FAIL"
-    });
     show::line(out, Style::Plain, summary(&result).trim_end());
     if !cfg.check && !interrupted {
         // What was typed before this point is not an answer to the prompt; a
@@ -306,6 +312,9 @@ pub(crate) fn run_controller_with(
         if !stopped {
             wait_for_enter(&inbox);
         }
+    }
+    if written.is_err() {
+        return ExitCode::from(1);
     }
     if interrupted {
         ExitCode::from(EXIT_INTERRUPTED)
@@ -317,8 +326,9 @@ pub(crate) fn run_controller_with(
 }
 
 /// Closes what the scenario left open, newest first, then anything still in
-/// the registry that was not tried (defence in depth). `Some` text when a
-/// terminal could not be closed.
+/// the registry that was not tried (defence in depth). The controller's own
+/// tab, which the entry registers too, is never closed here and stays listed
+/// for the entry's own cleanup. `Some` text when a terminal could not be closed.
 fn clean_up(stage: &mut CliStage<'_>, outcome: &Outcome) -> Option<String> {
     let mut failures = Vec::new();
     let mut tried = HashSet::new();
@@ -334,10 +344,13 @@ fn clean_up(stage: &mut CliStage<'_>, outcome: &Outcome) -> Option<String> {
     for tid in outcome.open_tids.iter().rev() {
         close(stage, tid);
     }
+    let own = normalise_tid(&stage.cfg.own_tid);
     match stage.dir.registered() {
         Ok(left) => {
             for tid in left {
-                close(stage, &tid);
+                if normalise_tid(&tid) != own {
+                    close(stage, &tid);
+                }
             }
         }
         Err(e) => stage.log(&format!("could not read the registry: {e}")),

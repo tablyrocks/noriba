@@ -210,3 +210,29 @@ fn write_result_goes_through_a_tmp_file_and_a_rename() {
     assert!(dir.write_result(&doc).is_err());
     assert!(!dir.path().join("result.json").exists());
 }
+
+#[test]
+fn unregister_goes_through_a_tmp_file_and_a_rename() {
+    let base = base();
+    let dir = RunDir::create(base.path()).unwrap();
+    dir.register(A, "demo-worker").unwrap();
+    dir.register(B, "demo-reviewer").unwrap();
+    // A directory where the tmp file belongs: only a write to that name can
+    // fail, and a rewrite in place would never touch it.
+    std::fs::create_dir(dir.path().join("terminals.txt.tmp")).unwrap();
+    assert!(dir.unregister(A).is_err());
+    assert_eq!(
+        dir.registered().unwrap(),
+        vec![A, B],
+        "the registry is intact"
+    );
+}
+
+#[test]
+fn unregister_leaves_no_tmp_file_behind() {
+    let base = base();
+    let dir = RunDir::create(base.path()).unwrap();
+    dir.register(A, "demo-worker").unwrap();
+    dir.unregister(A).unwrap();
+    assert!(!dir.path().join("terminals.txt.tmp").exists());
+}

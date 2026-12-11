@@ -54,8 +54,12 @@ fn a_plain_delivery_without_markers_ends_at_the_carriage_return() {
 #[test]
 fn text_without_the_header_is_ignored() {
     let mut r = PasteReader::new();
-    assert!(r.feed(b"hello\r").is_empty());
-    assert!(r.feed(b"\x1b[200~hello\x1b[201~\r").is_empty());
+    // Dropped as text; the Enter that ended it is still an Enter.
+    assert_eq!(r.feed(b"hello\r"), vec![InputEvent::Enter]);
+    assert_eq!(
+        r.feed(b"\x1b[200~hello\x1b[201~\r"),
+        vec![InputEvent::Enter]
+    );
     // The dropped text does not leak into the next message.
     assert_eq!(
         r.feed(b"[noriba msg from w@h id]\r"),
@@ -182,17 +186,22 @@ fn an_enter_with_nothing_before_it_is_an_enter_event() {
     let mut r = PasteReader::new();
     assert_eq!(r.feed(b"\r"), vec![InputEvent::Enter]);
     assert_eq!(r.feed(b"\r\r"), vec![InputEvent::Enter, InputEvent::Enter]);
+    // An empty paste is no delivery (a delivery starts with the header).
+    assert_eq!(r.feed(b"\x1b[200~\x1b[201~\r"), vec![InputEvent::Enter]);
 }
 
 #[test]
-fn an_enter_that_ends_text_is_not_an_enter_event() {
+fn an_enter_that_does_not_complete_a_message_is_an_enter_event() {
     let mut r = PasteReader::new();
-    // Typed text, a paste without the header and an escape sequence all had content.
-    assert!(r.feed(b"hello\r").is_empty());
-    assert!(r.feed(b"\x1b[200~hello\x1b[201~\r").is_empty());
-    assert!(r.feed(b"\x1b[A\r").is_empty());
-    // An empty paste is content-free too, but the Enter after it is the delivery's own.
-    assert_eq!(r.feed(b"\x1b[200~\x1b[201~\r"), vec![InputEvent::Enter]);
+    // Typed text, an escape sequence, Alt+Enter and a lone Esc left in the
+    // buffer must not swallow the next Enter at the prompt.
+    assert_eq!(r.feed(b"hello\r"), vec![InputEvent::Enter]);
+    assert_eq!(r.feed(b"\x1b[A\r"), vec![InputEvent::Enter]);
+    assert_eq!(r.feed(b"\x1b\r"), vec![InputEvent::Enter]);
+    assert_eq!(r.feed(b"x"), vec![]);
+    assert_eq!(r.feed(b"\r"), vec![InputEvent::Enter]);
+    // And then nothing is left over: the next Enter is a plain one too.
+    assert_eq!(r.feed(b"\r"), vec![InputEvent::Enter]);
 }
 
 #[test]

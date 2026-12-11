@@ -17,6 +17,7 @@ const TERMINALS_FILE: &str = "terminals.txt";
 const LOG_FILE: &str = "controller.log";
 const RESULT_FILE: &str = "result.json";
 const RESULT_TMP_FILE: &str = "result.json.tmp";
+const TERMINALS_TMP_FILE: &str = "terminals.txt.tmp";
 
 /// The longest a logged line is: it is cut with `…` after this many characters.
 const LOG_LINE_COLS: usize = 300;
@@ -74,7 +75,7 @@ impl RunDir {
         self.append(TERMINALS_FILE, &format!("{tid} {role}"))
     }
 
-    /// Rewrites `terminals.txt` without the lines of `tid`; a TID that is not
+    /// Rewrites `terminals.txt` (tmp file, then rename) without the lines of `tid`; a TID that is not
     /// there (or no file at all) changes nothing.
     pub(crate) fn unregister(&self, tid: &str) -> io::Result<()> {
         let file = self.path.join(TERMINALS_FILE);
@@ -91,7 +92,11 @@ impl RunDir {
         if kept.len() == text.len() {
             return Ok(());
         }
-        fs::write(&file, kept)
+        // Written beside it and renamed: the entry may read the registry at any
+        // moment and must never see it half written.
+        let tmp = self.path.join(TERMINALS_TMP_FILE);
+        fs::write(&tmp, kept)?;
+        fs::rename(&tmp, &file)
     }
 
     /// The registered TIDs in file order, blank lines skipped.
