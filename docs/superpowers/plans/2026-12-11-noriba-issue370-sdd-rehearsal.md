@@ -266,9 +266,9 @@
   ```
 - Rules: the 12 steps and success conditions of spec §5.3; reply timeout 30 s, unlist timeout 5 s; a reply from a TID the scenario did not open is ignored by `await_reply` (spec §4); stop at the first failed step; `open_tids` lists every TID still open (for cleanup by the caller); step 9 fails if the new reviewer TID equals reviewer 1's; step 12 passes only on `CloseOutcome::AlreadyGone`.
 
-- [ ] **Step 1: Failing tests** with a scripted `FakeStage`: the happy path yields 12 ok steps and no open TIDs; a wrong status at step 3 stops with `open_tids == [worker]`; a timeout at step 5 leaves `[worker, reviewer1]`; a send failure (any non-zero code) is not retried; step 12 with `Closed` fails; `before_step` is called once per step in order.
-- [ ] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
-- [ ] **Step 5: Commit, push, post review.** Commit: `feat(cli): add the SDD rehearsal scenario (#370)`
+- [x] **Step 1: Failing tests** with a scripted `FakeStage`: the happy path yields 12 ok steps and no open TIDs; a wrong status at step 3 stops with `open_tids == [worker]`; a timeout at step 5 leaves `[worker, reviewer1]`; a send failure (any non-zero code) is not retried; step 12 with `Closed` fails; `before_step` is called once per step in order.
+- [x] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
+- [x] **Step 5: Commit, push, post review.** Commit: `feat(cli): add the SDD rehearsal scenario (#370)`
 
 ### Task 10: result JSON and the summary
 
