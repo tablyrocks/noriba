@@ -24,6 +24,9 @@ pub(crate) enum Mode {
 /// The `schema` number of `result.json`.
 const SCHEMA: u64 = 1;
 
+/// The columns a step name gets in `summary`.
+const NAME_COLS: usize = 40;
+
 impl Mode {
     fn as_str(self) -> &'static str {
         match self {
@@ -33,18 +36,25 @@ impl Mode {
     }
 }
 
-/// What `parse_result` reads back from `result.json`.
+/// The verdict and every step of a run: what `result.json` holds. The
+/// controller builds it with `new`, writes it with `result_json`; the entry
+/// command reads it back with `parse_result` and prints it with `summary`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RunResult {
+    /// Decided once, in `new`: there are steps, every one passed and there is
+    /// no error. `parse_result` reads it as written.
     pub ok: bool,
     pub mode: Mode,
     pub elapsed_ms: u64,
     pub steps: Vec<StepRecord>,
+    /// Text from a file when parsed: print it through `display_safe`.
     pub error: Option<String>,
+    /// The kept run directory; present only for a run that did not pass.
     pub run_dir: Option<String>,
 }
 
-/// One step of a parsed `result.json`.
+/// One step of a run; `name` and `detail` are file data once parsed, so print
+/// them through `display_safe`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StepRecord {
     pub name: String,
@@ -53,21 +63,46 @@ pub(crate) struct StepRecord {
     pub detail: String,
 }
 
+impl RunResult {
+    /// The one place that decides `ok`: an empty run proved nothing, so it is
+    /// never ok. `run_dir` is kept only when the run did not pass (spec section
+    /// 5.7: a passing run removes its directory), so the caller passes it
+    /// unconditionally and need not know the verdict first.
+    pub(crate) fn new(
+        mode: Mode,
+        steps: &[StepResult],
+        elapsed: Duration,
+        error: Option<&str>,
+        run_dir: Option<&Path>,
+    ) -> Self {
+        let ok = !steps.is_empty() && steps.iter().all(|s| s.ok) && error.is_none();
+        Self {
+            ok,
+            mode,
+            elapsed_ms: u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+            steps: steps
+                .iter()
+                .map(|s| StepRecord {
+                    name: s.name.as_str().to_string(),
+                    ok: s.ok,
+                    ms: s.ms,
+                    detail: s.detail.clone(),
+                })
+                .collect(),
+            error: error.map(str::to_string),
+            run_dir: run_dir.filter(|_| !ok).map(|p| p.display().to_string()),
+        }
+    }
+}
+
 /// The `result.json` document of spec section 5.7.
-pub(crate) fn result_json(
-    mode: Mode,
-    steps: &[StepResult],
-    elapsed: Duration,
-    error: Option<&str>,
-    run_dir: Option<&Path>,
-) -> Value {
-    // An empty run proved nothing, so it is never ok.
-    let ok = !steps.is_empty() && steps.iter().all(|s| s.ok) && error.is_none();
-    let steps: Vec<Value> = steps
+pub(crate) fn result_json(result: &RunResult) -> Value {
+    let steps: Vec<Value> = result
+        .steps
         .iter()
         .map(|s| {
             json!({
-                "name": s.name.as_str(),
+                "name": s.name,
                 "ok": s.ok,
                 "ms": s.ms,
                 "detail": s.detail,
@@ -76,44 +111,48 @@ pub(crate) fn result_json(
         .collect();
     json!({
         "schema": SCHEMA,
-        "ok": ok,
-        "mode": mode.as_str(),
+        "ok": result.ok,
+        "mode": result.mode.as_str(),
         "noriba_cli": env!("CARGO_PKG_VERSION"),
         "os": std::env::consts::OS,
-        "elapsed_ms": u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+        "elapsed_ms": result.elapsed_ms,
         "steps": steps,
-        "error": error,
-        "run_dir": run_dir.map(|p| p.display().to_string()),
+        "error": result.error,
+        "run_dir": result.run_dir,
     })
 }
 
-/// One line per step, then `PASS` or `FAIL`; plain text, no colour.
-pub(crate) fn summary(steps: &[StepResult]) -> String {
+/// One line per step, an `error` line when there is one, then `PASS` or
+/// `FAIL` following `result.ok`; plain text, no colour. Every string in it is
+/// file data once parsed, so each goes through `display_safe`.
+pub(crate) fn summary(result: &RunResult) -> String {
     let mut out = String::new();
-    for s in steps {
+    for s in &result.steps {
+        let name = display_safe(&s.name, 1, NAME_COLS);
         if s.ok {
-            out.push_str(&format!("  ok      {}  {} ms\n", s.name.as_str(), s.ms));
+            out.push_str(&format!("  ok      {name}  {} ms\n", s.ms));
         } else {
             out.push_str(&format!(
-                "  FAILED  {}  {}\n",
-                s.name.as_str(),
+                "  FAILED  {name}  {}\n",
                 display_safe(&s.detail, 1, 200)
             ));
         }
     }
-    let pass = !steps.is_empty() && steps.iter().all(|s| s.ok);
-    out.push_str(if pass { "PASS\n" } else { "FAIL\n" });
+    if let Some(error) = &result.error {
+        out.push_str(&format!("  error   {}\n", display_safe(error, 1, 200)));
+    }
+    out.push_str(if result.ok { "PASS\n" } else { "FAIL\n" });
     out
 }
 
 /// Reads what `result_json` writes; recomputes nothing. Unknown keys are
-/// ignored so a later writer can add some.
+/// ignored so a later writer can add some. Hand-written rather than
+/// `#[derive(Deserialize)]` on purpose: derive turns a missing `Option` field
+/// into `None`, which would accept a document without `error` / `run_dir`.
 pub(crate) fn parse_result(text: &str) -> Result<RunResult, String> {
     let doc: Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
     let root = doc.as_object().ok_or("the result is not a JSON object")?;
-    let schema = field(root, "schema")?
-        .as_u64()
-        .ok_or("field `schema` is not a number")?;
+    let schema = number(root, "schema")?;
     if schema != SCHEMA {
         return Err(format!(
             "unsupported result schema {schema}, expected {SCHEMA}"
@@ -128,15 +167,8 @@ pub(crate) fn parse_result(text: &str) -> Result<RunResult, String> {
         .as_array()
         .ok_or("field `steps` is not an array")?
         .iter()
-        .map(|v| {
-            let step = v.as_object().ok_or("a step is not a JSON object")?;
-            Ok(StepRecord {
-                name: string(step, "name")?.to_string(),
-                ok: boolean(step, "ok")?,
-                ms: number(step, "ms")?,
-                detail: string(step, "detail")?.to_string(),
-            })
-        })
+        .enumerate()
+        .map(|(i, v)| step_record(v).map_err(|e| format!("step {}: {e}", i + 1)))
         .collect::<Result<Vec<_>, String>>()?;
     Ok(RunResult {
         ok: boolean(root, "ok")?,
@@ -145,6 +177,16 @@ pub(crate) fn parse_result(text: &str) -> Result<RunResult, String> {
         steps,
         error: nullable_string(root, "error")?,
         run_dir: nullable_string(root, "run_dir")?,
+    })
+}
+
+fn step_record(v: &Value) -> Result<StepRecord, String> {
+    let step = v.as_object().ok_or("not a JSON object")?;
+    Ok(StepRecord {
+        name: string(step, "name")?.to_string(),
+        ok: boolean(step, "ok")?,
+        ms: number(step, "ms")?,
+        detail: string(step, "detail")?.to_string(),
     })
 }
 

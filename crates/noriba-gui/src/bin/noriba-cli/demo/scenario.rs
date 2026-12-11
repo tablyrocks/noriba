@@ -5,7 +5,7 @@
 //! `Stage` over `CliRunner` and the inbox; tests implement it over a script.
 //! The scenario only ever sends to, waits on or closes a terminal ID it got
 //! from `Stage::open` (spec section 4); `Stage::await_reply(from, ..)` promises
-//! to return only a message whose header id equals `from`.
+//! to return only a message whose (normalised) header id equals `from`.
 
 use std::time::Duration;
 
@@ -96,15 +96,25 @@ pub(crate) struct StepResult {
 pub(crate) trait Stage {
     /// Opens a terminal running the fake agent of `kind` (its role is
     /// `role(kind)`); the new terminal ID. `Err` only when no terminal is left
-    /// open.
+    /// open. The `Ok` ID is normalised (`tid::normalise_tid`), because the
+    /// scenario compares IDs as strings; output that is not a terminal ID is an
+    /// `Err`, after closing what was opened.
     fn open(&mut self, kind: AgentKind) -> Result<String, String>;
     /// Sends `req` to `tid` once; never retried (a failure may still have delivered it).
     fn send(&mut self, tid: &str, req: &DemoRequest) -> Result<(), String>;
-    /// The body of the next message whose header id is `from`. Messages from
-    /// any other terminal are dropped, not buffered. An `Oversized` input is
-    /// logged and the wait goes on. `Err` on the timeout, and on an
-    /// `Interrupt` (Ctrl+C in the controller tab fails the current step and the
-    /// caller cleans up).
+    /// The body of the next message whose header id is `from` (`from` is
+    /// always an ID `open` returned; the header id is normalised before the
+    /// comparison). Messages from any other terminal are dropped, not
+    /// buffered, and do not restart the wait: `timeout` is a deadline from the
+    /// call (spec section 5.3, 30 s for one message), so a chatty stray sender
+    /// cannot hold a step forever. An `Oversized` input is logged and the wait
+    /// goes on. `Err` at the deadline, and on an `Interrupt` (Ctrl+C in the
+    /// controller tab fails the current step and the caller cleans up). Only
+    /// this method reads the inbox: a Ctrl+C that arrives during any other
+    /// method (the `before_step` pacing, `wait_unlisted`, a slow `open`) stays
+    /// queued for the next `await_reply` or for the final Enter wait; steps 11
+    /// and 12 have no later `await_reply`, so there it is seen only by that
+    /// final wait (demo) or not at all (check).
     fn await_reply(&mut self, from: &str, timeout: Duration) -> Result<String, String>;
     /// Closes `tid`: `Failed` means it may still be open; `Closed` and
     /// `AlreadyGone` mean it is gone.
