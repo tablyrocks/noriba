@@ -1,0 +1,111 @@
+use super::*;
+
+fn msg(text: &str) -> InputEvent {
+    InputEvent::Message(text.to_string())
+}
+
+#[test]
+fn a_bracketed_delivery_then_enter_is_one_message() {
+    let mut r = PasteReader::new();
+    let ev = r.feed(b"\x1b[200~[noriba msg from w@h id]\nhi\x1b[201~\r");
+    assert_eq!(ev, vec![msg("[noriba msg from w@h id]\nhi")]);
+}
+
+#[test]
+fn markers_split_across_reads_are_still_recognized() {
+    let mut r = PasteReader::new();
+    let input = b"\x1b[200~[noriba msg from w@h id]\nhi\x1b[201~\r";
+    let mut ev = Vec::new();
+    for b in input {
+        ev.extend(r.feed(&[*b]));
+    }
+    assert_eq!(ev, vec![msg("[noriba msg from w@h id]\nhi")]);
+}
+
+#[test]
+fn two_deliveries_in_one_read_are_two_messages() {
+    let mut r = PasteReader::new();
+    let ev = r.feed(
+        b"\x1b[200~[noriba msg from a@h 1]\nx\x1b[201~\r\x1b[200~[noriba msg from b@h 2]\ny\x1b[201~\r",
+    );
+    assert_eq!(
+        ev,
+        vec![
+            msg("[noriba msg from a@h 1]\nx"),
+            msg("[noriba msg from b@h 2]\ny")
+        ]
+    );
+}
+
+#[test]
+fn a_carriage_return_inside_the_paste_is_content() {
+    let mut r = PasteReader::new();
+    let ev = r.feed(b"\x1b[200~[noriba msg from w@h id]\r\nline\x1b[201~\r");
+    assert_eq!(ev, vec![msg("[noriba msg from w@h id]\r\nline")]);
+}
+
+#[test]
+fn a_plain_delivery_without_markers_ends_at_the_carriage_return() {
+    let mut r = PasteReader::new();
+    let ev = r.feed(b"[noriba msg from w@h id]\nhi\r");
+    assert_eq!(ev, vec![msg("[noriba msg from w@h id]\nhi")]);
+}
+
+#[test]
+fn text_without_the_header_is_ignored() {
+    let mut r = PasteReader::new();
+    assert!(r.feed(b"hello\r").is_empty());
+    assert!(r.feed(b"\x1b[200~hello\x1b[201~\r").is_empty());
+    // The dropped text does not leak into the next message.
+    assert_eq!(
+        r.feed(b"[noriba msg from w@h id]\r"),
+        vec![msg("[noriba msg from w@h id]")]
+    );
+}
+
+#[test]
+fn ctrl_c_outside_a_paste_interrupts_and_inside_is_content() {
+    let mut r = PasteReader::new();
+    assert_eq!(
+        r.feed(b"[noriba msg from w@h id]\x03"),
+        vec![InputEvent::Interrupt]
+    );
+    // The interrupt cleared what was buffered.
+    assert!(r.feed(b"\r").is_empty());
+    let ev = r.feed(b"\x1b[200~[noriba msg from w@h id]\x03\x1b[201~\r");
+    assert_eq!(ev, vec![msg("[noriba msg from w@h id]\u{3}")]);
+}
+
+#[test]
+fn an_oversized_message_is_dropped_once_and_the_next_one_arrives() {
+    let mut r = PasteReader::new();
+    let mut input = b"\x1b[200~[noriba msg from w@h id]\n".to_vec();
+    input.extend(std::iter::repeat_n(b'a', MAX_MESSAGE_BYTES + 10));
+    input.extend_from_slice(b"\x1b[201~\r");
+    assert_eq!(r.feed(&input), vec![InputEvent::Oversized]);
+    assert_eq!(
+        r.feed(b"\x1b[200~[noriba msg from w@h id]\nok\x1b[201~\r"),
+        vec![msg("[noriba msg from w@h id]\nok")]
+    );
+}
+
+#[test]
+fn no_enter_yet_means_no_message() {
+    let mut r = PasteReader::new();
+    assert!(
+        r.feed(b"\x1b[200~[noriba msg from w@h id]\nhi\x1b[201~")
+            .is_empty()
+    );
+    assert_eq!(r.feed(b"\r"), vec![msg("[noriba msg from w@h id]\nhi")]);
+}
+
+#[test]
+fn an_escape_that_is_not_a_marker_is_kept_as_content() {
+    let mut r = PasteReader::new();
+    // Outside a paste: ESC [ A is not a paste start.
+    let ev = r.feed(b"[noriba msg from w@h id]\x1b[A!\r");
+    assert_eq!(ev, vec![msg("[noriba msg from w@h id]\x1b[A!")]);
+    // Inside a paste: an ESC [ 2 0 0 ~ is not an end, and ESC ESC [ 2 0 1 ~ still ends.
+    let ev = r.feed(b"\x1b[200~[noriba msg from w@h id]\x1b[2x\x1b\x1b[201~\r");
+    assert_eq!(ev, vec![msg("[noriba msg from w@h id]\x1b[2x\x1b")]);
+}

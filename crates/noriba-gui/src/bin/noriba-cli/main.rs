@@ -10,9 +10,13 @@
 //! Child modules: `usage` (the help text), `args` (the parser), `paths`
 //! (making path arguments absolute), `stdin_message` (the bounded read of a
 //! piped message, #294), `list_input` (sidebar list rows, #298), `web` (web
-//! URL arguments, #169) and `ipc` (the round trip to noriba).
+//! URL arguments, #169), `ipc` (the round trip to noriba) and `demo` (the SDD
+//! terminal-flow rehearsal, #370).
 
 mod args;
+// Built into the binary once Task 2 wires the probe.
+#[cfg(test)]
+mod demo;
 mod ipc;
 mod list_input;
 mod paths;
