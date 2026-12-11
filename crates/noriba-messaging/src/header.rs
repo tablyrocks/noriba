@@ -15,14 +15,17 @@ pub struct SenderHeader {
 /// None when the line is not a header.
 ///
 /// The input is one line: a `\n` or `\r` anywhere makes it None. The id is
-/// everything after the LAST space and `role@host` is split at the FIRST `@`.
-/// The id is a UUID (never a space) and `discovery::validate_role` forbids
-/// `@` in a role, so these are the right splits. The formatter keeps whatever
-/// `txt_value` keeps, so a space in the host stays in the host (the id is
-/// taken after the LAST space); only an id holding a space would mis-split,
-/// and the id is a UUID. Any further `@` belongs to the host. Only the final `]` ends the header, so a
-/// value may hold an inner `]` (`id]` parses as the id `id]`). An empty field
-/// is None, because the formatter writes `-` for an empty value.
+/// everything after the LAST space, because it is a UUID and never holds a
+/// space, so a space in the host stays in the host. `role@host` is split at
+/// the FIRST `@`, because [`crate::discovery::validate_role`] forbids `@` in
+/// a role, so any further `@` belongs to the host. Only the final `]` ends
+/// the header, so a value may hold an inner `]` (`id]` parses as the id
+/// `id]`). An empty field is None, because the formatter writes `-` for an
+/// empty value.
+///
+/// The values are the sender's unverified claim and are returned as written:
+/// a caller compares the id before answering and cleans the values before
+/// showing them.
 pub fn parse_sender_header(line: &str) -> Option<SenderHeader> {
     if line.contains(['\n', '\r']) {
         return None;

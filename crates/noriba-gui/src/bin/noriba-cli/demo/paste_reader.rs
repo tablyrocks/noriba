@@ -7,13 +7,11 @@
 //! every byte is content; outside, `\r` ends the current text, which counts as
 //! a message only when it starts with the sender header.
 
+use noriba_messaging::header::SENDER_HEADER_PREFIX;
+
 /// The most bytes of one message the reader keeps (as large as the whole
 /// delivery queue, `MAX_QUEUED_BYTES` in `app/delivery_queue.rs`).
 pub(crate) const MAX_MESSAGE_BYTES: usize = 256 * 1024;
-
-/// What the first line of a delivered message starts with. Task 3 replaces
-/// this with the shared constant.
-const SENDER_HEADER_PREFIX: &str = "[noriba msg from ";
 
 const PASTE_START: &[u8] = b"\x1b[200~";
 const PASTE_END: &[u8] = b"\x1b[201~";

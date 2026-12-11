@@ -4,7 +4,7 @@
 use noriba_messaging::discovery::txt_value;
 
 /// Start of the header line; an agent can match on it.
-pub const SENDER_HEADER_PREFIX: &str = "[noriba msg from ";
+pub const SENDER_HEADER_PREFIX: &str = noriba_messaging::header::SENDER_HEADER_PREFIX;
 
 /// `[noriba msg from <role>@<host> <id>]`: `role` is the role the sending
 /// terminal joined with (`-` when it joined none or runs a pre-v0.5.7
@@ -89,14 +89,6 @@ mod tests {
         assert_eq!(
             parse_sender_header(&format_sender_header(&long, Some(&long), Some(&long))),
             parsed(Some(&capped), Some(&capped), Some(&capped))
-        );
-    }
-
-    #[test]
-    fn the_two_prefix_constants_are_equal() {
-        assert_eq!(
-            noriba_messaging::header::SENDER_HEADER_PREFIX,
-            SENDER_HEADER_PREFIX
         );
     }
 
