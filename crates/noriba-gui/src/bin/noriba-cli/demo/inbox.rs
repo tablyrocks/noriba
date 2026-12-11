@@ -34,13 +34,12 @@ pub(crate) enum ZeroRead {
 /// The thread holds std's stdin lock while it waits in `read`: the process must
 /// read stdin only through one inbox (a second inbox would race for the bytes,
 /// any other `stdin().lock()` / `read_line` would block forever).
-#[cfg(debug_assertions)]
 pub(crate) fn spawn_inbox() -> Receiver<InputEvent> {
     spawn_inbox_from(std::io::stdin(), stdin_zero_read())
 }
 
 /// The zero-read policy of the process's stdin.
-#[cfg(all(debug_assertions, windows))]
+#[cfg(windows)]
 fn stdin_zero_read() -> ZeroRead {
     use super::raw_input::stdin_is_console;
     if stdin_is_console() {
@@ -50,7 +49,7 @@ fn stdin_zero_read() -> ZeroRead {
     }
 }
 
-#[cfg(all(debug_assertions, not(windows)))]
+#[cfg(not(windows))]
 fn stdin_zero_read() -> ZeroRead {
     ZeroRead::EndOfInput
 }

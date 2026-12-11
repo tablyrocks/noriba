@@ -8,6 +8,8 @@ use noriba_messaging::header::{SenderHeader, parse_sender_header};
 const DEMO_PREFIX: &str = "demo: ";
 
 /// Last line of every request, after the lines that say what to do.
+// Used by the controller from Task 11; test-only until then.
+#[cfg(test)]
 const REPLY_LINE: &str = "Reply to the controller with a Status line when done.";
 
 /// A request the controller sends; `round` counts from 1.
@@ -19,6 +21,8 @@ pub(crate) enum DemoRequest {
 }
 
 /// Human-readable lines, then a trailing `demo: kind=<task|fix|review> task=<id>[ round=<n>]` line.
+// Used by the controller from Task 11; test-only until then.
+#[cfg(test)]
 pub(crate) fn render_request(req: &DemoRequest) -> String {
     // The parser reads one whitespace-free word per field, so a task or round
     // that does not fit would produce a line nobody can parse.

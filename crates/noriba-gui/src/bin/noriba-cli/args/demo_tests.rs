@@ -278,9 +278,8 @@ fn unknown_subcommand_lists_visible_rows_only() {
     }
 }
 
-#[cfg(not(debug_assertions))]
 #[test]
-fn probe_is_unknown_in_release() {
+fn probe_is_an_unknown_subcommand() {
     assert!(err(&["demo", "probe"]).contains("unknown subcommand"));
 }
 

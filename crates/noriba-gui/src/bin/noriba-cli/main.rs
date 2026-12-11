@@ -126,13 +126,6 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
-    // The debug-only probe of the rehearsal (#370, removed in Task 8): it talks
-    // to the terminal, never to noriba, so no IpcRequest is built for it.
-    #[cfg(debug_assertions)]
-    if matches!(cli, Cli::DemoProbe) {
-        return demo::probe::run();
-    }
-
     // The rehearsal commands (#370) talk to terminals themselves, never
     // through a single IpcRequest.
     if matches!(
@@ -171,8 +164,6 @@ fn main() -> ExitCode {
 
     let request = match cli {
         Cli::Help(_) | Cli::Version => unreachable!("answered above"),
-        #[cfg(debug_assertions)]
-        Cli::DemoProbe => unreachable!("dispatched above"),
         Cli::DemoSdd { .. } | Cli::DemoController { .. } | Cli::DemoAgent { .. } => {
             unreachable!("dispatched above")
         }
