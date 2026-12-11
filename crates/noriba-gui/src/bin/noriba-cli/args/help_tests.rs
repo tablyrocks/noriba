@@ -24,7 +24,13 @@ fn err(line: &[&str]) -> String {
     err_of(parse(line))
 }
 
-const GROUPS: [Group; 4] = [Group::View, Group::Msg, Group::Terminal, Group::List];
+const GROUPS: [Group; 5] = [
+    Group::View,
+    Group::Msg,
+    Group::Terminal,
+    Group::List,
+    Group::Demo,
+];
 
 #[test]
 fn every_child_answers_help_and_h() {

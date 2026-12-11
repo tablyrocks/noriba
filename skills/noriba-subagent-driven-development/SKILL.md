@@ -269,13 +269,14 @@ Create the storage directory `.superpowers/sdd/<plan-name>/` and make sure Git i
 Update the progress list ([references/progress-list.md](references/progress-list.md)).
 
 #### Step 0.4: Register Controller
-> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Bus messages".
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Bus messages" and "Preflight".
 - Check registration status: `noriba-cli msg status`.
 - If not joined, join the bus:
   ```bash
   noriba-cli msg join --role controller --auto-enter
   ```
 - Always join with `--auto-enter`: status messages from subagents (`Status: READY_FOR_REVIEW`, `Status: PASS`, ...) are then pasted and submitted at once, so they wake the controller without anyone pressing Enter. If `msg status` shows the controller joined with `Auto-Enter` `OFF`, join again with the command above (joining again replaces the registration).
+- **Preflight, when this noriba has the command** (`noriba-cli demo sdd --help` exits 0), once the controller has joined and before the first dispatch, rehearse the terminal flow without any AI: `noriba-cli demo sdd --check` (it takes about 15 s and gives up after `--timeout`, 120 s by default, so give the shell call a limit of at least 150 s). It opens and closes its own fake worker and reviewer tabs and never touches the controller's registration. On exit 0 go on. On any other exit code (1 a step failed, the run timed out or the command itself failed, 2 a usage error or messaging is not usable in this project, 130 interrupted) stop before the first dispatch and tell the human partner, with the summary it printed: a broken delivery path would otherwise show up as a silent worker. When the command does not exist (an older noriba), skip this step and say so in `environment.md`.
 
 #### Step 0.5: Discover Topology & Node Registry
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Topology".

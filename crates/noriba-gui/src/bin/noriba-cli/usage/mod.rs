@@ -1,7 +1,8 @@
 //! The command table and the help renderers. Every child command of
-//! `view`, `msg`, `terminal` and `list` is described once in a `CommandSpec`;
+//! `view`, `msg`, `terminal`, `list` and `demo` is described once in a `CommandSpec`;
 //! the child help, the group help and the top-level `--help` are all built from it.
 
+mod demo;
 mod list;
 mod msg;
 mod terminal;
@@ -16,6 +17,7 @@ pub(crate) enum Group {
     Msg,
     Terminal,
     List,
+    Demo,
 }
 
 impl Group {
@@ -26,6 +28,7 @@ impl Group {
             Group::Msg => "msg",
             Group::Terminal => "terminal",
             Group::List => "list",
+            Group::Demo => "demo",
         }
     }
 
@@ -36,6 +39,7 @@ impl Group {
             Group::Msg => "cross-machine terminal messaging",
             Group::Terminal => "open and close terminal tabs of this project",
             Group::List => "set or clear this terminal's sidebar list",
+            Group::Demo => "rehearse noriba's multi-terminal agent workflow",
         }
     }
 }
@@ -76,6 +80,9 @@ pub(crate) struct CommandSpec {
     pub(crate) usage_notes: &'static [&'static str],
     pub(crate) examples: &'static [&'static str],
     pub(crate) exit: &'static str,
+    /// Internal rows: left out of the group help and the top-level help, but
+    /// their own help still renders (`noriba-cli demo agent --help`).
+    pub(crate) hidden: bool,
 }
 
 /// The exit-code line shared by the rows that do not need their own.
@@ -88,6 +95,7 @@ fn table() -> impl Iterator<Item = &'static CommandSpec> {
         .chain(terminal::COMMANDS)
         .chain(msg::COMMANDS)
         .chain(list::COMMANDS)
+        .chain(demo::COMMANDS)
 }
 
 /// The child commands of one group, in display order.
@@ -175,6 +183,7 @@ pub(crate) fn render_group(group: Group) -> String {
     let word = group.word();
     let mut out = format!("noriba-cli {word}: {}\n\nCOMMANDS:\n", group.summary());
     let rows: Vec<(String, &str)> = commands(group)
+        .filter(|c| !c.hidden)
         .map(|c| (c.name.to_string(), c.summary))
         .collect();
     push_columns(&mut out, &rows);
@@ -189,7 +198,7 @@ pub(crate) fn render_group(group: Group) -> String {
 /// usage-only notes and notes under the usage lines.
 fn push_section(out: &mut String, title: &str, group: Group, shortcuts: &[&str]) {
     let _ = writeln!(out, "  {title}:");
-    for spec in commands(group) {
+    for spec in commands(group).filter(|c| !c.hidden) {
         for line in spec.synopsis {
             let _ = writeln!(out, "    {line}");
         }
@@ -233,6 +242,7 @@ pub(crate) fn render_usage() -> String {
         &[],
     );
     push_section(&mut out, "Sidebar list", Group::List, &[]);
+    push_section(&mut out, "Rehearsal", Group::Demo, &[]);
     out.push_str("  A flag takes its value as the next word or as --flag=value; `--` ends the\n");
     out.push_str("  flags so a message may start with `-`.\n\n");
     out.push_str("  General:\n");
