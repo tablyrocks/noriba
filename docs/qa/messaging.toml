@@ -1827,7 +1827,7 @@ tests_macos = [
 
 [[item]]
 id = "MSG-096"
-title = "The rehearsal runs terminal and messaging calls as child noriba-cli processes: arguments are built exactly, a terminal ID that is not a UUID is refused before anything is spawned, output is read back, failures keep their text, a failed send is never retried, and a message sent to a terminal ID with a dash is read from the pipe (#370)"
+title = "The rehearsal runs terminal and messaging calls as child noriba-cli processes: arguments are built exactly, a terminal ID that is not a UUID is refused before anything is spawned, output is read back, failures keep their text, a failed send is never retried, and `msg send <terminal ID> -` reads the message from the pipe and exits with the host's answer (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -2070,7 +2070,7 @@ tests = [
 
 [[item]]
 id = "MSG-103"
-title = "Ctrl+C, Ctrl+Break and a closing console are caught by noriba-cli demo sdd so its cleanup runs, and a second install returns the same flag (#370)"
+title = "noriba-cli demo sdd catches Ctrl+C (on Windows also Ctrl+Break and a closing console, which wait for the cleanup up to a limit) so its cleanup runs, and a second install returns the same flag; the SIGTERM and SIGHUP handlers on macOS have no automated test (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -2171,7 +2171,7 @@ steps = """
 2. Watch the controller tab, the worker and reviewer tabs, the sidebar list of the controller tab and the viewer.
 3. When the controller tab asks for Enter, press it there.
 """
-expect = "The tabs open and close step by step, the sidebar list marks the steps as they pass, the viewer shows the intro page and moves to the section of each step, and the fake agents show what they received and sent. The command in the first tab prints the summary when the result is ready, before the Enter prompt. After Enter the controller tab closes, the command exits 0 and the temp folder holds no noriba-demo-* directory."
+expect = "The tabs open and close step by step, the sidebar list marks the steps as they pass, the viewer shows the intro page and moves to the section of each step, and the fake agents show what they received and sent. The command in the first tab prints the summary as soon as the result is ready, without waiting for Enter. After Enter the controller tab closes, the command exits 0 and the temp folder holds no noriba-demo-* directory."
 
 [[item]]
 id = "MSG-108"
@@ -2195,7 +2195,7 @@ expect = "noriba's own error text is printed, followed by: noriba-cli: demo sdd 
 
 [[item]]
 id = "MSG-109"
-title = "Ctrl+C in the invoking terminal during noriba-cli demo sdd closes every demo tab and exits 130, at the start, mid-run and while waiting for the controller to leave (#370)"
+title = "Ctrl+C in the invoking terminal during noriba-cli demo sdd closes every demo tab and exits 130 at the start and mid-run; after the result it only closes the controller tab and keeps the result's exit code (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "manual"
@@ -2209,10 +2209,10 @@ paths = [
 ]
 steps = """
 1. Run noriba-cli demo sdd and press Ctrl+C right after the controller tab opens.
-2. Run it again and press Ctrl+C in the middle of the steps (for example while the agents are working).
-3. Run it again and press Ctrl+C after the final step, while the controller tab waits for Enter; then once more, pressing Ctrl+C twice in a row.
+2. Run it again and press Ctrl+C in the middle of the steps (for example while the agents are working); then once more, pressing Ctrl+C twice in a row mid-run.
+3. Run it again and press Ctrl+C after the final step, once the summary is printed and the controller tab waits for Enter.
 """
-expect = "After steps 1 and 2 (and after the double Ctrl+C), all demo tabs close within a few seconds, the command exits 130 and msg list shows no demo terminal; the run directory is kept and named, with a terminals.txt that lists nothing that is still open. After step 3 the result is already printed: Ctrl+C only closes the controller tab, and the exit code stays the result's (0 and the run directory removed when the run passed, 1 and the directory kept when it failed). The sidebar list of the controller may stay at the current step until its tab closes."
+expect = "After steps 1 and 2 (the double Ctrl+C included), all demo tabs close within a few seconds, the command exits 130 and msg list shows no demo terminal; the run directory is kept and named, with a terminals.txt that lists nothing that is still open. After step 3 the result is already printed: Ctrl+C only closes the controller tab, and the exit code stays the result's (0 and the run directory removed when the run passed, 1 and the directory kept when it failed). The sidebar list of the controller may stay at the current step until its tab closes."
 
 [[item]]
 id = "MSG-110"
