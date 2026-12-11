@@ -1,42 +1,5 @@
 use super::*;
-use std::cell::RefCell;
-use std::collections::VecDeque;
-
-type Call = (Vec<String>, Option<String>, CliOutput);
-
-/// Expects an exact sequence of calls; panics on an unexpected one and checks it was drained.
-struct FakeRunner {
-    calls: RefCell<VecDeque<Call>>,
-}
-
-impl FakeRunner {
-    fn new(calls: Vec<Call>) -> Self {
-        Self {
-            calls: RefCell::new(calls.into()),
-        }
-    }
-}
-
-impl CliRunner for FakeRunner {
-    fn run(&self, args: &[String], stdin: Option<&str>) -> CliOutput {
-        let (want_args, want_stdin, out) = self
-            .calls
-            .borrow_mut()
-            .pop_front()
-            .unwrap_or_else(|| panic!("unexpected call: {args:?}"));
-        assert_eq!(args, want_args.as_slice());
-        assert_eq!(stdin, want_stdin.as_deref());
-        out
-    }
-}
-
-impl Drop for FakeRunner {
-    fn drop(&mut self) {
-        if !std::thread::panicking() {
-            assert!(self.calls.borrow().is_empty(), "scripted calls left over");
-        }
-    }
-}
+use crate::demo::test_support::FakeRunner;
 
 fn argv(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
