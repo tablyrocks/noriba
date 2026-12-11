@@ -62,9 +62,9 @@
       pub(crate) fn feed(&mut self, bytes: &[u8]) -> Vec<InputEvent>;
   }
   ```
-- Rules: markers `ESC[200~` / `ESC[201~` may be split across `feed` calls; inside a paste every byte (including `\r`, `\n`, 0x03) is content; outside, `\r` ends the current text, which becomes `Message` only if it starts with `[noriba msg from ` (`SENDER_HEADER_PREFIX`), else it is dropped; 0x03 outside a paste yields `Interrupt` and clears the buffer; invalid UTF-8 is replaced lossily; on overflow the text is dropped until the next `\r` and `Oversized` is emitted once.
+- Rules: markers `ESC[200~` / `ESC[201~` may be split across `feed` calls; inside a paste every byte (including `\r`, `\n`, 0x03) is content; outside, `\r` ends the current text, which becomes `Message` only if it starts with `[noriba msg from ` (`SENDER_HEADER_PREFIX`), else it is dropped; 0x03 outside a paste yields `Interrupt` and clears the buffer; invalid UTF-8 is replaced lossily; on overflow the text is dropped until the next `\r` and `Oversized` is emitted once; a paste start outside a paste begins a fresh message, clearing buffered text and the overflow state (quality review F1: a stray key or an Enter-less delivery must not corrupt the next message); Ctrl+C abandons an overflowed message.
 
-- [ ] **Step 1: Write failing tests** in `demo/paste_reader/tests.rs`:
+- [x] **Step 1: Write failing tests** in `demo/paste_reader/tests.rs`:
   - `a_bracketed_delivery_then_enter_is_one_message` (`b"\x1b[200~[noriba msg from w@h id]\nhi\x1b[201~\r"` -> `[Message("[noriba msg from w@h id]\nhi")]`)
   - `markers_split_across_reads_are_still_recognized` (feed byte by byte)
   - `two_deliveries_in_one_read_are_two_messages`
@@ -74,10 +74,10 @@
   - `ctrl_c_outside_a_paste_interrupts_and_inside_is_content`
   - `an_oversized_message_is_dropped_once_and_the_next_one_arrives`
   - `no_enter_yet_means_no_message` (paste closed, no `\r`)
-- [ ] **Step 2: Run** `cargo test -p noriba-gui --bin noriba-cli demo::paste_reader` — expect compile failure / failures.
-- [ ] **Step 3: Implement** `PasteReader` (byte-level matcher with a small pending-marker buffer).
-- [ ] **Step 4: Run tests**, `cargo check-win`, `cargo check-mac`, clippy, fmt.
-- [ ] **Step 5: Commit and create the draft PR**
+- [x] **Step 2: Run** `cargo test -p noriba-gui --bin noriba-cli demo::paste_reader` — expect compile failure / failures.
+- [x] **Step 3: Implement** `PasteReader` (byte-level matcher with a small pending-marker buffer).
+- [x] **Step 4: Run tests**, `cargo check-win`, `cargo check-mac`, clippy, fmt.
+- [x] **Step 5: Commit and create the draft PR**
   Commit: `feat(cli): add the delivered-message reader for the SDD rehearsal (#370)`
   Push: `git fetch && git push -u origin feature/issue-370-sdd-rehearsal`
   Draft PR: `gh pr create --draft --title "Tooling: noriba-cli demo sdd, an SDD terminal-flow rehearsal and demo" --body "Closes #370. ..."` (body: spec and plan links, Security Review: Required with the areas above, a task checklist).
