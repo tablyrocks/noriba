@@ -92,6 +92,12 @@ noriba-cli view … / msg … / terminal … / list …
 `terminal open` / `close` exist only on this local endpoint: no messaging or mirror frame can
 open or close a terminal.
 
+`noriba-cli demo sdd` (#370, ADR 0037) sends no request of its own: it is a rehearsal built
+only from child `noriba-cli` processes (`msg status` / `list` / `send`, `terminal open` /
+`close`, `list set`, `view open` / `find`). It runs a controller (`demo controller`) and
+scripted agents (`demo agent`) in tabs of their own, which talk over messaging and share a run
+directory in the temp folder (`bin/noriba-cli/demo/`).
+
 ## Terminal messaging threads (v0.5.4, discovery / delivery updated in v0.5.5 / v0.5.6, sender header in v0.5.7, join persistence in v0.5.35)
 
 Per project with a passcode, `App.messaging` holds one `MessagingHost`

@@ -212,6 +212,12 @@ table for `list`, `Message delivered to N terminal(s)` for `send`, and for
 
 Report errors in a sentence, quoting the error text; do not loop on retries.
 
+When messages seem to go missing between this PC's terminals (an agent never
+receives a task, replies never arrive), and the user agrees, run
+`noriba-cli demo sdd --check`: it opens, messages and closes scripted tabs on
+this PC and prints PASS or the failing step (exit 0 pass, 1 a step failed or
+the command failed, 2 messaging not usable, 130 interrupted).
+
 ## After it works
 
 Confirm in one short line: for a join, the role and that auto-enter is on;
