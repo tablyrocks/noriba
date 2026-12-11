@@ -554,43 +554,88 @@ fn demo_mode_paces_every_step_and_waits_for_enter() {
 }
 
 #[test]
-fn the_final_wait_ends_on_interrupt_and_on_a_closed_input() {
-    let world = World::new();
+fn an_interrupt_queued_before_the_prompt_is_kept_by_the_drain_and_ends_the_demo() {
+    // It is the drain that sees this one, not the final wait.
     let mut events = good_replies();
     events.push(InputEvent::Interrupt);
     let (_tx, rx) = inbox_of(events);
-    let ran = run_in(world, rx, false, |_| {});
+    let ran = run_in(World::new(), rx, false, |_| {});
     assert!(ran.exited(0), "{}", ran.out);
+}
 
-    let world = World::new();
+#[test]
+fn a_closed_input_ends_the_demo() {
     let (tx, rx) = inbox_of(good_replies());
     drop(tx);
-    let ran = run_in(world, rx, false, |_| {});
+    let ran = run_in(World::new(), rx, false, |_| {});
     assert!(ran.exited(0), "{}", ran.out);
+}
+
+#[test]
+fn a_ctrl_c_pressed_at_the_prompt_ends_the_demo() {
+    // `_keep` holds the input open: only the Ctrl+C may end the wait.
+    let (_keep, rx) = inbox_of(good_replies());
+    let tx = _keep.clone();
+    let hook: Box<dyn FnOnce() + Send> = Box::new(move || {
+        let _ = tx.send(InputEvent::Interrupt);
+    });
+    let ran = run_core(World::new(), rx, false, |_| {}, Some(hook));
+    assert!(ran.exited(0), "{}", ran.out);
+    assert!(
+        ran.out.contains("Press Enter to close this demo"),
+        "{}",
+        ran.out
+    );
+}
+
+/// `wait_for_enter` on `events`, under the watchdog; what is still queued afterwards.
+fn wait_over(events: Vec<InputEvent>, close_input: bool) -> Result<InputEvent, mpsc::TryRecvError> {
+    bounded(move || {
+        let (tx, rx) = mpsc::channel();
+        for e in events {
+            tx.send(e).unwrap();
+        }
+        if close_input {
+            drop(tx);
+        }
+        wait_for_enter(&rx);
+        rx.try_recv()
+    })
 }
 
 #[test]
 fn the_final_wait_skips_messages_and_stops_at_the_enter() {
-    let (tx, rx) = mpsc::channel();
-    for e in [
-        reply(STRAY, "x", "late"),
-        InputEvent::Oversized,
-        InputEvent::Enter,
-        reply(STRAY, "x", "sentinel"),
-    ] {
-        tx.send(e).unwrap();
-    }
-    wait_for_enter(&rx);
+    let left = wait_over(
+        vec![
+            reply(STRAY, "x", "late"),
+            InputEvent::Oversized,
+            InputEvent::Enter,
+            reply(STRAY, "x", "sentinel"),
+        ],
+        false,
+    );
     // It stopped at the Enter: what came after it is still queued.
-    assert_eq!(rx.try_recv(), Ok(reply(STRAY, "x", "sentinel")));
+    assert_eq!(left, Ok(reply(STRAY, "x", "sentinel")));
+}
+
+#[test]
+fn the_final_wait_stops_at_an_interrupt() {
+    let left = wait_over(
+        vec![
+            reply(STRAY, "x", "late"),
+            InputEvent::Oversized,
+            InputEvent::Interrupt,
+            reply(STRAY, "x", "sentinel"),
+        ],
+        false,
+    );
+    assert_eq!(left, Ok(reply(STRAY, "x", "sentinel")));
 }
 
 #[test]
 fn the_final_wait_ends_on_a_closed_input() {
-    let (tx, rx) = mpsc::channel();
-    tx.send(reply(STRAY, "x", "late")).unwrap();
-    drop(tx);
-    wait_for_enter(&rx);
+    let left = wait_over(vec![reply(STRAY, "x", "late")], true);
+    assert_eq!(left, Err(mpsc::TryRecvError::Disconnected));
 }
 
 #[test]
