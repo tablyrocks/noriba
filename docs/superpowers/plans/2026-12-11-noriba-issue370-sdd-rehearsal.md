@@ -336,11 +336,11 @@
 - Produces: `pub(crate) fn run_entry(check: bool, json: bool, timeout: Duration, origin: &str, runner: &dyn CliRunner, out, err) -> ExitCode`; `pub(crate) fn install_interrupt_flag() -> &'static AtomicBool`.
 - Flow (spec §5.2): `messaging_ready` (on Err: print noriba's text verbatim, then `noriba-cli: demo sdd needs messaging for this project (set a passcode in the project settings)`, exit 2) -> `RunDir::create(std::env::temp_dir())` -> open the controller (`--role demo-controller`, background = check, command `[<exe>, "demo", "controller", "--run-dir", dir, "--origin", origin, ("--check")]`), register its TID -> poll `result.json` every 200 ms, echoing new `controller.log` lines in demo mode -> on result: print summary (or JSON with `--json`), remove the run dir on success, keep it and name it on failure, exit 0 / 1 -> on timeout or interrupt: close every registered TID in reverse (`AlreadyGone` is fine), exit 1 / 130.
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - Unit (`FakeRunner`, temp base dir, a fake controller thread that writes `result.json`): success path removes the run dir and exits 0; failure keeps it and exits 1; timeout closes `[agent, controller]` in reverse and exits 1; the interrupt flag closes and exits 130; messaging not ready exits 2 with the verbatim text first.
   - Integration (`tests/noriba_cli.rs` style, real binary + in-process `IpcServer`): `demo sdd --check` answered `msg status` with an error -> exit 2, stderr contains that error and the hint, no `TerminalOpen` request arrives; answered ok -> the next request is `TerminalOpen` with `role == Some("demo-controller")`, `close_on_exit`, `background`, `shell == Some(native)`, and `command[1..4] == ["demo", "controller", "--run-dir"]` (then answer an error to end the run, exit 1).
-- [ ] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
-- [ ] **Step 5: Commit, push, post review.** Commit: `feat(cli): add noriba-cli demo sdd (#370)`
+- [x] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
+- [x] **Step 5: Commit, push, post review.** Commit: `feat(cli): add noriba-cli demo sdd (#370)`
 
 ## Phase 3: Verification on real noriba, docs, QA
 
