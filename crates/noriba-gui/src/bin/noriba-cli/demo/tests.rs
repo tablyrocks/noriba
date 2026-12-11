@@ -30,3 +30,23 @@ fn a_file_is_not_a_run_dir() {
     std::fs::remove_file(&file).unwrap();
     assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(2)));
 }
+
+#[test]
+fn the_entry_config_carries_every_demo_sdd_argument() {
+    let cfg = entry_config(
+        true,
+        false,
+        45,
+        CTRL.to_string(),
+        "exe".into(),
+        "base".into(),
+    );
+    assert!(cfg.check && !cfg.json);
+    assert_eq!(cfg.timeout, Duration::from_secs(45));
+    assert_eq!(cfg.origin, CTRL);
+    assert_eq!(cfg.exe, std::path::PathBuf::from("exe"));
+    assert_eq!(cfg.base, std::path::PathBuf::from("base"));
+    let cfg = entry_config(false, true, 600, CTRL.to_string(), "e".into(), "b".into());
+    assert!(!cfg.check && cfg.json);
+    assert_eq!(cfg.timeout, Duration::from_secs(600));
+}

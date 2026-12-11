@@ -119,7 +119,7 @@ fn messaging_not_ready_exits_two_with_noribas_text_and_the_hint_and_opens_nothin
     assert_eq!(entries(temp.path()), 0, "no run directory was made");
 }
 
-fn open_request(check: bool) -> IpcRequest {
+fn open_request(check: bool) -> (IpcRequest, tempfile::TempDir) {
     let server = unique_server();
     let temp = tempfile::tempdir().unwrap();
     let mut args = vec!["demo", "sdd"];
@@ -135,12 +135,13 @@ fn open_request(check: bool) -> IpcRequest {
     let err = child.stderr();
     assert!(err.contains("no room for another tab"), "{err}");
     assert_eq!(entries(temp.path()), 0, "the run directory was removed");
-    open
+    (open, temp)
 }
 
 #[test]
 fn the_controller_tab_is_opened_with_the_fixed_command() {
     for check in [true, false] {
+        let (request, temp) = open_request(check);
         let IpcRequest::TerminalOpen {
             terminal,
             shell,
@@ -150,7 +151,7 @@ fn the_controller_tab_is_opened_with_the_fixed_command() {
             role,
             background,
             ..
-        } = open_request(check)
+        } = request
         else {
             panic!("the request after msg status is not TerminalOpen");
         };
@@ -175,6 +176,12 @@ fn the_controller_tab_is_opened_with_the_fixed_command() {
                 .to_str()
                 .unwrap()
                 .starts_with("noriba-demo-"),
+            "{command:?}"
+        );
+        // The run directory is made under the child's temp dir (TMP / TEMP / TMPDIR).
+        assert_eq!(
+            dir.parent().map(|p| p.canonicalize().unwrap()),
+            Some(temp.path().canonicalize().unwrap()),
             "{command:?}"
         );
         assert_eq!(command[5], "--origin");

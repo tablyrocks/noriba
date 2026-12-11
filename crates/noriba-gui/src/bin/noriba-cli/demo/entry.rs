@@ -15,6 +15,12 @@
 //! row: its `Presenter::finish` never runs because its tab is closed under it.
 //! That is accepted.
 //!
+//! Deadlines (`--timeout`, the check-mode leave limit) are looked at between
+//! child `noriba-cli` calls, and a child call is bounded only by noriba-cli's
+//! own IPC timeouts, so a run can end up to one child call later than its
+//! limit. The `--timeout` clock starts at the top of the run, before the
+//! messaging check, so it is the limit of the whole command.
+//!
 //! Exit codes: 0 the rehearsal passed, 1 a step failed, the run timed out or
 //! the entry itself failed, 2 messaging is not ready, 130 interrupted.
 
@@ -23,7 +29,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::cli_ops::{
     CliRunner, CloseOutcome, OpenSpec, close_terminal, listed_ids, messaging_ready, open_terminal,
@@ -87,6 +93,8 @@ pub(crate) struct Timing<'a> {
     pub list_poll: Duration,
     /// Check mode: how long the controller may stay listed before it is closed.
     pub check_leave_limit: Duration,
+    /// Called once, right before the entry returns.
+    pub done: &'a dyn Fn(),
 }
 
 const TIMING: Timing<'static> = Timing {
@@ -95,6 +103,7 @@ const TIMING: Timing<'static> = Timing {
     poll: POLL,
     list_poll: LIST_POLL,
     check_leave_limit: CHECK_LEAVE_LIMIT,
+    done: &interrupt::signal_cleaned,
 };
 
 /// Runs `demo sdd` and returns its exit code. `interrupted` is the flag the
@@ -118,6 +127,7 @@ pub(crate) fn run_entry_with(
     err: &mut dyn Write,
     timing: &Timing<'_>,
 ) -> ExitCode {
+    let started = timing.clock.now();
     let mut entry = Entry {
         cfg,
         runner,
@@ -126,10 +136,10 @@ pub(crate) fn run_entry_with(
         out,
         err,
     };
-    let code = entry.run();
+    let code = entry.run(started + cfg.timeout);
     // Right before returning: a Windows close handler may be holding the
     // process until its cleanup is done.
-    interrupt::signal_cleaned();
+    (timing.done)();
     code
 }
 
@@ -151,7 +161,7 @@ enum Found {
 }
 
 impl Entry<'_> {
-    fn run(&mut self) -> ExitCode {
+    fn run(&mut self, deadline: Instant) -> ExitCode {
         if let Err(text) = messaging_ready(self.runner) {
             if self.is_interrupted() {
                 return ExitCode::from(EXIT_INTERRUPTED);
@@ -164,6 +174,12 @@ impl Entry<'_> {
             }
             self.warn(MESSAGING_HINT);
             return ExitCode::from(2);
+        }
+        // A Ctrl+C that came while `msg status` ran: nothing is open yet, so
+        // nothing needs closing.
+        if self.is_interrupted() {
+            self.warn("noriba-cli: demo sdd interrupted");
+            return ExitCode::from(EXIT_INTERRUPTED);
         }
         let dir = match RunDir::create(&self.cfg.base) {
             Ok(dir) => dir,
@@ -179,6 +195,17 @@ impl Entry<'_> {
         let controller = match open_terminal(self.runner, &self.controller_spec(&dir)) {
             Ok(tid) => tid,
             Err(e) => {
+                // The open child shares the console, so the same Ctrl+C ends
+                // it. noriba may have opened the tab already and its ID is
+                // unknown, so the directory stays for it.
+                if self.is_interrupted() {
+                    self.warn("noriba-cli: demo sdd interrupted");
+                    self.warn(
+                        "a controller tab may have opened; close it by hand (its ID is unknown)",
+                    );
+                    self.warn(&format!("run dir kept: {}", dir.path().display()));
+                    return ExitCode::from(EXIT_INTERRUPTED);
+                }
                 self.warn(&format!(
                     "noriba-cli: demo sdd: could not open the controller tab: {}",
                     display_safe(&e, 1, LINE_COLS)
@@ -195,7 +222,7 @@ impl Entry<'_> {
                 display_safe(&e.to_string(), 1, LINE_COLS)
             ));
         }
-        self.watch(dir, &controller)
+        self.watch(dir, &controller, deadline)
     }
 
     /// The command of the controller tab: this executable and fixed arguments
@@ -223,9 +250,8 @@ impl Entry<'_> {
     }
 
     /// Polls until a result, the deadline or Ctrl+C.
-    fn watch(&mut self, dir: RunDir, controller: &str) -> ExitCode {
+    fn watch(&mut self, dir: RunDir, controller: &str, deadline: Instant) -> ExitCode {
         let clock = self.timing.clock;
-        let deadline = clock.now() + self.cfg.timeout;
         let mut log = LogTail::new(dir.path().join("controller.log"));
         loop {
             // The result is read before the log: the controller writes the
@@ -271,7 +297,7 @@ impl Entry<'_> {
             Err(e) => return self.defect(dir, controller, &e),
         };
         self.print_result(&result);
-        self.wait_controller_left(controller);
+        self.wait_controller_left(&dir, controller);
         if result.ok {
             self.remove_or_warn(dir);
             ExitCode::SUCCESS
@@ -284,7 +310,7 @@ impl Entry<'_> {
     fn print_result(&mut self, result: &RunResult) {
         if self.cfg.json {
             let json = serde_json::to_string_pretty(&result_json(result))
-                .unwrap_or_else(|e| format!("{{\"error\": \"{e}\"}}"));
+                .unwrap_or_else(|e| serde_json::json!({ "error": e.to_string() }).to_string());
             let _ = writeln!(self.out, "{json}");
             // The summary carries the error line; with `--json` it goes here.
             if let Some(error) = &result.error {
@@ -321,14 +347,7 @@ impl Entry<'_> {
             if seen.contains(&tid) {
                 continue;
             }
-            // `AlreadyGone` is fine: the tab closed by itself.
-            if let CloseOutcome::Failed(e) = close_terminal(self.runner, &tid) {
-                self.warn(&format!(
-                    "noriba-cli: could not close {}: {}",
-                    display_safe(&tid, 1, 64),
-                    display_safe(&e, 1, LINE_COLS)
-                ));
-            }
+            self.close_and_unregister(dir, &tid);
             seen.push(tid);
         }
         self.warn(&format!("run dir kept: {}", dir.path().display()));
@@ -340,7 +359,7 @@ impl Entry<'_> {
     /// would show "Deleted" on the last screen. Check mode gives it a few
     /// seconds and then closes it; the demo waits as long as the user likes.
     /// Ctrl+C closes the tab and goes on.
-    fn wait_controller_left(&mut self, controller: &str) {
+    fn wait_controller_left(&mut self, dir: &RunDir, controller: &str) {
         let clock = self.timing.clock;
         let began = clock.now();
         let mut prompted = false;
@@ -369,7 +388,7 @@ impl Entry<'_> {
                     && clock.now().saturating_duration_since(began)
                         >= self.timing.check_leave_limit)
             {
-                self.close_controller(controller);
+                self.close_and_unregister(dir, controller);
                 return;
             }
             if !self.cfg.check && !prompted {
@@ -380,12 +399,24 @@ impl Entry<'_> {
         }
     }
 
-    fn close_controller(&mut self, controller: &str) {
-        if let CloseOutcome::Failed(e) = close_terminal(self.runner, controller) {
-            self.warn(&format!(
-                "noriba-cli: could not close the controller tab: {}",
+    /// Closes one tab. `AlreadyGone` is fine: it closed by itself. A tab that
+    /// is closed or gone leaves `terminals.txt`, so a kept directory lists
+    /// only what may still be open; a failed close stays listed and is printed.
+    fn close_and_unregister(&mut self, dir: &RunDir, tid: &str) {
+        match close_terminal(self.runner, tid) {
+            CloseOutcome::Closed | CloseOutcome::AlreadyGone => {
+                if let Err(e) = dir.unregister(tid) {
+                    self.warn(&format!(
+                        "noriba-cli: could not update the registry: {}",
+                        display_safe(&e.to_string(), 1, LINE_COLS)
+                    ));
+                }
+            }
+            CloseOutcome::Failed(e) => self.warn(&format!(
+                "noriba-cli: could not close {}: {}",
+                display_safe(tid, 1, 64),
                 display_safe(&e, 1, LINE_COLS)
-            ));
+            )),
         }
     }
 

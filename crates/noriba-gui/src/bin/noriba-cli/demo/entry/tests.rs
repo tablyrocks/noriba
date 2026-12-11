@@ -14,19 +14,22 @@ use std::time::Instant;
 const ORIGIN: &str = "44444444-4444-4444-8444-444444444444";
 const CTRL: &str = "35b404f4-b951-425d-9ccf-9c5edd03a6d7";
 const AGENT: &str = "11111111-1111-4111-8111-111111111111";
+const AGENT2: &str = "22222222-2222-4222-8222-222222222222";
 const EXE: &str = "C:/tools/noriba-cli.exe";
 
 /// A clock that moves one second on every reading, so deadlines age with the
 /// entry's own work and no test sleeps.
-struct StepClock {
+struct StepClock<'a> {
     base: Instant,
     reads: Cell<u32>,
+    /// Seconds the fake noriba's slow answers have added so far.
+    skew: &'a Cell<u64>,
 }
 
-impl Clock for StepClock {
+impl Clock for StepClock<'_> {
     fn now(&self) -> Instant {
         self.reads.set(self.reads.get() + 1);
-        self.base + Duration::from_secs(u64::from(self.reads.get()))
+        self.base + Duration::from_secs(u64::from(self.reads.get()) + self.skew.get())
     }
 }
 
@@ -42,6 +45,10 @@ enum Play {
     Raw(&'static str),
     /// Ctrl+C.
     Interrupt,
+    /// The last log line and the result in the same poll, as `RunDir::finish` writes them.
+    Both(&'static str, RunResult),
+    /// A directory where `result.json` should be.
+    ResultDir,
 }
 
 struct Case {
@@ -57,6 +64,16 @@ struct Case {
     listed_polls: u32,
     /// The terminals whose `terminal close` says "terminal not found".
     gone: Vec<&'static str>,
+    /// The terminals whose `terminal close` fails for another reason.
+    stuck: Vec<&'static str>,
+    /// `msg status` and `terminal open` each take 30 s.
+    slow_noriba: bool,
+    /// Ctrl+C arrives while `terminal open` runs (which then fails).
+    interrupt_on_open: bool,
+    /// Ctrl+C is already there when `msg status` has answered.
+    preset_interrupt: bool,
+    /// Every `msg list` fails.
+    list_fails: bool,
 }
 
 impl Case {
@@ -70,6 +87,11 @@ impl Case {
             plays: Vec::new(),
             listed_polls: 0,
             gone: Vec::new(),
+            stuck: Vec::new(),
+            slow_noriba: false,
+            interrupt_on_open: false,
+            preset_interrupt: false,
+            list_fails: false,
         }
     }
 
@@ -161,6 +183,11 @@ fn apply(play: Play, dir: &Path, flag: &AtomicBool) {
             fs::rename(dir.join("result.json.tmp"), dir.join("result.json")).unwrap();
         }
         Play::Interrupt => flag.store(true, Ordering::SeqCst),
+        Play::Both(line, result) => {
+            apply(Play::Log(line), dir, flag);
+            apply(Play::Result(result), dir, flag);
+        }
+        Play::ResultDir => fs::create_dir(dir.join("result.json")).unwrap(),
     }
 }
 
@@ -175,6 +202,12 @@ struct Ran {
     dir_at_list: Vec<bool>,
     /// `terminals.txt` as the first `msg list` call saw it.
     registry_at_list: String,
+    /// `terminals.txt` as the first `terminal close` call saw it.
+    registry_at_close: String,
+    /// `terminals.txt` when the run ended (empty when the dir is gone).
+    registry_after: String,
+    /// How often the end-of-run signal was given.
+    done_calls: u32,
     sleeps: usize,
     /// What is left under the base directory.
     left: Vec<String>,
@@ -228,25 +261,64 @@ fn run_unbounded(case: Case) -> Ran {
     let listed_left = Cell::new(case.listed_polls);
     let dir_at_list = RefCell::new(Vec::new());
     let registry_at_list = RefCell::new(None::<String>);
+    let registry_at_close = RefCell::new(None::<String>);
+    let flag = AtomicBool::new(false);
     let gone = case.gone.clone();
+    let stuck = case.stuck.clone();
     let open_answer = case.open.clone();
     let status = case.status.clone();
+    let (preset, on_open, list_fails) = (
+        case.preset_interrupt,
+        case.interrupt_on_open,
+        case.list_fails,
+    );
+    let plays_of_case = case.plays;
+    let skew = Cell::new(0u64);
+    let slow = case.slow_noriba;
     let runner = ScriptedRunner::new(|args: &[String], _stdin: Option<&str>| {
         let word = |i: usize| args.get(i).map(String::as_str);
         match (word(0), word(1)) {
-            (Some("msg"), Some("status")) => status.clone(),
+            (Some("msg"), Some("status")) => {
+                if preset {
+                    flag.store(true, Ordering::SeqCst);
+                }
+                if slow {
+                    skew.set(skew.get() + 30);
+                }
+                status.clone()
+            }
             (Some("terminal"), Some("open")) => {
                 *found.borrow_mut() = run_dir_under(&base_path);
+                if on_open {
+                    flag.store(true, Ordering::SeqCst);
+                }
+                if slow {
+                    skew.set(skew.get() + 30);
+                }
                 open_answer
                     .clone()
                     .unwrap_or_else(|| ok(&format!("{CTRL}\n")))
             }
             (Some("terminal"), Some("close")) => {
-                if gone.contains(&word(2).unwrap_or("")) {
+                if registry_at_close.borrow().is_none() {
+                    let text = found
+                        .borrow()
+                        .as_ref()
+                        .and_then(|d| fs::read_to_string(d.join("terminals.txt")).ok())
+                        .unwrap_or_default();
+                    *registry_at_close.borrow_mut() = Some(text);
+                }
+                if stuck.contains(&word(2).unwrap_or("")) {
+                    fail("the tab would not close")
+                } else if gone.contains(&word(2).unwrap_or("")) {
                     fail("noriba-cli: terminal not found")
                 } else {
                     ok("")
                 }
+            }
+            (Some("msg"), Some("list")) if list_fails => {
+                dir_at_list.borrow_mut().push(true);
+                fail("noriba is busy")
             }
             (Some("msg"), Some("list")) => {
                 let dir = found.borrow().clone();
@@ -273,8 +345,9 @@ fn run_unbounded(case: Case) -> Ran {
             other => panic!("unexpected call: {other:?}"),
         }
     });
-    let plays = RefCell::new(VecDeque::from(case.plays));
-    let flag = AtomicBool::new(false);
+    let plays = RefCell::new(VecDeque::from(plays_of_case));
+    let done = Cell::new(0u32);
+    let signal_done = || done.set(done.get() + 1);
     let sleeps = Cell::new(0usize);
     let sleep = |_: Duration| {
         sleeps.set(sleeps.get() + 1);
@@ -287,6 +360,7 @@ fn run_unbounded(case: Case) -> Ran {
     let clock = StepClock {
         base: Instant::now(),
         reads: Cell::new(0),
+        skew: &skew,
     };
     let timing = Timing {
         clock: &clock,
@@ -294,6 +368,7 @@ fn run_unbounded(case: Case) -> Ran {
         poll: Duration::from_millis(200),
         list_poll: Duration::from_millis(200),
         check_leave_limit: Duration::from_secs(5),
+        done: &signal_done,
     };
     let cfg = EntryConfig {
         exe: EXE.into(),
@@ -318,6 +393,13 @@ fn run_unbounded(case: Case) -> Ran {
         dir: found.borrow().clone(),
         dir_at_list: dir_at_list.into_inner(),
         registry_at_list: registry_at_list.into_inner().unwrap_or_default(),
+        registry_at_close: registry_at_close.into_inner().unwrap_or_default(),
+        registry_after: found
+            .borrow()
+            .as_ref()
+            .and_then(|d| fs::read_to_string(d.join("terminals.txt")).ok())
+            .unwrap_or_default(),
+        done_calls: done.get(),
         sleeps: sleeps.get(),
         left,
         _base: base,
@@ -444,12 +526,14 @@ fn a_failed_result_exits_one_keeps_the_dir_and_prints_the_sanitised_error() {
 fn a_malformed_result_is_a_defect_at_once() {
     let mut case = Case::check();
     case.plays = vec![
+        Play::Register(AGENT, "demo-worker"),
         Play::Raw("{ this is not json\x1b[31m"),
         Play::Log("never read\n"),
     ];
     let ran = run(case);
     assert!(ran.exited(1), "{}", ran.code);
-    assert_eq!(ran.sleeps, 1, "it kept polling after a malformed result");
+    assert_eq!(ran.closed(), vec![AGENT, CTRL]);
+    assert_eq!(ran.sleeps, 2, "it kept polling after a malformed result");
     assert!(ran.dir_exists());
     let dir = ran.dir.as_ref().unwrap().display().to_string();
     assert!(ran.err.contains(&dir), "{}", ran.err);
@@ -468,6 +552,59 @@ fn a_timeout_closes_every_registered_terminal_newest_first_and_keeps_the_dir() {
     assert!(ran.dir_exists());
     assert!(ran.err.contains("run dir kept:"), "{}", ran.err);
     assert!(ran.err.contains("timed out"), "{}", ran.err);
+}
+
+#[test]
+fn several_agents_are_closed_newest_first_with_the_controller_last() {
+    let mut case = Case::check();
+    case.timeout_secs = 10;
+    case.plays = vec![
+        Play::Register(AGENT, "demo-worker"),
+        Play::Register(AGENT2, "demo-reviewer"),
+    ];
+    let ran = run(case);
+    assert!(ran.exited(1), "{}", ran.code);
+    assert_eq!(ran.closed(), vec![AGENT2, AGENT, CTRL]);
+    // The controller was registered first, before an agent line could come.
+    assert_eq!(
+        ran.registry_at_close.lines().collect::<Vec<_>>(),
+        vec![
+            format!("{CTRL} demo-controller"),
+            format!("{AGENT} demo-worker"),
+            format!("{AGENT2} demo-reviewer"),
+        ]
+    );
+}
+
+#[test]
+fn the_kept_registry_lists_only_what_may_still_be_open() {
+    let mut case = Case::check();
+    case.timeout_secs = 10;
+    case.plays = vec![
+        Play::Register(AGENT, "demo-worker"),
+        Play::Register(AGENT2, "demo-reviewer"),
+    ];
+    // One tab closed, one was already gone, the controller would not close.
+    case.gone = vec![AGENT2];
+    case.stuck = vec![CTRL];
+    let ran = run(case);
+    assert!(ran.exited(1));
+    assert_eq!(
+        ran.registry_after.lines().collect::<Vec<_>>(),
+        vec![format!("{CTRL} demo-controller")],
+        "{}",
+        ran.err
+    );
+    assert!(ran.err.contains("could not close"), "{}", ran.err);
+}
+
+#[test]
+fn after_a_clean_interrupt_the_kept_registry_is_empty() {
+    let mut case = Case::check();
+    case.plays = vec![Play::Register(AGENT, "demo-worker"), Play::Interrupt];
+    let ran = run(case);
+    assert!(ran.exited(130));
+    assert_eq!(ran.registry_after.trim(), "");
 }
 
 #[test]
@@ -499,10 +636,13 @@ fn messaging_not_ready_prints_noricas_text_then_the_hint_and_does_nothing_else()
     case.status = fail("the project passcode is not set\x1b[31m!\nsecond line\n");
     let ran = run(case);
     assert!(ran.exited(2), "{}", ran.code);
-    let text = ran
-        .err
-        .find("the project passcode is not set[31m!\nsecond line")
-        .expect("noriba's text");
+    assert!(
+        ran.err
+            .starts_with("the project passcode is not set[31m!\nsecond line\n"),
+        "{}",
+        ran.err
+    );
+    let text = 0;
     let hint = ran
         .err
         .find("noriba-cli: demo sdd needs messaging for this project (set a passcode in the project settings)")
@@ -626,4 +766,104 @@ fn remove_failure_is_a_warning() {
     let warning = removal_warning(&std::io::Error::other("in use"), Path::new("D"));
     assert!(warning.contains("could not remove"), "{warning}");
     assert!(warning.contains("in use"), "{warning}");
+}
+
+#[test]
+fn json_with_a_failed_result_keeps_the_error_off_stdout() {
+    let mut case = Case::check();
+    case.json = true;
+    case.plays = vec![Play::Result(failing("cleanup: boom"))];
+    let ran = run(case);
+    assert!(ran.exited(1));
+    let parsed = parse_result(&ran.out).expect("stdout is the result JSON and nothing else");
+    assert!(!parsed.ok);
+    assert!(ran.err.contains("cleanup: boom"), "{}", ran.err);
+    assert!(ran.err.contains("run dir kept:"), "{}", ran.err);
+}
+
+#[test]
+fn the_last_log_lines_written_with_the_result_are_echoed() {
+    let mut case = Case::demo();
+    case.plays = vec![Play::Both("finished: PASS\n", passing())];
+    let ran = run(case);
+    assert!(ran.exited(0), "{}", ran.err);
+    assert!(ran.out.contains("  > finished: PASS\n"), "{}", ran.out);
+}
+
+#[test]
+fn a_result_that_is_a_directory_ends_the_run_at_once() {
+    let mut case = Case::check();
+    case.plays = vec![Play::Register(AGENT, "demo-worker"), Play::ResultDir];
+    let ran = run(case);
+    assert!(ran.exited(1), "{}", ran.code);
+    assert_eq!(ran.sleeps, 2);
+    assert!(ran.dir_exists());
+    assert!(ran.err.contains("not a plain file"), "{}", ran.err);
+    assert_eq!(ran.closed(), vec![AGENT, CTRL]);
+}
+
+#[test]
+fn ten_failing_msg_lists_end_the_wait_for_the_controller_with_a_warning() {
+    let mut case = Case::demo();
+    case.list_fails = true;
+    case.plays = vec![Play::Result(passing())];
+    let ran = run(case);
+    assert!(ran.exited(0), "{} / {}", ran.code, ran.err);
+    assert_eq!(ran.dir_at_list.len(), 10);
+    assert!(ran.err.contains("msg list keeps failing"), "{}", ran.err);
+    assert!(!ran.dir_exists());
+}
+
+#[test]
+fn the_end_of_run_signal_is_given_once_on_every_way_out() {
+    let cases: Vec<Case> = {
+        let mut not_ready = Case::demo();
+        not_ready.status = fail("no");
+        let mut passed = Case::check();
+        passed.plays = vec![Play::Result(passing())];
+        let mut timed_out = Case::check();
+        timed_out.timeout_secs = 10;
+        let mut open_failed = Case::check();
+        open_failed.open = Some(fail("no"));
+        vec![not_ready, passed, timed_out, open_failed]
+    };
+    for case in cases {
+        assert_eq!(run(case).done_calls, 1);
+    }
+}
+
+#[test]
+fn the_timeout_runs_from_the_top_of_the_run() {
+    // The preflight and the open take 60 s of the fake clock: a 10 s limit
+    // that started at the top is over at the first poll; one that started
+    // after the open would run for ten more polls.
+    let mut case = Case::check();
+    case.timeout_secs = 10;
+    case.slow_noriba = true;
+    let ran = run(case);
+    assert!(ran.exited(1), "{}", ran.code);
+    assert!(ran.err.contains("timed out"), "{}", ran.err);
+    assert_eq!(ran.sleeps, 0);
+}
+
+#[test]
+fn ctrl_c_during_the_open_exits_130_and_keeps_the_dir_for_a_tab_that_may_have_opened() {
+    let mut case = Case::demo();
+    case.interrupt_on_open = true;
+    case.open = Some(fail("killed by the same Ctrl+C"));
+    let ran = run(case);
+    assert!(ran.exited(130), "{}", ran.code);
+    assert!(ran.dir_exists());
+    assert!(ran.err.contains("run dir kept:"), "{}", ran.err);
+    assert!(ran.err.contains("may have opened"), "{}", ran.err);
+}
+
+#[test]
+fn ctrl_c_before_the_open_opens_nothing_and_makes_no_dir() {
+    let mut case = Case::demo();
+    case.preset_interrupt = true;
+    let ran = run(case);
+    assert!(ran.exited(130), "{}", ran.code);
+    assert!(ran.calls_of("terminal", "open").is_empty());
+    assert!(ran.left.is_empty(), "{:?}", ran.left);
 }

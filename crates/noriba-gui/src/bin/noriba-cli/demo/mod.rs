@@ -81,6 +81,25 @@ pub(crate) fn run(cli: Cli, terminal: &str) -> ExitCode {
     }
 }
 
+/// The entry's settings.
+fn entry_config(
+    check: bool,
+    json: bool,
+    timeout_secs: u64,
+    origin: String,
+    exe: std::path::PathBuf,
+    base: std::path::PathBuf,
+) -> EntryConfig {
+    EntryConfig {
+        exe,
+        origin,
+        check,
+        json,
+        timeout: Duration::from_secs(timeout_secs),
+        base,
+    }
+}
+
 /// `demo sdd`: the entry, on the process's own streams. The origin the
 /// controller is told is the caller's terminal, so it must be a terminal ID
 /// (exit 2 otherwise); the rest of the checks are `run_entry`'s.
@@ -96,14 +115,7 @@ fn run_demo_sdd(check: bool, json: bool, timeout_secs: u64, terminal: &str) -> E
             return ExitCode::from(1);
         }
     };
-    let cfg = EntryConfig {
-        exe,
-        origin,
-        check,
-        json,
-        timeout: Duration::from_secs(timeout_secs),
-        base: std::env::temp_dir(),
-    };
+    let cfg = entry_config(check, json, timeout_secs, origin, exe, std::env::temp_dir());
     run_entry(
         &cfg,
         &runner,
