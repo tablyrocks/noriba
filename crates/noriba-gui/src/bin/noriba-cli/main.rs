@@ -10,9 +10,11 @@
 //! Child modules: `usage` (the help text), `args` (the parser), `paths`
 //! (making path arguments absolute), `stdin_message` (the bounded read of a
 //! piped message, #294), `list_input` (sidebar list rows, #298), `web` (web
-//! URL arguments, #169) and `ipc` (the round trip to noriba).
+//! URL arguments, #169), `ipc` (the round trip to noriba) and `demo` (the SDD
+//! terminal-flow rehearsal, #370).
 
 mod args;
+mod demo;
 mod ipc;
 mod list_input;
 mod paths;
@@ -124,6 +126,15 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
+    // The rehearsal commands (#370) talk to terminals themselves, never
+    // through a single IpcRequest.
+    if matches!(
+        cli,
+        Cli::DemoSdd { .. } | Cli::DemoController { .. } | Cli::DemoAgent { .. }
+    ) {
+        return demo::run(cli, &terminal);
+    }
+
     // The viewer subcommand as typed, for naming it when an older noriba
     // rejects the op; and whether a location was asked for on `open`.
     let view_sub = match &cli {
@@ -153,6 +164,9 @@ fn main() -> ExitCode {
 
     let request = match cli {
         Cli::Help(_) | Cli::Version => unreachable!("answered above"),
+        Cli::DemoSdd { .. } | Cli::DemoController { .. } | Cli::DemoAgent { .. } => {
+            unreachable!("dispatched above")
+        }
         // #169: a URL is checked here, before anything is sent; it is never
         // resolved as a path (`at` cannot reach this arm, `parse_args` refuses).
         Cli::Open { path, at: None } if is_url_arg(&path) => match url_request(terminal, &path) {

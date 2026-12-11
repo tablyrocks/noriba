@@ -46,6 +46,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             "  | noriba-cli list set --display-only --title Progress",
         ],
         exit: EXIT,
+        hidden: false,
     },
     CommandSpec {
         group: Group::List,
@@ -58,5 +59,6 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         usage_notes: &[],
         examples: &["noriba-cli list clear"],
         exit: EXIT,
+        hidden: false,
     },
 ];

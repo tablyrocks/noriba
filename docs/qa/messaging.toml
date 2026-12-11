@@ -1602,3 +1602,709 @@ kind = "auto"
 tests = [
   "noriba-gui[lib]::app::tests::passcode_store::a_loaded_passcode_starts_the_host_in_the_same_pass",
 ]
+
+[[item]]
+id = "MSG-091"
+title = "The rehearsal's paste reader turns bracketed-paste input into delivered messages (one message, split reads, two in a row, a paste without Enter, an oversized message, a plain delivery, lossy UTF-8, Ctrl+C) and its inbox thread hands the events over in order, retries an interrupted read and ends on end of input (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::demo::inbox::tests::a_read_error_ends_the_input_after_the_events_before_it",
+  "noriba-gui[bin:noriba-cli]::demo::inbox::tests::a_reader_returning_one_byte_per_read_yields_the_same_events",
+  "noriba-gui[bin:noriba-cli]::demo::inbox::tests::a_zero_read_ends_the_input_once_the_check_says_no_console",
+  "noriba-gui[bin:noriba-cli]::demo::inbox::tests::a_zero_read_ends_the_input_under_end_of_input",
+  "noriba-gui[bin:noriba-cli]::demo::inbox::tests::a_zero_read_is_skipped_while_the_check_says_console",
+  "noriba-gui[bin:noriba-cli]::demo::inbox::tests::an_in_memory_reader_yields_the_events_in_order",
+  "noriba-gui[bin:noriba-cli]::demo::inbox::tests::an_interrupted_read_is_retried",
+  "noriba-gui[bin:noriba-cli]::demo::inbox::tests::the_channel_disconnects_after_eof",
+  "noriba-gui[bin:noriba-cli]::demo::inbox::tests::the_thread_ends_when_the_receiver_is_dropped",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::a_bracketed_delivery_then_enter_is_one_message",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::a_carriage_return_inside_the_paste_is_content",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::a_message_of_exactly_the_limit_arrives_and_one_byte_more_is_oversized",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::a_new_paste_starts_a_fresh_message_after_an_oversized_one_without_enter",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::a_paste_without_enter_is_replaced_by_the_next_paste",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::a_plain_delivery_without_markers_ends_at_the_carriage_return",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::an_enter_after_an_oversized_message_is_not_an_enter_event",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::an_enter_that_does_not_complete_a_message_is_an_enter_event",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::an_enter_with_nothing_before_it_is_an_enter_event",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::an_escape_that_is_not_a_marker_is_kept_as_content",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::an_oversized_message_is_dropped_once_and_the_next_one_arrives",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::ctrl_c_ends_an_oversized_message",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::ctrl_c_outside_a_paste_interrupts_and_inside_is_content",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::invalid_utf8_is_replaced_lossily",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::markers_split_across_reads_are_still_recognized",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::no_enter_yet_means_no_message",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::text_typed_before_a_paste_is_not_part_of_the_message",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::text_without_the_header_is_ignored",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::the_enter_of_a_delivery_is_not_an_enter_event_and_the_next_bare_one_is",
+  "noriba-gui[bin:noriba-cli]::demo::paste_reader::tests::two_deliveries_in_one_read_are_two_messages",
+]
+
+[[item]]
+id = "MSG-092"
+title = "A delivered message splits into sender header and body, the rehearsal's requests render and parse back exactly and its status lines are exact, text that is shown or logged loses control and hidden format characters and is capped, and the sender header noriba writes round-trips through parse_sender_header (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::a_delivery_splits_into_header_and_body",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::a_delivery_without_a_header_line_is_none",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::a_header_with_no_body_gives_an_empty_body",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::a_task_id_with_whitespace_is_refused",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::a_task_is_a_short_token_of_safe_characters",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::a_task_request_ignores_a_round_it_does_not_need",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::display_safe_caps_each_line_and_marks_the_cut",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::display_safe_caps_the_lines_and_marks_the_cut",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::display_safe_drops_control_characters_but_keeps_newlines",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::display_safe_drops_hidden_format_characters",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::display_safe_keeps_non_ascii_text",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::each_kind_round_trips_through_render_and_parse",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::keys_come_in_any_order_and_unknown_keys_are_ignored",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::missing_or_invalid_fields_give_none",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::render_request_refuses_a_task_the_parser_would_refuse",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::render_request_refuses_a_task_with_whitespace",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::render_request_refuses_an_empty_task",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::render_request_refuses_round_zero",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::the_last_demo_line_wins_and_a_body_without_one_is_none",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::the_rendered_text_has_the_exact_human_lines_and_a_trailing_demo_line",
+  "noriba-gui[bin:noriba-cli]::demo::message::tests::the_status_strings_are_exact",
+  "noriba-messaging[lib]::header::tests::a_joined_sender_parses_into_role_host_and_id",
+  "noriba-messaging[lib]::header::tests::a_line_with_a_newline_is_none",
+  "noriba-messaging[lib]::header::tests::a_line_without_the_prefix_or_the_closing_bracket_is_none",
+  "noriba-messaging[lib]::header::tests::a_missing_at_or_space_is_none",
+  "noriba-messaging[lib]::header::tests::dashes_become_none",
+  "noriba-messaging[lib]::header::tests::the_id_is_after_the_last_space_and_the_role_ends_at_the_first_at",
+  "noriba-gui[lib]::messaging::sender_header::tests::a_joined_sender_is_named_role_at_host_and_its_full_id",
+  "noriba-gui[lib]::messaging::sender_header::tests::a_missing_or_empty_role_or_id_becomes_a_dash",
+  "noriba-gui[lib]::messaging::sender_header::tests::header_values_are_capped_like_txt_values",
+  "noriba-gui[lib]::messaging::sender_header::tests::header_values_lose_control_characters_and_never_add_a_line",
+  "noriba-gui[lib]::messaging::sender_header::tests::the_header_round_trips_through_the_parser",
+]
+
+[[item]]
+id = "MSG-093"
+title = "The rehearsal scenario runs its twelve steps in order over a fake stage, judges each reply by its first non-empty line, never retries a failed send, and on any failure or timeout reports exactly the terminals still open (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::a_reply_error_at_step_3_is_the_detail",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::a_reply_with_extra_text_on_its_line_is_not_the_status",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::a_send_failure_at_step_10_does_not_wait_for_a_reply",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::a_send_failure_at_step_2_is_one_failed_step_without_retry_or_await",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::a_send_failure_at_step_5_does_not_wait_for_a_reply",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::a_send_failure_at_step_7_is_not_retried_and_nothing_is_awaited_after_it",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::a_timeout_at_step_5_leaves_the_worker_and_reviewer_1_open",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::a_wrong_review_status_at_step_5_fails_with_the_line",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::a_wrong_status_at_step_3_stops_there_and_leaves_the_worker_open",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::an_empty_reply_is_unexpected",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::an_open_failure_at_step_1_leaves_nothing_open",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::an_open_failure_at_step_4_leaves_only_the_worker",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::an_unexpected_reply_is_shown_without_control_characters",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::as_str_gives_the_twelve_spec_names",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::before_step_is_called_once_per_step_in_order_and_only_for_steps_that_run",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::before_step_is_given_the_results_of_the_steps_before_it",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::every_tid_the_scenario_uses_came_from_open",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::ms_is_the_clock_time_of_the_step_itself_without_the_pacing",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::reviewer_2_with_the_tid_of_reviewer_1_fails_and_is_still_listed_open",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::run_scenario_runs_the_same_steps_on_the_system_clock",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::step_10_wants_round_2_pass",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::step_11_a_failed_worker_close_keeps_only_the_worker_open",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::step_11_an_already_gone_terminal_fails_the_step_but_is_no_longer_open",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::step_11_attempts_the_worker_even_when_closing_reviewer_2_failed",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::step_11_still_listed_after_closing_fails",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::step_12_already_gone_is_the_only_success",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::step_12_closed_again_is_a_failure",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::step_12_failed_is_a_failure",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::step_6_already_gone_fails_and_leaves_open_tids",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::step_6_closed_but_still_listed_fails_and_the_tid_is_no_longer_open",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::step_6_failed_close_fails_and_keeps_the_tid_open",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::step_8_wants_attempt_2",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::the_constants_are_the_spec_values",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::the_first_non_empty_line_of_the_reply_is_compared_trimmed",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::the_happy_path_details",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::the_happy_path_is_twelve_ok_steps_in_order_with_nothing_left_open",
+  "noriba-gui[bin:noriba-cli]::demo::scenario::tests::the_happy_path_makes_exactly_these_stage_calls",
+]
+
+[[item]]
+id = "MSG-094"
+title = "The rehearsal's result is the schema-1 JSON that parses back as written, refuses a missing, mistyped or foreign-schema document, decides ok once from its steps and error, and prints the one-line-per-step summary without escape characters (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_failing_result_round_trips",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_long_multi_line_detail_is_cut_to_one_short_line",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_long_name_and_a_long_error_are_cut_at_their_caps",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_missing_field_is_refused",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_mistyped_field_is_refused",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_mistyped_step_field_is_refused",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_negative_or_fractional_schema_is_a_number_of_the_wrong_kind",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_null_run_dir_parses_as_none",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_parsed_result_equals_the_one_that_was_written",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_passing_result_round_trips",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_result_whose_ok_disagrees_with_its_steps_is_written_as_it_is",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_run_that_failed_at_step_3_shows_the_detail_without_the_escape_and_ends_in_fail",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_step_that_is_not_an_object_is_refused_with_its_number",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_summary_of_a_parsed_result_follows_its_ok_not_its_steps",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::a_truncated_document_never_panics",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::an_all_pass_summary_has_one_line_per_step_and_a_pass_line",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::an_empty_step_list_is_never_ok",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::an_empty_summary_is_a_fail",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::an_extra_key_is_ignored",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::an_unknown_mode_is_refused",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::another_schema_is_refused_and_named",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::demo_mode_is_written_as_demo",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::error_is_the_text_or_null",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::every_key_is_present_with_the_right_type",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::ok_is_read_as_written_not_recomputed",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::ok_is_true_only_when_every_step_passed_and_there_is_no_error",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::run_dir_is_kept_only_when_the_run_did_not_pass",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::run_dir_is_null_without_a_path_and_the_path_with_one_on_a_failed_run",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::steps_carry_the_spec_names_and_their_fields",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::text_that_is_not_json_or_not_an_object_is_refused",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::the_name_and_the_error_of_a_parsed_result_print_as_one_clean_line_each",
+  "noriba-gui[bin:noriba-cli]::demo::report::tests::the_verdict_is_decided_once_in_new_and_written_as_it_is",
+]
+
+[[item]]
+id = "MSG-095"
+title = "The rehearsal's run directory is created new and never reused, refuses a file or a missing path, never follows a planted symlink (the run-directory check runs on macOS only; the planted-file check also runs on Windows when the symlink privilege is there), appends sanitised log lines, appends to the terminal registry and rewrites it through a temporary file and a rename on unregister, and writes result.json the same way (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::a_log_line_is_appended_and_sanitised",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::a_missing_base_is_an_error_not_created",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::a_very_long_log_line_is_capped",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::an_existing_name_is_an_error_and_is_never_reused",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::create_twice_gives_two_different_directories",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::finish_logs_the_line_and_writes_the_result_even_when_the_log_is_unwritable",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::open_existing_opens_a_directory",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::open_existing_refuses_a_file_and_says_so",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::open_existing_refuses_a_missing_path",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::register_unregister_and_registered_round_trip",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::registered_skips_blank_lines_and_keeps_file_order",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::remove_deletes_the_directory_and_what_is_in_it",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::unregister_goes_through_a_tmp_file_and_a_rename",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::unregister_leaves_no_tmp_file_behind",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::unregistering_an_unknown_tid_changes_nothing",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_new_does_not_follow_a_planted_dangling_symlink",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_new_refuses_a_name_with_a_path",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_new_refuses_an_existing_file_and_leaves_it_alone",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_new_writes_a_file_in_the_run_dir",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_result_goes_through_a_tmp_file_and_a_rename",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_result_leaves_no_tmp_and_parses_back",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_result_replaces_an_earlier_result",
+]
+tests_macos = [
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::a_log_line_is_appended_and_sanitised",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::a_missing_base_is_an_error_not_created",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::a_very_long_log_line_is_capped",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::an_existing_name_is_an_error_and_is_never_reused",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::create_twice_gives_two_different_directories",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::finish_logs_the_line_and_writes_the_result_even_when_the_log_is_unwritable",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::open_existing_opens_a_directory",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::open_existing_refuses_a_file_and_says_so",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::open_existing_refuses_a_missing_path",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::register_unregister_and_registered_round_trip",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::registered_skips_blank_lines_and_keeps_file_order",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::remove_deletes_the_directory_and_what_is_in_it",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::unregister_goes_through_a_tmp_file_and_a_rename",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::unregister_leaves_no_tmp_file_behind",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::unregistering_an_unknown_tid_changes_nothing",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_new_does_not_follow_a_planted_dangling_symlink",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_new_refuses_a_name_with_a_path",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_new_refuses_an_existing_file_and_leaves_it_alone",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_new_writes_a_file_in_the_run_dir",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_result_goes_through_a_tmp_file_and_a_rename",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_result_leaves_no_tmp_and_parses_back",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::write_result_replaces_an_earlier_result",
+  "noriba-gui[bin:noriba-cli]::demo::run_dir::tests::open_existing_refuses_a_symlink_and_says_so",
+]
+
+[[item]]
+id = "MSG-096"
+title = "The rehearsal runs terminal and messaging calls as child noriba-cli processes: arguments are built exactly, a terminal ID that is not a UUID or a path that is not valid Unicode is refused before anything is spawned, output is read back, failures keep their text, a failed send is never retried, and `msg send <terminal ID> -` reads the message from the pipe and exits with the host's answer (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::a_path_that_is_not_unicode_is_refused_not_rewritten",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::a_unicode_path_is_one_word_unchanged",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::close_terminal_already_gone",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::close_terminal_closed",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::close_terminal_failed_carries_trimmed_stderr",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::close_terminal_other_failure",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::close_terminal_other_not_found_text_is_a_failure",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::close_terminal_refuses_a_tid_that_is_not_a_uuid_without_spawning",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::listed_ids_failure_without_stderr_says_the_exit_code",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::listed_ids_ignores_a_uuid_in_a_later_field",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::listed_ids_non_zero_is_err_with_stderr",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::listed_ids_reads_the_table_rows",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::listed_ids_returns_hyphenated_lowercase",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::listed_ids_skips_a_line_whose_first_field_is_not_a_uuid",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::messaging_ready_err_keeps_stderr_verbatim",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::messaging_ready_ok_on_zero",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::native_shell_per_os",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_argv_with_background",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_argv_without_background",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_failure_returns_trimmed_stderr",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_failure_with_empty_stderr_names_the_code",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_returns_the_tid_hyphenated_lowercase",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_trims_crlf_from_the_tid",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_without_a_uuid_on_stdout_is_an_error",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::process_runner_current_points_at_this_executable",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::process_runner_pipes_stdin_and_returns_the_exit_code",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::process_runner_spawn_failure_is_code_minus_one",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::send_and_close_pass_the_hyphenated_lowercase_tid_to_argv",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::send_any_non_zero_is_err_and_never_retried",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::send_err_keeps_the_exit_code_and_the_trimmed_stderr",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::send_pipes_the_text_on_stdin",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::send_refuses_a_tid_that_is_not_a_uuid_without_spawning",
+  "noriba-gui[test:noriba_cli_demo]::a_dash_message_to_a_terminal_id_is_read_from_the_pipe_and_the_exit_code_follows_the_host",
+]
+
+[[item]]
+id = "MSG-097"
+title = "The rehearsal controller runs the scenario over real-terminal calls: it closes every terminal it opened newest first whatever happens, writes result.json last, drops messages from anyone but the expected sender; a Ctrl+C or a closed input while a reply is awaited fails the step and cleans up, and either one ends the final Enter wait; and it waits for Enter in demo mode only (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_clean_run_passes_and_closes_everything",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_close_that_fails_in_cleanup_is_an_error_and_fails_the_run",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_closed_input_ends_the_demo",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_closed_input_fails_the_step",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_ctrl_c_pressed_at_the_prompt_ends_the_demo",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_demo_waits_for_enter_after_result_json_could_not_be_written",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_failed_demo_run_also_waits_for_enter_before_closing_its_tab",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_failing_msg_list_is_retried_until_the_deadline",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_foreign_message_does_not_move_the_deadline",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_header_id_in_another_spelling_is_still_the_sender",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_message_from_another_terminal_is_dropped_and_logged",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_msg_list_that_always_fails_ends_the_unlist_wait_with_its_error",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_register_failure_after_open_still_returns_the_tid_and_it_gets_closed",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_send_that_fails_is_never_retried",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_terminal_left_in_the_registry_is_closed_in_cleanup",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_terminal_that_closed_by_itself_is_still_unregistered",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::a_worker_that_never_replies_fails_step_3_and_still_cleans_up",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::an_enter_pressed_during_a_wait_is_not_a_reply_and_not_an_error",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::an_enter_typed_before_the_prompt_does_not_answer_it",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::an_interrupt_queued_before_the_prompt_is_kept_by_the_drain_and_ends_the_demo",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::an_interrupt_while_waiting_cleans_up_and_exits_130",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::an_interrupted_demo_run_does_not_ask_for_an_enter",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::an_oversized_input_is_logged_and_the_wait_goes_on",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::an_unexpected_reply_text_fails_the_step_and_the_run",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::cleanup_closes_the_newest_terminal_first",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::demo_mode_opens_foreground_and_without_check",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::demo_mode_paces_every_step_and_waits_for_enter",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::draining_drops_what_was_typed_early_and_keeps_an_interrupt",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::every_step_is_logged_and_shown_and_check_mode_never_sleeps",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::an_executable_path_that_is_not_unicode_fails_the_step_and_opens_nothing",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::the_agent_commands_carry_the_run_dir_and_the_controller",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::the_cleanup_error_is_one_clean_line",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::the_final_wait_ends_on_a_closed_input",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::the_final_wait_skips_messages_and_stops_at_the_enter",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::the_final_wait_stops_at_an_interrupt",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::the_finished_line_is_logged_even_when_result_json_cannot_be_written",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::the_finished_line_is_the_last_line_of_the_log",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::the_sweep_knows_its_own_tab_in_any_spelling",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::the_sweep_leaves_the_controllers_own_tab_alone",
+]
+
+[[item]]
+id = "MSG-098"
+title = "When the demo sdd command that started a run is gone, the controller fails the current step (during a pause, before a send, while awaiting a reply and while waiting for a terminal to leave the list), cleans up, never leaves a passing result and skips the final Enter wait; an origin that goes only after result.json is written changes nothing, so the demo still waits for Enter (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::origin::a_live_origin_changes_nothing",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::origin::a_loss_first_seen_on_the_last_steps_never_leaves_a_passing_result",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::origin::an_origin_that_goes_as_soon_as_the_result_is_written_still_waits_for_enter",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::origin::an_origin_that_goes_before_a_send_fails_that_step_without_sending",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::origin::an_origin_that_goes_during_the_pacing_fails_the_next_step_without_the_pause",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::origin::an_origin_that_goes_while_a_reply_is_awaited_fails_the_step_and_cleans_up",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::origin::an_origin_that_goes_while_waiting_for_a_terminal_to_leave_the_list_fails_the_step",
+]
+
+[[item]]
+id = "MSG-099"
+title = "The origin watch tells a live process from a finished one and refuses a process ID that cannot exist; on macOS a process of another user counts as alive (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::demo::origin::tests::a_finished_process_is_not_alive",
+  "noriba-gui[bin:noriba-cli]::demo::origin::tests::a_pid_that_cannot_exist_is_refused",
+  "noriba-gui[bin:noriba-cli]::demo::origin::tests::the_current_process_is_alive",
+]
+tests_macos = [
+  "noriba-gui[bin:noriba-cli]::demo::origin::tests::a_finished_process_is_not_alive",
+  "noriba-gui[bin:noriba-cli]::demo::origin::tests::a_pid_that_cannot_exist_is_refused",
+  "noriba-gui[bin:noriba-cli]::demo::origin::tests::the_current_process_is_alive",
+  "noriba-gui[bin:noriba-cli]::demo::origin::tests::a_process_of_another_user_is_alive",
+]
+
+[[item]]
+id = "MSG-100"
+title = "The demo mode's presentation sets the sidebar list for each step, finds the intro section in the viewer, shows the final row as done or failed, never fails a run because a display call failed, and makes no display call in check mode (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::present::a_demo_starts_with_view_open_and_the_first_list",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::present::a_failed_run_ends_with_the_failed_row_before_cleanup",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::present::a_failing_display_call_never_fails_the_run_and_is_logged",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::present::a_passed_run_ends_with_every_row_done_before_cleanup",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::present::an_intro_that_cannot_be_written_is_logged_and_the_run_goes_on",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::present::check_mode_makes_no_display_call_at_all",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::present::every_step_sets_the_list_then_finds_the_section_then_pauses",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::present::the_list_of_each_step_marks_the_steps_so_far",
+  "noriba-gui[bin:noriba-cli]::demo::present::tests::a_failed_final_list_marks_the_failed_row",
+  "noriba-gui[bin:noriba-cli]::demo::present::tests::a_passed_final_list_is_all_done",
+  "noriba-gui[bin:noriba-cli]::demo::present::tests::before_the_run_the_first_row_is_current",
+  "noriba-gui[bin:noriba-cli]::demo::present::tests::every_intro_heading_is_reachable_from_a_step",
+  "noriba-gui[bin:noriba-cli]::demo::present::tests::every_section_for_heading_is_in_the_intro",
+  "noriba-gui[bin:noriba-cli]::demo::present::tests::mid_run_shows_passed_current_and_waiting_rows",
+  "noriba-gui[bin:noriba-cli]::demo::present::tests::rows_have_no_tab_no_control_char_and_short_ascii_labels",
+  "noriba-gui[bin:noriba-cli]::demo::present::tests::the_intro_is_a_short_english_page",
+  "noriba-gui[bin:noriba-cli]::demo::present::tests::the_intro_says_nothing_about_transport_or_crypto",
+  "noriba-gui[bin:noriba-cli]::demo::present::tests::the_wait_labels_name_the_attempt",
+  "noriba-gui[bin:noriba-cli]::demo::show::tests::a_line_is_wrapped_in_its_colour_and_ends_the_colour",
+  "noriba-gui[bin:noriba-cli]::demo::show::tests::a_plain_line_has_no_escape_at_all",
+  "noriba-gui[bin:noriba-cli]::demo::show::tests::spinner_frames_rewrite_the_line_and_cycle",
+  "noriba-gui[bin:noriba-cli]::demo::show::tests::thinking_draws_one_frame_per_step_and_wipes_the_line",
+  "noriba-gui[bin:noriba-cli]::demo::show::tests::thinking_with_no_time_only_wipes",
+]
+
+[[item]]
+id = "MSG-101"
+title = "The fake worker and reviewers answer a request from the controller with the exact status by round and attempt, ignore everything else, give up after the idle limit or repeated list failures, and exit 0 when the controller leaves (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_body_without_a_demo_line_is_ignored",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_closed_input_ends_the_agent_with_1",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_controller_in_another_spelling_is_a_caller_bug",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_failed_list_before_the_first_miss_is_not_a_miss",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_failed_list_between_two_misses_is_not_a_miss_and_does_not_clear_one",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_failed_send_is_shown_and_never_resent",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_flood_of_ignored_messages_does_not_reset_the_idle_limit",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_foreign_sender_id_is_shown_without_control_or_format_characters",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_foreign_sender_is_ignored_and_not_counted",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_header_without_an_id_is_not_the_controller",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_list_failure_counts_only_when_consecutive",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_paced_agent_shows_the_spinner_before_it_replies",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_reviewer_answers_by_round",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::a_worker_counts_its_attempts",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::an_accepted_message_resets_the_idle_limit",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::an_ignored_message_sends_nothing_and_says_why",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::an_oversized_message_is_a_warning_and_the_loop_goes_on",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::an_unpaced_agent_never_spins",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::ctrl_c_exits_130",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::each_accepted_message_gets_one_send_with_the_exact_status",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::enter_keys_neither_reset_the_idle_limit_nor_show_nor_send_anything",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::it_exits_0_when_the_controller_is_missing_from_two_lists_in_a_row",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::it_exits_0_when_the_controller_leaves_later",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::it_exits_1_after_the_idle_limit",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::it_says_it_is_waiting_first",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::one_missing_row_does_not_end_the_agent",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::run_agent_returns_the_loop_code",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::text_without_a_header_is_ignored",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::the_controller_is_looked_for_before_the_first_wait",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::the_header_id_may_be_upper_case",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::the_received_text_is_shown_without_control_or_format_characters",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::the_wrong_kind_of_request_is_ignored_and_not_counted",
+  "noriba-gui[bin:noriba-cli]::demo::agent::tests::three_failed_lists_in_a_row_end_the_agent_with_1",
+]
+
+[[item]]
+id = "MSG-102"
+title = "noriba-cli demo sdd prints the summary and exits 0 or 1, prints only the result JSON on stdout with --json, bounds the run up to its result with --timeout, answers a project without messaging with noriba's text and exit 2, on an interrupt or a timeout closes every registered terminal newest first with the controller last and keeps the run directory, and a failed controller open removes the run directory and exits 1, and a controller tab that left `msg list` without a result (three looks in a row, once listed or 15 s after the open) fails the run at once with the tail of controller.log (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::demo::entry::gone_tests::a_controller_absent_after_being_listed_fails_the_run_fast",
+  "noriba-gui[bin:noriba-cli]::demo::entry::gone_tests::a_controller_never_listed_fails_only_after_the_grace",
+  "noriba-gui[bin:noriba-cli]::demo::entry::gone_tests::a_failure_between_absences_breaks_the_run_of_three",
+  "noriba-gui[bin:noriba-cli]::demo::entry::gone_tests::a_list_failure_is_not_absence",
+  "noriba-gui[bin:noriba-cli]::demo::entry::gone_tests::a_result_appearing_wins_over_absence",
+  "noriba-gui[bin:noriba-cli]::demo::entry::gone_tests::absence_must_be_seen_three_times_in_a_row",
+  "noriba-gui[bin:noriba-cli]::demo::entry::gone_tests::msg_list_is_asked_about_once_a_second_not_every_poll",
+  "noriba-gui[bin:noriba-cli]::demo::entry::path_tests::an_executable_path_that_is_not_unicode_exits_one_and_opens_nothing",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::a_failed_open_prints_the_error_removes_the_dir_and_exits_one",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::a_failed_result_exits_one_keeps_the_dir_and_prints_the_sanitised_error",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::a_failed_run_keeps_its_dir_after_the_controller_left",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::a_malformed_result_is_a_defect_at_once",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::a_partial_last_log_line_waits_for_its_newline",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::a_passing_run_prints_the_summary_echoes_the_log_and_removes_the_dir_after_the_controller_left",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::a_result_that_is_a_directory_ends_the_run_at_once",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::a_terminal_already_gone_is_fine_and_a_failed_close_is_printed",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::a_timeout_closes_every_registered_terminal_newest_first_and_keeps_the_dir",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::after_a_clean_interrupt_the_kept_registry_is_empty",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::an_agent_registered_while_the_controller_closes_is_closed_too",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::an_unreadable_registry_is_a_warning_and_the_controller_is_still_closed",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::check_mode_closes_a_controller_that_is_still_listed_after_five_seconds",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::check_mode_echoes_no_log_and_prints_no_prompt",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::ctrl_c_before_the_open_opens_nothing_and_makes_no_dir",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::ctrl_c_during_an_open_that_succeeds_closes_the_controller_and_exits_130",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::ctrl_c_during_the_open_exits_130_and_keeps_the_dir_for_a_tab_that_may_have_opened",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::ctrl_c_while_waiting_for_the_controller_closes_it_and_keeps_the_run_code",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::json_in_demo_mode_sends_the_echo_and_the_prompt_to_stderr",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::json_leaves_only_the_result_on_stdout",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::json_with_a_failed_result_keeps_the_error_off_stdout",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::messaging_not_ready_prints_noricas_text_then_the_hint_and_does_nothing_else",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::remove_failure_is_a_warning",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::several_agents_are_closed_newest_first_with_the_controller_last",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::ten_failing_msg_lists_end_the_wait_for_the_controller_with_a_warning",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::the_check_mode_close_after_five_seconds_unregisters_the_controller",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::the_controller_is_opened_with_the_fixed_command_and_never_in_the_run_dir",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::the_demo_waits_for_the_controller_without_a_limit",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::the_end_of_run_signal_is_given_once_on_every_way_out",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::the_interrupt_flag_closes_the_same_terminals_and_exits_130",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::the_kept_registry_lists_only_what_may_still_be_open",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::the_last_log_lines_written_with_the_result_are_echoed",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::the_timeout_runs_from_the_top_of_the_run",
+  "noriba-gui[bin:noriba-cli]::demo::tests::a_file_is_not_a_run_dir",
+  "noriba-gui[bin:noriba-cli]::demo::tests::a_missing_run_dir_is_a_usage_error_before_anything_else_happens",
+  "noriba-gui[bin:noriba-cli]::demo::tests::a_tab_command_that_finished_exits_zero_whatever_its_outcome",
+  "noriba-gui[bin:noriba-cli]::demo::tests::check_turns_the_pacing_off_and_the_idle_limit_is_two_minutes",
+  "noriba-gui[bin:noriba-cli]::demo::tests::only_a_usage_error_keeps_a_non_zero_process_exit",
+  "noriba-gui[bin:noriba-cli]::demo::tests::the_entry_config_carries_every_demo_sdd_argument",
+]
+
+[[item]]
+id = "MSG-103"
+title = "noriba-cli demo sdd catches Ctrl+C (on Windows also Ctrl+Break, and a console close, logoff or shutdown, which waits for the cleanup up to 4 s) so its cleanup runs, and a second install returns the same flag; the SIGTERM and SIGHUP handlers on macOS have no automated test (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::installing_twice_gives_the_same_flag",
+  "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::windows_events::a_cleanup_signalled_from_another_thread_ends_the_wait_well_before_the_limit",
+  "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::windows_events::a_close_event_returns_as_soon_as_the_cleanup_is_signalled",
+  "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::windows_events::an_event_it_does_not_know_is_left_to_the_next_handler",
+  "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::windows_events::close_logoff_and_shutdown_wait_for_the_cleanup_signal_up_to_the_limit",
+  "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::windows_events::the_close_wait_is_below_the_limit_windows_ends_the_process_at",
+  "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::windows_events::ctrl_c_and_ctrl_break_set_the_flag_and_return_at_once",
+]
+tests_macos = [
+  "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::a_raised_sigint_sets_the_flag_instead_of_ending_the_process",
+  "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::installing_twice_gives_the_same_flag",
+]
+
+[[item]]
+id = "MSG-104"
+title = "noriba-cli demo parses its arguments (--check, --json, --timeout 10 to 600, the internal controller and agent flags) with usage errors for anything else, lists only demo sdd in --help while its help states the flags, exit codes and the passcode note, and a terminal ID of any accepted spelling is normalised (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::agent_parses_both_kinds",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::bad_values_are_usage_errors",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::bare_demo_lists_only_visible_children",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::controller_needs_a_positive_numeric_origin_pid",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::controller_parses_and_normalises_the_origin",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::empty_required_values_are_refused",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::help_forms",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::kind_is_matched_exactly",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::missing_required_flags_name_the_flag",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::positional_arguments_are_refused",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::probe_is_an_unknown_subcommand",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::sdd_defaults_and_flags",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::sdd_switches_are_independent",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::sdd_timeout_range_is_10_to_600",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::terminal_id_flags_refuse_non_ids",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::timeout_help_names_the_constants",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::unknown_subcommand_lists_visible_rows_only",
+  "noriba-gui[bin:noriba-cli]::demo::tid::tests::a_uuid_in_any_accepted_spelling_becomes_hyphenated_lowercase",
+  "noriba-gui[bin:noriba-cli]::demo::tid::tests::anything_else_is_refused",
+  "noriba-gui[bin:noriba-cli]::usage::tests::a_hidden_row_still_renders_its_own_help",
+  "noriba-gui[bin:noriba-cli]::usage::tests::demo_group_help_lists_sdd_only",
+  "noriba-gui[bin:noriba-cli]::usage::tests::demo_sdd_help_states_flags_exit_codes_and_the_passcode_note",
+  "noriba-gui[bin:noriba-cli]::usage::tests::hiding_is_a_demo_only_exception",
+  "noriba-gui[bin:noriba-cli]::usage::tests::top_level_help_lists_demo_sdd_with_its_summary_and_hides_the_internal_rows",
+]
+
+[[item]]
+id = "MSG-105"
+title = "Against a fake IPC server, demo sdd exits 2 with noriba's text and its hint and opens nothing when messaging is not ready, exits 2 without any request when NORIBA_TERMINAL_ID is not a terminal ID, and opens the controller tab with the fixed role, close-on-exit, shell and command (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:noriba_cli_demo]::messaging_not_ready_exits_two_with_noribas_text_and_the_hint_and_opens_nothing",
+  "noriba-gui[test:noriba_cli_demo]::the_controller_tab_is_opened_with_the_fixed_command",
+  "noriba-gui[test:noriba_cli_demo]::a_caller_that_is_not_a_terminal_id_is_a_usage_error_before_any_request",
+]
+
+[[item]]
+id = "MSG-106"
+title = "noriba-cli demo sdd --check --json on a project with a passcode passes all twelve steps, leaves no tab or run directory behind and does not change the invoking terminal's messaging state (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/bin/noriba-cli/demo/**",
+  "crates/noriba-gui/src/app/delivery_queue.rs",
+  "crates/noriba-gui/src/messaging/**",
+  "crates/noriba-gui/src/app/terminal_ipc.rs",
+]
+steps = """
+1. In a noriba terminal of a project that has a passcode (project settings), run noriba-cli msg status and note the output.
+2. Run noriba-cli demo sdd --check --json.
+3. Run noriba-cli msg status and noriba-cli msg list again, and look at the sidebar and the temp folder for noriba-demo-* directories.
+"""
+expect = "The command exits 0 after about 15 seconds. stdout holds only the JSON, with ok true and all twelve steps ok; stderr is empty. No demo tab is left, no noriba-demo-<uuid> directory is left in the temp folder, and msg status is the same as before."
+
+[[item]]
+id = "MSG-107"
+title = "noriba-cli demo sdd in demo mode opens and closes the tabs in order, shows the sidebar list, the viewer page and the fake agents, and the controller tab closes when Enter is pressed (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/bin/noriba-cli/demo/**",
+  "crates/noriba-gui/src/app/delivery_queue.rs",
+  "crates/noriba-gui/src/messaging/**",
+  "crates/noriba-gui/src/app/terminal_ipc.rs",
+]
+steps = """
+1. In a noriba terminal of a project that has a passcode, run noriba-cli demo sdd.
+2. Watch the controller tab, the worker and reviewer tabs, the sidebar list of the controller tab and the viewer.
+3. When the controller tab asks for Enter, press it there.
+"""
+expect = "The tabs open and close step by step, the sidebar list marks the steps as they pass, the viewer shows the intro page and moves to the matching section as the steps pass, and the fake agents show what they received and sent. The command in the first tab prints the summary as soon as the result is ready, without waiting for Enter. After Enter the controller tab closes, the command exits 0 and the temp folder holds no noriba-demo-* directory."
+
+[[item]]
+id = "MSG-108"
+title = "noriba-cli demo sdd in a project without a usable passcode prints noriba's text and a hint, exits 2 and opens no tab (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/bin/noriba-cli/demo/**",
+  "crates/noriba-gui/src/app/delivery_queue.rs",
+  "crates/noriba-gui/src/messaging/**",
+  "crates/noriba-gui/src/app/terminal_ipc.rs",
+]
+steps = """
+1. In a noriba terminal of a project that has no passcode, run noriba-cli demo sdd --check.
+2. Check the exit code (echo $? or $LASTEXITCODE) and the tab list.
+"""
+expect = "noriba's own error text is printed, followed by: noriba-cli: demo sdd needs messaging for this project (set a passcode in the project settings). The exit code is 2 and no tab is opened."
+
+[[item]]
+id = "MSG-109"
+title = "Ctrl+C in the invoking terminal during noriba-cli demo sdd closes every demo tab and exits 130 at the start and mid-run; after the result it only closes the controller tab and keeps the result's exit code (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/bin/noriba-cli/demo/**",
+  "crates/noriba-gui/src/app/delivery_queue.rs",
+  "crates/noriba-gui/src/messaging/**",
+  "crates/noriba-gui/src/app/terminal_ipc.rs",
+]
+steps = """
+1. Run noriba-cli demo sdd and press Ctrl+C right after the controller tab opens.
+2. Run it again and press Ctrl+C in the middle of the steps (for example while the agents are working); then once more, pressing Ctrl+C twice in a row mid-run.
+3. Run it again and press Ctrl+C after the final step, once the summary is printed and the controller tab waits for Enter.
+"""
+expect = "After steps 1 and 2 (the double Ctrl+C included), all demo tabs close within a few seconds, the command exits 130 and msg list shows no demo terminal; the run directory is kept and named, with a terminals.txt that lists nothing that is still open. After step 3 the result is already printed: Ctrl+C only closes the controller tab, and the exit code stays the result's (0 and the run directory removed when the run passed, 1 and the directory kept when it failed). The sidebar list of the controller may stay at the current step until its tab closes."
+
+[[item]]
+id = "MSG-110"
+title = "noriba-cli demo sdd --check run from a WSL tab opens its tabs in PowerShell and passes (#370)"
+introduced = "v0.14.0"
+os = ["windows"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/bin/noriba-cli/demo/**",
+  "crates/noriba-gui/src/app/delivery_queue.rs",
+  "crates/noriba-gui/src/messaging/**",
+  "crates/noriba-gui/src/app/terminal_ipc.rs",
+]
+steps = """
+1. Open a WSL terminal tab in a project that has a passcode.
+2. Run noriba-cli demo sdd --check, once from a directory on the Linux file system (~) and once from /mnt/c.
+"""
+expect = "Both runs exit 0 with every step passed, the demo tabs are PowerShell tabs, and no tab is left."
+
+[[item]]
+id = "MSG-111"
+title = "noriba-cli demo sdd --check passes when noriba is installed in a folder whose path contains a space (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/bin/noriba-cli/demo/**",
+  "crates/noriba-gui/src/app/delivery_queue.rs",
+  "crates/noriba-gui/src/messaging/**",
+  "crates/noriba-gui/src/app/terminal_ipc.rs",
+]
+steps = """
+1. Put noriba and noriba-cli in a folder whose path contains a space (for example C:/Program Files/noriba test) and start that noriba.
+2. In a terminal of a project that has a passcode, run noriba-cli demo sdd --check.
+"""
+expect = "The command exits 0 with every step passed and no tab is left."
+
+[[item]]
+id = "MSG-112"
+title = "Closing the invoking tab in the middle of noriba-cli demo sdd closes every demo tab (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/bin/noriba-cli/demo/**",
+  "crates/noriba-gui/src/app/delivery_queue.rs",
+  "crates/noriba-gui/src/messaging/**",
+  "crates/noriba-gui/src/app/terminal_ipc.rs",
+]
+steps = """
+1. Run noriba-cli demo sdd in a tab and wait until the agents are working.
+2. Close that tab (the one that ran the command), not the demo tabs.
+3. Look at the tab list and msg list for a few seconds.
+"""
+expect = "Within a few seconds every demo tab, the controller included, closes by itself and none stays in msg list. The run directory is kept and its terminals.txt lists nothing that is still open."
+
+[[item]]
+id = "MSG-113"
+title = "When the demo sdd command is killed outright in the middle of a run, the controller notices, closes the agent tabs, writes a failed result and its own tab closes (#370)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/bin/noriba-cli/demo/**",
+  "crates/noriba-gui/src/app/delivery_queue.rs",
+  "crates/noriba-gui/src/messaging/**",
+  "crates/noriba-gui/src/app/terminal_ipc.rs",
+]
+steps = """
+1. Run noriba-cli demo sdd --check in a tab.
+2. After about 5 seconds, kill that noriba-cli process from another terminal (Stop-Process -Force <pid> on Windows, kill -9 <pid> on macOS), where the PID is that of the noriba-cli demo sdd process.
+3. Wait up to a minute and look at the tab list and the run directory in the temp folder.
+"""
+expect = "The controller fails the current step with: the demo sdd command that started this run is gone, closes the agent tabs, writes result.json with ok false and exits 0, so its tab closes too. No demo tab is left, and the run directory is kept with that result."
