@@ -364,5 +364,5 @@
 
 ### Task 16: whole-branch review and hand-off
 
-- [ ] Whole-branch review against the spec (Security Review criteria of spec §4 included), verdict posted to the PR.
-- [ ] `noriba-doc-sync`, then mark the PR ready and wait for the human merge (never merge).
+- [x] Whole-branch review against the spec (Security Review criteria of spec §4 included), verdict posted to the PR.
+- [x] `noriba-doc-sync`, then mark the PR ready and wait for the human merge (never merge).
