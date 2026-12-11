@@ -51,6 +51,7 @@ impl CliRunner for ProcessRunner {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        own_process_group(&mut cmd);
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => return run_failure(&e),
@@ -83,6 +84,29 @@ impl CliRunner for ProcessRunner {
             Err(e) => run_failure(&e),
         }
     }
+}
+
+/// Starts the child in a process group of its own, so the Ctrl+C the user types
+/// for the entry command does not also end a `noriba-cli` call in flight (an
+/// open that was cut off would lose the new tab's ID; a close would leave its
+/// tab open). Only the entry handles the signal; the controller and the
+/// agents run with raw input and see no signals, so this changes nothing for
+/// them. Unix: stdin is null and stdout / stderr are pipes, so a background
+/// group never touches the terminal.
+#[cfg(unix)]
+fn own_process_group(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    cmd.process_group(0);
+}
+
+/// Windows: `CREATE_NEW_PROCESS_GROUP` (0x200, written out because the
+/// `windows` feature that holds the constant is not enabled here) disables
+/// Ctrl+C for the child.
+#[cfg(windows)]
+fn own_process_group(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    cmd.creation_flags(CREATE_NEW_PROCESS_GROUP);
 }
 
 fn run_failure(e: &std::io::Error) -> CliOutput {

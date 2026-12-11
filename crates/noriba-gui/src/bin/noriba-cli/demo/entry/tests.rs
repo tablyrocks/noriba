@@ -49,6 +49,8 @@ enum Play {
     Both(&'static str, RunResult),
     /// A directory where `result.json` should be.
     ResultDir,
+    /// A directory where `terminals.txt` should be (it cannot be read).
+    BreakRegistry,
 }
 
 struct Case {
@@ -74,6 +76,8 @@ struct Case {
     preset_interrupt: bool,
     /// Every `msg list` fails.
     list_fails: bool,
+    /// The controller registers this agent while its own tab is being closed.
+    late_agent: Option<&'static str>,
 }
 
 impl Case {
@@ -92,6 +96,7 @@ impl Case {
             interrupt_on_open: false,
             preset_interrupt: false,
             list_fails: false,
+            late_agent: None,
         }
     }
 
@@ -188,6 +193,10 @@ fn apply(play: Play, dir: &Path, flag: &AtomicBool) {
             apply(Play::Result(result), dir, flag);
         }
         Play::ResultDir => fs::create_dir(dir.join("result.json")).unwrap(),
+        Play::BreakRegistry => {
+            fs::remove_file(dir.join("terminals.txt")).unwrap();
+            fs::create_dir(dir.join("terminals.txt")).unwrap();
+        }
     }
 }
 
@@ -272,6 +281,7 @@ fn run_unbounded(case: Case) -> Ran {
         case.interrupt_on_open,
         case.list_fails,
     );
+    let late_agent = case.late_agent;
     let plays_of_case = case.plays;
     let skew = Cell::new(0u64);
     let slow = case.slow_noriba;
@@ -307,6 +317,14 @@ fn run_unbounded(case: Case) -> Ran {
                         .and_then(|d| fs::read_to_string(d.join("terminals.txt")).ok())
                         .unwrap_or_default();
                     *registry_at_close.borrow_mut() = Some(text);
+                }
+                if word(2) == Some(CTRL)
+                    && let (Some(agent), Some(dir)) = (late_agent, found.borrow().as_ref())
+                {
+                    RunDir::open_existing(dir)
+                        .unwrap()
+                        .register(agent, "demo-reviewer")
+                        .unwrap();
                 }
                 if stuck.contains(&word(2).unwrap_or("")) {
                     fail("the tab would not close")
@@ -642,12 +660,11 @@ fn messaging_not_ready_prints_noricas_text_then_the_hint_and_does_nothing_else()
         "{}",
         ran.err
     );
-    let text = 0;
     let hint = ran
         .err
         .find("noriba-cli: demo sdd needs messaging for this project (set a passcode in the project settings)")
         .expect("the hint");
-    assert!(text < hint, "{}", ran.err);
+    assert!(hint > 0, "{}", ran.err);
     assert!(!ran.err.contains('\x1b'));
     assert_eq!(
         ran.calls,
@@ -866,4 +883,57 @@ fn ctrl_c_before_the_open_opens_nothing_and_makes_no_dir() {
     assert!(ran.exited(130), "{}", ran.code);
     assert!(ran.calls_of("terminal", "open").is_empty());
     assert!(ran.left.is_empty(), "{:?}", ran.left);
+}
+
+#[test]
+fn an_agent_registered_while_the_controller_closes_is_closed_too() {
+    let mut case = Case::check();
+    case.timeout_secs = 10;
+    case.late_agent = Some(AGENT2);
+    case.plays = vec![Play::Register(AGENT, "demo-worker")];
+    let ran = run(case);
+    assert!(ran.exited(1), "{}", ran.code);
+    assert_eq!(ran.closed(), vec![AGENT, CTRL, AGENT2]);
+    assert_eq!(ran.registry_after.trim(), "");
+}
+
+#[test]
+fn an_unreadable_registry_is_a_warning_and_the_controller_is_still_closed() {
+    let mut case = Case::check();
+    case.timeout_secs = 10;
+    case.plays = vec![Play::BreakRegistry];
+    let ran = run(case);
+    assert!(ran.exited(1), "{}", ran.code);
+    assert!(
+        ran.err.contains("could not read the registry"),
+        "{}",
+        ran.err
+    );
+    assert_eq!(ran.closed(), vec![CTRL]);
+}
+
+#[test]
+fn ctrl_c_during_an_open_that_succeeds_closes_the_controller_and_exits_130() {
+    // The open child is in its own process group, so the Ctrl+C does not kill
+    // it: the open returns the ID, and the first look at the flag closes it.
+    let mut case = Case::demo();
+    case.interrupt_on_open = true;
+    let ran = run(case);
+    assert!(ran.exited(130), "{}", ran.code);
+    assert_eq!(ran.closed(), vec![CTRL]);
+    assert!(ran.dir_exists());
+    assert_eq!(ran.registry_after.trim(), "");
+    assert!(!ran.err.contains("may have opened"), "{}", ran.err);
+}
+
+#[test]
+fn the_check_mode_close_after_five_seconds_unregisters_the_controller() {
+    let mut case = Case::check();
+    case.listed_polls = u32::MAX;
+    case.plays = vec![Play::Result(failing("boom"))];
+    let ran = run(case);
+    assert!(ran.exited(1));
+    assert_eq!(ran.closed(), vec![CTRL]);
+    assert!(ran.dir_exists());
+    assert_eq!(ran.registry_after.trim(), "");
 }

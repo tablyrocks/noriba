@@ -26,7 +26,10 @@ pub(super) fn install(flag: &'static AtomicBool, _cleaned: &'static AtomicBool) 
     TARGET.store(std::ptr::from_ref(flag).cast_mut(), Ordering::SeqCst);
     for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
         // SAFETY: `action` is fully initialised (zeroed, then the handler and
-        // an empty mask) and `handler` is async-signal-safe (module docs).
+        // an empty mask) and `handler` is async-signal-safe (module docs). A
+        // failed registration leaves the default behaviour (the signal ends
+        // the process without cleanup); the result is ignored because nothing
+        // useful can be done about it here.
         unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
             action.sa_sigaction = handler as extern "C" fn(c_int) as libc::sighandler_t;

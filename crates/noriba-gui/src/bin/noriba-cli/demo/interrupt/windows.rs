@@ -62,10 +62,12 @@ unsafe extern "system" fn handler(event: u32) -> BOOL {
 
 pub(super) fn install(flag: &'static AtomicBool, cleaned: &'static AtomicBool) {
     let _ = FLAGS.set((flag, cleaned));
-    // SAFETY: `handler` has the signature SetConsoleCtrlHandler expects and
-    // only reads the statics set above and stores into atomics, so it is safe
-    // to run on whatever thread Windows picks. A failed registration leaves
-    // the default behaviour (Ctrl+C ends the process), which is reported by
-    // nothing: there is no console to tell.
+    // SAFETY: `handler` has the signature SetConsoleCtrlHandler expects. It
+    // only reads the statics set above, stores into atomics and (for the close
+    // events) sleeps for at most `CLOSE_WAIT`, which Windows allows on its
+    // handler thread, so it is safe to run on whatever thread Windows picks.
+    // A failed registration leaves the default behaviour (Ctrl+C ends the
+    // process without cleanup); the result is ignored because nothing useful
+    // can be done about it here.
     let _ = unsafe { SetConsoleCtrlHandler(Some(handler), true) };
 }

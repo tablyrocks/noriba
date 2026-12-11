@@ -10,15 +10,20 @@ mod windows_events {
     use std::time::{Duration, Instant};
 
     const WAIT: Duration = Duration::from_millis(150);
+    /// Long enough that returning before it is over cannot be a scheduling accident.
+    const LONG: Duration = Duration::from_secs(5);
 
     #[test]
     fn ctrl_c_and_ctrl_break_set_the_flag_and_return_at_once() {
         for event in [CTRL_C_EVENT, CTRL_BREAK_EVENT] {
             let (flag, cleaned) = (AtomicBool::new(false), AtomicBool::new(false));
             let started = Instant::now();
-            assert!(handle_event(event, &flag, &cleaned, WAIT), "{event}");
+            assert!(handle_event(event, &flag, &cleaned, LONG), "{event}");
             assert!(flag.load(Ordering::SeqCst), "{event}");
-            assert!(started.elapsed() < WAIT, "{event} waited for the cleanup");
+            assert!(
+                started.elapsed() < Duration::from_secs(2),
+                "{event} waited for the cleanup"
+            );
         }
     }
 
@@ -67,6 +72,8 @@ fn a_raised_sigint_sets_the_flag_instead_of_ending_the_process() {
     flag.store(false, Ordering::SeqCst);
 }
 
+// Installs the real handler in the test binary: a Ctrl+C typed on `cargo test`
+// then sets a flag nobody reads and the test run goes on to its end.
 #[test]
 fn installing_twice_gives_the_same_flag() {
     assert!(std::ptr::eq(

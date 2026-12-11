@@ -338,7 +338,8 @@ impl Entry<'_> {
     /// Timeout, Ctrl+C or a defect: close everything registered, newest first
     /// and the controller last, keep the directory and name it.
     fn abort(&mut self, dir: &RunDir, controller: &str, code: u8) -> ExitCode {
-        let mut tids: Vec<String> = dir.registered().unwrap_or_default();
+        let mut warned = false;
+        let mut tids = self.registry_or_warn(dir, &mut warned);
         tids.retain(|t| normalise_tid(t).as_deref() != Some(controller));
         tids.reverse();
         tids.push(controller.to_string());
@@ -350,8 +351,35 @@ impl Entry<'_> {
             self.close_and_unregister(dir, &tid);
             seen.push(tid);
         }
+        // The controller may have registered an agent after the first read;
+        // with the controller closed nothing registers any more, so one more
+        // read sees every tab left.
+        for tid in self.registry_or_warn(dir, &mut warned) {
+            if !seen.contains(&tid) {
+                self.close_and_unregister(dir, &tid);
+                seen.push(tid);
+            }
+        }
         self.warn(&format!("run dir kept: {}", dir.path().display()));
         ExitCode::from(code)
+    }
+
+    /// The registered TIDs; an unreadable registry is printed once (the tabs
+    /// in it may still be open) and counts as empty.
+    fn registry_or_warn(&mut self, dir: &RunDir, warned: &mut bool) -> Vec<String> {
+        match dir.registered() {
+            Ok(tids) => tids,
+            Err(e) => {
+                if !*warned {
+                    *warned = true;
+                    self.warn(&format!(
+                        "noriba-cli: could not read the registry, tabs it lists may still be open: {}",
+                        display_safe(&e.to_string(), 1, LINE_COLS)
+                    ));
+                }
+                Vec::new()
+            }
+        }
     }
 
     /// Waits until the controller tab has left `msg list`: its viewer shows

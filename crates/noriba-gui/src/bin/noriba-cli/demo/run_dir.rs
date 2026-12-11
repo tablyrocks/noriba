@@ -95,7 +95,9 @@ impl RunDir {
         self.append(TERMINALS_FILE, &format!("{tid} {role}"))
     }
 
-    /// Rewrites `terminals.txt` (tmp file, then rename) without the lines of
+    /// Rewrites `terminals.txt` (tmp file, then rename; the entry and the
+    /// controller both write `terminals.txt.tmp`, so two rewrites at the same
+    /// moment could collide, which at worst skews a kept registry) without the lines of
     /// `tid`; a TID that is not there (or no file at all) changes nothing.
     pub(crate) fn unregister(&self, tid: &str) -> io::Result<()> {
         let file = self.path.join(TERMINALS_FILE);
