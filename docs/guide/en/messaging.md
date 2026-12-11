@@ -367,4 +367,5 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 4. Check that no firewall blocks incoming connections to noriba. noriba picks a free port every time, so allow the noriba application rather than a port number.
 5. A VPN or a virtual network adapter (WSL, Hyper-V, Docker) taking precedence can prevent connections. noriba tries 192.168.x.x and 10.x.x.x addresses first.
 6. A terminal that just joined can take a few seconds to show up on the other machine. Run `msg list` again after a moment.
-7. If a terminal was missed (for example while its machine's Wi-Fi reconnected), noriba asks the LAN again every 5 minutes and right after the machine wakes from sleep, so it shows up within 5 minutes without joining again (v0.7.1, #237).
+7. On macOS, check that noriba is turned on in System Settings > Privacy & Security > Local Network. While it is off, macOS drops the mDNS traffic silently and `msg list` shows no terminal at all, not even those on the same Mac (`msg status` still says `Joined: true`). Restart noriba after turning it on (#373).
+8. If a terminal was missed (for example while its machine's Wi-Fi reconnected), noriba asks the LAN again every 5 minutes and right after the machine wakes from sleep, so it shows up within 5 minutes without joining again (v0.7.1, #237).
