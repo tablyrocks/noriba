@@ -2,8 +2,8 @@ use super::*;
 use crate::demo::cli_ops::CliOutput;
 use crate::demo::message::{ready_status, review_status};
 use crate::demo::test_support::ScriptedRunner;
+use std::cell::Cell;
 use std::sync::mpsc;
-use std::sync::mpsc::Sender;
 
 const CTRL: &str = "35b404f4-b951-425d-9ccf-9c5edd03a6d7";
 const OTHER: &str = "6f61aa13-6783-47a2-a813-9cf1a7d5fc47";
@@ -165,11 +165,47 @@ fn the_header_id_may_be_upper_case() {
 
 // --- the loop ---
 
-const TIMING: Timing = Timing {
-    tick: Duration::from_millis(20),
-    thinking: Duration::ZERO,
-    spinner_step: Duration::from_millis(10),
-};
+/// Real time, short tick: for tests that do not age the idle limit.
+fn sys_timing() -> Timing<'static> {
+    Timing {
+        tick: Duration::from_millis(20),
+        thinking: Duration::ZERO,
+        spinner_step: Duration::from_millis(10),
+        clock: &SystemClock,
+    }
+}
+
+/// A clock that moves `step` forward on every reading and never sleeps, so the
+/// idle limit and the tick age with the loop's own work, not with real time.
+struct StepClock {
+    base: Instant,
+    reads: Cell<u32>,
+    step: Duration,
+}
+
+impl StepClock {
+    fn new(step_ms: u64) -> Self {
+        Self {
+            base: Instant::now(),
+            reads: Cell::new(0),
+            step: Duration::from_millis(step_ms),
+        }
+    }
+}
+
+impl Clock for StepClock {
+    fn now(&self) -> Instant {
+        self.reads.set(self.reads.get() + 1);
+        self.base + self.step * self.reads.get()
+    }
+}
+
+fn step_timing(clock: &StepClock) -> Timing<'_> {
+    Timing {
+        clock,
+        ..sys_timing()
+    }
+}
 
 /// `msg list` shows the controller, a `msg send` is answered by `send_answer`.
 fn listing_runner(
@@ -187,20 +223,40 @@ struct Ran {
     shown: String,
 }
 
-/// Feeds `events` and runs the loop; the sender stays alive until it returns,
-/// so only the loop's own exits end it.
 fn run_loop(
     kind: AgentKind,
     idle_limit: Duration,
     events: Vec<InputEvent>,
     runner: &dyn CliRunner,
 ) -> Ran {
+    run_loop_with(kind, idle_limit, events, runner, sys_timing())
+}
+
+/// `run_loop` on a `StepClock` of `step_ms` per reading.
+fn run_stepped(
+    kind: AgentKind,
+    idle_limit: Duration,
+    events: Vec<InputEvent>,
+    runner: &dyn CliRunner,
+    step_ms: u64,
+) -> Ran {
+    let clock = StepClock::new(step_ms);
+    run_loop_with(kind, idle_limit, events, runner, step_timing(&clock))
+}
+
+fn run_loop_with(
+    kind: AgentKind,
+    idle_limit: Duration,
+    events: Vec<InputEvent>,
+    runner: &dyn CliRunner,
+    timing: Timing<'_>,
+) -> Ran {
     let (tx, rx) = mpsc::channel();
     for e in events {
         tx.send(e).unwrap();
     }
     let mut buf = Vec::new();
-    let code = agent_loop(cfg(kind, idle_limit), rx, runner, &mut buf, TIMING);
+    let code = agent_loop(cfg(kind, idle_limit), rx, runner, &mut buf, timing);
     drop(tx);
     Ran {
         code,
@@ -309,7 +365,8 @@ fn an_ignored_message_sends_nothing_and_says_why() {
         ran.shown
     );
     assert!(
-        ran.shown.contains(OTHER),
+        ran.shown
+            .contains(&format!("ignored: not from the controller ({OTHER})")),
         "the foreign sender is named: {}",
         ran.shown
     );
@@ -322,16 +379,43 @@ fn an_ignored_message_sends_nothing_and_says_why() {
 }
 
 #[test]
-fn it_exits_0_when_the_controller_is_no_longer_listed() {
+fn it_exits_0_when_the_controller_is_missing_from_two_lists_in_a_row() {
     let r = ScriptedRunner::new(|_, _| ok(&format!("{OTHER}  x  host  1\n")));
     let ran = run_loop(AgentKind::Worker, Duration::from_secs(5), vec![], &r);
     assert_eq!(ran.code, 0);
+    assert_eq!(r.calls().len(), 2, "exactly two lists, not one");
     assert!(ran.shown.contains("controller left"), "{}", ran.shown);
+    // The first miss is only a dim note.
+    assert!(ran.shown.contains("not listed"), "{}", ran.shown);
 }
 
 #[test]
+fn one_missing_row_does_not_end_the_agent() {
+    let n = Cell::new(0);
+    let r = ScriptedRunner::new(|_, _| {
+        n.set(n.get() + 1);
+        // absent, present, absent, present, ...: never two misses in a row.
+        if n.get() % 2 == 1 {
+            ok(&format!("{OTHER}  x  host  1\n"))
+        } else {
+            ok(&format!("{CTRL}  fmv  host  1\n"))
+        }
+    });
+    let ran = run_stepped(
+        AgentKind::Worker,
+        Duration::from_millis(600),
+        vec![],
+        &r,
+        10,
+    );
+    assert_eq!(ran.code, 1, "only the idle limit ends it: {}", ran.shown);
+    assert!(!ran.shown.contains("controller left"), "{}", ran.shown);
+    assert!(ran.shown.contains("not listed"), "{}", ran.shown);
+    assert!(r.calls().len() >= 4);
+}
+#[test]
 fn it_exits_0_when_the_controller_leaves_later() {
-    let n = std::cell::Cell::new(0);
+    let n = Cell::new(0);
     let r = ScriptedRunner::new(|_, _| {
         n.set(n.get() + 1);
         if n.get() < 3 {
@@ -342,72 +426,59 @@ fn it_exits_0_when_the_controller_leaves_later() {
     });
     let ran = run_loop(AgentKind::Worker, Duration::from_secs(5), vec![], &r);
     assert_eq!(ran.code, 0);
-    assert!(r.calls().len() >= 3);
+    assert_eq!(r.calls().len(), 4, "two present, then two misses");
 }
-
 #[test]
 fn it_exits_1_after_the_idle_limit() {
     let r = listing_runner(|| ok(""));
-    let started = std::time::Instant::now();
-    let ran = run_loop(AgentKind::Worker, Duration::from_millis(200), vec![], &r);
-    assert_eq!(ran.code, 1);
-    assert!(started.elapsed() >= Duration::from_millis(200));
-    assert!(
-        started.elapsed() < Duration::from_secs(3),
-        "stayed far past the limit"
+    let ran = run_stepped(
+        AgentKind::Worker,
+        Duration::from_millis(300),
+        vec![],
+        &r,
+        10,
     );
+    assert_eq!(ran.code, 1);
     assert!(ran.shown.contains("idle"), "{}", ran.shown);
 }
-
 /// Foreign messages do not keep the agent alive: they never reset the idle limit.
 #[test]
 fn a_flood_of_ignored_messages_does_not_reset_the_idle_limit() {
     let r = listing_runner(|| ok(""));
-    let (tx, rx) = mpsc::channel();
-    let feeder = std::thread::spawn(move || {
-        while tx.send(msg(delivery(OTHER, TASK))).is_ok() {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    });
-    let mut buf = Vec::new();
-    let code = agent_loop(
-        cfg(AgentKind::Worker, Duration::from_millis(200)),
-        rx,
+    let events = (0..50).map(|_| msg(delivery(OTHER, TASK))).collect();
+    let ran = run_stepped(
+        AgentKind::Worker,
+        Duration::from_millis(200),
+        events,
         &r,
-        &mut buf,
-        TIMING,
+        10,
     );
-    assert_eq!(code, 1);
-    feeder.join().unwrap();
+    assert_eq!(ran.code, 1);
     assert!(sends(&r).is_empty());
+    // The limit ran out while foreign messages were still queued: had they
+    // reset it, all 50 would have been read first.
+    let read = ran
+        .shown
+        .matches("ignored: not from the controller")
+        .count();
+    assert!(read < 50, "{read} foreign messages were read");
 }
-
 #[test]
 fn an_accepted_message_resets_the_idle_limit() {
     let r = listing_runner(|| ok(""));
-    let (tx, rx) = mpsc::channel();
-    let feeder = std::thread::spawn(move || {
-        // Three accepted messages, 120 ms apart: 360 ms in all, over the 200 ms limit.
-        for _ in 0..3 {
-            std::thread::sleep(Duration::from_millis(120));
-            tx.send(msg(delivery(CTRL, TASK))).unwrap();
-        }
-        tx
-    });
-    let mut buf = Vec::new();
-    let code = agent_loop(
-        cfg(AgentKind::Worker, Duration::from_millis(200)),
-        rx,
+    let events = (0..30).map(|_| msg(delivery(CTRL, TASK))).collect();
+    let ran = run_stepped(
+        AgentKind::Worker,
+        Duration::from_millis(400),
+        events,
         &r,
-        &mut buf,
-        TIMING,
+        10,
     );
-    // The loop ends only after the last message plus the limit.
-    assert_eq!(code, 1);
-    let _tx: Sender<InputEvent> = feeder.join().unwrap();
-    assert_eq!(sends(&r).len(), 3);
+    assert_eq!(ran.code, 1);
+    // Reading 30 messages takes far more fake time than the limit, so every
+    // one was answered only if each accepted message reset it.
+    assert_eq!(sends(&r).len(), 30);
 }
-
 #[test]
 fn ctrl_c_exits_130() {
     let r = listing_runner(|| ok(""));
@@ -491,7 +562,7 @@ fn three_failed_lists_in_a_row_end_the_agent_with_1() {
 
 #[test]
 fn a_list_failure_counts_only_when_consecutive() {
-    let n = std::cell::Cell::new(0);
+    let n = Cell::new(0);
     let r = ScriptedRunner::new(|_, _| {
         n.set(n.get() + 1);
         // fail, fail, ok, fail, fail, ok, ...
@@ -501,14 +572,19 @@ fn a_list_failure_counts_only_when_consecutive() {
             fail("busy")
         }
     });
-    let started = std::time::Instant::now();
-    let ran = run_loop(AgentKind::Worker, Duration::from_millis(250), vec![], &r);
+    let ran = run_stepped(
+        AgentKind::Worker,
+        Duration::from_millis(600),
+        vec![],
+        &r,
+        10,
+    );
     // Never three failures in a row, so only the idle limit ends it.
     assert_eq!(ran.code, 1);
     assert!(ran.shown.contains("idle"), "{}", ran.shown);
-    assert!(started.elapsed() >= Duration::from_millis(250));
+    assert!(!ran.shown.contains("3/3"), "{}", ran.shown);
+    assert!(r.calls().len() > 3);
 }
-
 #[test]
 fn a_closed_input_ends_the_agent_with_1() {
     let r = listing_runner(|| ok(""));
@@ -520,7 +596,7 @@ fn a_closed_input_ends_the_agent_with_1() {
         rx,
         &r,
         &mut buf,
-        TIMING,
+        sys_timing(),
     );
     assert_eq!(code, 1);
 }
@@ -550,25 +626,89 @@ fn the_received_text_is_shown_without_control_or_format_characters() {
 #[test]
 fn a_paced_agent_shows_the_spinner_before_it_replies() {
     let r = listing_runner(|| ok(""));
-    let (tx, rx) = mpsc::channel();
-    tx.send(msg(delivery(CTRL, TASK))).unwrap();
-    tx.send(InputEvent::Interrupt).unwrap();
-    let mut buf = Vec::new();
+    let timing = Timing {
+        thinking: Duration::from_millis(30),
+        ..sys_timing()
+    };
     let mut c = cfg(AgentKind::Worker, Duration::from_secs(5));
     c.paced = true;
-    let timing = Timing {
-        tick: Duration::from_millis(20),
-        thinking: Duration::from_millis(30),
-        spinner_step: Duration::from_millis(10),
-    };
-    let code = agent_loop(c, rx, &r, &mut buf, timing);
+    let (code, shown) = run_paced(c, &r, timing);
     assert_eq!(code, 130);
-    let shown = String::from_utf8(buf).unwrap();
     assert!(shown.contains("thinking..."), "{shown:?}");
     let spin = shown.find("thinking...").unwrap();
     assert!(shown.find("replied:").unwrap() > spin);
 }
 
+/// One accepted message, then Ctrl+C.
+fn run_paced(c: AgentConfig, r: &dyn CliRunner, timing: Timing<'_>) -> (u8, String) {
+    let (tx, rx) = mpsc::channel();
+    tx.send(msg(delivery(CTRL, TASK))).unwrap();
+    tx.send(InputEvent::Interrupt).unwrap();
+    let mut buf = Vec::new();
+    let code = agent_loop(c, rx, r, &mut buf, timing);
+    (code, String::from_utf8(buf).unwrap())
+}
+
+#[test]
+fn an_unpaced_agent_never_spins() {
+    let r = listing_runner(|| ok(""));
+    let timing = Timing {
+        thinking: Duration::from_millis(30),
+        ..sys_timing()
+    };
+    let (code, shown) = run_paced(cfg(AgentKind::Worker, Duration::from_secs(5)), &r, timing);
+    assert_eq!(code, 130);
+    assert!(shown.contains("replied:"), "{shown:?}");
+    assert!(!shown.contains("thinking..."), "{shown:?}");
+    assert!(!shown.contains("\r\x1b[2K"), "{shown:?}");
+}
+
+#[test]
+fn the_controller_is_looked_for_before_the_first_wait() {
+    let r = listing_runner(|| ok(""));
+    let ran = run_loop(
+        AgentKind::Worker,
+        Duration::from_secs(5),
+        vec![InputEvent::Interrupt],
+        &r,
+    );
+    assert_eq!(ran.code, 130);
+    let calls = r.calls();
+    assert_eq!(calls.len(), 1, "one msg list before the Ctrl+C was read");
+    assert_eq!(calls[0].0, ["msg", "list"]);
+}
+
+#[test]
+fn a_foreign_sender_id_is_shown_without_control_or_format_characters() {
+    let r = listing_runner(|| ok(""));
+    let text =
+        "[noriba msg from fmv@host x\x1b[31m\u{202e}y]\ndemo: kind=task task=demo-1".to_string();
+    let ran = run_loop(
+        AgentKind::Worker,
+        Duration::from_secs(5),
+        vec![msg(text), InputEvent::Interrupt],
+        &r,
+    );
+    assert!(
+        ran.shown
+            .contains("ignored: not from the controller (x[31my)"),
+        "{:?}",
+        ran.shown
+    );
+    assert!(!ran.shown.contains("x\x1b[31m"), "{:?}", ran.shown);
+    assert!(!ran.shown.contains('\u{202e}'), "{:?}", ran.shown);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "hyphenated lowercase")]
+fn a_controller_in_another_spelling_is_a_caller_bug() {
+    let r = listing_runner(|| ok(""));
+    let (_tx, rx) = mpsc::channel::<InputEvent>();
+    let mut c = cfg(AgentKind::Worker, Duration::from_secs(5));
+    c.controller = CTRL.to_uppercase();
+    agent_loop(c, rx, &r, &mut Vec::new(), sys_timing());
+}
 #[test]
 fn run_agent_returns_the_loop_code() {
     let r = listing_runner(|| ok(""));

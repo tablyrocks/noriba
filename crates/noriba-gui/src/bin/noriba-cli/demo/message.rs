@@ -24,14 +24,14 @@ pub(crate) enum DemoRequest {
 // Used by the controller from Task 11; test-only until then.
 #[cfg(test)]
 pub(crate) fn render_request(req: &DemoRequest) -> String {
-    // The parser reads one whitespace-free word per field, so a task or round
-    // that does not fit would produce a line nobody can parse.
+    // The parser reads one short token per field, so a task or round that does
+    // not fit would produce a line nobody can parse.
     match req {
         DemoRequest::Task { task }
         | DemoRequest::Fix { task, .. }
         | DemoRequest::Review { task, .. } => debug_assert!(
-            !task.is_empty() && !task.contains(char::is_whitespace),
-            "a task is a non-empty word: {task:?}"
+            is_valid_task(task),
+            "a task is 1-64 characters of [A-Za-z0-9._-]: {task:?}"
         ),
     }
     if let DemoRequest::Fix { round, .. } | DemoRequest::Review { round, .. } = req {
@@ -73,7 +73,7 @@ pub(crate) fn parse_request(body: &str) -> Option<DemoRequest> {
         }
     }
     let task = task?;
-    if task.is_empty() || task.contains(char::is_whitespace) {
+    if !is_valid_task(task) {
         return None;
     }
     let task = task.to_string();
@@ -89,6 +89,15 @@ pub(crate) fn parse_request(body: &str) -> Option<DemoRequest> {
         }),
         _ => None,
     }
+}
+
+/// A task is 1 to 64 characters of `[A-Za-z0-9._-]`, so a reply that carries
+/// it back never holds a control character, a space or an oversized value.
+fn is_valid_task(task: &str) -> bool {
+    (1..=64).contains(&task.len())
+        && task
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 /// A positive integer written with digits only (no sign, no spaces).

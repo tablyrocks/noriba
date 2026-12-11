@@ -234,3 +234,35 @@ fn render_request_refuses_an_empty_task() {
 fn render_request_refuses_round_zero() {
     render_request(&review("demo-1", 0));
 }
+
+#[test]
+fn a_task_is_a_short_token_of_safe_characters() {
+    let line = |task: &str| format!("demo: kind=task task={task}");
+    for ok in ["demo-1", "a", "A.b_c-9", &"x".repeat(64)] {
+        assert_eq!(
+            parse_request(&line(ok)),
+            Some(DemoRequest::Task {
+                task: ok.to_string()
+            }),
+            "{ok}"
+        );
+    }
+    for bad in [
+        "".to_string(),
+        "x".repeat(65),
+        "a\x1b[2Jb".to_string(),
+        "a\u{202e}b".to_string(),
+        "a/b".to_string(),
+        "a;b".to_string(),
+        "ä".to_string(),
+    ] {
+        assert_eq!(parse_request(&line(&bad)), None, "{bad:?}");
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic]
+fn render_request_refuses_a_task_the_parser_would_refuse() {
+    render_request(&task("a\x1bb"));
+}

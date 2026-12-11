@@ -54,6 +54,16 @@ pub(crate) fn run(cli: Cli, _terminal: &str) -> ExitCode {
     ExitCode::from(1)
 }
 
+/// The agent's settings: `--check` turns the pacing off.
+fn agent_config(kind: AgentKind, controller: String, check: bool) -> AgentConfig {
+    AgentConfig {
+        kind,
+        controller,
+        paced: !check,
+        idle_limit: AGENT_IDLE_LIMIT,
+    }
+}
+
 /// `demo agent`: raw input and one inbox for the whole process, replies through
 /// child `noriba-cli msg send` calls, output on the process's own stdout (never
 /// redirected, the Windows console input depends on it).
@@ -82,12 +92,10 @@ fn run_demo_agent(kind: AgentKind, run_dir: &Path, controller: String, check: bo
             return ExitCode::from(1);
         }
     };
-    let cfg = AgentConfig {
-        kind,
-        controller,
-        paced: !check,
-        idle_limit: AGENT_IDLE_LIMIT,
-    };
+    let cfg = agent_config(kind, controller, check);
     // An unlocked handle: the guard's drop writes to stdout too.
     run_agent(cfg, spawn_inbox(), &runner, &mut std::io::stdout())
 }
+
+#[cfg(test)]
+mod tests;

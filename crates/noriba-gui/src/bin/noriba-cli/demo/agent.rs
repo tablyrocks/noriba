@@ -24,6 +24,11 @@ use crate::args::AgentKind;
 /// How many `msg list` calls in a row may fail before the agent gives up.
 const MAX_LIST_FAILURES: u32 = 3;
 
+/// How many successful `msg list` calls in a row may lack the controller
+/// before the agent decides it left: one gap in the peer table (a record
+/// registered again after a network change) must not close the tab mid-run.
+const MISSES_BEFORE_LEFT: u32 = 2;
+
 /// Exit codes of the agent (the `demo agent` row of the usage table).
 const EXIT_CONTROLLER_LEFT: u8 = 0;
 const EXIT_GAVE_UP: u8 = 1;
@@ -84,20 +89,36 @@ impl AgentState {
     }
 }
 
-/// The clock of the loop; tests shorten it.
-pub(crate) struct Timing {
+/// The loop's source of "now", so tests need no real sleeps to age the idle
+/// limit or the tick.
+pub(crate) trait Clock {
+    fn now(&self) -> Instant;
+}
+
+pub(crate) struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+}
+
+/// The time of the loop; tests shorten it and replace the clock.
+pub(crate) struct Timing<'a> {
     /// How often the controller is looked for, and so the longest wait for an event.
     pub tick: Duration,
     /// How long the spinner shows before a paced reply.
     pub thinking: Duration,
     /// The time between two spinner frames.
     pub spinner_step: Duration,
+    pub clock: &'a dyn Clock,
 }
 
-const TIMING: Timing = Timing {
+const TIMING: Timing<'static> = Timing {
     tick: Duration::from_secs(5),
     thinking: Duration::from_millis(1500),
     spinner_step: show::SPINNER_STEP,
+    clock: &SystemClock,
 };
 
 fn tag(kind: AgentKind) -> &'static str {
@@ -126,8 +147,13 @@ pub(crate) fn agent_loop(
     inbox: Receiver<InputEvent>,
     runner: &dyn CliRunner,
     out: &mut dyn Write,
-    timing: Timing,
+    timing: Timing<'_>,
 ) -> u8 {
+    debug_assert_eq!(
+        normalise_tid(&cfg.controller).as_deref(),
+        Some(cfg.controller.as_str()),
+        "the controller ID must be in hyphenated lowercase"
+    );
     let tag = tag(cfg.kind);
     show::line(
         out,
@@ -135,22 +161,39 @@ pub(crate) fn agent_loop(
         &format!("{tag} waiting for a message..."),
     );
     let mut state = AgentState::default();
-    let mut last_accepted = Instant::now();
+    let clock = timing.clock;
+    let since = |at: Instant| clock.now().saturating_duration_since(at);
+    let mut last_accepted = clock.now();
     let mut last_check: Option<Instant> = None;
     let mut list_failures = 0u32;
+    // Consecutive successful lists without the controller; a failed list neither
+    // counts as a miss nor clears the count.
+    let mut misses = 0u32;
     loop {
-        if last_check.is_none_or(|at| at.elapsed() >= timing.tick) {
-            last_check = Some(Instant::now());
+        if last_check.is_none_or(|at| since(at) >= timing.tick) {
+            last_check = Some(clock.now());
             match listed_ids(runner) {
                 Ok(ids) => {
                     list_failures = 0;
-                    if !ids.contains(&cfg.controller) {
+                    if ids.contains(&cfg.controller) {
+                        misses = 0;
+                    } else {
+                        misses += 1;
+                        if misses >= MISSES_BEFORE_LEFT {
+                            show::line(
+                                out,
+                                Style::Dim,
+                                &format!("{tag} the controller left; exiting"),
+                            );
+                            return EXIT_CONTROLLER_LEFT;
+                        }
                         show::line(
                             out,
                             Style::Dim,
-                            &format!("{tag} the controller left; exiting"),
+                            &format!(
+                                "{tag} the controller is not listed ({misses}/{MISSES_BEFORE_LEFT})"
+                            ),
                         );
-                        return EXIT_CONTROLLER_LEFT;
                     }
                 }
                 Err(e) => {
@@ -168,7 +211,7 @@ pub(crate) fn agent_loop(
                 }
             }
         }
-        let idle = last_accepted.elapsed();
+        let idle = since(last_accepted);
         if idle >= cfg.idle_limit {
             let secs = cfg.idle_limit.as_secs_f32();
             show::line(
@@ -180,7 +223,7 @@ pub(crate) fn agent_loop(
         }
         let until_check = timing
             .tick
-            .saturating_sub(last_check.map_or(Duration::ZERO, |at| at.elapsed()));
+            .saturating_sub(last_check.map_or(Duration::ZERO, since));
         let wait = until_check.min(cfg.idle_limit - idle);
         match inbox.recv_timeout(wait) {
             Err(RecvTimeoutError::Timeout) => {}
@@ -204,7 +247,7 @@ pub(crate) fn agent_loop(
                 match state.on_message(&cfg, &text) {
                     AgentAction::Ignore(reason) => show_ignored(out, reason, &text),
                     AgentAction::Reply(status) => {
-                        last_accepted = Instant::now();
+                        last_accepted = clock.now();
                         reply(&cfg, runner, out, &timing, &status);
                     }
                 }
@@ -230,7 +273,7 @@ fn reply(
     cfg: &AgentConfig,
     runner: &dyn CliRunner,
     out: &mut dyn Write,
-    timing: &Timing,
+    timing: &Timing<'_>,
     status: &str,
 ) {
     if cfg.paced {

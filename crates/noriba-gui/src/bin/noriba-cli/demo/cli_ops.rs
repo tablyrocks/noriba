@@ -185,15 +185,11 @@ pub(crate) fn send(r: &dyn CliRunner, tid: &str, text: &str) -> Result<(), Strin
 pub(crate) fn listed_ids(r: &dyn CliRunner) -> Result<Vec<String>, String> {
     let o = r.run(&argv(&["msg", "list"]), None);
     if o.code != 0 {
-        return Err(o.stderr.trim().to_string());
+        return Err(failure_text(&o));
     }
     Ok(o.stdout
         .lines()
-        .filter_map(|line| {
-            let first = line.split_whitespace().next()?;
-            let id = uuid::Uuid::parse_str(first).ok()?;
-            Some(id.hyphenated().to_string())
-        })
+        .filter_map(|line| normalise_tid(line.split_whitespace().next()?))
         .collect())
 }
 

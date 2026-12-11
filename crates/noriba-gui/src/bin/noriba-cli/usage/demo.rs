@@ -110,7 +110,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         notes: &[],
         usage_notes: &[],
         examples: &["noriba-cli demo agent --kind worker --run-dir <DIR> --controller <TID>"],
-        exit: "0 the controller left, 1 idle too long, noriba not answering or input\n      closed, 2 usage error, 130 interrupted",
+        exit: "0 the controller left, 1 idle too long, noriba not answering, no console\n      or input closed, 2 usage error, 130 interrupted",
         hidden: true,
     },
 ];

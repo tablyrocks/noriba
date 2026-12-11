@@ -294,3 +294,9 @@ fn send_and_close_pass_the_hyphenated_lowercase_tid_to_argv() {
         assert_eq!(close_terminal(&r, &tid), CloseOutcome::Closed, "{tid}");
     }
 }
+
+#[test]
+fn listed_ids_failure_without_stderr_says_the_exit_code() {
+    let r = one(&["msg", "list"], None, out(3, "", ""));
+    assert_eq!(listed_ids(&r), Err("exit 3".to_string()));
+}

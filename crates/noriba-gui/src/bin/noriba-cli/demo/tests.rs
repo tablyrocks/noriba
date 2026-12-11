@@ -1,0 +1,32 @@
+use super::*;
+
+const CTRL: &str = "35b404f4-b951-425d-9ccf-9c5edd03a6d7";
+
+#[test]
+fn check_turns_the_pacing_off_and_the_idle_limit_is_two_minutes() {
+    let paced = agent_config(AgentKind::Worker, CTRL.to_string(), false);
+    assert!(paced.paced);
+    assert_eq!(paced.idle_limit, Duration::from_secs(120));
+    assert_eq!(paced.controller, CTRL);
+    let checked = agent_config(AgentKind::Reviewer, CTRL.to_string(), true);
+    assert!(!checked.paced);
+    assert_eq!(checked.kind, AgentKind::Reviewer);
+}
+
+#[test]
+fn a_missing_run_dir_is_a_usage_error_before_anything_else_happens() {
+    let missing = std::env::temp_dir().join("noriba-demo-agent-no-such-dir-9f3a");
+    assert!(!missing.exists());
+    // Refused before the console is touched, so this is safe in a test.
+    let code = run_demo_agent(AgentKind::Worker, &missing, CTRL.to_string(), true);
+    assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(2)));
+}
+
+#[test]
+fn a_file_is_not_a_run_dir() {
+    let file = std::env::temp_dir().join(format!("noriba-demo-agent-file-{}", std::process::id()));
+    std::fs::write(&file, b"x").unwrap();
+    let code = run_demo_agent(AgentKind::Worker, &file, CTRL.to_string(), true);
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(2)));
+}
