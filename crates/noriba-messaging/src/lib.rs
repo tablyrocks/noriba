@@ -2,6 +2,7 @@
 
 pub mod crypto;
 pub mod discovery;
+pub mod header;
 pub mod mirror;
 pub mod net;
 pub mod peers;

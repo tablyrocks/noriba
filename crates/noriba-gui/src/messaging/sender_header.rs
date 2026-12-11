@@ -37,8 +37,68 @@ fn field(value: Option<&str>) -> String {
 mod tests {
     use super::*;
     use noriba_messaging::discovery::MAX_TXT_VALUE_CHARS;
+    use noriba_messaging::header::{SenderHeader, parse_sender_header};
 
     const ID: &str = "35b404f4-b951-425d-9ccf-9c5edd03a6d7";
+
+    fn parsed(role: Option<&str>, host: Option<&str>, id: Option<&str>) -> Option<SenderHeader> {
+        Some(SenderHeader {
+            role: role.map(str::to_string),
+            host: host.map(str::to_string),
+            id: id.map(str::to_string),
+        })
+    }
+
+    #[test]
+    fn the_header_round_trips_through_the_parser() {
+        // Joined sender.
+        assert_eq!(
+            parse_sender_header(&format_sender_header(
+                "penkichi-1054",
+                Some(ID),
+                Some("mac")
+            )),
+            parsed(Some("mac"), Some("penkichi-1054"), Some(ID))
+        );
+        // Missing role, missing id, all empty: `-` comes back as None.
+        assert_eq!(
+            parse_sender_header(&format_sender_header("DANDY", Some(ID), None)),
+            parsed(None, Some("DANDY"), Some(ID))
+        );
+        assert_eq!(
+            parse_sender_header(&format_sender_header("DANDY", None, Some("win"))),
+            parsed(Some("win"), Some("DANDY"), None)
+        );
+        assert_eq!(
+            parse_sender_header(&format_sender_header("", Some(""), Some(""))),
+            parsed(None, None, None)
+        );
+        // Control characters are dropped by the formatter. The cleaned id
+        // `id]` keeps its inner `]`: only the final `]` ends the header.
+        assert_eq!(
+            parse_sender_header(&format_sender_header(
+                "PE\x1b[31mER\n",
+                Some("id\r\n]"),
+                Some("ma\x07c\u{9b}")
+            )),
+            parsed(Some("mac"), Some("PE[31mER"), Some("id]"))
+        );
+        // Capped values come back capped.
+        let long = "x".repeat(MAX_TXT_VALUE_CHARS + 10);
+        let capped = "x".repeat(MAX_TXT_VALUE_CHARS);
+        assert_eq!(
+            parse_sender_header(&format_sender_header(&long, Some(&long), Some(&long))),
+            parsed(Some(&capped), Some(&capped), Some(&capped))
+        );
+    }
+
+    #[test]
+    fn the_two_prefix_constants_are_equal() {
+        assert_eq!(
+            noriba_messaging::header::SENDER_HEADER_PREFIX,
+            SENDER_HEADER_PREFIX
+        );
+    }
 
     #[test]
     fn a_joined_sender_is_named_role_at_host_and_its_full_id() {
