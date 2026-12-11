@@ -8,7 +8,7 @@ use crate::demo::origin::OriginWatch;
 use crate::demo::report::parse_result;
 use crate::demo::scenario::StepName;
 use crate::demo::scenario::TASK;
-use crate::demo::test_support::ScriptedRunner;
+use crate::demo::test_support::{ScriptedRunner, not_unicode};
 use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::sync::mpsc::{self, Sender};
@@ -61,6 +61,8 @@ struct World {
     display_fails: Option<&'static str>,
     /// A terminal `msg list` shows whatever happens to it.
     ghost: Option<&'static str>,
+    /// The path of the executable, when it is not `EXE`.
+    exe: Option<std::ffi::OsString>,
     /// The display calls and the pauses, in the order they happened.
     trace: RefCell<Vec<String>>,
 }
@@ -71,6 +73,7 @@ impl World {
             to_open: RefCell::new(vec![WORKER, REV1, REV2]),
             open: RefCell::new(vec![OWN.to_string()]),
             stuck: None,
+            exe: None,
             send_fails: false,
             list_failures: Cell::new(0),
             display_fails: None,
@@ -316,7 +319,10 @@ fn run_watched(
         let path = dir.path().to_path_buf();
         let runner = ScriptedRunner::new(|args, _| world.answer(args));
         let cfg = ControllerConfig {
-            exe: PathBuf::from(EXE),
+            exe: world
+                .exe
+                .clone()
+                .map_or_else(|| PathBuf::from(EXE), PathBuf::from),
             own_tid: OWN.to_string(),
             origin: ORIGIN.to_string(),
             check,
@@ -424,6 +430,18 @@ fn the_agent_commands_carry_the_run_dir_and_the_controller() {
         assert_eq!(open[role_at + 1], role);
         assert!(open.contains(&"--background".to_string()));
     }
+}
+
+#[test]
+fn an_executable_path_that_is_not_unicode_fails_the_step_and_opens_nothing() {
+    let mut world = World::new();
+    world.exe = Some(not_unicode());
+    let ran = run_check(world, vec![]);
+    assert!(ran.exited(1), "{}", ran.out);
+    let last = ran.result().steps.last().unwrap().clone();
+    assert!(!last.ok);
+    assert!(last.detail.contains("not valid Unicode"), "{}", last.detail);
+    assert!(ran.calls_of("terminal open").is_empty());
 }
 
 #[test]

@@ -322,3 +322,16 @@ fn process_runner_pipes_stdin_and_returns_the_exit_code() {
     assert_eq!(o.code, 3, "{o:?}");
     assert_eq!(o.stdout.trim(), "");
 }
+
+#[test]
+fn a_unicode_path_is_one_word_unchanged() {
+    let p = std::path::Path::new("C:/Users/a b/O’Brien$x");
+    assert_eq!(path_arg(p).unwrap(), "C:/Users/a b/O’Brien$x");
+}
+
+#[test]
+fn a_path_that_is_not_unicode_is_refused_not_rewritten() {
+    let bad = crate::demo::test_support::not_unicode();
+    let e = path_arg(std::path::Path::new(&bad)).unwrap_err();
+    assert!(e.contains("not valid Unicode"), "{e}");
+}

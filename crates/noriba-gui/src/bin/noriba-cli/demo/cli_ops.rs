@@ -218,6 +218,16 @@ fn checked_tid(tid: &str) -> Result<String, String> {
     normalise_tid(tid).ok_or_else(|| format!("not a terminal ID: {tid}"))
 }
 
+/// A path as one word of a tab command. A path that is not valid Unicode
+/// cannot be sent as text without changing it (`display()` would swap the bad
+/// parts), and a tab that got a different path would fail on it, so it is
+/// refused here.
+pub(crate) fn path_arg(path: &std::path::Path) -> Result<String, String> {
+    path.to_str()
+        .map(str::to_string)
+        .ok_or_else(|| format!("a path is not valid Unicode: {}", path.display()))
+}
+
 fn argv(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
 }

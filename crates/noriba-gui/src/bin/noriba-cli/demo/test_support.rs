@@ -42,6 +42,21 @@ impl Drop for FakeRunner {
     }
 }
 
+/// A path word that is not valid Unicode on this OS.
+pub(crate) fn not_unicode() -> std::ffi::OsString {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        // A lone high surrogate.
+        std::ffi::OsString::from_wide(&[0x43, 0x3a, 0x5c, 0xD800])
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(vec![b'/', b'a', 0xff])
+    }
+}
+
 /// Answers every call through a closure and records it, for loops whose
 /// number of calls (for example the periodic `msg list`) is not fixed.
 pub(crate) struct ScriptedRunner<F: Fn(&[String], Option<&str>) -> CliOutput> {

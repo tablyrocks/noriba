@@ -22,7 +22,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 use super::cli_ops::{
-    CliRunner, CloseOutcome, OpenSpec, close_terminal, listed_ids, open_terminal, send,
+    CliRunner, CloseOutcome, OpenSpec, close_terminal, listed_ids, open_terminal, path_arg, send,
 };
 use super::clock::{Clock, SystemClock};
 use super::message::{DemoRequest, display_safe, render_request, split_delivery};
@@ -136,26 +136,26 @@ impl CliStage<'_> {
 
     /// The tab command of an agent: the controller's own executable and fixed
     /// arguments only (spec section 4); nothing received is part of it.
-    fn agent_command(&self, kind: AgentKind) -> Vec<String> {
+    fn agent_command(&self, kind: AgentKind) -> Result<Vec<String>, String> {
         let kind = match kind {
             AgentKind::Worker => "worker",
             AgentKind::Reviewer => "reviewer",
         };
         let mut command = vec![
-            self.cfg.exe.display().to_string(),
+            path_arg(&self.cfg.exe)?,
             "demo".to_string(),
             "agent".to_string(),
             "--kind".to_string(),
             kind.to_string(),
             "--run-dir".to_string(),
-            self.dir.path().display().to_string(),
+            path_arg(self.dir.path())?,
             "--controller".to_string(),
             self.cfg.own_tid.clone(),
         ];
         if self.cfg.check {
             command.push("--check".to_string());
         }
-        command
+        Ok(command)
     }
 }
 
@@ -166,7 +166,7 @@ impl Stage for CliStage<'_> {
         let spec = OpenSpec {
             role: role.to_string(),
             background: self.cfg.check,
-            command: self.agent_command(kind),
+            command: self.agent_command(kind)?,
         };
         let tid = open_terminal(self.runner, &spec)?;
         // The terminal is open: a registry that cannot be written must not

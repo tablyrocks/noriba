@@ -1827,11 +1827,13 @@ tests_macos = [
 
 [[item]]
 id = "MSG-096"
-title = "The rehearsal runs terminal and messaging calls as child noriba-cli processes: arguments are built exactly, a terminal ID that is not a UUID is refused before anything is spawned, output is read back, failures keep their text, a failed send is never retried, and `msg send <terminal ID> -` reads the message from the pipe and exits with the host's answer (#370)"
+title = "The rehearsal runs terminal and messaging calls as child noriba-cli processes: arguments are built exactly, a terminal ID that is not a UUID or a path that is not valid Unicode is refused before anything is spawned, output is read back, failures keep their text, a failed send is never retried, and `msg send <terminal ID> -` reads the message from the pipe and exits with the host's answer (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::a_path_that_is_not_unicode_is_refused_not_rewritten",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::a_unicode_path_is_one_word_unchanged",
   "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::close_terminal_already_gone",
   "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::close_terminal_closed",
   "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::close_terminal_failed_carries_trimmed_stderr",
@@ -1901,6 +1903,7 @@ tests = [
   "noriba-gui[bin:noriba-cli]::demo::controller::tests::demo_mode_paces_every_step_and_waits_for_enter",
   "noriba-gui[bin:noriba-cli]::demo::controller::tests::draining_drops_what_was_typed_early_and_keeps_an_interrupt",
   "noriba-gui[bin:noriba-cli]::demo::controller::tests::every_step_is_logged_and_shown_and_check_mode_never_sleeps",
+  "noriba-gui[bin:noriba-cli]::demo::controller::tests::an_executable_path_that_is_not_unicode_fails_the_step_and_opens_nothing",
   "noriba-gui[bin:noriba-cli]::demo::controller::tests::the_agent_commands_carry_the_run_dir_and_the_controller",
   "noriba-gui[bin:noriba-cli]::demo::controller::tests::the_cleanup_error_is_one_clean_line",
   "noriba-gui[bin:noriba-cli]::demo::controller::tests::the_final_wait_ends_on_a_closed_input",
@@ -2034,6 +2037,7 @@ tests = [
   "noriba-gui[bin:noriba-cli]::demo::entry::gone_tests::a_result_appearing_wins_over_absence",
   "noriba-gui[bin:noriba-cli]::demo::entry::gone_tests::absence_must_be_seen_three_times_in_a_row",
   "noriba-gui[bin:noriba-cli]::demo::entry::gone_tests::msg_list_is_asked_about_once_a_second_not_every_poll",
+  "noriba-gui[bin:noriba-cli]::demo::entry::path_tests::an_executable_path_that_is_not_unicode_exits_one_and_opens_nothing",
   "noriba-gui[bin:noriba-cli]::demo::entry::tests::a_failed_open_prints_the_error_removes_the_dir_and_exits_one",
   "noriba-gui[bin:noriba-cli]::demo::entry::tests::a_failed_result_exits_one_keeps_the_dir_and_prints_the_sanitised_error",
   "noriba-gui[bin:noriba-cli]::demo::entry::tests::a_failed_run_keeps_its_dir_after_the_controller_left",

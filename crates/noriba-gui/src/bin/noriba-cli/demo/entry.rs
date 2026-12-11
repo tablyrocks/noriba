@@ -42,6 +42,7 @@ use std::time::{Duration, Instant};
 
 use super::cli_ops::{
     CliRunner, CloseOutcome, OpenSpec, close_terminal, listed_ids, messaging_ready, open_terminal,
+    path_arg,
 };
 use super::clock::{Clock, SystemClock};
 use super::interrupt;
@@ -221,7 +222,19 @@ impl Entry<'_> {
                 return ExitCode::from(1);
             }
         };
-        let controller = match open_terminal(self.runner, &self.controller_spec(&dir)) {
+        let spec = match self.controller_spec(&dir) {
+            Ok(spec) => spec,
+            Err(e) => {
+                // Nothing was opened: the directory is only ours.
+                self.warn(&format!(
+                    "noriba-cli: demo sdd: cannot build the controller tab command: {}",
+                    display_safe(&e, 1, LINE_COLS)
+                ));
+                self.remove_or_warn(dir);
+                return ExitCode::from(1);
+            }
+        };
+        let controller = match open_terminal(self.runner, &spec) {
             Ok(tid) => tid,
             Err(e) => {
                 // The open child runs in its own process group, so the user's
@@ -260,13 +273,13 @@ impl Entry<'_> {
     /// only (spec section 4). No working directory is passed, so the tab
     /// starts where the caller is and never inside the run directory (Windows
     /// cannot remove a directory that is some process's current directory).
-    fn controller_spec(&self, dir: &RunDir) -> OpenSpec {
+    fn controller_spec(&self, dir: &RunDir) -> Result<OpenSpec, String> {
         let mut command = vec![
-            self.cfg.exe.display().to_string(),
+            path_arg(&self.cfg.exe)?,
             "demo".to_string(),
             "controller".to_string(),
             "--run-dir".to_string(),
-            dir.path().display().to_string(),
+            path_arg(dir.path())?,
             "--origin".to_string(),
             self.cfg.origin.clone(),
             "--origin-pid".to_string(),
@@ -275,11 +288,11 @@ impl Entry<'_> {
         if self.cfg.check {
             command.push("--check".to_string());
         }
-        OpenSpec {
+        Ok(OpenSpec {
             role: CONTROLLER_ROLE.to_string(),
             background: self.cfg.check,
             command,
-        }
+        })
     }
 
     /// Polls until a result, the deadline or Ctrl+C.
@@ -647,5 +660,7 @@ impl LogTail {
 
 #[cfg(test)]
 mod gone_tests;
+#[cfg(test)]
+mod path_tests;
 #[cfg(test)]
 mod tests;
