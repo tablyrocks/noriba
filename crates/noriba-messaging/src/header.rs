@@ -18,8 +18,9 @@ pub struct SenderHeader {
 /// everything after the LAST space and `role@host` is split at the FIRST `@`.
 /// The id is a UUID (never a space) and `discovery::validate_role` forbids
 /// `@` in a role, so these are the right splits. The formatter keeps whatever
-/// `txt_value` keeps, so a host holding a space would shift the id split;
-/// in practice a host name has none. Only the final `]` ends the header, so a
+/// `txt_value` keeps, so a space in the host stays in the host (the id is
+/// taken after the LAST space); only an id holding a space would mis-split,
+/// and the id is a UUID. Any further `@` belongs to the host. Only the final `]` ends the header, so a
 /// value may hold an inner `]` (`id]` parses as the id `id]`). An empty field
 /// is None, because the formatter writes `-` for an empty value.
 pub fn parse_sender_header(line: &str) -> Option<SenderHeader> {
@@ -59,6 +60,37 @@ mod tests {
                 role: Some("mac".to_string()),
                 host: Some("penkichi-1054".to_string()),
                 id: Some(ID.to_string()),
+            })
+        );
+    }
+
+    #[test]
+    fn the_id_is_after_the_last_space_and_the_role_ends_at_the_first_at() {
+        let host_with_space = format!("[noriba msg from mac@my host {ID}]");
+        assert_eq!(
+            parse_sender_header(&host_with_space),
+            Some(SenderHeader {
+                role: Some("mac".to_string()),
+                host: Some("my host".to_string()),
+                id: Some(ID.to_string()),
+            })
+        );
+        let second_at = format!("[noriba msg from mac@b@c {ID}]");
+        assert_eq!(
+            parse_sender_header(&second_at),
+            Some(SenderHeader {
+                role: Some("mac".to_string()),
+                host: Some("b@c".to_string()),
+                id: Some(ID.to_string()),
+            })
+        );
+        // Only the final `]` ends the header.
+        assert_eq!(
+            parse_sender_header("[noriba msg from a@b x]y]"),
+            Some(SenderHeader {
+                role: Some("a".to_string()),
+                host: Some("b".to_string()),
+                id: Some("x]y".to_string()),
             })
         );
     }
@@ -126,6 +158,10 @@ mod tests {
         );
         assert_eq!(
             parse_sender_header(&format!("[noriba msg from a@b\n {ID}]")),
+            None
+        );
+        assert_eq!(
+            parse_sender_header(&format!("[noriba msg from a@b\r {ID}]")),
             None
         );
     }
