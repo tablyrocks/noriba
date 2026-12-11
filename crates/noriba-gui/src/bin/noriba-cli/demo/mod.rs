@@ -10,8 +10,9 @@
 //! state machine that turns the bytes a terminal program reads into delivered
 //! messages), `raw_input` (raw console mode with bracketed paste on),
 //! `inbox` (the reader thread), `report` (the result of a run: `result.json`
-//! and the summary), `run_dir` (the directory a run writes into) and
-//! `controller` (the `Stage` over real terminals and the cleanup around it).
+//! and the summary), `run_dir` (the directory a run writes into),
+//! `controller` (the `Stage` over real terminals and the cleanup around it) and
+//! `present` (the sidebar list and the viewer page of the demo mode).
 //! `run` dispatches the parsed demo commands: `demo agent` and `demo
 //! controller` are wired here, `demo sdd` is a stub until Task 13.
 
@@ -22,6 +23,7 @@ pub(crate) mod controller;
 pub(crate) mod inbox;
 pub(crate) mod message;
 pub(crate) mod paste_reader;
+pub(crate) mod present;
 pub(crate) mod raw_input;
 pub(crate) mod report;
 pub(crate) mod run_dir;

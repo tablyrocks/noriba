@@ -70,6 +70,29 @@ impl RunDir {
         &self.path
     }
 
+    /// Writes a new file `name` (a plain file name) into the run directory and
+    /// returns its path. An existing file, or a symlink planted under that
+    /// name, is never followed or overwritten.
+    pub(crate) fn write_new(&self, name: &str, text: &str) -> io::Result<PathBuf> {
+        let mut parts = Path::new(name).components();
+        let plain = matches!(
+            (parts.next(), parts.next()),
+            (Some(std::path::Component::Normal(_)), None)
+        ) && !name.contains(['/', '\\']);
+        if !plain {
+            return Err(io::Error::other(format!("not a plain file name: {name}")));
+        }
+        let path = self.path.join(name);
+        // `create_new` fails on anything already at the path, a symlink
+        // included, so nothing existing is followed or overwritten.
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        file.write_all(text.as_bytes())?;
+        Ok(path)
+    }
+
     /// Appends `<tid> <role>` to `terminals.txt`.
     pub(crate) fn register(&self, tid: &str, role: &str) -> io::Result<()> {
         self.append(TERMINALS_FILE, &format!("{tid} {role}"))

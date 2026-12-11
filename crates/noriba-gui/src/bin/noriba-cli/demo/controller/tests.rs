@@ -54,6 +54,10 @@ struct World {
     send_fails: bool,
     /// How many `msg list` calls fail first (`u32::MAX`: all of them).
     list_failures: Cell<u32>,
+    /// The display call that always fails: `list set`, `view open` or `view find`.
+    display_fails: Option<&'static str>,
+    /// The display calls and the pauses, in the order they happened.
+    trace: RefCell<Vec<String>>,
 }
 
 impl World {
@@ -64,6 +68,8 @@ impl World {
             stuck: None,
             send_fails: false,
             list_failures: Cell::new(0),
+            display_fails: None,
+            trace: RefCell::new(Vec::new()),
         }
     }
 
@@ -104,6 +110,14 @@ impl World {
                     .map(|t| format!("{t}  role  host  1\n"))
                     .collect();
                 ok(&format!("ID ROLE HOST PID\n{rows}"))
+            }
+            (Some(group @ ("list" | "view")), Some(sub)) => {
+                let what = format!("{group} {sub}");
+                self.trace.borrow_mut().push(what.clone());
+                if self.display_fails == Some(what.as_str()) {
+                    return fail(&format!("{what}: noriba said no\nsecond line\x1b[31m red"));
+                }
+                ok("")
             }
             other => panic!("unexpected call: {other:?}"),
         }
@@ -156,6 +170,10 @@ struct Ran {
     out: String,
     dir: PathBuf,
     calls: Vec<Vec<String>>,
+    /// The stdin of each call in `calls`.
+    stdins: Vec<Option<String>>,
+    /// `World::trace` at the end of the run.
+    trace: Vec<String>,
     sleeps: Vec<Duration>,
     /// The terminals still open in the fake noriba when the run ended.
     open: Vec<String>,
@@ -258,7 +276,10 @@ fn run_core(
         };
         let clock = StepClock::new();
         let sleeps = RefCell::new(Vec::new());
-        let sleep = |d: Duration| sleeps.borrow_mut().push(d);
+        let sleep = |d: Duration| {
+            world.trace.borrow_mut().push("sleep".to_string());
+            sleeps.borrow_mut().push(d);
+        };
         let timing = Timing {
             clock: &clock,
             sleep: &sleep,
@@ -271,7 +292,7 @@ fn run_core(
             on_prompt,
         };
         let code = run_controller_with(dir, &cfg, &runner, inbox, &mut screen, &timing);
-        let calls = runner.calls().into_iter().map(|(a, _)| a).collect();
+        let (calls, stdins): (Vec<_>, Vec<_>) = runner.calls().into_iter().unzip();
         let sleeps = sleeps.into_inner();
         let open = world.open.borrow().clone();
         Ran {
@@ -279,6 +300,8 @@ fn run_core(
             out: String::from_utf8(screen.text).unwrap(),
             dir: path,
             calls,
+            stdins,
+            trace: world.trace.borrow().clone(),
             sleeps,
             open,
             _base: base,
@@ -299,6 +322,8 @@ fn run_check(world: World, events: Vec<InputEvent>) -> Ran {
     let (_tx, rx) = inbox_of(events);
     run_in(world, rx, true, |_| {})
 }
+
+mod present;
 
 #[test]
 fn a_clean_run_passes_and_closes_everything() {

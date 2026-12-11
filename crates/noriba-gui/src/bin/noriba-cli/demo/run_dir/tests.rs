@@ -256,3 +256,34 @@ fn finish_logs_the_line_and_writes_the_result_even_when_the_log_is_unwritable() 
     other.finish("finished: PASS", &doc).unwrap();
     assert!(other.path().join("result.json").is_file());
 }
+
+#[test]
+fn write_new_writes_a_file_in_the_run_dir() {
+    let base = base();
+    let dir = RunDir::create(base.path()).unwrap();
+    let path = dir.write_new("intro.md", "# hello\n").unwrap();
+    assert_eq!(path, dir.path().join("intro.md"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "# hello\n");
+}
+
+#[test]
+fn write_new_refuses_an_existing_file_and_leaves_it_alone() {
+    let base = base();
+    let dir = RunDir::create(base.path()).unwrap();
+    std::fs::write(dir.path().join("intro.md"), "planted").unwrap();
+    let err = dir.write_new("intro.md", "mine").unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("intro.md")).unwrap(),
+        "planted"
+    );
+}
+
+#[test]
+fn write_new_refuses_a_name_with_a_path() {
+    let base = base();
+    let dir = RunDir::create(base.path()).unwrap();
+    for name in ["../x.md", "a/b.md", "a\\b.md", "", "."] {
+        assert!(dir.write_new(name, "x").is_err(), "{name:?}");
+    }
+}

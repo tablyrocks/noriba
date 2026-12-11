@@ -127,9 +127,11 @@ pub(crate) trait Stage {
     /// failing `msg list` is retried until the timeout, not an end of the wait.
     /// `Err` at the timeout names the IDs still listed, or the last list error.
     fn wait_unlisted(&mut self, tids: &[&str], timeout: Duration) -> Result<(), String>;
-    /// Logs and shows the step; in demo mode also the pacing and the sidebar
-    /// update. Must not read the inbox.
-    fn before_step(&mut self, step: StepName);
+    /// Logs and shows the step; in demo mode also the sidebar update and the
+    /// pacing. `results` are the steps that ran before it (all passed: the
+    /// scenario stops at the first failure and never calls this again). Must
+    /// not read the inbox.
+    fn before_step(&mut self, step: StepName, results: &[StepResult]);
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -172,7 +174,7 @@ pub(crate) fn run_scenario_with(stage: &mut dyn Stage, clock: &dyn Clock) -> Out
     };
     let mut steps = Vec::new();
     for name in StepName::ALL {
-        run.stage.before_step(name);
+        run.stage.before_step(name, &steps);
         // Measured after `before_step` returns, so demo pacing does not count.
         let start = clock.now();
         let result = run.execute(name);

@@ -46,6 +46,8 @@ struct FakeStage<'a> {
     replies: VecDeque<Result<String, String>>,
     closes: VecDeque<CloseOutcome>,
     unlists: VecDeque<Result<(), String>>,
+    /// The names of the results `before_step` was given, one entry per call.
+    seen: Vec<Vec<&'static str>>,
 }
 
 const W: &str = "worker-tid";
@@ -77,6 +79,7 @@ impl<'a> FakeStage<'a> {
             ]
             .into(),
             unlists: [Ok(()), Ok(())].into(),
+            seen: Vec::new(),
         }
     }
 }
@@ -117,7 +120,9 @@ impl Stage for FakeStage<'_> {
         self.unlists.pop_front().expect("unexpected unlist")
     }
 
-    fn before_step(&mut self, step: StepName) {
+    fn before_step(&mut self, step: StepName, results: &[StepResult]) {
+        self.seen
+            .push(results.iter().map(|r| r.name.as_str()).collect());
         self.calls.push(format!("before:{}", step.as_str()));
         self.clock.advance(PACING_MS);
     }
@@ -663,4 +668,16 @@ fn run_scenario_runs_the_same_steps_on_the_system_clock() {
     assert_eq!(names(&o), STEP_NAMES);
     assert!(o.steps.iter().all(|r| r.ok));
     assert!(o.open_tids.is_empty());
+}
+
+#[test]
+fn before_step_is_given_the_results_of_the_steps_before_it() {
+    let clock = ManualClock::new();
+    let mut s = FakeStage::happy(&clock);
+    s.replies[1] = Err("timed out".into());
+    run(&mut s);
+    assert_eq!(s.seen.len(), 5);
+    for (i, seen) in s.seen.iter().enumerate() {
+        assert_eq!(seen.as_slice(), &STEP_NAMES[..i]);
+    }
 }

@@ -21,9 +21,10 @@ use super::cli_ops::{
 use super::clock::{Clock, SystemClock};
 use super::message::{DemoRequest, display_safe, render_request, split_delivery};
 use super::paste_reader::InputEvent;
+use super::present::Presenter;
 use super::report::{Mode, RunResult, result_json, summary};
 use super::run_dir::RunDir;
-use super::scenario::{Outcome, Stage, StepName, role, run_scenario_with};
+use super::scenario::{Outcome, Stage, StepName, StepResult, role, run_scenario_with};
 use super::show::{self, Style};
 use super::tid::normalise_tid;
 use crate::args::AgentKind;
@@ -80,6 +81,8 @@ struct CliStage<'a> {
     runner: &'a dyn CliRunner,
     inbox: &'a Receiver<InputEvent>,
     timing: &'a Timing<'a>,
+    /// The sidebar list and the viewer; demo mode only.
+    presenter: Option<Presenter<'a>>,
     out: &'a mut dyn Write,
     /// A Ctrl+C arrived while a reply was awaited.
     interrupted: bool,
@@ -212,17 +215,22 @@ impl Stage for CliStage<'_> {
         }
     }
 
-    fn before_step(&mut self, step: StepName) {
+    fn before_step(&mut self, step: StepName, results: &[StepResult]) {
+        let index = StepName::ALL.iter().position(|s| *s == step).unwrap_or(0);
+        if let Some(presenter) = &self.presenter {
+            // The display comes first, so the pause is spent looking at it.
+            presenter.before(step, index, results);
+        }
         if !self.cfg.check {
             (self.timing.sleep)(self.timing.step_pause);
         }
-        let at = StepName::ALL
-            .iter()
-            .position(|s| *s == step)
-            .map_or(0, |i| i + 1);
-        let line = format!("step {at}/{} {}", StepName::ALL.len(), step.as_str());
+        let line = format!(
+            "step {}/{} {}",
+            index + 1,
+            StepName::ALL.len(),
+            step.as_str()
+        );
         self.log(&line);
-        // The sidebar list of the demo is refreshed here (Task 12).
         show::line(self.out, Style::Cyan, &line);
     }
 }
@@ -271,10 +279,20 @@ pub(crate) fn run_controller_with(
         runner,
         inbox: &inbox,
         timing,
+        // Check mode never touches the sidebar or the viewer.
+        presenter: (!cfg.check).then_some(Presenter { runner, dir: &dir }),
         out: &mut *out,
         interrupted: false,
     };
+    if let Some(presenter) = &stage.presenter {
+        presenter.start();
+    }
     let outcome = run_scenario_with(&mut stage, timing.clock);
+    // The failed row can only be drawn here: `before_step` is never called
+    // after a failure.
+    if let Some(presenter) = &stage.presenter {
+        presenter.finish(&outcome.steps);
+    }
     let error = clean_up(&mut stage, &outcome);
     let interrupted = stage.interrupted;
     let elapsed = timing.clock.now().saturating_duration_since(started);
