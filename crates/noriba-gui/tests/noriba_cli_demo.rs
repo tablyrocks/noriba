@@ -112,7 +112,7 @@ fn messaging_not_ready_exits_two_with_noribas_text_and_the_hint_and_opens_nothin
         .find("the project has no messaging passcode")
         .expect(&err);
     let hint = err
-        .find("noriba-cli: demo sdd needs messaging for this project (set a passcode in the project settings)")
+        .find("noriba-cli: demo sdd needs messaging for this project (fix what the message above names in the project settings)")
         .expect(&err);
     assert!(text < hint, "{err}");
     assert!(server.try_recv().is_none(), "no TerminalOpen may follow");

@@ -2232,7 +2232,7 @@ steps = """
 1. In a noriba terminal of a project that has no passcode, run noriba-cli demo sdd --check.
 2. Check the exit code (echo $? or $LASTEXITCODE) and the tab list.
 """
-expect = "noriba's own error text is printed, followed by: noriba-cli: demo sdd needs messaging for this project (set a passcode in the project settings). The exit code is 2 and no tab is opened."
+expect = "noriba's own error text is printed, followed by: noriba-cli: demo sdd needs messaging for this project (fix what the message above names in the project settings). The exit code is 2 and no tab is opened."
 
 [[item]]
 id = "MSG-109"
