@@ -37,6 +37,9 @@ pub(crate) enum MessageSource {
 pub(crate) enum Cli {
     Help(HelpTopic),
     Version,
+    /// `demo probe` (debug builds only, #370): print what a terminal delivers.
+    #[cfg(debug_assertions)]
+    DemoProbe,
     Open {
         path: OsString,
         at: Option<Location>,
@@ -572,6 +575,9 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
         [] => Err(Stop::Usage(UsageError(render_usage()))),
         [Some("--help"), ..] | [Some("-h"), ..] => Err(Stop::Help(HelpTopic::All)),
         [Some("--version"), ..] => Ok(Cli::Version),
+        // Debug-only probe (#370), not in the command table; removed in Task 8.
+        #[cfg(debug_assertions)]
+        [Some("demo"), Some("probe")] => Ok(Cli::DemoProbe),
         // Viewer shortcuts and namespaced forms (the path stays an OsString).
         // The bare alias never takes a location: its argument is the path.
         [Some("open"), _] => Ok(Cli::Open {

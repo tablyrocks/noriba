@@ -774,3 +774,9 @@ fn list_refuses_extra_words_and_unknown_children() {
     assert!(err(&["list", "clear", "x"]).contains("list clear: unexpected argument \"x\""));
     assert!(err(&["list", "show"]).contains("list: unknown subcommand \"show\" (set, clear)"));
 }
+
+#[cfg(debug_assertions)]
+#[test]
+fn demo_probe_parses_in_debug_builds() {
+    assert_eq!(ok(&["demo", "probe"]), Cli::DemoProbe);
+}

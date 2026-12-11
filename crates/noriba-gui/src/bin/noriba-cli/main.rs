@@ -14,8 +14,6 @@
 //! terminal-flow rehearsal, #370).
 
 mod args;
-// Built into the binary once Task 2 wires the probe.
-#[cfg(test)]
 mod demo;
 mod ipc;
 mod list_input;
@@ -128,6 +126,13 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
+    // The debug-only probe of the rehearsal (#370, removed in Task 8): it talks
+    // to the terminal, never to noriba, so no IpcRequest is built for it.
+    #[cfg(debug_assertions)]
+    if matches!(cli, Cli::DemoProbe) {
+        return demo::probe::run();
+    }
+
     // The viewer subcommand as typed, for naming it when an older noriba
     // rejects the op; and whether a location was asked for on `open`.
     let view_sub = match &cli {
@@ -157,6 +162,8 @@ fn main() -> ExitCode {
 
     let request = match cli {
         Cli::Help(_) | Cli::Version => unreachable!("answered above"),
+        #[cfg(debug_assertions)]
+        Cli::DemoProbe => unreachable!("dispatched above"),
         // #169: a URL is checked here, before anything is sent; it is never
         // resolved as a path (`at` cannot reach this arm, `parse_args` refuses).
         Cli::Open { path, at: None } if is_url_arg(&path) => match url_request(terminal, &path) {
