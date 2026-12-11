@@ -35,3 +35,17 @@ fn a_pid_that_cannot_exist_is_refused() {
     assert!(watch_process(0).is_err());
     assert!(watch_process(u32::MAX).is_err());
 }
+
+/// `kill(pid, 0)` on a process of another user says EPERM: it exists, so it is alive.
+#[cfg(unix)]
+#[test]
+fn a_process_of_another_user_is_alive() {
+    // SAFETY: `geteuid` takes no arguments and cannot fail.
+    if unsafe { libc::geteuid() } == 0 {
+        // Root may signal anything, so EPERM cannot happen.
+        return;
+    }
+    // Process 1 (init / launchd) belongs to root.
+    let watch = watch_process(1).expect("EPERM is not a missing process");
+    assert!(watch.alive());
+}

@@ -66,17 +66,15 @@ fn an_origin_that_goes_during_the_pacing_fails_the_next_step_without_the_pause()
 }
 
 #[test]
-fn an_origin_that_goes_after_the_result_was_written_still_waits_for_enter() {
+fn an_origin_that_goes_as_soon_as_the_result_is_written_still_waits_for_enter() {
     let (tx, rx) = inbox_of(good_replies());
-    let flag = Arc::new(AtomicBool::new(false));
-    let entered = Arc::new(AtomicBool::new(false));
+    let entered = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let hook: Box<dyn FnOnce() + Send> = {
-        let (flag, entered) = (flag.clone(), entered.clone());
+        let entered = entered.clone();
         Box::new(move || {
-            flag.store(true, Ordering::SeqCst);
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(300));
-                entered.store(true, Ordering::SeqCst);
+                entered.store(true, std::sync::atomic::Ordering::SeqCst);
                 let _ = tx.send(InputEvent::Enter);
             });
         })
@@ -87,12 +85,64 @@ fn an_origin_that_goes_after_the_result_was_written_still_waits_for_enter() {
         false,
         |_| {},
         Some(hook),
-        Gone::Flag(flag),
+        Gone::AfterResult,
     );
     assert!(ran.exited(0), "{}", ran.out);
-    assert!(entered.load(Ordering::SeqCst), "it did not wait for Enter");
+    assert!(
+        entered.load(std::sync::atomic::Ordering::SeqCst),
+        "it did not wait for Enter"
+    );
     assert!(ran.result().ok);
     assert!(!ran.out.contains(LINE), "{}", ran.out);
+}
+
+#[test]
+fn an_origin_that_goes_before_a_send_fails_that_step_without_sending() {
+    // The second pacing check (before send-task) already sees the loss.
+    let ran = run_demo_watched(World::new(), Vec::new(), Gone::AfterCalls(1));
+    assert_stopped(&ran, "send-task");
+    assert!(ran.calls_of("msg send").is_empty(), "{:?}", ran.calls);
+}
+
+#[test]
+fn a_loss_first_seen_on_the_last_steps_never_leaves_a_passing_result() {
+    // Whatever step the loss is first seen at, result.json, the log line, the
+    // summary and the exit code agree. Late losses leave every step ok, since
+    // a close cannot fail: the result must still say ok false.
+    let mut late = 0;
+    for n in 0..40 {
+        // A run that never sees the loss passes and waits for Enter: press it.
+        let (tx, rx) = inbox_of(good_replies());
+        let hook: Box<dyn FnOnce() + Send> = Box::new(move || {
+            let _ = tx.send(InputEvent::Enter);
+        });
+        let ran = run_watched(
+            World::new(),
+            rx,
+            false,
+            |_| {},
+            Some(hook),
+            Gone::AfterCalls(n),
+        );
+        if !ran.out.contains(LINE) {
+            continue;
+        }
+        let result = ran.result();
+        assert!(!result.ok, "n = {n}: {}", ran.out);
+        assert!(ran.exited(1), "n = {n}");
+        assert_eq!(ran.open, vec![OWN.to_string()], "n = {n}");
+        assert_eq!(
+            ran.file("controller.log").lines().last(),
+            Some("finished: FAIL"),
+            "n = {n}"
+        );
+        assert!(!ran.out.contains("PASS"), "n = {n}: {}", ran.out);
+        if result.steps.len() == 12 && result.steps.iter().all(|s| s.ok) {
+            late += 1;
+            assert_eq!(result.error.as_deref(), Some(GONE), "n = {n}");
+        }
+    }
+    assert!(late > 0, "no loss fell after the last step began");
 }
 
 #[test]

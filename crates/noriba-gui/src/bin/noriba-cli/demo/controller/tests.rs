@@ -11,8 +11,6 @@ use crate::demo::scenario::TASK;
 use crate::demo::test_support::ScriptedRunner;
 use std::cell::{Cell, RefCell};
 use std::io::Write;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::time::Instant;
 
@@ -261,12 +259,13 @@ enum Gone {
     Never,
     /// Alive for this many `alive` calls, gone from the next one on.
     AfterCalls(u32),
-    /// Gone as soon as the flag is set.
-    Flag(Arc<AtomicBool>),
+    /// Gone as soon as `result.json` exists.
+    AfterResult,
 }
 
 struct FakeWatch {
     gone: Gone,
+    result: PathBuf,
     calls: Cell<u32>,
 }
 
@@ -277,7 +276,7 @@ impl OriginWatch for FakeWatch {
         match &self.gone {
             Gone::Never => true,
             Gone::AfterCalls(k) => n < *k,
-            Gone::Flag(flag) => !flag.load(Ordering::SeqCst),
+            Gone::AfterResult => !self.result.exists(),
         }
     }
 }
@@ -341,6 +340,7 @@ fn run_watched(
         };
         let watch = FakeWatch {
             gone,
+            result: path.join("result.json"),
             calls: Cell::new(0),
         };
         let code = run_controller_with(dir, &cfg, &runner, inbox, &mut screen, &timing, &watch);

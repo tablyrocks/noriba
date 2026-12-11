@@ -12,7 +12,8 @@
 //! closed or it is killed hard. This controller runs in a tab of its own that
 //! noriba started, so it would play on with nobody watching. It therefore
 //! watches the entry's process (`OriginWatch`), as the agents watch the
-//! controller, and cleans up itself when the entry is gone (see `Stage`).
+//! controller, and cleans up itself when the entry is gone (see `run_controller` and the
+//! `CliStage` fields).
 
 use std::collections::HashSet;
 use std::io::Write;
@@ -359,6 +360,10 @@ pub(crate) fn run_controller_with(
     let error = clean_up(&mut stage, &outcome);
     let interrupted = stage.interrupted;
     let origin_gone = stage.origin_gone;
+    // A loss first seen after the last failing point (a close cannot fail)
+    // leaves every step ok: the result must still say it did not pass, so
+    // `result.json`, the log line, the summary and the exit code agree.
+    let error = error.or_else(|| origin_gone.then(|| ORIGIN_GONE.to_string()));
     let elapsed = timing.clock.now().saturating_duration_since(started);
     let result = RunResult::new(
         mode,
@@ -398,7 +403,7 @@ pub(crate) fn run_controller_with(
             wait_for_enter(&inbox);
         }
     }
-    if written.is_err() || (origin_gone && !interrupted) {
+    if written.is_err() {
         return 1;
     }
     if interrupted {
