@@ -27,6 +27,7 @@ pub(crate) mod entry;
 pub(crate) mod inbox;
 pub(crate) mod interrupt;
 pub(crate) mod message;
+pub(crate) mod origin;
 pub(crate) mod paste_reader;
 pub(crate) mod present;
 pub(crate) mod raw_input;
@@ -49,6 +50,7 @@ use controller::{ControllerConfig, run_controller};
 use entry::{EntryConfig, run_entry};
 use inbox::spawn_inbox;
 use interrupt::install_interrupt_flag;
+use origin::watch_process;
 use raw_input::enter_raw_input;
 use run_dir::RunDir;
 use tid::normalise_tid;
@@ -75,8 +77,9 @@ pub(crate) fn run(cli: Cli, terminal: &str) -> ExitCode {
         Cli::DemoController {
             run_dir,
             origin,
+            origin_pid,
             check,
-        } => run_demo_controller(&run_dir, origin, check, terminal),
+        } => run_demo_controller(&run_dir, origin, origin_pid, check, terminal),
         _ => unreachable!("main dispatches only the demo commands here"),
     }
 }
@@ -171,7 +174,13 @@ fn run_demo_agent(kind: AgentKind, run_dir: &Path, controller: String, check: bo
 /// `demo controller`: opens the run directory the entry command made (exit 2
 /// when it is not one), then runs the scenario with raw input and one inbox
 /// for the whole process, on the process's own stdout.
-fn run_demo_controller(run_dir: &Path, origin: String, check: bool, terminal: &str) -> ExitCode {
+fn run_demo_controller(
+    run_dir: &Path,
+    origin: String,
+    origin_pid: u32,
+    check: bool,
+    terminal: &str,
+) -> ExitCode {
     let dir = match RunDir::open_existing(run_dir) {
         Ok(dir) => dir,
         Err(e) => {
@@ -187,6 +196,19 @@ fn run_demo_controller(run_dir: &Path, origin: String, check: bool, terminal: &s
         Ok(exe) => exe,
         Err(e) => {
             eprintln!("noriba-cli: demo controller: cannot find its own executable: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    // The entry command, watched for the whole run. One that cannot be
+    // watched is already gone (or was never there): no tab is open yet, so
+    // there is nothing to clean up.
+    let watch = match watch_process(origin_pid) {
+        Ok(watch) => watch,
+        Err(e) => {
+            let _ = dir.log(&format!("cannot watch the demo sdd command: {e}"));
+            eprintln!(
+                "noriba-cli: demo controller: the demo sdd command that started this run is gone ({e})"
+            );
             return ExitCode::from(1);
         }
     };
@@ -206,7 +228,14 @@ fn run_demo_controller(run_dir: &Path, origin: String, check: bool, terminal: &s
         check,
     };
     // An unlocked handle: the guard's drop writes to stdout too.
-    run_controller(dir, &cfg, &runner, spawn_inbox(), &mut std::io::stdout())
+    run_controller(
+        dir,
+        &cfg,
+        &runner,
+        spawn_inbox(),
+        &mut std::io::stdout(),
+        &*watch,
+    )
 }
 
 #[cfg(test)]

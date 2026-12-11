@@ -186,11 +186,16 @@ fn the_controller_tab_is_opened_with_the_fixed_command() {
         );
         assert_eq!(command[5], "--origin");
         assert_eq!(command[6], CALLER);
+        assert_eq!(command[7], "--origin-pid");
+        assert!(
+            command[8].parse::<u32>().is_ok_and(|pid| pid > 0),
+            "{command:?}"
+        );
         assert_eq!(
-            command.get(7).map(String::as_str),
+            command.get(9).map(String::as_str),
             check.then_some("--check")
         );
-        assert_eq!(command.len(), if check { 8 } else { 7 });
+        assert_eq!(command.len(), if check { 10 } else { 9 });
     }
 }
 

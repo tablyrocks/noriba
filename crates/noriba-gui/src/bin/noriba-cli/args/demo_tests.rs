@@ -73,11 +73,14 @@ fn controller_parses_and_normalises_the_origin() {
             "--run-dir",
             "C:/tmp/run",
             "--origin",
-            ID_A
+            ID_A,
+            "--origin-pid",
+            "4242"
         ]),
         Cli::DemoController {
             run_dir: PathBuf::from("C:/tmp/run"),
             origin: ID_A.into(),
+            origin_pid: 4242,
             check: false,
         }
     );
@@ -89,11 +92,14 @@ fn controller_parses_and_normalises_the_origin() {
             "--origin",
             &ID_A.to_uppercase(),
             "--run-dir",
-            "r"
+            "r",
+            "--origin-pid",
+            "7"
         ]),
         Cli::DemoController {
             run_dir: PathBuf::from("r"),
             origin: ID_A.into(),
+            origin_pid: 7,
             check: true,
         }
     );
@@ -380,4 +386,25 @@ fn timeout_help_names_the_constants() {
     ] {
         assert!(help.contains(&n.to_string()), "{help}");
     }
+}
+
+#[test]
+fn controller_needs_a_positive_numeric_origin_pid() {
+    let base = ["demo", "controller", "--run-dir", "r", "--origin", ID_A];
+    let with = |pid: &'static str| {
+        let mut line = base.to_vec();
+        line.extend(["--origin-pid", pid]);
+        line
+    };
+    assert!(err(&base).contains("--origin-pid"));
+    for bad in ["0", "abc", "-1", "", "4294967296", "1.5"] {
+        assert!(err(&with(bad)).contains("--origin-pid"), "{bad:?}");
+    }
+    assert!(matches!(
+        ok(&with("4294967295")),
+        Cli::DemoController {
+            origin_pid: u32::MAX,
+            ..
+        }
+    ));
 }

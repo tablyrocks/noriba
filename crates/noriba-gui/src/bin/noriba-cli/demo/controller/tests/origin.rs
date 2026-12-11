@@ -1,0 +1,103 @@
+//! The controller stops when the `demo sdd` command that started it is gone (#370).
+
+use super::*;
+
+const GONE: &str = "the demo sdd command that started this run is gone";
+const LINE: &str = "The demo sdd command that started this run has ended; closing.";
+
+/// A demo run (no Enter is ever sent, so a wait for Enter fails the test by name).
+fn run_demo_watched(world: World, events: Vec<InputEvent>, gone: Gone) -> Ran {
+    let (tx, rx) = inbox_of(events);
+    // The sender lives until the run is over: an empty inbox must be a timeout.
+    let ran = run_watched(world, rx, false, |_| {}, None, gone);
+    drop(tx);
+    ran
+}
+
+fn assert_stopped(ran: &Ran, failed_step: &str) {
+    assert!(ran.exited(1), "{}", ran.out);
+    let result = ran.result();
+    assert!(!result.ok);
+    let last = result.steps.last().unwrap();
+    assert_eq!(last.name, failed_step);
+    assert!(!last.ok);
+    assert_eq!(last.detail, GONE);
+    // Every agent tab is closed; only the controller's own tab is left.
+    assert_eq!(ran.open, vec![OWN.to_string()]);
+    assert!(ran.registered().is_empty());
+    assert!(ran.out.contains(LINE), "{}", ran.out);
+    assert!(!ran.out.contains("Press Enter"), "{}", ran.out);
+    assert_eq!(
+        ran.file("controller.log").lines().last(),
+        Some("finished: FAIL")
+    );
+}
+
+#[test]
+fn an_origin_that_goes_while_a_reply_is_awaited_fails_the_step_and_cleans_up() {
+    for check in [true, false] {
+        let (_tx, rx) = inbox_of(Vec::new());
+        // Three pacing checks, then the first slices of the wait for the worker.
+        let ran = run_watched(World::new(), rx, check, |_| {}, None, Gone::AfterCalls(5));
+        assert_stopped(&ran, "worker-ready-1");
+        assert!(!ran.calls_of("terminal close").is_empty());
+    }
+}
+
+#[test]
+fn an_origin_that_goes_while_waiting_for_a_terminal_to_leave_the_list_fails_the_step() {
+    let mut world = World::new();
+    world.ghost = Some(REV1);
+    let events = good_replies().into_iter().take(2).collect();
+    // Six pacing checks and one per queued reply, so the ninth call is the first poll.
+    let ran = run_demo_watched(world, events, Gone::AfterCalls(8));
+    assert_stopped(&ran, "close-reviewer-1");
+}
+
+#[test]
+fn an_origin_that_goes_during_the_pacing_fails_the_next_step_without_the_pause() {
+    for check in [true, false] {
+        let (_tx, rx) = inbox_of(Vec::new());
+        let ran = run_watched(World::new(), rx, check, |_| {}, None, Gone::AfterCalls(0));
+        assert_stopped(&ran, "open-worker");
+        assert!(!ran.sleeps.contains(&Duration::from_millis(1500)));
+        assert!(ran.calls_of("terminal open").is_empty());
+    }
+}
+
+#[test]
+fn an_origin_that_goes_after_the_result_was_written_still_waits_for_enter() {
+    let (tx, rx) = inbox_of(good_replies());
+    let flag = Arc::new(AtomicBool::new(false));
+    let entered = Arc::new(AtomicBool::new(false));
+    let hook: Box<dyn FnOnce() + Send> = {
+        let (flag, entered) = (flag.clone(), entered.clone());
+        Box::new(move || {
+            flag.store(true, Ordering::SeqCst);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                entered.store(true, Ordering::SeqCst);
+                let _ = tx.send(InputEvent::Enter);
+            });
+        })
+    };
+    let ran = run_watched(
+        World::new(),
+        rx,
+        false,
+        |_| {},
+        Some(hook),
+        Gone::Flag(flag),
+    );
+    assert!(ran.exited(0), "{}", ran.out);
+    assert!(entered.load(Ordering::SeqCst), "it did not wait for Enter");
+    assert!(ran.result().ok);
+    assert!(!ran.out.contains(LINE), "{}", ran.out);
+}
+
+#[test]
+fn a_live_origin_changes_nothing() {
+    let ran = run_check(World::new(), good_replies());
+    assert!(ran.exited(0), "{}", ran.out);
+    assert!(!ran.out.contains(LINE), "{}", ran.out);
+}

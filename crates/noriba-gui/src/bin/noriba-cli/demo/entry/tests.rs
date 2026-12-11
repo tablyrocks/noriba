@@ -707,9 +707,11 @@ fn the_controller_is_opened_with_the_fixed_command_and_never_in_the_run_dir() {
                 &dir,
                 "--origin",
                 ORIGIN,
+                "--origin-pid",
             ]
             .map(String::from),
         );
+        want.push(std::process::id().to_string());
         if check {
             want.push("--check".to_string());
         }

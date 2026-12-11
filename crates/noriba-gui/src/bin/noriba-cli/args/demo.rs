@@ -48,6 +48,17 @@ fn parse_timeout(t: &Tokens) -> Result<u64, Stop> {
     }
 }
 
+/// `--origin-pid`: the process of the `demo sdd` command, a positive `u32`.
+fn origin_pid(t: &Tokens) -> Result<u32, Stop> {
+    let raw = required(t, "controller", "--origin-pid")?;
+    match raw.parse::<u32>() {
+        Ok(n) if n > 0 => Ok(n),
+        _ => Err(stop_err(format!(
+            "demo controller: --origin-pid must be a process ID above 0, got {raw:?}"
+        ))),
+    }
+}
+
 pub(super) fn parse_demo(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
     match sub {
         "sdd" => {
@@ -65,6 +76,7 @@ pub(super) fn parse_demo(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
             Ok(Cli::DemoController {
                 run_dir: PathBuf::from(required(&t, sub, "--run-dir")?),
                 origin: terminal_id(&t, sub, "--origin")?,
+                origin_pid: origin_pid(&t)?,
                 check: t.switch("--check"),
             })
         }

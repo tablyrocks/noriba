@@ -44,7 +44,10 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         group: Group::Demo,
         name: "controller",
         summary: "internal: the rehearsal scenario in its own tab",
-        synopsis: &["noriba-cli demo controller --run-dir <DIR> --origin <TID> [--check]"],
+        synopsis: &[
+            "noriba-cli demo controller --run-dir <DIR> --origin <TID>",
+            "                           --origin-pid <PID> [--check]",
+        ],
         args: &[],
         flags: &[
             FlagSpec {
@@ -60,6 +63,12 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 help: "the terminal that started the rehearsal",
             },
             FlagSpec {
+                name: "--origin-pid",
+                aliases: &[],
+                value: Some("<PID>"),
+                help: "the process of the command that started it",
+            },
+            FlagSpec {
                 name: "--check",
                 aliases: &[],
                 value: None,
@@ -68,7 +77,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         ],
         notes: &[],
         usage_notes: &[],
-        examples: &["noriba-cli demo controller --run-dir <DIR> --origin <TID>"],
+        examples: &["noriba-cli demo controller --run-dir <DIR> --origin <TID> --origin-pid <PID>"],
         exit: "0 the scenario passed, 1 it failed or there is no console, 2 usage error\n      (bad run directory or terminal ID), 130 interrupted",
         hidden: true,
     },

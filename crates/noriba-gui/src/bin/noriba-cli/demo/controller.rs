@@ -7,6 +7,12 @@
 //! the inbox, and a message is accepted only from a terminal this controller
 //! opened and is waiting on (spec section 4). Received text reaches the log,
 //! the screen and `result.json` only through `display_safe`.
+//!
+//! The entry command (`demo sdd`) can die without cleaning up: its tab is
+//! closed or it is killed hard. This controller runs in a tab of its own that
+//! noriba started, so it would play on with nobody watching. It therefore
+//! watches the entry's process (`OriginWatch`), as the agents watch the
+//! controller, and cleans up itself when the entry is gone (see `Stage`).
 
 use std::collections::HashSet;
 use std::io::Write;
@@ -20,6 +26,7 @@ use super::cli_ops::{
 };
 use super::clock::{Clock, SystemClock};
 use super::message::{DemoRequest, display_safe, render_request, split_delivery};
+use super::origin::OriginWatch;
 use super::paste_reader::InputEvent;
 use super::present::Presenter;
 use super::report::{Mode, RunResult, result_json, summary};
@@ -42,6 +49,12 @@ const RECV_SLICE: Duration = Duration::from_secs(1);
 const ERROR_COLS: usize = 400;
 
 const EXIT_INTERRUPTED: u8 = 130;
+
+/// The detail of the step that was running when the entry went away.
+const ORIGIN_GONE: &str = "the demo sdd command that started this run is gone";
+
+/// The line shown before the controller closes its own tab for that reason.
+const ORIGIN_GONE_LINE: &str = "The demo sdd command that started this run has ended; closing.";
 
 pub(crate) struct ControllerConfig {
     /// The `noriba-cli` the agent tabs run (the controller's own executable).
@@ -86,6 +99,13 @@ struct CliStage<'a> {
     out: &'a mut dyn Write,
     /// A Ctrl+C arrived while a reply was awaited.
     interrupted: bool,
+    /// The process of the entry command.
+    watch: &'a dyn OriginWatch,
+    /// The watch reported the entry gone. Once set it stays set, and every
+    /// `Stage` call that can fail fails with `ORIGIN_GONE` at once:
+    /// `before_step` cannot fail itself, so this is how the step it paces
+    /// learns of it.
+    origin_gone: bool,
 }
 
 impl CliStage<'_> {
@@ -93,6 +113,25 @@ impl CliStage<'_> {
     /// stop the run, so a failure is dropped.
     fn log(&self, line: &str) {
         let _ = self.dir.log(line);
+    }
+
+    /// Looks at the watch (once gone, always gone) and says whether the entry
+    /// command is gone.
+    fn entry_gone(&mut self) -> bool {
+        if !self.origin_gone && !self.watch.alive() {
+            self.origin_gone = true;
+            self.log("the demo sdd command that started this run is gone");
+        }
+        self.origin_gone
+    }
+
+    /// `Err` for a call that must not start new work once the entry is gone.
+    fn check_recorded(&self) -> Result<(), String> {
+        if self.origin_gone {
+            Err(ORIGIN_GONE.to_string())
+        } else {
+            Ok(())
+        }
     }
 
     /// The tab command of an agent: the controller's own executable and fixed
@@ -122,6 +161,7 @@ impl CliStage<'_> {
 
 impl Stage for CliStage<'_> {
     fn open(&mut self, kind: AgentKind) -> Result<String, String> {
+        self.check_recorded()?;
         let role = role(kind);
         let spec = OpenSpec {
             role: role.to_string(),
@@ -138,6 +178,7 @@ impl Stage for CliStage<'_> {
     }
 
     fn send(&mut self, tid: &str, req: &DemoRequest) -> Result<(), String> {
+        self.check_recorded()?;
         send(self.runner, tid, &render_request(req))
     }
 
@@ -145,6 +186,9 @@ impl Stage for CliStage<'_> {
         let clock = self.timing.clock;
         let deadline = clock.now() + timeout;
         loop {
+            if self.entry_gone() {
+                return Err(ORIGIN_GONE.to_string());
+            }
             let left = deadline.saturating_duration_since(clock.now());
             if left.is_zero() {
                 return Err(format!("no reply within {} s", timeout.as_secs()));
@@ -193,6 +237,9 @@ impl Stage for CliStage<'_> {
         let clock = self.timing.clock;
         let deadline = clock.now() + timeout;
         loop {
+            if self.entry_gone() {
+                return Err(ORIGIN_GONE.to_string());
+            }
             let last = match listed_ids(self.runner) {
                 Ok(listed) => {
                     let still: Vec<&str> = tids
@@ -217,11 +264,13 @@ impl Stage for CliStage<'_> {
 
     fn before_step(&mut self, step: StepName, results: &[StepResult]) {
         let index = StepName::ALL.iter().position(|s| *s == step).unwrap_or(0);
-        if let Some(presenter) = &self.presenter {
+        // Before the pause: nobody is there to follow the story any more.
+        let gone = self.entry_gone();
+        if !gone && let Some(presenter) = &self.presenter {
             // The display comes first, so the pause is spent looking at it.
             presenter.before(step, index, results);
         }
-        if !self.cfg.check {
+        if !gone && !self.cfg.check {
             (self.timing.sleep)(self.timing.step_pause);
         }
         let line = format!(
@@ -244,6 +293,16 @@ impl Stage for CliStage<'_> {
 /// call is bounded only by noriba-cli's own IPC timeouts: a step can end up to
 /// one child call (about the reply timeout plus 11 s) later than its deadline.
 ///
+/// The entry command can die without cleaning up (its tab closed, a hard
+/// kill), and this controller then runs on alone: `watch` is looked at before
+/// each pause, at every slice of a reply wait and at every `wait_unlisted`
+/// poll. When it reports the entry gone the current step fails with
+/// `ORIGIN_GONE`, the normal cleanup closes every agent tab, `result.json` is
+/// written (ok false) and the controller exits 1 without the final Enter wait
+/// in either mode: nobody started it any more, and its tab closes with it. A
+/// watch that reports gone only after `result.json` is written changes
+/// nothing: the viewer may still be reading, so the Enter wait stays.
+///
 /// Only `await_reply` reads the inbox while the scenario runs, so a Ctrl+C
 /// pressed at any other time (pacing, closes, `wait_unlisted`) is seen only by
 /// the final drain: the run goes on and exits with its own code, not 130.
@@ -253,8 +312,9 @@ pub(crate) fn run_controller(
     runner: &dyn CliRunner,
     inbox: Receiver<InputEvent>,
     out: &mut dyn Write,
+    watch: &dyn OriginWatch,
 ) -> ExitCode {
-    run_controller_with(dir, cfg, runner, inbox, out, &TIMING)
+    run_controller_with(dir, cfg, runner, inbox, out, &TIMING, watch)
 }
 
 /// `run_controller` with a timing of its own, so tests need no real sleeps.
@@ -265,6 +325,7 @@ pub(crate) fn run_controller_with(
     inbox: Receiver<InputEvent>,
     out: &mut dyn Write,
     timing: &Timing<'_>,
+    watch: &dyn OriginWatch,
 ) -> ExitCode {
     let started = timing.clock.now();
     let mode = if cfg.check { Mode::Check } else { Mode::Demo };
@@ -283,6 +344,8 @@ pub(crate) fn run_controller_with(
         presenter: (!cfg.check).then_some(Presenter { runner, dir: &dir }),
         out: &mut *out,
         interrupted: false,
+        watch,
+        origin_gone: false,
     };
     if let Some(presenter) = &stage.presenter {
         presenter.start();
@@ -295,6 +358,7 @@ pub(crate) fn run_controller_with(
     }
     let error = clean_up(&mut stage, &outcome);
     let interrupted = stage.interrupted;
+    let origin_gone = stage.origin_gone;
     let elapsed = timing.clock.now().saturating_duration_since(started);
     let result = RunResult::new(
         mode,
@@ -322,7 +386,10 @@ pub(crate) fn run_controller_with(
         );
     }
     show::line(out, Style::Plain, summary(&result).trim_end());
-    if !cfg.check && !interrupted {
+    if origin_gone {
+        show::line(out, Style::Plain, ORIGIN_GONE_LINE);
+    }
+    if !cfg.check && !interrupted && !origin_gone {
         // What was typed before this point is not an answer to the prompt; a
         // Ctrl+C among it still ends the demo.
         let stopped = drain_queued(&inbox);
@@ -331,7 +398,7 @@ pub(crate) fn run_controller_with(
             wait_for_enter(&inbox);
         }
     }
-    if written.is_err() {
+    if written.is_err() || (origin_gone && !interrupted) {
         return ExitCode::from(1);
     }
     if interrupted {

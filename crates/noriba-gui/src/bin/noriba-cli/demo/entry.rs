@@ -238,6 +238,8 @@ impl Entry<'_> {
             dir.path().display().to_string(),
             "--origin".to_string(),
             self.cfg.origin.clone(),
+            "--origin-pid".to_string(),
+            std::process::id().to_string(),
         ];
         if self.cfg.check {
             command.push("--check".to_string());

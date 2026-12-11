@@ -1,14 +1,18 @@
 use super::*;
+mod origin;
 mod present;
 use crate::demo::cli_ops::CliOutput;
 use crate::demo::clock::Clock;
 use crate::demo::message::{ready_status, review_status};
+use crate::demo::origin::OriginWatch;
 use crate::demo::report::parse_result;
 use crate::demo::scenario::StepName;
 use crate::demo::scenario::TASK;
 use crate::demo::test_support::ScriptedRunner;
 use std::cell::{Cell, RefCell};
 use std::io::Write;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::time::Instant;
 
@@ -57,6 +61,8 @@ struct World {
     list_failures: Cell<u32>,
     /// The display call that always fails: `list set`, `view open` or `view find`.
     display_fails: Option<&'static str>,
+    /// A terminal `msg list` shows whatever happens to it.
+    ghost: Option<&'static str>,
     /// The display calls and the pauses, in the order they happened.
     trace: RefCell<Vec<String>>,
 }
@@ -70,6 +76,7 @@ impl World {
             send_fails: false,
             list_failures: Cell::new(0),
             display_fails: None,
+            ghost: None,
             trace: RefCell::new(Vec::new()),
         }
     }
@@ -108,6 +115,8 @@ impl World {
                     .open
                     .borrow()
                     .iter()
+                    .map(String::as_str)
+                    .chain(self.ghost)
                     .map(|t| format!("{t}  role  host  1\n"))
                     .collect();
                 ok(&format!("ID ROLE HOST PID\n{rows}"))
@@ -246,6 +255,33 @@ impl Write for Screen {
     }
 }
 
+/// When the fake origin process goes away.
+#[derive(Clone)]
+enum Gone {
+    Never,
+    /// Alive for this many `alive` calls, gone from the next one on.
+    AfterCalls(u32),
+    /// Gone as soon as the flag is set.
+    Flag(Arc<AtomicBool>),
+}
+
+struct FakeWatch {
+    gone: Gone,
+    calls: Cell<u32>,
+}
+
+impl OriginWatch for FakeWatch {
+    fn alive(&self) -> bool {
+        let n = self.calls.get();
+        self.calls.set(n + 1);
+        match &self.gone {
+            Gone::Never => true,
+            Gone::AfterCalls(k) => n < *k,
+            Gone::Flag(flag) => !flag.load(Ordering::SeqCst),
+        }
+    }
+}
+
 /// Runs the controller on `world` with `inbox`; `prepare` may touch the run dir first.
 fn run_in(
     world: World,
@@ -262,6 +298,17 @@ fn run_core(
     check: bool,
     prepare: impl FnOnce(&RunDir) + Send + 'static,
     on_prompt: Option<Box<dyn FnOnce() + Send>>,
+) -> Ran {
+    run_watched(world, inbox, check, prepare, on_prompt, Gone::Never)
+}
+
+fn run_watched(
+    world: World,
+    inbox: Receiver<InputEvent>,
+    check: bool,
+    prepare: impl FnOnce(&RunDir) + Send + 'static,
+    on_prompt: Option<Box<dyn FnOnce() + Send>>,
+    gone: Gone,
 ) -> Ran {
     bounded(move || {
         let base = tempfile::tempdir().unwrap();
@@ -292,7 +339,11 @@ fn run_core(
             text: Vec::new(),
             on_prompt,
         };
-        let code = run_controller_with(dir, &cfg, &runner, inbox, &mut screen, &timing);
+        let watch = FakeWatch {
+            gone,
+            calls: Cell::new(0),
+        };
+        let code = run_controller_with(dir, &cfg, &runner, inbox, &mut screen, &timing, &watch);
         let (calls, stdins): (Vec<_>, Vec<_>) = runner.calls().into_iter().unzip();
         let sleeps = sleeps.into_inner();
         let open = world.open.borrow().clone();

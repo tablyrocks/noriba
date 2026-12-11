@@ -57,6 +57,7 @@ pub(crate) enum Cli {
     DemoController {
         run_dir: PathBuf,
         origin: String,
+        origin_pid: u32,
         check: bool,
     },
     /// `demo agent` (#370, internal): a scripted worker or reviewer.
