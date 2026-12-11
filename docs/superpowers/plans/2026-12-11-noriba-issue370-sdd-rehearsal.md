@@ -238,9 +238,9 @@
   ```
 - Rules (spec §5.4): reply only when the header id equals `cfg.controller` (else `Ignore("not from the controller")`); worker counts `Task`/`Fix` requests into `attempt`; reviewer answers by round; unparsable body -> `Ignore("no demo line")`; a failed send is shown and never retried; exits on `Interrupt`, after `idle_limit` (120 s) without a message, or when `listed_ids` no longer contains the controller (checked every 5 s).
 
-- [ ] **Step 1: Failing tests** on `AgentState::on_message` (worker attempt 1 then 2, reviewer round 1 / 2, foreign sender ignored, missing demo line ignored) and on `run_agent` with a channel inbox and `FakeRunner` (one reply per accepted message, exit on idle limit with a short `idle_limit`, exit when the controller disappears).
-- [ ] **Step 2: Run** — failures. **Step 3: Implement** (`run` for `Cli::DemoAgent` enters raw input, prints `[demo-worker] waiting for a message...`, then `run_agent`). **Step 4: Tests and checks.**
-- [ ] **Step 5: Commit, push, post review.** Commit: `feat(cli): add the fake SDD agent (#370)`
+- [x] **Step 1: Failing tests** on `AgentState::on_message` (worker attempt 1 then 2, reviewer round 1 / 2, foreign sender ignored, missing demo line ignored) and on `run_agent` with a channel inbox and `FakeRunner` (one reply per accepted message, exit on idle limit with a short `idle_limit`, exit when the controller disappears).
+- [x] **Step 2: Run** — failures. **Step 3: Implement** (`run` for `Cli::DemoAgent` enters raw input, prints `[demo-worker] waiting for a message...`, then `run_agent`). **Step 4: Tests and checks.**
+- [x] **Step 5: Commit, push, post review.** Commit: `feat(cli): add the fake SDD agent (#370)`
 
 ### Task 9: the scenario state machine
 
