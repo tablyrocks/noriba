@@ -187,9 +187,9 @@
 - `send` passes the text on stdin (`msg send <TID> -`) so no length or quoting limit applies; it never retries.
 - `CloseOutcome::AlreadyGone` when stderr contains `terminal not found` (the only error text the demo interprets, spec §5.3 step 12 and SDD skill).
 
-- [ ] **Step 1: Failing tests** with a `FakeRunner` (queue of expected args -> scripted `CliOutput`): exact argv of `open_terminal` (`terminal open --role demo-worker --close-on-exit --shell <native> [--background] -- <cmd...>`), trailing newline trimmed from the TID, a non-zero code returns stderr; `send` fails on codes 1, 2, 3 and 7 and is called once; `listed_ids` ignores the header, the dashes, a `*`-marked HOST and footer lines; `close_terminal` maps `terminal not found`.
-- [ ] **Step 2: Run** — failures. **Step 3: Implement** (`ProcessRunner` uses `std::process::Command`, stdin piped only when given). **Step 4: Tests and checks.**
-- [ ] **Step 5: Commit, push, post review.** Commit: `feat(cli): run noriba operations of the rehearsal through the CLI itself (#370)`
+- [x] **Step 1: Failing tests** with a `FakeRunner` (queue of expected args -> scripted `CliOutput`): exact argv of `open_terminal` (`terminal open --role demo-worker --close-on-exit --shell <native> [--background] -- <cmd...>`), trailing newline trimmed from the TID, a non-zero code returns stderr; `send` fails on codes 1, 2, 3 and 7 and is called once; `listed_ids` ignores the header, the dashes, a `*`-marked HOST and footer lines; `close_terminal` maps `terminal not found`.
+- [x] **Step 2: Run** — failures. **Step 3: Implement** (`ProcessRunner` uses `std::process::Command`, stdin piped only when given). **Step 4: Tests and checks.**
+- [x] **Step 5: Commit, push, post review.** Commit: `feat(cli): run noriba operations of the rehearsal through the CLI itself (#370)`
 
 ## Phase 2: Commands, agent and controller
 
