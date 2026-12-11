@@ -276,11 +276,11 @@
 - Create: `demo/report.rs` (+ tests)
 
 **Interfaces:**
-- Produces: `pub(crate) fn result_json(mode: Mode, steps: &[StepResult], elapsed: Duration, error: Option<&str>, run_dir: Option<&Path>) -> serde_json::Value` (schema of spec §5.7, `schema: 1`, `noriba_cli: env!("CARGO_PKG_VERSION")`, `os: std::env::consts::OS`), `pub(crate) fn summary(steps: &[StepResult]) -> String` (one line per step, `ok` / `FAILED`, then `PASS` / `FAIL`), `pub(crate) fn parse_result(text: &str) -> Result<RunResult, String>` (for the entry command).
+- Produces (as built, after review): `RunResult::new(mode: Mode, steps: &[StepResult], elapsed: Duration, error: Option<&str>, run_dir: Option<&Path>) -> RunResult` (the one place that decides `ok` = non-empty, all ok, no error; keeps `run_dir` only when not ok), `pub(crate) fn result_json(&RunResult) -> serde_json::Value` (schema of spec §5.7, `schema: 1`, `noriba_cli: env!("CARGO_PKG_VERSION")`, `os: std::env::consts::OS`, `ok` written as it is), `pub(crate) fn summary(&RunResult) -> String` (one line per step, `ok` / `FAILED`, an `error` line, then `PASS` / `FAIL` following `ok`; every string through `display_safe`), `pub(crate) fn parse_result(text: &str) -> Result<RunResult, String>` (for the entry command; hand-written, refuses schema != 1 and missing or mistyped fields).
 
-- [ ] **Step 1: Failing tests**: field names and types, `ok == steps.all(ok) && error.is_none()`, `run_dir` only when given, summary lines, `parse_result` round trip and refusal of `schema != 1`.
-- [ ] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
-- [ ] **Step 5: Commit, push, post review.** Commit: `feat(cli): add the rehearsal result report (#370)`
+- [x] **Step 1: Failing tests**: field names and types, `ok == steps.all(ok) && error.is_none()`, `run_dir` only when given, summary lines, `parse_result` round trip and refusal of `schema != 1`.
+- [x] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
+- [x] **Step 5: Commit, push, post review.** Commit: `feat(cli): add the rehearsal result report (#370)`
 
 ### Task 11: the controller
 
