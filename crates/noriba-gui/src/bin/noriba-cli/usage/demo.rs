@@ -7,7 +7,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         group: Group::Demo,
         name: "sdd",
-        summary: "rehearse the SDD terminal flow (open, send, reply, close)\nwith scripted agents",
+        summary: "rehearse the SDD terminal flow with scripted agents",
         synopsis: &["noriba-cli demo sdd [--check] [--json] [--timeout <SECS>]"],
         args: &[],
         flags: &[
@@ -31,6 +31,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             },
         ],
         notes: &[
+            "It opens a worker and a reviewer, sends, waits for replies, closes.",
             "The project needs a messaging passcode. The calling terminal is",
             "never joined or changed.",
         ],
@@ -42,7 +43,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         group: Group::Demo,
         name: "controller",
-        summary: "internal: runs the rehearsal scenario\ninside its own tab",
+        summary: "internal: the rehearsal scenario in its own tab",
         synopsis: &["noriba-cli demo controller --run-dir <DIR> --origin <TID> [--check]"],
         args: &[],
         flags: &[

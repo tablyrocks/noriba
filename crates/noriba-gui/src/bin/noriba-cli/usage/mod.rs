@@ -67,8 +67,7 @@ pub(crate) struct ArgSpec {
 pub(crate) struct CommandSpec {
     pub(crate) group: Group,
     pub(crate) name: &'static str,
-    /// One line, also used by the group and top-level lists; a long one is
-    /// wrapped by hand (`\n` separated) like a flag help.
+    /// One line, also used by the group and top-level lists.
     pub(crate) summary: &'static str,
     /// Usage lines; a continuation line carries its own alignment spaces.
     pub(crate) synopsis: &'static [&'static str],
@@ -146,7 +145,7 @@ pub(crate) fn render_command(spec: &CommandSpec) -> String {
         "noriba-cli {} {}: {}\n\nUSAGE:\n",
         spec.group.word(),
         spec.name,
-        spec.summary.replace('\n', "\n  ")
+        spec.summary
     );
     for line in spec.synopsis {
         let _ = writeln!(out, "  {line}");
@@ -203,9 +202,7 @@ fn push_section(out: &mut String, title: &str, group: Group, shortcuts: &[&str])
         for line in spec.synopsis {
             let _ = writeln!(out, "    {line}");
         }
-        for line in spec.summary.lines() {
-            let _ = writeln!(out, "        {line}");
-        }
+        let _ = writeln!(out, "        {}", spec.summary);
         for note in spec.usage_notes.iter().chain(spec.notes) {
             let _ = writeln!(out, "        {note}");
         }

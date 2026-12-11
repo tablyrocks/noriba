@@ -76,9 +76,7 @@ fn group_help_lists_every_child_with_its_summary() {
         assert!(text.contains("COMMANDS:"), "{text}");
         for spec in commands(g).filter(|c| !c.hidden) {
             assert!(text.contains(spec.name), "{} missing\n{text}", spec.name);
-            for line in spec.summary.lines() {
-                assert!(text.contains(line), "{} summary\n{text}", spec.name);
-            }
+            assert!(text.contains(spec.summary), "{} summary\n{text}", spec.name);
         }
         assert!(
             text.contains(&format!("noriba-cli {} <command> --help", g.word())),
@@ -345,9 +343,7 @@ fn top_level_help_lists_demo_sdd_with_its_summary_and_hides_the_internal_rows() 
     let sdd = command(Group::Demo, "sdd").expect("demo sdd row");
     assert!(!sdd.hidden);
     assert!(usage.contains("noriba-cli demo sdd"), "{usage}");
-    for line in sdd.summary.lines() {
-        assert!(usage.contains(line), "{usage}");
-    }
+    assert!(usage.contains(sdd.summary), "{usage}");
     for hidden in ["demo agent", "demo controller", "--run-dir"] {
         assert!(!usage.contains(hidden), "{hidden} leaked\n{usage}");
     }
@@ -380,7 +376,7 @@ fn a_hidden_row_still_renders_its_own_help() {
     let controller =
         render_command(command(Group::Demo, "controller").expect("demo controller row"));
     for needle in [
-        "internal: runs the rehearsal scenario\n  inside its own tab",
+        "internal: the rehearsal scenario in its own tab",
         "--run-dir <DIR>",
         "--origin <TID>",
         "--check",
