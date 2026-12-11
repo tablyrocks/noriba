@@ -359,8 +359,8 @@
 - Create: `docs/adr/<next free number>-noriba-cli-ships-an-sdd-rehearsal.md` (number re-checked against main right before writing and before marking the PR ready), add it to `docs/adr/README.md`
 - Modify: `.agents/rules/invariants.md` only if a new invariant appears (expected: one line under CLI terminal lifecycle — "the rehearsal never changes the invoking terminal's join, list or viewer state")
 
-- [ ] `cargo xtask qa lint` passes; `cargo xtask qa run --gates lint,build,test,link` passes.
-- [ ] Commit: `docs: document noriba-cli demo sdd, add its QA items and ADR (#370)`; push; post review.
+- [x] `cargo xtask qa lint` passes; `cargo xtask qa run --gates lint,build,test,link` passes (test gate: one pre-existing host failure, noriba-render glyph_cache RENDER-024, fails the same on main).
+- [x] Commit: `docs: document noriba-cli demo sdd, add its QA items and ADR (#370)`; push; post review.
 
 ### Task 16: whole-branch review and hand-off
 
