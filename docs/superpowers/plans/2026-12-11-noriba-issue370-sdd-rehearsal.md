@@ -346,9 +346,9 @@
 
 ### Task 14: end-to-end on Windows and macOS
 
-- [ ] Run every manual case of spec §6 on Windows (this PC) and macOS (the Mac over the messaging bus or by hand): `--check --json` (exit 0, 12 ok steps, no tab left, the invoking terminal's `msg status` unchanged), demo mode (tabs, sidebar, viewer, coloured agents, Enter closes), no passcode (2, no tab), Ctrl+C (all closed, 130), from WSL (0), install path with a space (0). Also run the rehearsal 10 times in a row with `--check` and record the elapsed times (flakiness budget: 10/10 pass).
-- [ ] Fix what fails with a failing test first (superpowers:systematic-debugging).
-- [ ] Post the results table to the PR. Commit fixes as `fix(cli): ... (#370)`.
+- [x] (Windows done 2026-12-12; the macOS run was skipped by the user's decision, no Mac at hand) Run every manual case of spec §6 on Windows (this PC) and macOS (the Mac over the messaging bus or by hand): `--check --json` (exit 0, 12 ok steps, no tab left, the invoking terminal's `msg status` unchanged), demo mode (tabs, sidebar, viewer, coloured agents, Enter closes), no passcode (2, no tab), Ctrl+C (all closed, 130), from WSL (0), install path with a space (0). Also run the rehearsal 10 times in a row with `--check` and record the elapsed times (flakiness budget: 10/10 pass).
+- [x] Fix what fails with a failing test first (superpowers:systematic-debugging).
+- [x] Post the results table to the PR. Commit fixes as `fix(cli): ... (#370)`.
 
 ### Task 15: QA manifest, docs, skill and ADR
 
