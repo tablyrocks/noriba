@@ -69,7 +69,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         notes: &[],
         usage_notes: &[],
         examples: &["noriba-cli demo controller --run-dir <DIR> --origin <TID>"],
-        exit: super::EXIT,
+        exit: "0 the scenario passed, 1 it failed or there is no console, 2 usage error\n      (bad run directory or terminal ID), 130 interrupted",
         hidden: true,
     },
     CommandSpec {

@@ -27,16 +27,12 @@ pub(crate) struct RunDir {
 }
 
 impl RunDir {
-    // Used by the entry command from Task 13; test-only until then.
-    #[cfg(test)]
     /// `noriba-demo-<uuid v4>` created under `base`; fails when `base` is
     /// missing or the name exists (it never is, but it is never reused either).
     pub(crate) fn create(base: &Path) -> io::Result<RunDir> {
         Self::create_named(base, &format!("noriba-demo-{}", uuid::Uuid::new_v4()))
     }
 
-    // Used by the entry command from Task 13; test-only until then.
-    #[cfg(test)]
     /// `create` with a fixed name, so a test can force a collision.
     fn create_named(base: &Path, name: &str) -> io::Result<RunDir> {
         let path = base.join(name);
@@ -164,8 +160,6 @@ impl RunDir {
         fs::rename(&tmp, self.path.join(RESULT_FILE))
     }
 
-    // Used by the entry command from Task 13; test-only until then.
-    #[cfg(test)]
     /// Deletes the directory and what is in it.
     pub(crate) fn remove(self) -> io::Result<()> {
         fs::remove_dir_all(&self.path)

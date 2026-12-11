@@ -13,14 +13,19 @@
 //! and the summary), `run_dir` (the directory a run writes into),
 //! `controller` (the `Stage` over real terminals and the cleanup around it) and
 //! `present` (the sidebar list and the viewer page of the demo mode).
-//! `run` dispatches the parsed demo commands: `demo agent` and `demo
-//! controller` are wired here, `demo sdd` is a stub until Task 13.
+//! `entry` (`demo sdd`: the command the user runs, which opens the controller
+//! and watches the run directory) and `interrupt` (the Ctrl+C handler of the
+//! entry).
+//! `run` dispatches the parsed demo commands: `demo sdd`, `demo controller`
+//! and `demo agent` are wired here.
 
 pub(crate) mod agent;
 pub(crate) mod cli_ops;
 pub(crate) mod clock;
 pub(crate) mod controller;
+pub(crate) mod entry;
 pub(crate) mod inbox;
+pub(crate) mod interrupt;
 pub(crate) mod message;
 pub(crate) mod paste_reader;
 pub(crate) mod present;
@@ -41,7 +46,9 @@ use crate::args::{AgentKind, Cli};
 use agent::{AgentConfig, run_agent};
 use cli_ops::ProcessRunner;
 use controller::{ControllerConfig, run_controller};
+use entry::{EntryConfig, run_entry};
 use inbox::spawn_inbox;
+use interrupt::install_interrupt_flag;
 use raw_input::enter_raw_input;
 use run_dir::RunDir;
 use tid::normalise_tid;
@@ -49,28 +56,61 @@ use tid::normalise_tid;
 /// How long a fake agent waits for a request before it gives up.
 const AGENT_IDLE_LIMIT: Duration = Duration::from_secs(120);
 
-/// Run one of the rehearsal commands. `demo agent` runs the fake agent and
-/// `demo controller` the scenario; until Task 13 fills `demo sdd` in, it prints
-/// that it is not implemented and fails without touching messaging.
+/// Run one of the rehearsal commands. `demo sdd` is the entry the user runs,
+/// `demo agent` runs the fake agent and `demo controller` the scenario.
 /// `terminal` is the caller's `NORIBA_TERMINAL_ID`.
 pub(crate) fn run(cli: Cli, terminal: &str) -> ExitCode {
-    let sub = match cli {
+    match cli {
+        Cli::DemoSdd {
+            check,
+            json,
+            timeout_secs,
+        } => run_demo_sdd(check, json, timeout_secs, terminal),
         Cli::DemoAgent {
             kind,
             run_dir,
             controller,
             check,
-        } => return run_demo_agent(kind, &run_dir, controller, check),
+        } => run_demo_agent(kind, &run_dir, controller, check),
         Cli::DemoController {
             run_dir,
             origin,
             check,
-        } => return run_demo_controller(&run_dir, origin, check, terminal),
-        Cli::DemoSdd { .. } => "sdd",
+        } => run_demo_controller(&run_dir, origin, check, terminal),
         _ => unreachable!("main dispatches only the demo commands here"),
+    }
+}
+
+/// `demo sdd`: the entry, on the process's own streams. The origin the
+/// controller is told is the caller's terminal, so it must be a terminal ID
+/// (exit 2 otherwise); the rest of the checks are `run_entry`'s.
+fn run_demo_sdd(check: bool, json: bool, timeout_secs: u64, terminal: &str) -> ExitCode {
+    let Some(origin) = normalise_tid(terminal) else {
+        eprintln!("noriba-cli: demo sdd: NORIBA_TERMINAL_ID is not a terminal ID");
+        return ExitCode::from(2);
     };
-    eprintln!("noriba-cli demo {sub}: not implemented yet");
-    ExitCode::from(1)
+    let (runner, exe) = match (ProcessRunner::current(), std::env::current_exe()) {
+        (Ok(runner), Ok(exe)) => (runner, exe),
+        (Err(e), _) | (_, Err(e)) => {
+            eprintln!("noriba-cli: demo sdd: cannot find its own executable: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let cfg = EntryConfig {
+        exe,
+        origin,
+        check,
+        json,
+        timeout: Duration::from_secs(timeout_secs),
+        base: std::env::temp_dir(),
+    };
+    run_entry(
+        &cfg,
+        &runner,
+        install_interrupt_flag(),
+        &mut std::io::stdout(),
+        &mut std::io::stderr(),
+    )
 }
 
 /// The agent's settings: `--check` turns the pacing off.

@@ -184,8 +184,6 @@ pub(crate) fn listed_ids(r: &dyn CliRunner) -> Result<Vec<String>, String> {
 }
 
 /// `msg status`: Ok(()) on exit 0, Err(stderr verbatim) otherwise.
-// Used by the controller from Task 13; test-only until then.
-#[cfg(test)]
 pub(crate) fn messaging_ready(r: &dyn CliRunner) -> Result<(), String> {
     let o = r.run(&argv(&["msg", "status"]), None);
     if o.code == 0 { Ok(()) } else { Err(o.stderr) }

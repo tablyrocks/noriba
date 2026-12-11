@@ -178,8 +178,8 @@ fn messaging_ready_err_keeps_stderr_verbatim() {
 
 #[test]
 fn process_runner_spawn_failure_is_code_minus_one() {
-    // Only the failure path is tested here; the success path is covered by
-    // Task 13's integration test against the real binary.
+    // The success path is `process_runner_pipes_stdin_and_returns_the_exit_code`
+    // and tests/noriba_cli_demo.rs (the entry's own children).
     let exe = format!("definitely-not-here-{}", uuid::Uuid::new_v4());
     let runner = ProcessRunner::with_exe(PathBuf::from(exe));
     let o = runner.run(&argv(&["msg", "status"]), None);
@@ -299,4 +299,26 @@ fn send_and_close_pass_the_hyphenated_lowercase_tid_to_argv() {
 fn listed_ids_failure_without_stderr_says_the_exit_code() {
     let r = one(&["msg", "list"], None, out(3, "", ""));
     assert_eq!(listed_ids(&r), Err("exit 3".to_string()));
+}
+
+/// A child that echoes its stdin to stdout and exits with 3: the runner pipes
+/// the text in, collects the output and returns the child's own exit code.
+#[test]
+fn process_runner_pipes_stdin_and_returns_the_exit_code() {
+    let (exe, args) = if cfg!(windows) {
+        (
+            "powershell",
+            argv(&["-NoProfile", "-Command", "$input | Write-Output; exit 3"]),
+        )
+    } else {
+        ("sh", argv(&["-c", "cat; exit 3"]))
+    };
+    let runner = ProcessRunner::with_exe(PathBuf::from(exe));
+    let o = runner.run(&args, Some("hello\nworld"));
+    assert_eq!(o.code, 3, "{o:?}");
+    assert_eq!(o.stdout.replace("\r\n", "\n").trim_end(), "hello\nworld");
+    // With no stdin the child gets a closed one and does not hang.
+    let o = runner.run(&args, None);
+    assert_eq!(o.code, 3, "{o:?}");
+    assert_eq!(o.stdout.trim(), "");
 }

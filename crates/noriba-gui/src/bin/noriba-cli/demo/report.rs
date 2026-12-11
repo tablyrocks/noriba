@@ -146,8 +146,6 @@ pub(crate) fn summary(result: &RunResult) -> String {
     out
 }
 
-// Used by the entry command from Task 13; test-only until then.
-#[cfg(test)]
 mod parse {
     use serde_json::Value;
 
@@ -232,8 +230,6 @@ mod parse {
     }
 }
 
-// Used by the entry command from Task 13; test-only until then.
-#[cfg(test)]
 pub(crate) use parse::parse_result;
 
 #[cfg(test)]
