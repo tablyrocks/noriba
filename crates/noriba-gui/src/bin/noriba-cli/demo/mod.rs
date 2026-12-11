@@ -22,6 +22,9 @@ pub(crate) mod paste_reader;
 pub(crate) mod raw_input;
 // Used by the controller from Task 11; test-only until then.
 #[cfg(test)]
+pub(crate) mod report;
+// Used by the controller from Task 11; test-only until then.
+#[cfg(test)]
 pub(crate) mod scenario;
 pub(crate) mod show;
 #[cfg(test)]
