@@ -18,7 +18,7 @@ use windows::core::BOOL;
 
 /// How long a close / logoff / shutdown event is held for the cleanup, below
 /// the roughly 5 s after which Windows ends the process regardless.
-const CLOSE_WAIT: Duration = Duration::from_secs(4);
+pub(super) const CLOSE_WAIT: Duration = Duration::from_secs(4);
 
 /// How often the close handler looks at `cleaned`.
 const WAIT_STEP: Duration = Duration::from_millis(20);

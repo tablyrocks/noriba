@@ -600,6 +600,9 @@ fn step_12_closed_again_is_a_failure() {
     assert_eq!(names(&o), STEP_NAMES);
     assert!(!last(&o).ok);
     assert!(o.steps[..11].iter().all(|r| r.ok));
+    // Step 12 closes a tab that is already closed: a failure there must not
+    // put a tab back on the list the caller closes.
+    assert!(o.open_tids.is_empty(), "{:?}", o.open_tids);
 }
 
 #[test]
@@ -610,6 +613,7 @@ fn step_12_failed_is_a_failure() {
     let o = run(&mut s);
     assert_eq!(names(&o), STEP_NAMES);
     assert!(!last(&o).ok);
+    assert!(o.open_tids.is_empty(), "{:?}", o.open_tids);
     assert!(
         last(&o).detail.contains("exit 1: busy"),
         "{}",

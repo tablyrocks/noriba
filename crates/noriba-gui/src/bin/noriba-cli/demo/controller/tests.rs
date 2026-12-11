@@ -567,6 +567,10 @@ fn a_closed_input_fails_the_step() {
     let ran = run_in(world, rx, true, |_| {});
     assert!(ran.exited(1));
     assert_eq!(ran.result().steps.last().unwrap().detail, "input closed");
+    // The cleanup ran: only the controller's own tab is left open, and the
+    // registry holds nothing.
+    assert_eq!(ran.open, vec![OWN.to_string()]);
+    assert!(ran.registered().is_empty());
 }
 
 #[test]
@@ -737,9 +741,13 @@ fn an_enter_typed_before_the_prompt_does_not_answer_it() {
     // Typed during the closes or the summary, long before the prompt.
     events.push(InputEvent::Enter);
     let (tx, rx) = inbox_of(events);
-    let started = Instant::now();
+    // The hook runs when the prompt is on the screen; time from there, not
+    // from the start of the run (which also holds the whole scenario).
+    let prompted = std::sync::Arc::new(std::sync::Mutex::new(None::<Instant>));
+    let prompted_in = prompted.clone();
     // The real Enter arrives 200 ms after the prompt is on the screen.
     let hook: Box<dyn FnOnce() + Send> = Box::new(move || {
+        *prompted_in.lock().unwrap() = Some(Instant::now());
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(200));
             let _ = tx.send(InputEvent::Enter);
@@ -747,8 +755,9 @@ fn an_enter_typed_before_the_prompt_does_not_answer_it() {
     });
     let ran = run_core(World::new(), rx, false, |_| {}, Some(hook));
     assert!(ran.exited(0), "{}", ran.out);
+    let prompted_at = prompted.lock().unwrap().expect("the prompt hook ran");
     assert!(
-        started.elapsed() >= Duration::from_millis(150),
+        prompted_at.elapsed() >= Duration::from_millis(150),
         "the early Enter answered the prompt"
     );
 }

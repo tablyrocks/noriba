@@ -63,9 +63,12 @@ fn the_channel_disconnects_after_eof() {
 }
 
 /// A reader that plays a script of read results, then fails with BrokenPipe
-/// (so a policy that keeps reading still ends). Dropping it sends on `dropped`.
+/// (so a policy that keeps reading still ends), or repeats `forever` when set.
+/// Dropping it sends on `dropped`.
 struct Script {
     steps: VecDeque<io::Result<Vec<u8>>>,
+    /// Answers every read after the script, so only something else can end the thread.
+    forever: Option<&'static [u8]>,
     dropped: Option<mpsc::Sender<()>>,
     /// When set, the first read waits for this signal.
     gate: Option<mpsc::Receiver<()>>,
@@ -75,6 +78,7 @@ impl Script {
     fn new(steps: Vec<io::Result<Vec<u8>>>) -> Self {
         Self {
             steps: steps.into(),
+            forever: None,
             dropped: None,
             gate: None,
         }
@@ -92,7 +96,13 @@ impl Read for Script {
                 Ok(bytes.len())
             }
             Some(Err(e)) => Err(e),
-            None => Err(io::Error::from(ErrorKind::BrokenPipe)),
+            None => match self.forever {
+                Some(bytes) => {
+                    buf[..bytes.len()].copy_from_slice(bytes);
+                    Ok(bytes.len())
+                }
+                None => Err(io::Error::from(ErrorKind::BrokenPipe)),
+            },
         }
     }
 }
@@ -147,7 +157,10 @@ fn a_zero_read_is_skipped_while_the_check_says_console() {
 fn the_thread_ends_when_the_receiver_is_dropped() {
     let (dropped_tx, dropped_rx) = mpsc::channel();
     let (gate_tx, gate_rx) = mpsc::channel();
-    let mut script = Script::new(vec![Ok(ONE.to_vec()), Ok(ONE.to_vec())]);
+    // The reader never ends by itself, so only the disconnected channel can
+    // end the thread (`tx.send(..).is_err()`).
+    let mut script = Script::new(Vec::new());
+    script.forever = Some(ONE);
     script.dropped = Some(dropped_tx);
     script.gate = Some(gate_rx);
     let rx = spawn_inbox_from(script, ZeroRead::RetryWhile(|| true));

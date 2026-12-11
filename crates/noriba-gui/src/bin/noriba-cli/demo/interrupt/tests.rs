@@ -2,7 +2,7 @@ use super::*;
 
 #[cfg(windows)]
 mod windows_events {
-    use super::super::windows::handle_event;
+    use super::super::windows::{CLOSE_WAIT, handle_event};
     use ::windows::Win32::System::Console::{
         CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
     };
@@ -50,6 +50,31 @@ mod windows_events {
         ));
         assert!(started.elapsed() < Duration::from_secs(2));
         assert!(flag.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn the_close_wait_is_below_the_limit_windows_ends_the_process_at() {
+        // Windows ends the process about 5 s after a close event, handler or not.
+        assert!(CLOSE_WAIT < Duration::from_secs(5), "{CLOSE_WAIT:?}");
+        assert!(CLOSE_WAIT >= Duration::from_secs(1), "{CLOSE_WAIT:?}");
+    }
+
+    #[test]
+    fn a_cleanup_signalled_from_another_thread_ends_the_wait_well_before_the_limit() {
+        let (flag, cleaned) = (AtomicBool::new(false), AtomicBool::new(false));
+        let pause = Duration::from_millis(100);
+        let started = Instant::now();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(pause);
+                cleaned.store(true, Ordering::SeqCst);
+            });
+            assert!(handle_event(CTRL_CLOSE_EVENT, &flag, &cleaned, CLOSE_WAIT));
+        });
+        let took = started.elapsed();
+        // It waited for the signal, and did not sit out the whole limit.
+        assert!(took >= pause, "{took:?}");
+        assert!(took < CLOSE_WAIT / 2, "{took:?}");
     }
 
     #[test]

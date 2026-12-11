@@ -164,6 +164,16 @@ fn the_controller_tab_is_opened_with_the_fixed_command() {
             Some(if cfg!(windows) { "powershell" } else { "login" })
         );
         assert_eq!(cwd, None, "the tab never starts in the run directory");
+        // The tab runs the very executable that was started, by its path.
+        assert_eq!(
+            std::path::Path::new(&command[0]).file_stem(),
+            std::path::Path::new(env!("CARGO_BIN_EXE_noriba-cli")).file_stem(),
+            "{command:?}"
+        );
+        assert!(
+            std::path::Path::new(&command[0]).is_absolute(),
+            "{command:?}"
+        );
         assert_eq!(
             command[1..4],
             ["demo", "controller", "--run-dir"],

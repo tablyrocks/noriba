@@ -2083,9 +2083,11 @@ os = ["windows", "macos"]
 kind = "auto"
 tests_windows = [
   "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::installing_twice_gives_the_same_flag",
+  "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::windows_events::a_cleanup_signalled_from_another_thread_ends_the_wait_well_before_the_limit",
   "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::windows_events::a_close_event_returns_as_soon_as_the_cleanup_is_signalled",
   "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::windows_events::an_event_it_does_not_know_is_left_to_the_next_handler",
   "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::windows_events::close_logoff_and_shutdown_wait_for_the_cleanup_signal_up_to_the_limit",
+  "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::windows_events::the_close_wait_is_below_the_limit_windows_ends_the_process_at",
   "noriba-gui[bin:noriba-cli]::demo::interrupt::tests::windows_events::ctrl_c_and_ctrl_break_set_the_flag_and_return_at_once",
 ]
 tests_macos = [
