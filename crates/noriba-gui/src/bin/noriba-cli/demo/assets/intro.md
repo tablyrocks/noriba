@@ -76,8 +76,9 @@ last step expects: `terminal not found`.
 
 ## The result
 
-When the last step is done, the sidebar list shows every step as passed
-(`[x]`) or failed (`[!]`), and the controller writes `result.json` and prints
-a summary ending in PASS or FAIL.
+At the end, the sidebar list marks each step that ran as passed (`[x]`) or
+failed (`[!]`), and the controller writes `result.json` and prints a summary
+ending in PASS or FAIL.
 
-The same commands work with tabs on another PC in the same project.
+`noriba-cli msg send` and `noriba-cli msg list` work the same way with tabs on
+another PC in the same project.

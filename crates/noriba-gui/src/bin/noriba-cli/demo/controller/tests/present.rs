@@ -141,8 +141,11 @@ fn a_failing_display_call_never_fails_the_run_and_is_logged() {
         // One clean line: nothing of the failure's control characters or second line.
         assert!(!log.contains('\x1b'), "{log}");
         assert!(!log.contains("second line"), "{log}");
-        // The other display calls still happen.
-        assert_eq!(ran.registered().len(), 0);
+        // The other display calls still happen: one failure stops none of them.
+        let count = |w: &str| ran.trace.iter().filter(|t| *t == w).count();
+        assert_eq!(count("view open"), 1, "{what}");
+        assert_eq!(count("list set"), 14, "{what}");
+        assert_eq!(count("view find"), 6, "{what}");
     }
 }
 
