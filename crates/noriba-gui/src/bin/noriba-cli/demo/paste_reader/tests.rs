@@ -133,3 +133,46 @@ fn a_message_of_exactly_the_limit_arrives_and_one_byte_more_is_oversized() {
     over.push(b'\r');
     assert_eq!(r.feed(&over), vec![InputEvent::Oversized]);
 }
+
+#[test]
+fn text_typed_before_a_paste_is_not_part_of_the_message() {
+    let mut r = PasteReader::new();
+    let ev = r.feed(b"\x1b[A\x1b[200~[noriba msg from w@h id]\nhi\x1b[201~\r");
+    assert_eq!(ev, vec![msg("[noriba msg from w@h id]\nhi")]);
+}
+
+#[test]
+fn a_paste_without_enter_is_replaced_by_the_next_paste() {
+    let mut r = PasteReader::new();
+    let ev = r.feed(
+        b"\x1b[200~[noriba msg from a@h 1]\nx\x1b[201~\x1b[200~[noriba msg from b@h 2]\ny\x1b[201~\r",
+    );
+    assert_eq!(ev, vec![msg("[noriba msg from b@h 2]\ny")]);
+}
+
+#[test]
+fn a_new_paste_starts_a_fresh_message_after_an_oversized_one_without_enter() {
+    let mut r = PasteReader::new();
+    let mut input = b"\x1b[200~[noriba msg from w@h id]\n".to_vec();
+    input.extend(std::iter::repeat_n(b'a', MAX_MESSAGE_BYTES + 10));
+    input.extend_from_slice(b"\x1b[201~");
+    assert_eq!(r.feed(&input), vec![InputEvent::Oversized]);
+    assert_eq!(
+        r.feed(b"\x1b[200~[noriba msg from w@h id]\nok\x1b[201~\r"),
+        vec![msg("[noriba msg from w@h id]\nok")]
+    );
+}
+
+#[test]
+fn ctrl_c_ends_an_oversized_message() {
+    let mut r = PasteReader::new();
+    let mut input = b"[noriba msg from w@h id]".to_vec();
+    input.extend(std::iter::repeat_n(b'a', MAX_MESSAGE_BYTES + 10));
+    assert_eq!(r.feed(&input), vec![InputEvent::Oversized]);
+    assert_eq!(r.feed(b"\x03"), vec![InputEvent::Interrupt]);
+    // Collected again: the next message arrives.
+    assert_eq!(
+        r.feed(b"[noriba msg from w@h id]\r"),
+        vec![msg("[noriba msg from w@h id]")]
+    );
+}

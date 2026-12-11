@@ -7,7 +7,8 @@
 //! every byte is content; outside, `\r` ends the current text, which counts as
 //! a message only when it starts with the sender header.
 
-/// The most bytes of one message the reader keeps (the delivery queue's limit).
+/// The most bytes of one message the reader keeps (as large as the whole
+/// delivery queue, `MAX_QUEUED_BYTES` in `app/delivery_queue.rs`).
 pub(crate) const MAX_MESSAGE_BYTES: usize = 256 * 1024;
 
 /// What the first line of a delivered message starts with. Task 3 replaces
@@ -29,6 +30,9 @@ pub(crate) enum InputEvent {
 
 /// Reads delivered messages out of terminal input. Ctrl+C outside a paste
 /// abandons whatever is buffered, an overflowed message being dropped included.
+/// A paste start outside a paste also begins a fresh message: it clears the
+/// buffered text and the overflow state, so text typed before a delivery, or a
+/// delivery that never got its Enter, cannot leak into (or swallow) the next one.
 pub(crate) struct PasteReader {
     in_paste: bool,
     /// Content of the message being read.
@@ -75,6 +79,12 @@ impl PasteReader {
             let marker = self.marker();
             if self.pending == marker {
                 self.pending.clear();
+                if !self.in_paste {
+                    // A paste is a message of its own: text typed before it
+                    // (or a paste that never got its Enter) is not part of it.
+                    self.buf.clear();
+                    self.overflowed = false;
+                }
                 self.in_paste = !self.in_paste;
                 return;
             }
@@ -84,17 +94,12 @@ impl PasteReader {
             // Not a marker after all: what was held back is content, and the
             // byte that broke the match is looked at again on its own (it
             // may start a marker itself).
-            let held = std::mem::take(&mut self.pending);
-            let (broken, content) = held.split_last().expect("pending holds the new byte");
-            for &c in content {
+            let mut held = std::mem::take(&mut self.pending);
+            held.pop();
+            for c in held {
                 self.content_checked(c, events);
             }
-            let broken = *broken;
-            if broken == 0x1b {
-                self.pending.push(broken);
-            } else {
-                self.plain(broken, events);
-            }
+            self.byte(b, events);
             return;
         }
         self.plain(b, events);
