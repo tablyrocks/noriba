@@ -8,23 +8,23 @@
 //! (the shared source of "now"), `scenario` (the 12 steps as a state machine
 //! over a `Stage` seam), `tid` (the one terminal ID rule), `paste_reader` (the
 //! state machine that turns the bytes a terminal program reads into delivered
-//! messages), `raw_input` (raw console mode with bracketed paste on) and
-//! `inbox` (the reader thread).
-//! `run` dispatches the parsed demo commands: `demo agent` is wired here,
-//! `demo controller` and `demo sdd` are stubs until Tasks 11 and 13.
+//! messages), `raw_input` (raw console mode with bracketed paste on),
+//! `inbox` (the reader thread), `report` (the result of a run: `result.json`
+//! and the summary), `run_dir` (the directory a run writes into) and
+//! `controller` (the `Stage` over real terminals and the cleanup around it).
+//! `run` dispatches the parsed demo commands: `demo agent` and `demo
+//! controller` are wired here, `demo sdd` is a stub until Task 13.
 
 pub(crate) mod agent;
 pub(crate) mod cli_ops;
 pub(crate) mod clock;
+pub(crate) mod controller;
 pub(crate) mod inbox;
 pub(crate) mod message;
 pub(crate) mod paste_reader;
 pub(crate) mod raw_input;
-// Used by the controller from Task 11; test-only until then.
-#[cfg(test)]
 pub(crate) mod report;
-// Used by the controller from Task 11; test-only until then.
-#[cfg(test)]
+pub(crate) mod run_dir;
 pub(crate) mod scenario;
 pub(crate) mod show;
 #[cfg(test)]
@@ -38,16 +38,20 @@ use std::time::Duration;
 use crate::args::{AgentKind, Cli};
 use agent::{AgentConfig, run_agent};
 use cli_ops::ProcessRunner;
+use controller::{ControllerConfig, run_controller};
 use inbox::spawn_inbox;
 use raw_input::enter_raw_input;
+use run_dir::RunDir;
+use tid::normalise_tid;
 
 /// How long a fake agent waits for a request before it gives up.
 const AGENT_IDLE_LIMIT: Duration = Duration::from_secs(120);
 
-/// Run one of the rehearsal commands. `demo agent` runs the fake agent; until
-/// Tasks 11 and 13 fill the others in, each prints that it is not implemented
-/// and fails; none touches messaging or opens anything.
-pub(crate) fn run(cli: Cli, _terminal: &str) -> ExitCode {
+/// Run one of the rehearsal commands. `demo agent` runs the fake agent and
+/// `demo controller` the scenario; until Task 13 fills `demo sdd` in, it prints
+/// that it is not implemented and fails without touching messaging.
+/// `terminal` is the caller's `NORIBA_TERMINAL_ID`.
+pub(crate) fn run(cli: Cli, terminal: &str) -> ExitCode {
     let sub = match cli {
         Cli::DemoAgent {
             kind,
@@ -55,8 +59,12 @@ pub(crate) fn run(cli: Cli, _terminal: &str) -> ExitCode {
             controller,
             check,
         } => return run_demo_agent(kind, &run_dir, controller, check),
+        Cli::DemoController {
+            run_dir,
+            origin,
+            check,
+        } => return run_demo_controller(&run_dir, origin, check, terminal),
         Cli::DemoSdd { .. } => "sdd",
-        Cli::DemoController { .. } => "controller",
         _ => unreachable!("main dispatches only the demo commands here"),
     };
     eprintln!("noriba-cli demo {sub}: not implemented yet");
@@ -77,8 +85,8 @@ fn agent_config(kind: AgentKind, controller: String, check: bool) -> AgentConfig
 /// child `noriba-cli msg send` calls, output on the process's own stdout (never
 /// redirected, the Windows console input depends on it).
 fn run_demo_agent(kind: AgentKind, run_dir: &Path, controller: String, check: bool) -> ExitCode {
-    // `run_dir` is only checked for now: the controller writes there from
-    // Task 11 and the agent has nothing to read or write in it yet.
+    // `run_dir` is only checked: the controller writes there and the agent has
+    // nothing to read or write in it.
     if !run_dir.is_dir() {
         eprintln!(
             "noriba-cli: demo agent: --run-dir is not an existing directory: {}",
@@ -104,6 +112,47 @@ fn run_demo_agent(kind: AgentKind, run_dir: &Path, controller: String, check: bo
     let cfg = agent_config(kind, controller, check);
     // An unlocked handle: the guard's drop writes to stdout too.
     run_agent(cfg, spawn_inbox(), &runner, &mut std::io::stdout())
+}
+
+/// `demo controller`: opens the run directory the entry command made (exit 2
+/// when it is not one), then runs the scenario with raw input and one inbox
+/// for the whole process, on the process's own stdout.
+fn run_demo_controller(run_dir: &Path, origin: String, check: bool, terminal: &str) -> ExitCode {
+    let dir = match RunDir::open_existing(run_dir) {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln!("noriba-cli: demo controller: --run-dir: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let Some(own_tid) = normalise_tid(terminal) else {
+        eprintln!("noriba-cli: demo controller: NORIBA_TERMINAL_ID is not a terminal ID");
+        return ExitCode::from(2);
+    };
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => {
+            eprintln!("noriba-cli: demo controller: cannot find its own executable: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    // Held until this function returns: its drop restores the console.
+    let _raw = match enter_raw_input() {
+        Ok(guard) => guard,
+        Err(e) => {
+            eprintln!("noriba-cli: demo controller needs a console on stdin: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let runner = ProcessRunner::with_exe(exe.clone());
+    let cfg = ControllerConfig {
+        exe,
+        own_tid,
+        origin,
+        check,
+    };
+    // An unlocked handle: the guard's drop writes to stdout too.
+    run_controller(dir, &cfg, &runner, spawn_inbox(), &mut std::io::stdout())
 }
 
 #[cfg(test)]

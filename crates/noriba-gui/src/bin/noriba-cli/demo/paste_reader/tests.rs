@@ -70,8 +70,8 @@ fn ctrl_c_outside_a_paste_interrupts_and_inside_is_content() {
         r.feed(b"[noriba msg from w@h id]\x03"),
         vec![InputEvent::Interrupt]
     );
-    // The interrupt cleared what was buffered.
-    assert!(r.feed(b"\r").is_empty());
+    // The interrupt cleared what was buffered: this Enter is a bare one.
+    assert_eq!(r.feed(b"\r"), vec![InputEvent::Enter]);
     let ev = r.feed(b"\x1b[200~[noriba msg from w@h id]\x03\x1b[201~\r");
     assert_eq!(ev, vec![msg("[noriba msg from w@h id]\u{3}")]);
 }
@@ -175,4 +175,41 @@ fn ctrl_c_ends_an_oversized_message() {
         r.feed(b"[noriba msg from w@h id]\r"),
         vec![msg("[noriba msg from w@h id]")]
     );
+}
+
+#[test]
+fn an_enter_with_nothing_before_it_is_an_enter_event() {
+    let mut r = PasteReader::new();
+    assert_eq!(r.feed(b"\r"), vec![InputEvent::Enter]);
+    assert_eq!(r.feed(b"\r\r"), vec![InputEvent::Enter, InputEvent::Enter]);
+}
+
+#[test]
+fn an_enter_that_ends_text_is_not_an_enter_event() {
+    let mut r = PasteReader::new();
+    // Typed text, a paste without the header and an escape sequence all had content.
+    assert!(r.feed(b"hello\r").is_empty());
+    assert!(r.feed(b"\x1b[200~hello\x1b[201~\r").is_empty());
+    assert!(r.feed(b"\x1b[A\r").is_empty());
+    // An empty paste is content-free too, but the Enter after it is the delivery's own.
+    assert_eq!(r.feed(b"\x1b[200~\x1b[201~\r"), vec![InputEvent::Enter]);
+}
+
+#[test]
+fn the_enter_of_a_delivery_is_not_an_enter_event_and_the_next_bare_one_is() {
+    let mut r = PasteReader::new();
+    let ev = r.feed(b"\x1b[200~[noriba msg from w@h id]\nhi\x1b[201~\r\r");
+    assert_eq!(
+        ev,
+        vec![msg("[noriba msg from w@h id]\nhi"), InputEvent::Enter]
+    );
+}
+
+#[test]
+fn an_enter_after_an_oversized_message_is_not_an_enter_event() {
+    let mut r = PasteReader::new();
+    let mut input = b"[noriba msg from w@h id]".to_vec();
+    input.resize(MAX_MESSAGE_BYTES + 1, b'a');
+    assert_eq!(r.feed(&input), vec![InputEvent::Oversized]);
+    assert!(r.feed(b"\r").is_empty());
 }

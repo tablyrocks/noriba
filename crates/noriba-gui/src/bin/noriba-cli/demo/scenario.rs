@@ -12,7 +12,7 @@ use std::time::Duration;
 use crate::args::AgentKind;
 
 use super::cli_ops::CloseOutcome;
-use super::clock::{Clock, SystemClock};
+use super::clock::Clock;
 use super::message::{DemoRequest, display_safe, ready_status, review_status};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,8 +154,10 @@ pub(crate) fn role(kind: AgentKind) -> &'static str {
 }
 
 /// Runs the scenario on the real clock; stops at the first failed step.
+// The controller runs it on its own timing (`run_scenario_with`); test-only.
+#[cfg(test)]
 pub(crate) fn run_scenario(stage: &mut dyn Stage) -> Outcome {
-    run_scenario_with(stage, &SystemClock)
+    run_scenario_with(stage, &super::clock::SystemClock)
 }
 
 /// `run_scenario` with a clock of its own, so tests drive `ms`.

@@ -18,6 +18,7 @@ use super::message::{
     DemoRequest, display_safe, parse_request, ready_status, review_status, split_delivery,
 };
 use super::paste_reader::InputEvent;
+use super::scenario::role;
 use super::show::{self, Style};
 use super::tid::normalise_tid;
 use crate::args::AgentKind;
@@ -108,11 +109,8 @@ const TIMING: Timing<'static> = Timing {
     clock: &SystemClock,
 };
 
-fn tag(kind: AgentKind) -> &'static str {
-    match kind {
-        AgentKind::Worker => "[demo-worker]",
-        AgentKind::Reviewer => "[demo-reviewer]",
-    }
+fn tag(kind: AgentKind) -> String {
+    format!("[{}]", role(kind))
 }
 
 /// Runs the agent until it exits: 0 when the controller left, 1 when it gave
@@ -222,6 +220,8 @@ pub(crate) fn agent_loop(
                 show::line(out, Style::Dim, &format!("{tag} interrupted"));
                 return EXIT_INTERRUPTED;
             }
+            // A bare Enter is for the controller's final wait; an agent has no use for it.
+            Ok(InputEvent::Enter) => {}
             Ok(InputEvent::Oversized) => {
                 show::line(
                     out,

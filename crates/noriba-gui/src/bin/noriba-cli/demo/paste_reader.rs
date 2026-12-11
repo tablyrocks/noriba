@@ -24,6 +24,9 @@ pub(crate) enum InputEvent {
     Interrupt,
     /// A message larger than MAX_MESSAGE_BYTES was dropped.
     Oversized,
+    /// `\r` outside a paste with nothing read before it: a bare Enter key.
+    /// The controller's "press Enter to close" waits for it; the agent ignores it.
+    Enter,
 }
 
 /// Reads delivered messages out of terminal input. Ctrl+C outside a paste
@@ -144,6 +147,10 @@ impl PasteReader {
     fn finish(&mut self, events: &mut Vec<InputEvent>) {
         let text = std::mem::take(&mut self.buf);
         if std::mem::take(&mut self.overflowed) {
+            return;
+        }
+        if text.is_empty() {
+            events.push(InputEvent::Enter);
             return;
         }
         let text = String::from_utf8_lossy(&text);

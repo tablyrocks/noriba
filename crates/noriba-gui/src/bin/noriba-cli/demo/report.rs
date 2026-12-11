@@ -146,6 +146,8 @@ pub(crate) fn summary(result: &RunResult) -> String {
     out
 }
 
+// Used by the entry command from Task 13; test-only until then.
+#[cfg(test)]
 /// Reads what `result_json` writes; recomputes nothing. Unknown keys are
 /// ignored so a later writer can add some. Hand-written rather than
 /// `#[derive(Deserialize)]` on purpose: derive turns a missing `Option` field
@@ -181,6 +183,8 @@ pub(crate) fn parse_result(text: &str) -> Result<RunResult, String> {
     })
 }
 
+// Used by the entry command from Task 13; test-only until then.
+#[cfg(test)]
 fn step_record(v: &Value) -> Result<StepRecord, String> {
     let step = v.as_object().ok_or("not a JSON object")?;
     Ok(StepRecord {
@@ -191,30 +195,42 @@ fn step_record(v: &Value) -> Result<StepRecord, String> {
     })
 }
 
+// Used by the entry command from Task 13; test-only until then.
+#[cfg(test)]
 type Object = serde_json::Map<String, Value>;
 
+// Used by the entry command from Task 13; test-only until then.
+#[cfg(test)]
 fn field<'a>(o: &'a Object, key: &str) -> Result<&'a Value, String> {
     o.get(key).ok_or_else(|| format!("missing field `{key}`"))
 }
 
+// Used by the entry command from Task 13; test-only until then.
+#[cfg(test)]
 fn string<'a>(o: &'a Object, key: &str) -> Result<&'a str, String> {
     field(o, key)?
         .as_str()
         .ok_or_else(|| format!("field `{key}` is not a string"))
 }
 
+// Used by the entry command from Task 13; test-only until then.
+#[cfg(test)]
 fn boolean(o: &Object, key: &str) -> Result<bool, String> {
     field(o, key)?
         .as_bool()
         .ok_or_else(|| format!("field `{key}` is not a boolean"))
 }
 
+// Used by the entry command from Task 13; test-only until then.
+#[cfg(test)]
 fn number(o: &Object, key: &str) -> Result<u64, String> {
     field(o, key)?
         .as_u64()
         .ok_or_else(|| format!("field `{key}` is not a non-negative integer"))
 }
 
+// Used by the entry command from Task 13; test-only until then.
+#[cfg(test)]
 /// A string or `null`; a missing key is an error.
 fn nullable_string(o: &Object, key: &str) -> Result<Option<String>, String> {
     match field(o, key)? {

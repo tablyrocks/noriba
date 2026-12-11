@@ -93,23 +93,17 @@ fn run_failure(e: &std::io::Error) -> CliOutput {
     }
 }
 
-// Used by the controller from Task 11; test-only until then.
-#[cfg(test)]
 pub(crate) struct OpenSpec {
     pub role: String,
     pub background: bool,
     pub command: Vec<String>,
 }
 
-// Used by the controller from Task 11; test-only until then.
-#[cfg(test)]
 pub(crate) fn native_shell() -> &'static str {
     if cfg!(windows) { "powershell" } else { "login" }
 }
 
 /// TID on success (stdout parsed as a UUID, returned hyphenated lowercase); Err(stderr trimmed, or "exit <code>" when stderr is empty) otherwise.
-// Used by the controller from Task 11; test-only until then.
-#[cfg(test)]
 pub(crate) fn open_terminal(r: &dyn CliRunner, spec: &OpenSpec) -> Result<String, String> {
     let mut args = argv(&[
         "terminal",
@@ -138,16 +132,12 @@ pub(crate) fn open_terminal(r: &dyn CliRunner, spec: &OpenSpec) -> Result<String
 }
 
 #[derive(Debug, PartialEq, Eq)]
-// Used by the controller from Task 11; test-only until then.
-#[cfg(test)]
 pub(crate) enum CloseOutcome {
     Closed,
     AlreadyGone,
     Failed(String),
 }
 
-// Used by the controller from Task 11; test-only until then.
-#[cfg(test)]
 pub(crate) fn close_terminal(r: &dyn CliRunner, tid: &str) -> CloseOutcome {
     // A bare positional could be read as an option, so only a UUID is passed on.
     let tid = match checked_tid(tid) {
