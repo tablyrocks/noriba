@@ -1,4 +1,5 @@
 use super::*;
+mod present;
 use crate::demo::cli_ops::CliOutput;
 use crate::demo::clock::Clock;
 use crate::demo::message::{ready_status, review_status};
@@ -322,8 +323,6 @@ fn run_check(world: World, events: Vec<InputEvent>) -> Ran {
     let (_tx, rx) = inbox_of(events);
     run_in(world, rx, true, |_| {})
 }
-
-mod present;
 
 #[test]
 fn a_clean_run_passes_and_closes_everything() {

@@ -70,7 +70,8 @@ impl RunDir {
         &self.path
     }
 
-    /// Writes a new file `name` (a plain file name) into the run directory and
+    /// Writes a new file `name` (a plain file name: no
+    /// separator and no `:`, which names an NTFS stream on Windows) into the run directory and
     /// returns its path. An existing file, or a symlink planted under that
     /// name, is never followed or overwritten.
     pub(crate) fn write_new(&self, name: &str, text: &str) -> io::Result<PathBuf> {
@@ -78,7 +79,7 @@ impl RunDir {
         let plain = matches!(
             (parts.next(), parts.next()),
             (Some(std::path::Component::Normal(_)), None)
-        ) && !name.contains(['/', '\\']);
+        ) && !name.contains(['/', '\\', ':']);
         if !plain {
             return Err(io::Error::other(format!("not a plain file name: {name}")));
         }

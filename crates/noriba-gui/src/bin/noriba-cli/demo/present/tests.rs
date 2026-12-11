@@ -104,6 +104,14 @@ fn every_section_for_heading_is_in_the_intro() {
         if let Some(h) = section_for(step) {
             assert!(found.contains(&h), "{h:?} is not a heading of intro.md");
             assert!(!h.contains('\n') && h.trim() == h);
+            // `view find` lands on the first folded match, so the heading
+            // text must occur exactly once in the page, as the viewer folds it.
+            let folded = noriba_viewer::find::fold(INTRO_MD);
+            assert_eq!(
+                folded.matches(&noriba_viewer::find::fold(h)).count(),
+                1,
+                "{h:?}"
+            );
         }
     }
 }

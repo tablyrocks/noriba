@@ -283,7 +283,40 @@ fn write_new_refuses_an_existing_file_and_leaves_it_alone() {
 fn write_new_refuses_a_name_with_a_path() {
     let base = base();
     let dir = RunDir::create(base.path()).unwrap();
-    for name in ["../x.md", "a/b.md", "a\\b.md", "", "."] {
+    for name in [
+        "../x.md",
+        "a/b.md",
+        "a\\b.md",
+        "",
+        ".",
+        "intro.md:x",
+        "C:x.md",
+    ] {
         assert!(dir.write_new(name, "x").is_err(), "{name:?}");
     }
+}
+
+/// A symlink at `link` to `target`; `false` when the OS refuses to make one
+/// (Windows without the privilege), so that test is skipped there.
+fn plant_symlink(target: &Path, link: &Path) -> bool {
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(target, link);
+    made.is_ok()
+}
+
+#[test]
+fn write_new_does_not_follow_a_planted_dangling_symlink() {
+    let base = base();
+    let dir = RunDir::create(base.path()).unwrap();
+    let target = base.path().join("target.md");
+    if !plant_symlink(&target, &dir.path().join("intro.md")) {
+        eprintln!("skipped: this OS refused to create a symlink");
+        return;
+    }
+    let err = dir.write_new("intro.md", "mine").unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    // A followed link would have created the target.
+    assert!(!target.exists());
 }
