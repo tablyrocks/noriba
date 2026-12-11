@@ -17,9 +17,9 @@ pub(super) fn enter() -> io::Result<Saved> {
     let old = unsafe { term.assume_init() };
     let mut raw = old;
     raw.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ISIG | libc::IEXTEN);
-    // `\r` must stay `\r` (it ends a delivered message) and Ctrl+S / Ctrl+Q
-    // are plain bytes.
-    raw.c_iflag &= !(libc::ICRNL | libc::IXON);
+    // `\r` must stay `\r` (it ends a delivered message: no ICRNL / INLCR /
+    // IGNCR), Ctrl+S / Ctrl+Q are plain bytes and bit 7 is kept (no ISTRIP).
+    raw.c_iflag &= !(libc::ICRNL | libc::INLCR | libc::IGNCR | libc::ISTRIP | libc::IXON);
     raw.c_cc[libc::VMIN] = 1;
     raw.c_cc[libc::VTIME] = 0;
     // SAFETY: `raw` is a valid termios derived from the one tcgetattr returned.
