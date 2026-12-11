@@ -225,7 +225,7 @@ fn send_pipes_the_text_on_stdin() {
 
 #[test]
 fn send_any_non_zero_is_err_and_never_retried() {
-    for code in [1, 2, 3, 7] {
+    for code in [1, 2, 3, 7, -1, 255, -1073741510] {
         let r = one(&["msg", "send", "t1", "-"], Some("x"), out(code, "", "no"));
         assert!(send(&r, "t1", "x").is_err(), "code {code}");
         // FakeRunner drop asserts exactly one call was made and none were left.
@@ -291,4 +291,48 @@ fn process_runner_spawn_failure_is_code_minus_one() {
 fn process_runner_current_points_at_this_executable() {
     let runner = ProcessRunner::current().expect("current_exe");
     assert_eq!(runner.exe, std::env::current_exe().unwrap());
+}
+
+#[test]
+fn send_err_keeps_the_exit_code_and_the_trimmed_stderr() {
+    let r = one(&["msg", "send", "t1", "-"], Some("x"), out(3, "", "no\n"));
+    assert_eq!(send(&r, "t1", "x"), Err("exit 3: no".to_string()));
+    let r = one(&["msg", "send", "t1", "-"], Some("x"), out(2, "", ""));
+    assert_eq!(send(&r, "t1", "x"), Err("exit 2".to_string()));
+}
+
+#[test]
+fn listed_ids_ignores_a_uuid_in_a_later_field() {
+    let text = format!("note: {B} is stale\n{A}  impl  H\n");
+    let r = one(&["msg", "list"], None, out(0, &text, ""));
+    assert_eq!(listed_ids(&r), Ok(vec![A.to_string()]));
+}
+
+#[test]
+fn listed_ids_returns_hyphenated_lowercase() {
+    let text = format!("{}  impl  H\n", A.to_uppercase());
+    let r = one(&["msg", "list"], None, out(0, &text, ""));
+    assert_eq!(listed_ids(&r), Ok(vec![A.to_string()]));
+}
+
+#[test]
+fn close_terminal_other_not_found_text_is_a_failure() {
+    let r = one(
+        &["terminal", "close", "t1"],
+        None,
+        out(1, "", "noriba-cli: command not found"),
+    );
+    assert_eq!(
+        close_terminal(&r, "t1"),
+        CloseOutcome::Failed("noriba-cli: command not found".to_string())
+    );
+}
+
+#[test]
+fn close_terminal_failed_carries_trimmed_stderr() {
+    let r = one(&["terminal", "close", "t1"], None, out(2, "", "boom\n"));
+    assert_eq!(
+        close_terminal(&r, "t1"),
+        CloseOutcome::Failed("boom".to_string())
+    );
 }

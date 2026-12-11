@@ -142,10 +142,15 @@ pub(crate) fn send(r: &dyn CliRunner, tid: &str, text: &str) -> Result<(), Strin
     // A non-zero code may mean "uncertain", so the caller never resends.
     let o = r.run(&argv(&["msg", "send", tid, "-"]), Some(text));
     if o.code == 0 {
-        Ok(())
-    } else {
-        Err(failure_text(&o))
+        return Ok(());
     }
+    // The controller records this text, so it keeps the exit code too.
+    let e = o.stderr.trim();
+    Err(if e.is_empty() {
+        format!("exit {}", o.code)
+    } else {
+        format!("exit {}: {e}", o.code)
+    })
 }
 
 /// The full UUIDs listed by `msg list`: per line, the first whitespace-separated field that parses as a UUID.
@@ -158,8 +163,8 @@ pub(crate) fn listed_ids(r: &dyn CliRunner) -> Result<Vec<String>, String> {
         .lines()
         .filter_map(|line| {
             let first = line.split_whitespace().next()?;
-            uuid::Uuid::parse_str(first).ok()?;
-            Some(first.to_string())
+            let id = uuid::Uuid::parse_str(first).ok()?;
+            Some(id.hyphenated().to_string())
         })
         .collect())
 }
