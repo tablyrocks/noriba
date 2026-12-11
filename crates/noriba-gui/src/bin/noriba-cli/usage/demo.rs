@@ -27,7 +27,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 name: "--timeout",
                 aliases: &[],
                 value: Some("<SECS>"),
-                help: "whole-run limit (default 120, 10 to 600)",
+                help: "limit up to the result (default 120, 10 to 600)",
             },
         ],
         notes: &[
@@ -37,7 +37,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         ],
         usage_notes: &[],
         examples: &["noriba-cli demo sdd", "noriba-cli demo sdd --check --json"],
-        exit: "0 rehearsal passed, 1 a step failed or timed out,\n      2 usage error or messaging unavailable, 130 interrupted",
+        exit: "0 rehearsal passed, 1 a step failed, it timed out or the command failed,\n      2 usage error or messaging unavailable, 130 interrupted",
         hidden: false,
     },
     CommandSpec {

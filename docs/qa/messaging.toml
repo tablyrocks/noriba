@@ -2025,7 +2025,7 @@ tests = [
 
 [[item]]
 id = "MSG-102"
-title = "noriba-cli demo sdd prints the summary and exits 0 or 1, prints only the result JSON on stdout with --json, bounds the whole run with --timeout, answers a project without messaging with noriba's text and exit 2, on an interrupt or a timeout closes every registered terminal newest first with the controller last and keeps the run directory, and a failed controller open removes the run directory and exits 1, and a controller tab that left `msg list` without a result (three looks in a row, once listed or 15 s after the open) fails the run at once with the tail of controller.log (#370)"
+title = "noriba-cli demo sdd prints the summary and exits 0 or 1, prints only the result JSON on stdout with --json, bounds the run up to its result with --timeout, answers a project without messaging with noriba's text and exit 2, on an interrupt or a timeout closes every registered terminal newest first with the controller last and keeps the run directory, and a failed controller open removes the run directory and exits 1, and a controller tab that left `msg list` without a result (three looks in a row, once listed or 15 s after the open) fails the run at once with the tail of controller.log (#370)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"

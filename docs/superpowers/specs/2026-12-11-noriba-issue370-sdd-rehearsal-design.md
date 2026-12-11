@@ -24,7 +24,7 @@
 | `terminal open` / `close` | `tests/noriba_cli_terminal.rs` (ヘッドレス App、fake spawn) | 本物の PTY、シェル経由のコマンド起動 |
 | 配送キュー・保留・Enter 遅延 | `app/tests/delivery_gate.rs`, `app/tests/messaging_inject.rs` | 本物のプログラムが 2004 をオンにして読む経路 |
 | mDNS + 暗号化 TCP | `tests/messaging_loopback.rs` | GUI の join 状態・TID 指定・閉じたタブの離脱 |
-| CLI バイナリ | `tests/noriba_cli.rs` (偽の IPC サーバー) | 本物の GUI |
+| CLI バイナリ | `tests/noriba_cli_demo.rs` (偽の IPC サーバー) | 本物の GUI |
 
 起動している noriba で全体を一本通す仕組みは無い (xtask は `qa` / `bundle` / `sync-skills` のみ)。つなぎ目の不具合は、本物の SDD を走らせている最中に初めて見つかる。また、この一連の流れは noriba の特徴 (見えるタブ・ターミナル間のメッセージ・配送の保留) をいちばん分かりやすく見せる場面なので、人に見せるデモにも使いたい。
 
@@ -116,7 +116,7 @@ noriba-cli demo sdd
 
 | コマンド | 公開 | 用途 |
 |---|---|---|
-| `noriba-cli demo sdd [--check] [--json] [--timeout <secs>]` | `--help` に載せる | 入口。`--json` は結果の JSON を標準出力に出す (`--check` 以外でも可)。`--timeout` は全体の上限 (既定 120 秒、10〜600) |
+| `noriba-cli demo sdd [--check] [--json] [--timeout <secs>]` | `--help` に載せる | 入口。`--json` は結果の JSON を標準出力に出す (`--check` 以外でも可)。`--timeout` は結果が出るまでの上限で、開始から数える (最後の Enter 待ちには掛からない。既定 120 秒、10〜600) |
 | `noriba-cli demo controller --run-dir <dir> --origin <TID> --origin-pid <PID> [--check]` | 載せない (内部) | controller タブの中身。`--origin-pid` は入口 (`demo sdd`) のプロセス ID で、controller が入口の消失を見張るのに使う (§5.2) |
 | `noriba-cli demo agent --kind worker\|reviewer --run-dir <dir> --controller <TID> [--check]` | 載せない (内部) | 偽エージェント |
 
@@ -128,7 +128,7 @@ noriba-cli demo sdd
 
 1. **前提チェック**: `msg status` 相当の IPC で、プロジェクトのメッセージングが使えるかを確かめる。使えなければ noriba のエラー文 (パスコード未設定、パスコードが決まりに合わない、資格情報ストアから読めない、など) をそのまま出し、その下に `noriba-cli: demo sdd needs messaging for this project (set a passcode in the project settings)` を添えて 2 で終える。エラー文を自分で言い換えないので、noriba 側で種類が増えても追従できる。「starting」の間は既存の再試行 (5 秒) に任せる。
 2. **run dir**: 一時フォルダに `noriba-demo-<uuid>` を新規作成。中身は `intro.md` などの解説 (デモのみ)、`terminals.txt` (開いた TID の記録)、`result.json` (結果)、`controller.log` (段階ごとの 1 行ログ)。成功したら最後に消す。失敗したら残してパスを表示する。
-3. **controller タブを開く**: `terminal open --role demo-controller --close-on-exit --shell <native> [--background] -- <exe> demo controller --run-dir <dir> --origin <自分の TID> [--check]`。
+3. **controller タブを開く**: `terminal open --role demo-controller --close-on-exit --shell <native> [--background] -- <exe> demo controller --run-dir <dir> --origin <自分の TID> --origin-pid <自分の PID> [--check]`。
    - `<native>` は Windows では `powershell` (PS 5 は常にある。#359)、macOS では `login`。呼び出し元が WSL のタブでも Windows 側の exe パスがそのまま動くようにするため。
    - デモでは前面、`--check` では `--background`。
    - 開いた TID は `terminals.txt` の 1 行目に書く。
@@ -141,11 +141,11 @@ noriba-cli demo sdd
 
 ### 5.3 controller の流れ (シナリオ)
 
-controller は起動直後に bracketed paste をオンにし (§5.6)、生入力モードで stdin を読む。各段階は `Step { name, deadline }` の列で、1 段階ずつ `controller.log` と (デモでは) サイドバーリストを更新する。
+controller は起動直後に bracketed paste をオンにし (§5.6)、生入力モードで stdin を読む。各段階は `StepName` (12 個) と段階ごとの期限の定数 (`scenario.rs`) の列で、1 段階ずつ `controller.log` と (デモでは) サイドバーリストを更新する。
 
 | # | 段階 (step 名) | 中身 | 成功条件 |
 |---|---|---|---|
-| 1 | `open-worker` | `terminal open --role demo-worker --close-on-exit -- <exe> demo agent --kind worker ...` | TID が返る |
+| 1 | `open-worker` | `terminal open --role demo-worker --close-on-exit --shell <native> [--background] -- <exe> demo agent --kind worker ...` | TID が返る |
 | 2 | `send-task` | worker に `Task demo-1` のブリーフ (§5.5) | `msg send` が 0 |
 | 3 | `worker-ready-1` | 返信待ち | worker の TID から `Status: READY_FOR_REVIEW - demo-1 (attempt 1)` |
 | 4 | `open-reviewer-1` | `--role demo-reviewer` で reviewer を開く | TID が返る |
@@ -168,11 +168,11 @@ controller は起動直後に bracketed paste をオンにし (§5.6)、生入�
 ### 5.4 偽エージェント (`demo agent`)
 
 - 起動直後に bracketed paste をオンにし、`[demo-worker] waiting for a message...` を出して読む (これで配送の保留が解ける: 2004 オン + 1 秒無出力)。
-- 1 通を受け取ったら (§5.6)、ヘッダーを解析して送信元 UUID を得る。`--controller` と違えば `ignored a message from <id>` を出して返信しない。
+- 1 通を受け取ったら (§5.6)、ヘッダーを解析して送信元 UUID を得る。`--controller` と違えば `ignored: not from the controller (<id>)` を出して返信しない。
 - 本文の `demo:` 行 (§5.5) に従って返信する。デモでは 1.5 秒の「thinking...」スピナーのあとに返信する。`--check` では待たない。
 - worker は受け取った件数を数え、`attempt <n>` に入れる。reviewer は `round` に応じて round 1 なら `CHANGES_REQUESTED`、round 2 なら `PASS` を返す。
-- 返信は IPC で `msg send <controller TID>` を直接呼ぶ (自分の中の CLI のコードを使い、子プロセスは作らない)。終了コードの扱いは controller と同じ (0 以外は再送せず、画面に失敗を出す。controller 側は返信待ちのタイムアウトで気づく)。
-- 自衛: 120 秒何も届かない、または controller が `msg list` から消えたら終了する (`--close-on-exit` なのでタブも閉じる)。リハーサルが異常終了しても偽エージェントが残り続けないようにする。
+- 返信は `msg send <controller TID> -` を `CliRunner` 経由で呼ぶ (controller と同じ子プロセスの経路で、本文は標準入力に流す)。終了コードの扱いは controller と同じ (0 以外は再送せず、画面に失敗を出す。controller 側は返信待ちのタイムアウトで気づく)。
+- 自衛: 120 秒のあいだ受け付けた依頼が 1 通もない (届いても controller からでなければ数えない)、または controller が `msg list` から消えたら終了する (`--close-on-exit` なのでタブも閉じる)。リハーサルが異常終了しても偽エージェントが残り続けないようにする。
 - 表示: 受信 (シアン、制御文字を除いて最大 20 行)、考え中 (黄色のスピナー)、返信 (緑) を出す。
 
 ### 5.5 メッセージの形
@@ -279,7 +279,7 @@ Status 行は SDD スキルの正規化文字列 (`references/messaging-protocol
 - `report`: JSON の形 (`schema: 1`)。
 - `usage`: `demo sdd` が `--help` に載り、内部 2 つが載らない。既存の usage テストに足す。
 - 引数: 内部コマンドの必須引数が無いと 2。
-- 実 GUI を使わない結合テスト: `tests/noriba_cli.rs` の偽 IPC サーバーで、`demo sdd` がパスコード未設定の答えに 2 で終わること、controller を開く要求の中身 (`--role demo-controller`、`--close-on-exit`、`--shell`、コマンド) を確かめる。
+- 実 GUI を使わない結合テスト: `tests/noriba_cli_demo.rs` の偽 IPC サーバーで、`demo sdd` がパスコード未設定の答えに 2 で終わること、controller を開く要求の中身 (`--role demo-controller`、`--close-on-exit`、`--shell`、コマンド) を確かめる。
 
 ### 最初のタスクで確かめること (T1)
 

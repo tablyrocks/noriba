@@ -101,7 +101,9 @@ pub(crate) struct EntryConfig {
     pub check: bool,
     /// The result JSON on stdout and nothing else there.
     pub json: bool,
-    /// The whole-run limit, from the start.
+    /// The limit up to the result, counted from the start of the run. It does
+    /// not apply after `result.json` arrived: the demo waits for Enter without
+    /// a limit, and check mode gives the controller tab 5 s more.
     pub timeout: Duration,
     /// Where the run directory is made (the temp dir; a test directory in tests).
     pub base: PathBuf,
