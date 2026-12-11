@@ -19,14 +19,17 @@ fn a_finished_process_is_not_alive() {
     let early = watch_process(pid);
     child.wait().unwrap();
     // Not reaped on Unix would leave a zombie that `kill 0` still sees, so it is waited for first.
-    if let Ok(late) = watch_process(pid) {
+    // A reaped PID is gone, so a late watch is refused on Unix; on Windows it may still open.
+    let late = watch_process(pid);
+    #[cfg(unix)]
+    assert!(late.is_err());
+    #[cfg(windows)]
+    if let Ok(late) = late {
         assert!(!late.alive());
     }
-    // std's `Child` holds the process handle, so on Windows the early watch cannot fail.
-    #[cfg(windows)]
-    assert!(!early.expect("the early watch is Ok on Windows").alive());
-    #[cfg(unix)]
-    let _ = early;
+    // The early watch was taken while the child ran or was an unreaped zombie (`kill 0`
+    // succeeds) and, on Windows, std's `Child` holds the handle: it is Ok on both OSes.
+    assert!(!early.expect("the early watch is Ok").alive());
 }
 
 #[test]

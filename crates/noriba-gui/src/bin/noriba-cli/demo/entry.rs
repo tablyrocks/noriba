@@ -195,9 +195,11 @@ impl Entry<'_> {
         let controller = match open_terminal(self.runner, &self.controller_spec(&dir)) {
             Ok(tid) => tid,
             Err(e) => {
-                // The open child shares the console, so the same Ctrl+C ends
-                // it. noriba may have opened the tab already and its ID is
-                // unknown, so the directory stays for it.
+                // The open child runs in its own process group, so the user's
+                // Ctrl+C does not end it; 130 is still reachable when the open
+                // fails for another reason while the flag is set. noriba may
+                // have opened the tab already and its ID is unknown, so the
+                // directory stays for it.
                 if self.is_interrupted() {
                     self.warn("noriba-cli: demo sdd interrupted");
                     self.warn(
