@@ -1,6 +1,6 @@
 # ADR 0025: Protocols grow only by adding (IPC adds `#[serde(default)]` fields; the mirror adds variants at the end and picks what to send by the peer's `app_version`; versions are not bumped, and required fields are not made `Option`)
 
-**Status:** Accepted (one exception, the mirror `Hello` field `listen_port`, in [ADR 0037](0037-cpace-handshake-tickets-and-guess-budgets.md))
+**Status:** Accepted (one exception, the mirror `Hello` field `listen_port`, in [ADR 0038](0038-cpace-handshake-tickets-and-guess-budgets.md))
 **Date:** 2026-10-27
 **Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
 **Deciders:** Yoichiro
@@ -45,7 +45,7 @@ The first example was `sender_role` in v0.5.7 (`#[serde(default)]`, `WIRE_VERSIO
 
 ## Later changes (added 2026-12-11, Issue #357)
 
-- **One exception to "grow only by adding".** The mirror `Hello` gained `listen_port` as its last field. `MirrorFrame` is postcard, a format decided by field order, so a field added to an existing variant cannot be made optional with `#[serde(default)]`, and an older reader would fail on the longer `Hello`. The handshake magic changed to `NRB2` in the same release, so an older version never reaches the new `Hello`: the two versions do not talk to each other at all ([ADR 0037](0037-cpace-handshake-tickets-and-guess-budgets.md)). The IPC side still grows only by additive fields (`IpcResponse.targets`, for example).
+- **One exception to "grow only by adding".** The mirror `Hello` gained `listen_port` as its last field. `MirrorFrame` is postcard, a format decided by field order, so a field added to an existing variant cannot be made optional with `#[serde(default)]`, and an older reader would fail on the longer `Hello`. The handshake magic changed to `NRB2` in the same release, so an older version never reaches the new `Hello`: the two versions do not talk to each other at all ([ADR 0038](0038-cpace-handshake-tickets-and-guess-budgets.md)). The IPC side still grows only by additive fields (`IpcResponse.targets`, for example).
 
 ## References
 

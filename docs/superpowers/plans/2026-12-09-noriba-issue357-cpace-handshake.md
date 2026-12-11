@@ -28,10 +28,10 @@
 
 ### Refinements to the spec recorded here (tell 洋一郎さん in the PR)
 
-1. **Route check module.** The spec puts the scope and route check under 5.4 / `watch_targets.rs`; it must also run for `msg send`, so it lives in `noriba-messaging/src/route.rs` and is used by both. `if-addrs` is the interface source (prefix length per IPv4 address); it is added to ADR 0037 as an adopted dependency.
+1. **Route check module.** The spec puts the scope and route check under 5.4 / `watch_targets.rs`; it must also run for `msg send`, so it lives in `noriba-messaging/src/route.rs` and is used by both. `if-addrs` is the interface source (prefix length per IPv4 address); it is added to ADR 0038 as an adopted dependency.
 2. **`handshake_guard.rs` becomes `messaging/guard/`** (`mod.rs`, `budget.rs`, `tickets.rs`, `backoff.rs`, `notify.rs`) to stay under the size limit; same responsibilities as spec 5.7.
 3. **Reviewer notes after the last review (review-v10c, Claude, non-blocking):**
-   - N1: a VPN adapter whose own prefix equals or is more specific than the LAN's passes the longest-prefix check; recorded as out of LAN scope next to NAT in ADR 0037 and `invariants.md` (no code).
+   - N1: a VPN adapter whose own prefix equals or is more specific than the LAN's passes the longest-prefix check; recorded as out of LAN scope next to NAT in ADR 0038 and `invariants.md` (no code).
    - N2: "finish writing Hello + roster, then commit" and "replace the pending connection of the same instance" run under the same subscriber-table lock; a pending connection that already finished writing commits first and the newer one then replaces it as an ordinary replacement (Task 22).
    - N3: a connection the peer closes (EOF / RST) **before any msg1 byte** is closed without a stall strike for the first 4 such closes per IP in 10 s; further ones count as stalls (so connect-and-close loops still meet backoff). A connection that holds its pre-msg1 slot to the 1 s deadline, or sends a partial msg1, is always a stall. The initiator closes a route-mismatch connection with `SO_LINGER 0` (RST) (Tasks 6, 7 and 15).
    - N4: `msg status` uses distinct reasons: `route leaves the LAN` and `network interface list unavailable` (Task 25).
@@ -611,7 +611,7 @@ impl Registry {
 
 ### Task 21a: `Hello.listen_port`
 
-**Files:** Modify `crates/noriba-messaging/src/mirror/wire.rs` (`Hello { .., listen_port: u16 }`, fixed-bytes test rewritten) and every `Hello` constructor: `messaging/mirror_publish.rs` (`hello_frame` takes `listen_port`), `messaging/mirror_watch_client.rs`, `messaging/mirror_test_client.rs`, `crates/noriba-gui/tests/messaging_mirror.rs` (`grep -rn "MirrorFrame::Hello\|hello_frame" crates/`); in the same commit `.agents/rules/invariants.md` (the "`Hello` は変えない" line → "NRB2 added `listen_port`; ADR 0037") as spec 5.3 requires
+**Files:** Modify `crates/noriba-messaging/src/mirror/wire.rs` (`Hello { .., listen_port: u16 }`, fixed-bytes test rewritten) and every `Hello` constructor: `messaging/mirror_publish.rs` (`hello_frame` takes `listen_port`), `messaging/mirror_watch_client.rs`, `messaging/mirror_test_client.rs`, `crates/noriba-gui/tests/messaging_mirror.rs` (`grep -rn "MirrorFrame::Hello\|hello_frame" crates/`); in the same commit `.agents/rules/invariants.md` (the "`Hello` は変えない" line → "NRB2 added `listen_port`; ADR 0038") as spec 5.3 requires
 
 - [x] **Step 1: Tests**: new Hello fixed bytes (with `listen_port`); both sides send their listener port; a peer's `listen_port` is readable from the decoded Hello.
 - [x] **Step 2–4**: run → fail → implement → pass, workspace builds, check-win / check-mac.
@@ -757,7 +757,7 @@ impl Registry {
 ### Task 29: ADRs, QA manifests, rules and skills
 
 **Files:**
-- Create: `docs/adr/0037-cpace-handshake-tickets-and-guess-budgets.md`, `docs/adr/0038-authenticated-peer-directory-and-in-process-delivery.md` (English, `docs/adr/README.md` format, linking the spec). 0037: own CPace vs `pakery-cpace` / `pake-cpace`, scalar sampling and random sid, endpoint binding, tickets in the TLS PSK-resumption style, budgets and settlement, epochs, passcode policy and `unicode-normalization`, `if-addrs` and `socket2`, the ADR 0025 exception for `Hello.listen_port`, out-of-scope paths (NAT, TCP-terminating products, VPN prefixes equal to or more specific than the LAN — N1), the legacy-nonce note (refinement 10), and that `if-addrs` pulls `windows-sys` (not `windows-rs`) and already reached `noriba-messaging` through `mdns-sd`, so the pure-Rust crate rule holds. 0038: TXT tag, directory, `MAX_MIRROR_PEERS` 32 and the 32-PC roster limit, in-process delivery ("same path" exception), `SendOutcome`, verified listener addresses.
+- Create: `docs/adr/0038-cpace-handshake-tickets-and-guess-budgets.md`, `docs/adr/0039-authenticated-peer-directory-and-in-process-delivery.md` (English, `docs/adr/README.md` format, linking the spec). 0038: own CPace vs `pakery-cpace` / `pake-cpace`, scalar sampling and random sid, endpoint binding, tickets in the TLS PSK-resumption style, budgets and settlement, epochs, passcode policy and `unicode-normalization`, `if-addrs` and `socket2`, the ADR 0025 exception for `Hello.listen_port`, out-of-scope paths (NAT, TCP-terminating products, VPN prefixes equal to or more specific than the LAN — N1), the legacy-nonce note (refinement 10), and that `if-addrs` pulls `windows-sys` (not `windows-rs`) and already reached `noriba-messaging` through `mdns-sd`, so the pure-Rust crate rule holds. 0039: TXT tag, directory, `MAX_MIRROR_PEERS` 32 and the 32-PC roster limit, in-process delivery ("same path" exception), `SendOutcome`, verified listener addresses.
 - Modify: `docs/adr/0021-*.md`, `0022-*.md`, `0025-*.md` (Status + "Later changes"), `docs/adr/README.md` (index rows)
 - Modify: `docs/qa/messaging.toml`, `docs/qa/os-notify.toml` (items per spec §6 "QA マニフェスト", `introduced = "v0.14.0"`, refs `noriba-messaging[lib]::...` / `noriba-gui[test:messaging_cpace_relay]::...` (and `_tickets`, `_restart`, `_limits`))
 - Modify: `.agents/rules/invariants.md` (spec 5.10 list), `.claude/skills/noriba-messaging/SKILL.md` error table (policy error; delivery uncertain, exit 3), then sync to `~/.dotfiles/claude/skills/` (`cp` + `diff`, no push)
@@ -766,6 +766,6 @@ impl Registry {
 - [x] **Step 1: Write** the ADRs and notes; **Step 2: Run** `cargo xtask qa lint` and fix every reference.
 - [x] **Step 3: Run** `cargo xtask qa run --gates lint,build,test,link` (no WebView tests in parallel; check C: free space first) and `cargo tree -p noriba-gui -e features --no-dev-dependencies | grep test-support` (prints nothing: the release build does not enable it).
 - [x] **Step 4: Commit, push, post review**
-  Commit: `docs: add ADRs 0037 and 0038, QA items and rule updates for the CPace handshake (#357)`
-  As built: also `refactor(gui)` b3322c6e (the producer-less `InboxEvent::PeerGone` removed, the gallery NameEntry gains Generate); QA items MSG-096..126 and OSNOTIFY-016 / 017 at v0.14.0 (MSG-119 / 121 Windows-only with a NOTE, the two-PC IPv4-at-cap case a NOTE above MSG-104); every Task 29 carry-over of the SDD ledger handled; `qa run --gates lint,build,test,link` on Windows: 521 items pass, 0 fail.
+  Commit: `docs: add ADRs 0038 and 0039, QA items and rule updates for the CPace handshake (#357)`
+  As built: also `refactor(gui)` b3322c6e (the producer-less `InboxEvent::PeerGone` removed, the gallery NameEntry gains Generate); QA items MSG-119..126 and OSNOTIFY-016 / 017 at v0.14.0 (MSG-142 / 121 Windows-only with a NOTE, the two-PC IPv4-at-cap case a NOTE above MSG-127); every Task 29 carry-over of the SDD ledger handled; `qa run --gates lint,build,test,link` on Windows: 521 items pass, 0 fail.
 - [ ] **Step 5: Hand off** to `noriba-doc-sync` (PR Ready after a final whole-branch security review) and later `noriba-release-gate` when 洋一郎さん decides the release (every PC must be upgraded together: NRB2 does not talk to older versions).

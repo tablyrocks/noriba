@@ -1632,7 +1632,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-091"
+id = "MSG-114"
 title = "msg send through authenticated peers (#357): the attempt stop applies to bare tries only (tickets are still offered) and a live directory entry ignores it, a stale one needs the shared hourly retry; every end is settled into the guard (the attempt stop is recorded through on_initiator_end); a route refusal reaches record_route_refusal; every end settles with the epoch captured at dial; a full CPace lifts the stops on the peer's verified listeners; a message connection installs no ticket and records no verified listener; the body is written only while the registry still holds the epoch (cutover gives NotSent, nothing written); an oversized message is a local refusal before any connection; a restarted peer at a row's address gets nothing; a step deadline that ran out after the handshake is NotSent with no body written"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -1659,7 +1659,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-092"
+id = "MSG-115"
 title = "msg send outcomes (#357): an uncertain delivery (the frame may have left) stops a single-target send, so the next candidate of a role gets nothing and the #40 retry never sends to a late peer, and it answers 'delivery uncertain' naming the host; --all goes on past an uncertain or unsent peer and answers the delivered and uncertain counts with the uncertain hosts; a NotSent moves on to the next candidate within the one deadline of the job; a too-large message ends every plan before any connection; a WrongPeer at a stale row removes that row's data only (a live row changes nothing, and a BadTag or an Io end against a live row changes no entry and no live mirror), and a send's Io end is recorded for the watcher on the connection backoff once per address per plan (unreachable for a failed connect or EOF, silent for a timeout, nothing for a route refusal or an older credential epoch), a send that gets through (written, or uncertain after the frame may have left) always clears that record, a cutover clears nothing (the watcher's record of the address stays); a live row's bare try leaves the shared hourly retry alone; a paused address answers with its resume time as HH:MM; an id held by two live rows is ambiguous, a live row beats a stale copy of the same UUID, two stale-only copies are ambiguous, a full UUID of a same-noriba terminal is classified as that terminal's (no remote copy is chosen), a prefix on a same-noriba terminal and a live row is ambiguous, and neither a role nor --all selects a stale copy of a UUID a live row holds, also on the #40 retry"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -1710,7 +1710,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-093"
+id = "MSG-116"
 title = "Same-noriba delivery (#357): a message for a terminal joined to the sender's own project host goes straight into that host's incoming queue, and then through the receiver's own checks (exact id, requested role, sanitation) like a network message; a full 36-character UUID is answered on the UI thread without waiting for the worker, after a check of the job's age, and wins over a directory row with the same UUID; a prefix, a role or --all go to the worker, which selects the same-noriba terminals in a fixed order (a role keeps those of that role, an id selects its one same-noriba terminal and no remote one, --all with an id only the fits) and ends its discovery wait at once for a same-noriba match (timed for a prefix); a full queue on the worker path answers not delivered (the text is only checked not to be the no-destination one); Phase A hands the IPC acceptance time on to the dispatch; another project of the same process is never listed or reached; the incoming queue holds 256 messages, a full queue answers not delivered and is counted, every queued message wakes the UI thread, and an expired job delivers nothing"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -1739,7 +1739,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-094"
+id = "MSG-117"
 title = "msg send exit codes and per-target results (#357): the IPC answer gains a per-destination list beside the unchanged ok / error / data (an older noriba-cli ignores it and prints today's text, a reply from an older noriba has none and prints the old text with exit 0 or 1); an uncertain single target prints 'noriba-cli: delivery uncertain: the connection to <host> broke while the message was being sent; it may or may not have arrived' and exits 3, --all with at least one uncertain target prints 'Message delivered to N terminal(s); delivery uncertain for M terminal(s) (<host>, <host>)' with the hosts joined by comma and space and exits 3, --all with every target not sent keeps today's failure and exit 1; a request written to noriba that gets no answer (noriba's 'not responding', an end of stream, a reset, a timeout, an unreadable answer) is uncertain with exit 3 and is never sent a second time, while a request that could not be written stays exit 1; a paused target carries its HH:MM resume time as its reason (a single target, a mixed --all and an --all with every target not sent), a refused route carries its words, and msg send help lists exit code 3"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -1785,7 +1785,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-095"
+id = "MSG-118"
 title = "msg status diagnostics (#357): the answer adds, only when there is something to say, 'Incoming-Dropped: N' for incoming messages dropped by the full queue, 'Epoch-Discards: N' for reports discarded for a stale credential epoch (a host of an ended epoch counts a real discard), and one 'Route-Refused: <addr> (<reason>)' line per refused address, with three distinct reasons (route leaves the LAN, network interface list unavailable, connection source address changed); a quiet host answers exactly as before, and a terminal that never joined sees the lines too"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -1806,7 +1806,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-096"
+id = "MSG-119"
 title = "CPace (draft-irtf-cfrg-cpace-21, ristretto255 + SHA-512, initiator-responder mode) follows the draft: the generator hash and generator, Ya, Yb, K and ISK equal the appendix B.3 vectors (B.3.1 to B.3.5), the scalar multiplication equals B.3.10, the invalid points of B.3.11, wrong-length points and non-canonical field encodings are rejected, an identity generator and an identity shared point abort, a zero scalar is redrawn, prepend_len is LEB128 and len_zpad is right around the block size, a random run agrees on the ISK and the ISK differs when the password or ADb differs, and the ISK's Debug does not print its bytes"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -1832,7 +1832,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-097"
+id = "MSG-120"
 title = "Our CPace agrees with pakery-cpace (a dev-dependency only, never shipped): the same scalars give the same Ya, Yb and ISK, an own initiator against a pakery responder and a pakery initiator against an own responder reach the same ISK, over prs / ci / AD lengths of 0, 1, 127, 128 and 200 bytes, and a 16-byte sid agrees"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -1845,7 +1845,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-098"
+id = "MSG-121"
 title = "Key confirmation and ticket proofs have independent fixed vectors: the tags cover exactly the independently built transcript, with and without a ticket, and every transcript field changes the tag; a tag is accepted only when it is exactly 32 matching bytes; the endpoint encoding is the address then a big-endian port and each side of a real connection records what it sees; a v4-mapped v6 address maps to v4 and any other v6 is a protocol error; the offer and ack proofs equal the independent vectors; a handshake error's Display carries no bytes"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -1864,7 +1864,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-099"
+id = "MSG-122"
 title = "Bare handshake paths (no ticket): a wrong Ta is a BadTag and nothing follows msg2; a forged msg2 that echoes the initiator's own instance is a BadTag; a valid peer that is this instance gets Ta and then SelfPeer; an unexpected peer is WrongPeer after Ta; an invalid Yb, a msg1 that breaks a rule and a msg2 with a bad magic are Protocol errors (no Ta follows, no gate call, nothing written, the type is not read); a gate refusal writes nothing; a partial or empty msg2 write, an EOF after msg2 and a timeout waiting for Ta are Abandoned and spend the lease, while a short msg2 and a failed Ta write after a valid Tb are Io and refund; a valid Ta succeeds, refunds and writes no frame; endpoints that differ on either end make the tags disagree; flipping any byte of any message never gives two sessions; offer 0 allows only type 1; a garbled instance in msg1 does not matter before the tag; the session carries the epoch read at the start and the stage says how far msg1 got"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -1893,7 +1893,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-100"
+id = "MSG-123"
 title = "Tickets in the handshake: the initiator offers its ticket in msg1, the responder answers type 2 with the ack proof the ticket holder computes, and a valid offer pairs ticketed sessions and marks the ticket used on both sides (the ack proof is marked before Tb is checked); a ticket the responder does not hold, and type 3, are refused with a five-byte type 3 that changes nothing; every byte of the offer extension changed on the wire is a refusal, never a BadTag; flipping any byte of msg1 with an offer or of msg2 with an ack proof never gives two sessions; a bad ack proof is a Protocol error without a Tb check and marks nothing; a replayed msg1 on two concurrent connections gets exactly one type 2; a tampered proof neither moves the window nor reaches accept_offer; a wrong passcode behind a valid ticket is a ticketed BadTag and Abandoned; a failure after an accepted offer is ticketed and the used mark stays; a gate refusal writes nothing; the number window accepts the first 64 numbers once in any order, never 0, rejects a number that fell out of the window, shifts by up to 63 and clears on a jump of 64 or more, handles the largest number, and a check never mutates; the offer extension round-trips with a big-endian counter, and a refused offer starts no CPace computation while an accepted one starts one"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -1933,7 +1933,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-101"
+id = "MSG-124"
 title = "Older versions and the message path: a legacy server's nonce first is a Protocol error, never a BadTag, and spends no lease; a legacy client that waits for a nonce times the responder out with no lease spent; a legacy nonce that starts with the magic ends in Io before any tag is compared; one that reads as a refusal is Rejected and the bare try after it counts nothing; receive_message accepts a UUID in either case with or without a valid role and rejects garbage, drops a malformed target and an unsupported version before returning, and reports a read failure as Io; send_over refuses a payload over the message frame cap before writing anything and reports Unknown for a broken pipe on write and when the writer fails after the first payload byte; a dial error and every handshake failure map to a not-sent reason"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -1955,7 +1955,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-102"
+id = "MSG-125"
 title = "Frame limits and the NRB2 mirror hello: a length above the reader's limit is refused without reading the body and a length below the tag size is refused before the body, a mirror reader reads a one-MiB frame, the message cap is smaller than the mirror cap, and the mirror hello pins its whole NRB2 payload with the listen port last"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -1969,7 +1969,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-103"
+id = "MSG-126"
 title = "LAN dial scope and route check: a peer inside an own subnet is a LAN target; an address outside every own subnet, multicast, broadcast, unspecified and a subnet's network address (refused at /24, not one at /31; the /30 boundary itself is not exercised) are refused; link-local needs an interface with a link-local address; an own IP or a loopback address dials loopback and the own listener port is never dialled; Wi-Fi and Ethernet on one subnet accept either source; a VPN subnet equal to the LAN is accepted (a documented limit) while a VPN route with a wider prefix, a source on an interface without the destination's subnet and no route at all leave the LAN; no refusal opens a TCP connection, an unreadable interface table refuses without connecting, a changed source after connecting resets the connection, a passed deadline is a timeout without connecting and the connect gets the remaining time; a netmask converts to a prefix and a non-contiguous one is rejected; the system view reports IPv4 interfaces with valid prefixes and dial_lan reaches a loopback listener with it, the listener port of another project of this process is refused on the own PC only (not a sibling's, not another PC's, not without a host) and a port stays refused until its last registration drops"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2008,7 +2008,7 @@ tests = [
 # dual-stack peer that announces four or more IPv6 addresses next to its IPv4 one must still be dialled over IPv4.
 # Run it by hand on the Windows PC and the Mac with a real dual-stack peer; nothing here claims it.
 [[item]]
-id = "MSG-104"
+id = "MSG-127"
 title = "PeerTable caps: a record keeps at most four addresses, an IPv4 address replaces a stored IPv6 one when four IPv6 addresses fill the record (also later in the same answer) while a further IPv6 address never replaces a stored address and a second IPv4 address does not evict the first when only IPv4 is stored, a refused IPv4 at a full record keeps its IPv6 addresses and evicts nothing, records on one IP stay within sixteen and the oldest goes, a protected record is spared even when it is the oldest and a record is refused when every record on its IP is protected, the table holds at most 1024 records and spares protected ones"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2028,7 +2028,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-105"
+id = "MSG-128"
 title = "Ticket store (memory only): the offer plan is the newest used ticket first and then the rest newest first, each plan takes the next counter of every ticket starting at one and sixteen concurrent plans never share one, a ticket whose counter reached the maximum is never offered and never wraps, accept_offer checks presence, epoch and the window and marks the ticket used (which protects it), sixteen threads racing one counter get exactly one acceptance, a refused offer marks nothing and removes nothing, a ticket installs only for the current epoch and with an owner and installing the same id twice keeps one; a peer keeps at most four tickets (the fifth evicts the oldest unused one, never the newest used) and a project has a limit too (evicting a not-live peer's oldest first, never a peer's newest used), another peer's tickets do not count against the per-peer limit, and when nothing can be evicted the new ticket is dropped; a ticket lives until 24 hours after the last mirror of its peer ends (a mirror that is alive keeps it, a new mirror restarts the clock (measured from the first mirror's end), a clock set back only lets a ticket live longer and never revives a removed one); verified listeners live as long as the peer's tickets, with a cap that evicts not-live peers first; an epoch change drops tickets, listeners and mirror counts and a changed own instance drops tickets and listeners; a stale handle (a host's pinned epoch) is given no send lease, offers, accepts and marks no ticket of the live epoch and what it reports is ignored; a new host gives the guard its instance so an installed ticket is kept, and a rebuilt host replaces the instance and the old tickets end"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2086,7 +2086,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-106"
+id = "MSG-129"
 title = "Guess budgets: the send and the receive budget both start full at five, ten minutes give one and an hour still caps at five, regeneration does not bank time spent at the cap (checked on the send budget), an empty budget gives no lease, advancing the epoch refills both, eight threads never hold more than five of either budget; a hold or lease that is dropped is refunded exactly once, one that is spent (a receive hold dropped after msg2 started, a send lease that was spent) is spent exactly once and frees room for regeneration, a panic before msg2 refunds once and a panic after msg2 started spends once, a stale-epoch hold is refused and a stale hold or send lease settles into nothing in the new epoch, the last guard dropped frees the state and a late lease settles into nothing, and a poisoned lock does not make a drop panic"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2118,7 +2118,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-107"
+id = "MSG-130"
 title = "Source and address backoff: a bare BadTag or Abandoned doubles the source backoff to ten minutes and a bare BadTag stops that address only, a ticketed BadTag is an address backoff of five seconds doubling to ten minutes (a bad ack on a ticketed try too) while a ticketed Abandoned, a refused offer and a refused ticketed connection add nothing, a bare protocol error, Io and other failures add nothing on the initiator, an initiator failure without verified tags clears nothing and one with verified tags is a full CPace, a full CPace (or an initiator ok) clears the source backoff and makes a reserve hint, a self peer after a valid Ta counts as a full CPace and without one clears and hints nothing, a valid offer proof alone never clears the backoff, a stale full CPace does not clear a current backoff and reports of a stale epoch change nothing, an epoch advance clears every backoff and stop; a stall (a partial msg1 or a msg1 deadline) ends by itself and belongs to one IP and is told from a refused one, refused never starts the doubling, never shortens a longer backoff and reaches one second from now, four empty closes of one IP in ten seconds are free and the fifth is a stall (a reset before msg1 counts as an empty close, closes spread over more than ten seconds stay free), and the source and address tables never drop an entry that is in backoff (a full table drops expired entries first and leaves tickets alone)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2168,7 +2168,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-108"
+id = "MSG-131"
 title = "Attempt stops, dial hints and diagnostics kept by the guard: a bare BadTag stop keeps its resume time when another arrives, is retried through one hourly right shared per address, a failed hourly retry renews the stop and is flagged and a successful one lifts it through the listener record, a set-back wall clock does not push the retry out; the stop is lifted only by the peer's own proof (an outbound or inbound full CPace of the listener's peer, or recording its verified listener) and by no other peer, a valid offer proof alone or an initiator ok alone lifts none, a stale-epoch proof or record lifts nothing and a proof keeps a running address backoff; a dial hint is kept only for an in-scope IP and a real port, is at most four per peer and capped per project (the oldest goes), a repeated one is one entry and counts as the newest, it never overwrites another peer's verified listener (a peer verified at the address may hint it although an older peer is listed first), a new instance proving an address drops the older hints there (a stale proof drops none) and an epoch advance clears the dial hints and a stale epoch's hint is ignored; a reserve hint (an IP that may reconnect) belongs to one IP, lives while a mirror with that IP is alive (any of several) and a day after its end (the later of the last mirror end and the last CPace decides, a mirror never revives an expired hint, an IP that never had a CPace makes none), the table drops the oldest hint without a live mirror when full (expired ones first) and a sweep removes expired ones; the last route refusal per address is kept (at most 256, the oldest dropped), epoch discards add up across an epoch advance and the status shows counts and paused addresses with their resume times"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2223,7 +2223,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-109"
+id = "MSG-132"
 title = "Admission: the default limits are the spec numbers (two connections per IP, a normal total, eight of the thirty-two handshake slots for ticketed connections), the admission stamps each connection's msg1 deadline as the limit after its acceptance instant (the cut itself is MSG-014), a begin swaps the pre-msg1 slot for a handshake slot and a receive hold (a ticketed begin takes no hold) and a second begin on a gate that began is an error, the reserve is for hinted IPs one each and also serves an IP at its per-IP limit, in a stall backoff the reserve needs a live mirror and a refused backoff of a hinted IP uses it without one, a reserve gate in a stall or refused backoff cannot begin bare, an IP in backoff that is not hinted is closed, a backoff that ended admits normally again, a stale-epoch gate cannot begin bare but a ticketed one can, a drained receive budget fails a bare begin without touching the counts, a gate, lease or reserve gate dropped (also by a panic) returns its slot exactly once, a stream of bare connections with a drained budget and a stream of invalid-proof offers stay inside the admission and handshake limits, sixteen threads never see a tier above its limit, a succeeded handshake leaves its slot with the gate (a bare begin past the cap is refused, a ticketed one fits, the gate returns the slot once), and a poisoned lock does not stop admitting; a responder end that makes a notice due wakes the UI thread and a rebuilt host keeps the guard of its project"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2265,7 +2265,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-110"
+id = "MSG-133"
 title = "Host teardown never waits on the UI thread (Drop only): the cleanup work runs on another thread and the wait sees it end, the exit wait is bounded while a cleanup still runs, a panicking cleanup still counts as ended, a cleanup thread that cannot be spawned is detached and logged without a wait, and dropping a host returns at once while the acceptor sleeps and while an unregister waits, the join and the unregister running elsewhere"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2281,7 +2281,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-111"
+id = "MSG-134"
 title = "Authenticated directory and the epoch registry: a claim gives increasing sessions across instances and is refused over a connecting or usable entry but not over nothing or a stale one (which keeps its old data as a stale row until the first list), a connecting entry is never a row, the first list, even an empty one, makes the entry usable, later lists replace and Gone removes one terminal, a list keeps at most 256 terminals, host and roles are cleaned like the remote view and the hello host replaces the claim's host of the current session only, a usable end goes stale and is still a row and a stale entry expires after 150 seconds and not before, a connecting end over a stale entry keeps the old clock without extending it and one with no older entry removes it and frees the claim, a WrongPeer removes only a matching stale entry (only the stale data during a claim, newer data never), writes from an old session or for an unknown instance change nothing, the generation moves on every row or state change and not on ignored writes, the sweep caps connecting and stale entries at 64 oldest first and never drops a usable one, a dropped entry reports not current and is not recreated, wait_past returns at once for a change made after the read, wakes for a change from another thread and times out when nothing changes, and a poisoned lock does not stop the directory; the registry's mark is current until a cutover and never again, a cutover shuts down every registered transport (never a dropped entry, nothing before the cutover), a registration after or racing the cutover is refused, and guards outlive the registry handle with an idempotent cutover, and a new epoch clears every row of the directory and refuses a claim of the old one"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2335,7 +2335,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-112"
+id = "MSG-135"
 title = "Mirror subscriber slots and hand-off: at most eight connections wait for their hello beside the subscribers and a ninth is closed, a pending connection never evicts a committed subscriber and a connection that has not said hello never evicts one, a newer pending connection of the same instance replaces the older one (whose commit fails) and the newest wins even when a reservation is made while a commit is deciding, the cap is 32 instances and an instance pins its own slot so a reconnect passes at the cap (pending instances count toward it, two new instances at the edge get one slot between them), a dropped reservation gives its slot back, the first list is sent once even when empty and again when its version moved on during the hand-off (a Gone in the hand-off is in it) and not when the version did not move, the publisher says nothing until it has read the subscriber's hello, a commit installs the ticket only for the connection that commits (the replaced older one installs none), records a dial hint and counts the mirror alive (a hello without a port or from outside the dial scope leaves no hint), a commit after a cutover records neither ticket nor mirror, a writer stops the moment its registry moves on, a subscriber registers with the epoch registry and keeps that registration, after the farewell no slot is reserved or committed and pending ones are closed, dropping a host says goodbye before the epoch is cut over and a cutover ends the subscriber's transport with no list or goodbye after it, and a subscriber that comes back with its ticket passes through a full normal tier"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2380,7 +2380,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-113"
+id = "MSG-136"
 title = "Epoch stamping of what a host takes in: the incoming queue stamps a message with its host's epoch and a host of an ended epoch takes nothing in and counts the discard (also a message that reaches the lock after the epoch ended), a remote input of the live epoch is queued and one that reaches the lock after the epoch ended is refused and counted, an input is stamped with the epoch of its connection (a host that began in epoch 2 stamps 2) and one read after the epoch moved on is refused, counted and never queued, a handshake started after the epoch moved on stamps the host's own epoch, a handshake end settles under the epoch of its accept, every accepted connection registers before its first read and a cutover closes it, a hello naming another instance than the handshake is refused, a reply reaches only that subscriber, and a subscriber that sends input keeps its screen stream"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2402,7 +2402,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-114"
+id = "MSG-137"
 title = "Watcher candidates: the four sources (roster, verified listeners, dial hints, mDNS) merge by socket address and mDNS records that can never be a peer are not candidates (a loopback record stays one for dial_lan to judge); a live instance is not dialled at its roster, verified or hint address and without a ticket is not dialled bare and costs no budget; a ticketed instance gets one dial, newest verified address first, which names its instance and takes no lease, and a stopped address is still dialled with a ticket and not bare without the hourly right; a bare dial expects no instance and holds one send lease, a candidate with no send budget is skipped and takes no slot; at most sixteen connecting with half the slots kept for ticketed candidates, never two dials to one socket address, one dial per IP and one more for a ticketed candidate, IPs served round robin and the freshest claims first, silent addresses wait five seconds doubling to ten minutes without filling the slots and an unreachable one follows the connection backoff ladder without spending the hourly right or a lease, a flood of mDNS records never pushes out a ticketed candidate and the table keeps 256 sparing ticketed and directory addresses; a record that names this PC (by host name, an own IPv4 or IPv6 address) is dialled once over loopback, a foreign record keeps its IPv4 candidates, a foreign IPv6-only record gives none, the loopback of the interface table is not folded away and our own listener port is never dialled; the summary counts each candidate once in the bucket that explains it, takes no lease, slot or hourly right and keeps the total uncapped for its caller; the peer table spares the addresses of the roster, a record on another project's listener port of this process gives no candidate, and the synthesized loopback candidates are capped, and the shared hourly right is taken when the dial connects, not when it is selected"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2470,7 +2470,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-115"
+id = "MSG-138"
 title = "Watcher sessions and dials: the claim comes before our hello and a second address is closed unheard, a hello naming another instance leaves no roster row and is not shown, the roster takes the hello host and the first list and its row ends when the connection does, the ticket is installed only after the hello and the first list, a session that never lists waits like a silent address and no first list in time closes the connection and releases the claim, a cutover ends the session and no handshake follows, a directory that no longer holds the session closes it, a write after the registry moved on is refused and a stream registers before its first I/O, a session that ended is dialled again and a second address that claims during the pause is not redialled while it lives, an already connected end that cannot be remembered backs the address off; the plan is fixed before dialling (four tickets newest used first and then one bare inside one deadline, a non-refusal ending stops the tickets at that address and moves on, a silent ticketed address ends the plan at the deadline), the bare try needs a lease and respects an attempt stop (a dial hint does not lift it), a bare BadTag stops the address and settles through the guard, a dial that ends after the epoch moved on records nothing in the new one, a silent connect and an unreachable one are told apart and the bare fallback without expect learns a restarted peer; the watcher announces its own listener port in its hello, a long app version is cut to 32 characters, the hello app version, input results and a send without a connection reach the inbox as stated and queued inputs are dropped when the connection ends; a peer with no terminal gets an empty list and is not redialled"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2512,7 +2512,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-116"
+id = "MSG-139"
 title = "msg list over the authenticated roster: the rows are the same-noriba terminals then the usable and stale directory entries (a connecting claim without data is not a row, another project's terminals are not listed, a forged mDNS row never appears and does not remove the real one), the columns and widths are the old ones with cells cleaned of control characters, the role filter is case-insensitive and an empty stored role prints a question mark and never matches a filter, a remote row sharing a local UUID gets a star before its host with one footer line and without one there is no star footer, the unauthenticated-candidates footer is a separate line after a blank line with the breakdown, capped at 100+ and absent with no candidates, there is no discovery wait when the directory already has another PC, the wait applies with a connecting candidate and no other PC, a connecting entry without data holds the list for its first list, a claim that ends without a list gives no row within the wait and a row that arrives after the claim is in the answer and ends the wait"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2545,7 +2545,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-117"
+id = "MSG-140"
 title = "Send destinations: a destination carries the row's instance, address and liveness, --all alone is every terminal and --all with a filter keeps the filter, the tried record is keyed by instance, terminal and address, and a destination with no ticket and no send budget dials nothing"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2558,7 +2558,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-118"
+id = "MSG-141"
 title = "A byte-copying relay cannot pass the handshake (initiate / respond level): a relay that keeps B's address towards A but not A's source port towards B fails on both sides, the same handshake without a relay passes when the two views agree, and a same-PC process over loopback passes through the host path"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2569,12 +2569,12 @@ tests = [
   "noriba-gui[test:messaging_cpace_relay]::the_same_handshake_without_a_relay_passes_when_the_views_agree",
 ]
 
-# NOTE (macOS): the tests of MSG-119 and MSG-121 need another IP of this PC than 127.0.0.1 for a peer on the path or a flood.
+# NOTE (macOS): the tests of MSG-142 and MSG-144 need another IP of this PC than 127.0.0.1 for a peer on the path or a flood.
 # Windows uses 127.0.0.2. On macOS they use the host's own non-loopback IPv4 and, when there is none, print
 # "no non-loopback IPv4 address on this host" and return without asserting, so these two items are listed for Windows only
 # and are not claimed for macOS. A Mac Gate 1 run that shows the address in its output may be recorded as a note.
 [[item]]
-id = "MSG-119"
+id = "MSG-142"
 title = "A relay with its own source IP (Windows, 127.0.0.2): a relay between A and B fails a bare connection on both sides and leaves no trace, a bare send through it is not sent and B receives nothing, a bare attempt through it does not stop a direct bare send afterwards, it fails a ticketed connection and A still reaches B directly, and a responder with several IPs passes when dialled on the one the initiator used"
 introduced = "v0.14.0"
 os = ["windows"]
@@ -2588,7 +2588,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-120"
+id = "MSG-143"
 title = "Tickets end to end: a mirror that lasted over 24 hours and was then dropped reconnects with tickets (the reserve hint is only checked as a predicate), a squatter refusing forever on B's old address does not stop A from reaching B ticketed, simultaneous reconnects both ways then empty budgets still reconnect with tickets, tickets only the publisher made do not push out the one both sides hold, twenty ticketed sends in a row see no refusal, and two forged refusals inside one send leave the next send ticketed"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2603,7 +2603,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-121"
+id = "MSG-144"
 title = "Floods from a second source IP (Windows, 127.0.0.2): a ticketed mirror reconnect gets in under a flood of bare attempts with the receive budget empty (by the reserve, while the normal tier is full), and connect-and-close loops from one IP meet a backoff after four free closes"
 introduced = "v0.14.0"
 os = ["windows"]
@@ -2614,7 +2614,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-122"
+id = "MSG-145"
 title = "Limits seen from outside: fake peers on many ports of one IP do not block a ticketed reconnect to B, and a forged record that points at another project of this process is never dialled and costs A to B nothing"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2625,7 +2625,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-123"
+id = "MSG-146"
 title = "Credential epochs and restarts: a passcode change of three hosts with one typo reconnects within seconds, a same-name neighbour project with another passcode is tried once per address and noticed once, a cutover during a live mirror or during a send leaves no write of the old epoch, a peer restarted at its address is learned by the mirror and a send to the old one stops before the body; the epoch is the pair of normalized name and passcode (a resave that differs only in Unicode normalization is the same epoch, a rename advances it, a rename-only rebuild is a new epoch that cuts over first with no farewell, a dialog save of a new passcode advances it once without waiting for the store, clearing the passcode or deleting the project ends it), the old host stops and its registry is cut over before the new host starts and the result of a builder of an ended epoch is not installed, a cutover drops undelivered messages and replies, counting them once (that the Enter of a pasted one is kept is only checked as the delivery queue not being idle), an incoming message or input of another epoch is dropped at queue insertion and at Phase A, a deleted project says goodbye before its cutover, a project's guard is made with its first host, survives a rebuild and goes with the project, a failed store save tells the user the old passcode may come back after a restart, and no plain string copy of the passcode stays on the app (a type-level check), and a passcode change drops the roster of the old epoch"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2667,7 +2667,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-124"
+id = "MSG-147"
 title = "Passcode policy: empty and blank mean no passcode, length is counted after trimming and on the NFC form (nine characters are too short and ten pass), a listed word in another case and a passcode containing a long project name are refused while a short project name may be contained and a four-character name is checked, too short wins over the project name, the blocklist is well formed, a generated passcode is four hyphenated groups of five, the alphabet has 32 distinct symbols without confusable ones, generated passcodes pass the policy, differ and cover the alphabet; key form trims and normalizes without case folding, names collide on the comparison form (a Japanese NFD pair collides and a different kana does not) and agree with the lowercased normalization, and both normalizing forms reserve for the growth of NFC up front"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2697,7 +2697,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-125"
+id = "MSG-148"
 title = "Project dialog passcode field: a short, a common and a project-name passcode each block Save with their own reason line, a compliant one saves with no error line, an empty or blank field is no passcode and no error, the name-conflict line wins the single line while Save stays blocked, a refused passcode keeps the new-project and the rename dialog open (and the old passcode), the commit itself refuses a failing passcode, and a rename with a weak stored passcode blocks Save until it is changed; Generate is a fifth focus stop after Cancel (Tab walks all five and wraps, only a project dialog has it), fills a compliant passcode that avoids the project name, selects it, replaces what was typed, differs each time and works over a refused passcode, Enter on it generates and does not save and a click fills, selects and focuses the field and the result saves; the generated value can be read and copied until it is edited, then typing, pasting and deleting re-mask the field, a cut masks what follows, and a masked field never copies or cuts its text"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
@@ -2736,7 +2736,7 @@ tests = [
 ]
 
 [[item]]
-id = "MSG-126"
+id = "MSG-149"
 title = "Projects that cannot run messaging: colliding names start messaging for none of them and each is told once per run under its policy key (nothing is posted while OS notifications are off), the collision reason comes before a missing passcode, a running epoch ends when its project comes to collide and renaming one restores both through a new epoch, the new-project and rename dialogs refuse a collision after normalization, the dialogs accept a name that only looks close (checked on the new-project dialog) and the rename allows the project's own name (a predicate check); a non-compliant stored passcode is kept in the store and starts no messaging, each way a passcode fails the policy keeps messaging off, a running host leaves service when its stored passcode stops passing, one with surrounding spaces is checked and used trimmed, saved joins stay and a compliant passcode restores them, every messaging command answers the policy error and changes nothing, msg leave works without a host and is saved, the policy notice is posted once per project and run under its policy key and does not hide the collision notice, and the project dialog opened on a weak stored passcode is given the policy failure (the failure kind, not the reason line)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]

@@ -1,4 +1,4 @@
-# ADR 0037: Messaging authenticates with our own CPace plus key confirmation, tickets take known peers out of the guess budget, and the passcode has a policy
+# ADR 0038: Messaging authenticates with our own CPace plus key confirmation, tickets take known peers out of the guess budget, and the passcode has a policy
 
 **Status:** Accepted
 **Date:** 2026-12-09
@@ -38,7 +38,7 @@ The relay waits until these are fixed (decision of 2026-12-09). Item 2 of the Is
 - **Take a recently authenticated IP out of the budget** (spec §3.5, third version): rejected by three reviewers together. An IP is not a secret; DHCP and NAT hand the same address to someone else, and a stranger in a cafe can hold the address of a home PC.
 - **One host-wide budget plus a back-off per `SocketAddr`** (spec §3.5, second version): rejected. Someone without the passcode, or a passcode change itself, locks the user's own PCs out.
 - **No exception at all** (spec §3.5): rejected. A flood of failed attempts would make the user's own, still running PCs wait.
-- **A loopback exception for the same PC** (spec §3.6): rejected. Another process on the PC (another user, WSL2 in mirrored mode) would guess without limit. Same-process delivery avoids the network instead (ADR 0038).
+- **A loopback exception for the same PC** (spec §3.6): rejected. Another process on the PC (another user, WSL2 in mirrored mode) would guess without limit. Same-process delivery avoids the network instead (ADR 0039).
 - **Only an 8-character minimum** (spec §3.4): rejected. Human-chosen 8-character passcodes fall to a dictionary of 10^4 to 10^6 words, and the number of guesses grows with the number of PCs.
 
 ## Consequences
@@ -56,4 +56,4 @@ The relay waits until these are fixed (decision of 2026-12-09). Item 2 of the Is
 - Design spec [`2026-12-09-noriba-issue357-cpace-handshake-design.md`](../superpowers/specs/2026-12-09-noriba-issue357-cpace-handshake-design.md) (§1, §2, §3.1, §3.4, §3.5, §4, §5.1-§5.3, §5.7, §5.8, §7)
 - Plan [`2026-12-09-noriba-issue357-cpace-handshake.md`](../superpowers/plans/2026-12-09-noriba-issue357-cpace-handshake.md) (refinements, "As built" notes)
 - Spike [`2026-12-09-relay-cpace-spike.md`](../superpowers/spikes/2026-12-09-relay-cpace-spike.md)
-- [ADR 0022](0022-messaging-security-model.md), [ADR 0025](0025-protocols-grow-additively.md), [ADR 0038](0038-authenticated-peer-directory-and-in-process-delivery.md)
+- [ADR 0022](0022-messaging-security-model.md), [ADR 0025](0025-protocols-grow-additively.md), [ADR 0039](0039-authenticated-peer-directory-and-in-process-delivery.md)

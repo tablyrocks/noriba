@@ -183,7 +183,7 @@ publisher (the machine running the terminal)            viewer (another machine)
 ```
 
 New frames and enum variants are appended last and sent only to peers whose `Hello.app_version`
-passes the matching `supports_*` check; `MIRROR_VERSION` stays 1. One exception: `Hello.listen_port` (the sender's own messaging port) was added to the `Hello` (postcard has no optional field), so the wire magic became `NRB2` and older versions do not talk to this one at all (ADR 0037).
+passes the matching `supports_*` check; `MIRROR_VERSION` stays 1. One exception: `Hello.listen_port` (the sender's own messaging port) was added to the `Hello` (postcard has no optional field), so the wire magic became `NRB2` and older versions do not talk to this one at all (ADR 0038).
 
 ## Viewer assets and the PDF path (v0.5.8; code v0.5.13, images v0.5.26, Mermaid v0.5.34)
 

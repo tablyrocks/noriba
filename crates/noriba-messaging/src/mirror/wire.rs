@@ -209,7 +209,7 @@ pub enum MirrorFrame {
         host: String,
         os: HostOs,
         app_version: String,
-        /// The sender's own messaging listener port, 0 when it has none (NRB2, ADR 0037). Last, so the other fields keep their offsets.
+        /// The sender's own messaging listener port, 0 when it has none (NRB2, ADR 0038). Last, so the other fields keep their offsets.
         listen_port: u16,
     },
     Wants {
