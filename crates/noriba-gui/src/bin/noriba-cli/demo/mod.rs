@@ -46,6 +46,7 @@ pub(crate) mod show;
 pub(crate) mod test_support;
 pub(crate) mod tid;
 
+use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -163,7 +164,7 @@ enum TabEnd {
 /// tabs behind (and the entry's wait for the controller to leave would never
 /// end in demo mode). The outcome lives in `result.json`, `controller.log` and
 /// on the screen; the internal code is printed by `tab_end`.
-pub(crate) fn exit_for_tab(_code: u8) -> ExitCode {
+fn exit_for_tab(_code: u8) -> ExitCode {
     ExitCode::SUCCESS
 }
 
@@ -173,7 +174,8 @@ fn tab_end(who: &str, end: TabEnd) -> ExitCode {
         TabEnd::Usage => ExitCode::from(2),
         TabEnd::Done(code) => {
             // Not written to `controller.log`: `result.json` is the last write of a run.
-            println!(
+            let _ = writeln!(
+                std::io::stdout(),
                 "noriba-cli: {who}: finished with code {code}; exiting 0 so noriba closes this tab"
             );
             exit_for_tab(code)

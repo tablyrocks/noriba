@@ -299,14 +299,15 @@ impl Stage for CliStage<'_> {
 /// each pause, at every slice of a reply wait and at every `wait_unlisted`
 /// poll. When it reports the entry gone the current step fails with
 /// `ORIGIN_GONE`, the normal cleanup closes every agent tab, `result.json` is
-/// written (ok false) and the controller exits 1 without the final Enter wait
-/// in either mode: nobody started it any more, and its tab closes with it. A
-/// watch that reports gone only after `result.json` is written changes
-/// nothing: the viewer may still be reading, so the Enter wait stays.
+/// written (ok false) and the controller returns 1 (the process exits 0, see
+/// `exit_for_tab`) without the final Enter wait in either mode: nobody started
+/// it any more, and its tab closes with it. A watch that reports gone only
+/// after `result.json` is written changes nothing: the viewer may still be
+/// reading, so the Enter wait stays.
 ///
 /// Only `await_reply` reads the inbox while the scenario runs, so a Ctrl+C
 /// pressed at any other time (pacing, closes, `wait_unlisted`) is seen only by
-/// the final drain: the run goes on and exits with its own code, not 130.
+/// the final drain: the run goes on and returns its own code, not 130.
 pub(crate) fn run_controller(
     dir: RunDir,
     cfg: &ControllerConfig,

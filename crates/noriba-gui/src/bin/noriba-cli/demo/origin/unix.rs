@@ -5,6 +5,8 @@
 //! interval (seconds) the watch keeps saying alive. The entry is a sibling of
 //! the controller's tab under the same noriba, so the window is small.
 //! `EPERM` means the process exists but belongs to someone else: alive.
+//! `kill(pid, 0)` also succeeds for an unreaped zombie; that does not matter
+//! here: the tab's shell reaps its job, and an orphan is reaped by init / launchd.
 
 use std::io;
 

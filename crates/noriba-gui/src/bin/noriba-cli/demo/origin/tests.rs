@@ -22,12 +22,11 @@ fn a_finished_process_is_not_alive() {
     if let Ok(late) = watch_process(pid) {
         assert!(!late.alive());
     }
-    if let Ok(early) = early {
-        #[cfg(windows)]
-        assert!(!early.alive());
-        #[cfg(unix)]
-        let _ = early;
-    }
+    // std's `Child` holds the process handle, so on Windows the early watch cannot fail.
+    #[cfg(windows)]
+    assert!(!early.expect("the early watch is Ok on Windows").alive());
+    #[cfg(unix)]
+    let _ = early;
 }
 
 #[test]
