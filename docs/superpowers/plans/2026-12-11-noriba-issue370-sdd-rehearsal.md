@@ -307,9 +307,9 @@
 - `CliStage` implements `Stage`: `open` builds the agent command `[<exe>, "demo", "agent", "--kind", k, "--run-dir", dir, "--controller", <own TID from NORIBA_TERMINAL_ID>, ("--check")]`, opens it (`background = check`) and registers it; `close` unregisters on `Closed` / `AlreadyGone`; messages from unknown senders are logged and dropped.
 - After the scenario: close every `open_tids` entry, write `result.json` (atomic rename), and in demo mode print the summary and wait for Enter (or `Interrupt`) before exiting; exit 0 / 1.
 
-- [ ] **Step 1: Failing tests**: `RunDir` (create twice with the same name fails, `open_existing` refuses a symlink on unix, register / unregister / registered, atomic result); `run_controller` with `FakeRunner` + channel inbox driving the happy path and a failing path (result written, every opened TID closed, registry empty).
-- [ ] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
-- [ ] **Step 5: Commit, push, post review.** Commit: `feat(cli): add the rehearsal controller (#370)`
+- [x] **Step 1: Failing tests**: `RunDir` (create twice with the same name fails, `open_existing` refuses a symlink on unix, register / unregister / registered, atomic result); `run_controller` with `FakeRunner` + channel inbox driving the happy path and a failing path (result written, every opened TID closed, registry empty).
+- [x] **Step 2: Run** — failures. **Step 3: Implement.** **Step 4: Tests and checks.**
+- [x] **Step 5: Commit, push, post review.** Commit: `feat(cli): add the rehearsal controller (#370)`
 
 ### Task 12: demo presentation (sidebar list, viewer, pacing)
 
