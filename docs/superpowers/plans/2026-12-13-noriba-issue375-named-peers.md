@@ -274,7 +274,7 @@ impl Asker {
 }
 ```
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - responder:
     - silent for a source outside the scope
     - silent for an unknown tag
@@ -289,10 +289,10 @@ impl Asker {
     - `poke(Some(ip))` resets that IP only; `poke(None)` (a scope change, a wake, Save) resets all
     - `retain` drops pending entries of removed targets, so a late answer for them is refused
     - `accept` refuses: a wrong source IP, a wrong source port, a wrong nonce, an answer that was not asked for, and a second answer to the same nonce
-- [ ] **Step 2: Run** → fails.
-- [ ] **Step 3: Implement.** Pass `Instant` in from the caller; there is no clock inside.
-- [ ] **Step 4: Run** the tests and the cross-target checks.
-- [ ] **Step 5: Commit, push, post the review (security)**
+- [x] **Step 2: Run** → fails.
+- [x] **Step 3: Implement.** Pass `Instant` in from the caller; there is no clock inside.
+- [x] **Step 4: Run** the tests and the cross-target checks.
+- [x] **Step 5: Commit, push, post the review (security)**
   - Commit: `feat(messaging): add the lookup responder with per-IP token buckets and the paced asker (#375)`
 
 ### Task 6: Resolver, name states and wake detector
