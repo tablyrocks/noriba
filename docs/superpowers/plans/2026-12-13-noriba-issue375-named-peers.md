@@ -317,7 +317,7 @@ pub struct WakeDetector { last_wall: SystemTime, last_mono: Instant }
 impl WakeDetector { pub fn new(wall: SystemTime, mono: Instant) -> Self; pub fn observe(&mut self, wall: SystemTime, mono: Instant) -> bool; } // true when |Δwall − Δmono| >= 30 s
 ```
 
-- [ ] **Step 1: Write failing tests** with a fake `Resolver`:
+- [x] **Step 1: Write failing tests** with a fake `Resolver`:
   - IPv4 only, capped at 4 per name
   - an IP literal never calls the resolver
   - a name that resolves to one of `own_ips` gives `ThisPc` and stays out of the scope
@@ -328,10 +328,10 @@ impl WakeDetector { pub fn new(wall: SystemTime, mono: Instant) -> Self; pub fn 
     - a 30 s wall jump with 5 s mono gives `true`
     - 5 s / 5 s gives `false`
     - a backwards wall step of 40 s gives `true`
-- [ ] **Step 2: Run** → fails.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the tests and the cross-target checks.
-- [ ] **Step 5: Commit, push, post the review**
+- [x] **Step 2: Run** → fails.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the tests and the cross-target checks.
+- [x] **Step 5: Commit, push, post the review**
   - Commit: `feat(messaging): resolve named peers to IPv4 with a bounded keep and detect wakes by wall vs monotonic time (#375)`
 
 ---
