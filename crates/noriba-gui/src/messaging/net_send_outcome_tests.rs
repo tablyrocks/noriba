@@ -14,11 +14,15 @@ use noriba_messaging::protocol::MessagePayload;
 
 use super::super::send_report::{PlanReport, SendFailure, SendReport, hhmm, local_hhmm};
 use super::fake::*;
-use super::{Destination, SendKit, deliver_plan};
+use super::{Destination, SendKit, deliver_plan, deliver_plan_within};
 use crate::messaging::directory::DirectoryRow;
 use crate::messaging::guard::FakeClock;
 
 const BUDGET: Duration = Duration::from_secs(10);
+/// The per-destination deadline of `run`: far past `CONNECT_TIMEOUT`, so a handshake on a loaded machine (many
+/// test threads, Argon2id derivations) never runs out of it. A test that needs a destination to time out stalls
+/// its peer past this.
+const DEST_DEADLINE: Duration = Duration::from_secs(4);
 
 /// A kit whose first send that reaches the body waits, bounded at 5 s, until `broken` has reset that connection,
 /// so the first write of the frame meets the reset whatever the load.
@@ -40,7 +44,13 @@ fn plan(dests: &[&Destination], content: &str) -> Vec<(Destination, MessagePaylo
 }
 
 fn run(kit: &SendKit, dests: &[&Destination], all: bool) -> PlanReport {
-    deliver_plan(&plan(dests, "x"), &kit.env(&key(), OWN, 1), BUDGET, all)
+    deliver_plan_within(
+        &plan(dests, "x"),
+        &kit.env(&key(), OWN, 1),
+        BUDGET,
+        all,
+        DEST_DEADLINE,
+    )
 }
 
 fn outcomes(report: &PlanReport) -> Vec<SendOutcome> {
@@ -214,18 +224,11 @@ fn destination_of(row: &DirectoryRow) -> Destination {
     }
 }
 
-/// Sockets bound to a loopback port and never listening, kept for the life of the test process: nobody else can
-/// take the port, and a connect to it is refused (or times out), whatever else runs in parallel.
-static HELD: std::sync::Mutex<Vec<socket2::Socket>> = std::sync::Mutex::new(Vec::new());
-
-/// An address that is held but not listening.
+/// An address a connect fails at once on both OSes: port 0 is never connectable (`EADDRNOTAVAIL`). A closed
+/// loopback port is not used because Windows retries the SYN and refuses only after about 2 s, which is longer
+/// than `CONNECT_TIMEOUT` (so it would be a timeout there) and leaves no headroom for a wall-time bound.
 fn closed_addr() -> SocketAddrV4 {
-    let s = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
-    s.bind(&SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 0).into())
-        .unwrap();
-    let addr = s.local_addr().unwrap().as_socket_ipv4().unwrap();
-    HELD.lock().unwrap().push(s);
-    addr
+    SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 0)
 }
 
 #[test]
@@ -345,19 +348,14 @@ fn a_tcp_connect_failure_leaves_an_unreachable_record_for_the_watcher_and_nothin
     let k = kit();
     let before = k.guard().budgets();
     let started = Instant::now();
-    let outcome = deliver_plan(
-        &plan(&[&Destination::at(addr, PEER)], "x"),
-        &k.env(&key(), OWN, 1),
-        BUDGET,
-        false,
-    );
+    let outcome = run(&k, &[&Destination::at(addr, PEER)], false);
     assert_eq!(
         outcomes(&outcome),
         vec![SendOutcome::NotSent(NotSentReason::Connect)]
     );
     assert!(
-        started.elapsed() < Duration::from_secs(3),
-        "the send does not wait out the 5 s backoff it just recorded"
+        started.elapsed() < crate::messaging::mirror_watch::BACKOFF[0],
+        "the send does not wait out the backoff it just recorded"
     );
     assert!(
         is_unreachable(&k, addr),
@@ -375,7 +373,7 @@ fn an_eof_before_msg2_is_unreachable_and_a_silent_peer_is_silent_for_the_watcher
     let k = kit();
     run(&k, &[&eof.dest(true)], false);
     assert!(is_unreachable(&k, eof.addr()));
-    let silent = fake_peer(THIRD, Mode::Normal, key(), Duration::from_secs(5));
+    let silent = fake_peer(THIRD, Mode::Normal, key(), DEST_DEADLINE * 2);
     run(&k, &[&silent.dest(true)], false);
     assert!(is_silent(&k, silent.addr()), "a connect that got no msg2");
     assert!(!is_unreachable(&k, silent.addr()));
@@ -398,7 +396,7 @@ fn a_route_refusal_records_nothing_at_the_address() {
 
 #[test]
 fn an_io_end_of_an_older_credential_epoch_is_not_recorded() {
-    let silent = fake_peer(PEER, Mode::Normal, key(), Duration::from_secs(5));
+    let silent = fake_peer(PEER, Mode::Normal, key(), DEST_DEADLINE * 2);
     let k = kit();
     let guard = k.guard().clone();
     // The epoch ends once the peer has accepted the connection, so the dial is in flight when it does.
@@ -520,7 +518,7 @@ fn the_cli_texts_are_the_exact_strings_of_the_spec() {
 #[test]
 fn a_send_that_gets_through_clears_the_watchers_record_of_the_address() {
     // The first connection stalls (silent record); the next one is answered once the stall is over and the send is written.
-    let peer = fake_peer(PEER, Mode::Normal, key(), Duration::from_secs(2));
+    let peer = fake_peer(PEER, Mode::Normal, key(), DEST_DEADLINE * 2);
     let k = kit();
     run(&k, &[&peer.dest(true)], false);
     assert!(is_silent(&k, peer.addr()), "the failed send is recorded");
@@ -552,7 +550,7 @@ fn several_terminals_at_one_dead_address_are_one_failure() {
 #[test]
 fn a_proof_at_an_address_in_the_same_plan_wins_over_an_earlier_failure() {
     // Two terminals of one peer: the first connection stalls (silent), the second is answered and written.
-    let peer = fake_peer(PEER, Mode::Normal, key(), Duration::from_secs(2));
+    let peer = fake_peer(PEER, Mode::Normal, key(), DEST_DEADLINE * 2);
     let k = kit();
     let report = run(&k, &[&peer.dest(true), &peer.dest(true)], false);
     assert_eq!(

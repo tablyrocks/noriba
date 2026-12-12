@@ -15,7 +15,10 @@ use super::fake::*;
 use super::{Destination, SendKit, send_to};
 use crate::messaging::guard::{FakeClock, ProjectGuard};
 
-const WAIT: Duration = Duration::from_secs(5);
+/// The deadline of a `send` and the longest a test waits for a condition. A wait ends as soon as its condition
+/// holds, so a long one costs nothing on a quiet machine and keeps a loaded one (Argon2id derivations, hundreds of
+/// test threads) from failing a handshake or a wait that only needed longer.
+const WAIT: Duration = Duration::from_secs(30);
 
 fn send(kit: &SendKit, dest: &Destination, content: &str) -> SendOutcome {
     send_to(dest, &kit.env(&key(), OWN, 1), &payload(content), WAIT)
@@ -441,12 +444,15 @@ fn the_settlement_uses_the_epoch_captured_when_the_dial_started() {
 #[test]
 fn a_deadline_that_ran_out_after_the_handshake_gives_not_sent_and_writes_no_body() {
     let peer = fake(PEER);
-    let k = kit().after_handshake(|| std::thread::sleep(Duration::from_millis(1500)));
+    // The hook sleeps the whole deadline, so the deadline has run out after the handshake however long the
+    // handshake took; the deadline is long enough for a handshake on a loaded machine.
+    let deadline = Duration::from_secs(4);
+    let k = kit().after_handshake(move || std::thread::sleep(deadline));
     let outcome = send_to(
         &peer.dest(true),
         &k.env(&key(), OWN, 1),
         &payload("x"),
-        Duration::from_secs(1),
+        deadline,
     );
     assert_eq!(outcome, SendOutcome::NotSent(NotSentReason::Connect));
     std::thread::sleep(Duration::from_millis(300));

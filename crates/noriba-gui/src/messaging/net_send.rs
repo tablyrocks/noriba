@@ -429,6 +429,18 @@ pub fn deliver_plan(
     budget: Duration,
     all: bool,
 ) -> PlanReport {
+    deliver_plan_within(plan, env, budget, all, CONNECT_TIMEOUT)
+}
+
+/// `deliver_plan` with the per-destination deadline given: the product always passes `CONNECT_TIMEOUT`, and a test
+/// that does not pin that number passes a longer one so a loaded machine cannot run a handshake out of its deadline.
+fn deliver_plan_within(
+    plan: &[(Destination, MessagePayload)],
+    env: &SendEnv<'_>,
+    budget: Duration,
+    all: bool,
+    per_destination: Duration,
+) -> PlanReport {
     let started = Instant::now();
     let mut report = PlanReport::default();
     let mut io_records = IoRecords::default();
@@ -438,7 +450,7 @@ pub fn deliver_plan(
             break;
         }
         let epoch = env.guard.epoch();
-        let outcome = send_to(dest, env, payload, CONNECT_TIMEOUT.min(remaining));
+        let outcome = send_to(dest, env, payload, per_destination.min(remaining));
         record_io_end(env, dest.addr, epoch, outcome, &mut io_records);
         report.attempts.push(Attempt {
             dest: dest.clone(),

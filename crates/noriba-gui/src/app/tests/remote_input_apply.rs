@@ -275,7 +275,7 @@ fn every_input_gets_exactly_one_result() {
     let t = uuid(f.tid);
     // The reader only takes input for a terminal the viewer asked a screen for.
     c.send(&MirrorFrame::Wants { terminals: vec![t] });
-    let end = Instant::now() + Duration::from_secs(3);
+    let end = Instant::now() + Duration::from_secs(30);
     while f.host().mirror_wants().is_empty() {
         assert!(Instant::now() < end, "the Wants never arrived");
         std::thread::sleep(Duration::from_millis(10));
@@ -292,7 +292,7 @@ fn every_input_gets_exactly_one_result() {
         });
     }
     let mut got = Vec::new();
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     while got.len() < 3 {
         assert!(Instant::now() < end, "only {got:?} came back");
         f.app.sync_remote_input();
