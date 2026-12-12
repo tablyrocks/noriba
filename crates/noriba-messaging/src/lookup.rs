@@ -130,6 +130,8 @@ impl Answer {
     }
 }
 
+pub use crate::lookup_peer::{Asker, AskerEvent, Responder};
+
 #[cfg(test)]
 #[path = "lookup_tests.rs"]
 mod tests;

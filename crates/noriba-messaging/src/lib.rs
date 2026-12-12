@@ -7,6 +7,7 @@ pub mod frame;
 pub mod handshake;
 pub mod header;
 pub mod lookup;
+mod lookup_peer;
 pub mod mirror;
 pub mod named;
 pub mod net;
