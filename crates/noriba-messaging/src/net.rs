@@ -66,8 +66,17 @@ fn timeout_as_timed_out(err: std::io::Error) -> std::io::Error {
 
 impl Read for DeadlineStream {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.arm()?;
-        self.inner.read(buf).map_err(timeout_as_timed_out)
+        loop {
+            self.arm()?;
+            match self.inner.read(buf).map_err(timeout_as_timed_out) {
+                // A socket receive timeout can fire a few ms before the deadline (seen on Windows): read on until
+                // the deadline has passed, so a caller never sees budget left after a step that timed out.
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::TimedOut
+                        && Instant::now() < self.deadline => {}
+                result => return result,
+            }
+        }
     }
 }
 
@@ -261,6 +270,37 @@ mod tests {
         );
         drop(stream);
         trickler.join().unwrap();
+    }
+
+    #[test]
+    fn deadline_stream_never_times_out_before_its_deadline() {
+        // A socket receive timeout can fire a little early (seen on Windows); the caller then sees budget left
+        // after a step that "used" all of it. Many short silent reads make an early one likely if the stream
+        // passes it on.
+        let (listener, port) = bind_dynamic_listener().expect("bind listener");
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let silent = thread::spawn(move || {
+            let (_peer, _) = listener.accept().expect("accept");
+            let _ = wait.recv();
+        });
+        let raw = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        let mut stream = DeadlineStream::new(raw, Instant::now());
+        let mut buf = [0u8; 1];
+        for ms in (5..=60).cycle().step_by(7).take(60) {
+            let deadline = Instant::now() + Duration::from_millis(ms);
+            stream.set_deadline(deadline);
+            let err = stream.read(&mut buf).expect_err("the peer is silent");
+            assert_eq!(err.kind(), std::io::ErrorKind::TimedOut, "{err:?}");
+            let now = Instant::now();
+            assert!(
+                now >= deadline,
+                "a {ms} ms read timed out {:?} early",
+                deadline - now
+            );
+        }
+        drop(done);
+        drop(stream);
+        silent.join().unwrap();
     }
 
     #[test]

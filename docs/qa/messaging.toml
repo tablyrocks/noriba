@@ -244,7 +244,7 @@ tests = [
 
 [[item]]
 id = "MSG-014"
-title = "Bounded transport: a peer's handshake and frame are cut at an absolute deadline even while it trickles bytes, a stalled peer never delays another sender, msg1 has 1 s and the whole handshake 3 s from the accept, a connection the admission refuses is closed at accept without a thread, and the sender's connect + handshake + frame share one absolute deadline too, and authenticated message connections that send no frame keep their handshake slots (a bare connection past the cap is refused until they close), while a ticketed mirror reconnect still gets the slot kept for tickets"
+title = "Bounded transport: a peer's handshake and frame are cut at an absolute deadline even while it trickles bytes, a stalled peer never delays another sender, msg1 has 1 s and the whole handshake 3 s from the accept, a connection the admission refuses is closed at accept without a thread, and the sender's connect + handshake + frame share one absolute deadline too, and authenticated message connections that send no frame keep their handshake slots (a bare connection past the cap is refused until they close), while a ticketed mirror reconnect still gets the slot kept for tickets, and a read never ends before its deadline (a socket timeout that fires early is waited out)"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -254,6 +254,7 @@ tests = [
   "noriba-gui[test:messaging_host_deadlines]::a_sender_is_cut_at_its_absolute_budget_while_the_listener_trickles",
   "noriba-gui[test:messaging_host_deadlines]::a_trickling_peer_does_not_delay_a_legitimate_message",
   "noriba-messaging[lib]::net::tests::deadline_stream_uses_the_deadline_it_was_moved_to",
+  "noriba-messaging[lib]::net::tests::deadline_stream_never_times_out_before_its_deadline",
   "noriba-gui[test:messaging_host_deadlines]::a_trickling_peer_is_cut_at_the_msg1_deadline_counted_from_the_accept",
   "noriba-gui[test:messaging_host_deadlines]::a_third_stalled_connection_of_one_ip_is_refused_at_once",
   "noriba-gui[test:messaging_host_admission]::a_flood_and_stalled_connections_start_no_extra_threads_and_a_known_peer_still_passes",
