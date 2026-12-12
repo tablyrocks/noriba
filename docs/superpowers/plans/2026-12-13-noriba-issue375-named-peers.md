@@ -100,17 +100,17 @@ impl NetworkSettings { pub fn sanitized(self) -> Self; } // drops invalid / dupl
 // settings.rs: SettingsState gains `#[serde(default)] pub network: crate::network::NetworkSettings,`
 ```
 
-- [ ] **Step 1: Write failing tests** in `network.rs`:
+- [x] **Step 1: Write failing tests** in `network.rs`:
   - a round trip through `toml`
   - an old `settings.toml` with no `[network]` section loads with the defaults (add the case to the existing settings round-trip test module, or call `SettingsState` deserialisation directly)
   - names that pass: `home-pc`, `home-pc.tail1234.ts.net`, `100.120.19.84`
   - names that fail: `""`, `-a`, `a-`, `a..b`, a 64-character label, a 254-character name, `::1`, `fe80::1`, `[::1]`, `a b`, a duplicate (case-insensitive), the 33rd entry
   - ports: 1023 fails; 1024 and 65535 pass
   - `sanitized()` drops the bad entries and keeps the order
-- [ ] **Step 2: Run** `cargo test -p noriba-config network` → fails (module missing).
-- [ ] **Step 3: Implement** `network.rs` and the field.
-- [ ] **Step 4: Run** `cargo test -p noriba-config`, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push and create the Draft PR**
+- [x] **Step 2: Run** `cargo test -p noriba-config network` → fails (module missing).
+- [x] **Step 3: Implement** `network.rs` and the field.
+- [x] **Step 4: Run** `cargo test -p noriba-config`, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push and create the Draft PR**
   - Commit: `feat(config): add [network] settings with peer name and lookup port validation (#375)`
   - Push: `git push -u origin feature/issue-375-named-peers`
   - Create: `gh pr create --draft --title "Messaging: reach named peers over Tailscale without mDNS (#375)" --body "Closes #375. ..."`. The body lists the spec, this plan, the refinements above and the security review areas.
