@@ -85,7 +85,7 @@ fn admit_and_serve(stream: TcpStream, peer: SocketAddr, ctx: &Arc<ServeCtx>) {
     let serve = ctx.clone();
     let spawned = thread::Builder::new()
         .name("noriba-messaging-peer".into())
-        .spawn(move || serve_peer(stream, ip, gate, &serve));
+        .spawn(move || serve_peer(stream, peer, ip, gate, &serve));
     // A failed spawn drops the closure, and with it the stream and the gate (which gives its slot back).
     match spawned {
         Ok(_) => {
@@ -137,7 +137,7 @@ impl ResponderGate for PhasedGate {
 /// One admitted peer: authenticate, read its single frame, queue it and wake the app (a mirror peer is handed
 /// to the publishers). msg1 is bound by the admission's deadline and everything by `PEER_DEADLINE`, both from
 /// the accept. `gate` owns the connection's pre-msg1 slot and goes back to the admission when this ends.
-fn serve_peer(stream: TcpStream, ip: Ipv4Addr, gate: ConnGate, ctx: &ServeCtx) {
+fn serve_peer(stream: TcpStream, peer: SocketAddr, ip: Ipv4Addr, gate: ConnGate, ctx: &ServeCtx) {
     let _ = stream.set_nonblocking(false);
     // Before the first read: a cutover from here on shuts this stream down, and a closed registry (the epoch
     // is over) refuses it.
@@ -146,7 +146,7 @@ fn serve_peer(stream: TcpStream, ip: Ipv4Addr, gate: ConnGate, ctx: &ServeCtx) {
         return;
     };
     // The endpoints come from the accepted socket the handshake runs on, not from the listening one.
-    let ends = match Endpoints::of_responder(&stream) {
+    let ends = match Endpoints::of_responder(&stream, peer) {
         Ok(e) => e,
         Err(e) => {
             tracing::debug!("messaging peer refused, no usable endpoints: {e}");

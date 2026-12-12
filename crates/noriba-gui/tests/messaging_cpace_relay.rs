@@ -478,7 +478,7 @@ impl RawResponder {
         let accept = {
             let (stop, streams, threads) = (stop.clone(), streams.clone(), threads.clone());
             thread::spawn(move || {
-                while let Ok((mut s, _)) = listener.accept() {
+                while let Ok((mut s, peer)) = listener.accept() {
                     if stop.load(Ordering::SeqCst) {
                         break;
                     }
@@ -487,7 +487,7 @@ impl RawResponder {
                     // from) must not hold up the next one.
                     let (tx, guard, key) = (tx.clone(), guard.clone(), key.clone());
                     threads.lock().unwrap().push(thread::spawn(move || {
-                        let ends = Endpoints::of_responder(&s).unwrap();
+                        let ends = Endpoints::of_responder(&s, peer).unwrap();
                         let admission = Admission::new(AdmissionLimits {
                             per_ip: 64,
                             normal: 64,
@@ -495,7 +495,7 @@ impl RawResponder {
                             threads: 128,
                             ..AdmissionLimits::default()
                         });
-                        let ip = match s.peer_addr().unwrap() {
+                        let ip = match peer {
                             std::net::SocketAddr::V4(v4) => *v4.ip(),
                             std::net::SocketAddr::V6(_) => unreachable!("an IPv4 listener"),
                         };

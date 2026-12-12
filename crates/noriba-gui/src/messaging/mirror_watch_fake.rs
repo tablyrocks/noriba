@@ -120,7 +120,13 @@ pub(super) fn terminal(id: u8) -> TerminalState {
     }
 }
 
-pub(super) fn serve(mut s: TcpStream, cfg: Arc<Cfg>, seen: Arc<Mutex<Seen>>, idx: usize) {
+pub(super) fn serve(
+    mut s: TcpStream,
+    peer: std::net::SocketAddr,
+    cfg: Arc<Cfg>,
+    seen: Arc<Mutex<Seen>>,
+    idx: usize,
+) {
     if idx == 0 && !cfg.stall_first.is_zero() {
         thread::sleep(cfg.stall_first);
     }
@@ -137,7 +143,7 @@ pub(super) fn serve(mut s: TcpStream, cfg: Arc<Cfg>, seen: Arc<Mutex<Seen>>, idx
         seen: &seen,
         idx,
     };
-    let Ok(ends) = Endpoints::of_responder(&s) else {
+    let Ok(ends) = Endpoints::of_responder(&s, peer) else {
         return;
     };
     let Some(mut gate) = cfg.admission.admit(Ipv4Addr::LOCALHOST, &cfg.guard) else {
@@ -254,14 +260,14 @@ pub(super) fn fake_full(
         let seen = seen.clone();
         let cfg = cfg.clone();
         thread::spawn(move || {
-            while let Ok((s, _)) = listener.accept() {
+            while let Ok((s, peer)) = listener.accept() {
                 let idx = {
                     let mut st = lock(&seen);
                     st.conns.push(ConnRec::default());
                     st.conns.len() - 1
                 };
                 let (cfg, seen) = (cfg.clone(), seen.clone());
-                thread::spawn(move || serve(s, cfg, seen, idx));
+                thread::spawn(move || serve(s, peer, cfg, seen, idx));
             }
         });
     }

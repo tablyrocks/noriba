@@ -293,9 +293,9 @@ fn endpoints_encode_is_addr_then_big_endian_port() {
 fn endpoints_of_a_real_connection_are_what_each_side_sees() {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let c = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
-    let (s, _) = l.accept().unwrap();
+    let (s, peer) = l.accept().unwrap();
     let a = Endpoints::of_initiator(&c).unwrap();
-    let b = Endpoints::of_responder(&s).unwrap();
+    let b = Endpoints::of_responder(&s, peer).unwrap();
     assert_eq!(a, b);
     assert_eq!(
         a.encode().1[4..],

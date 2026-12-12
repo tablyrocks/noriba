@@ -94,11 +94,18 @@ impl TicketPolicy for Recording {
     }
 }
 
-fn serve(mut s: TcpStream, mode: Mode, key: MasterKey, me: Recording, instance: InstanceId) {
+fn serve(
+    mut s: TcpStream,
+    peer: std::net::SocketAddr,
+    mode: Mode,
+    key: MasterKey,
+    me: Recording,
+    instance: InstanceId,
+) {
     if mode == Mode::CloseAtOnce {
         return;
     }
-    let Ok(ends) = Endpoints::of_responder(&s) else {
+    let Ok(ends) = Endpoints::of_responder(&s, peer) else {
         return;
     };
     let admission = Admission::new(AdmissionLimits {
@@ -152,7 +159,7 @@ pub(super) fn fake_peer(
     {
         let (seen, guard) = (seen.clone(), guard.clone());
         thread::spawn(move || {
-            while let Ok((s, _)) = listener.accept() {
+            while let Ok((s, peer)) = listener.accept() {
                 let idx = {
                     let mut st = seen.lock().unwrap_or_else(PoisonError::into_inner);
                     st.push(ConnRec::default());
@@ -169,7 +176,7 @@ pub(super) fn fake_peer(
                     if idx == 0 && !stall_first.is_zero() {
                         thread::sleep(stall_first);
                     }
-                    serve(s, mode, key, me, instance)
+                    serve(s, peer, mode, key, me, instance)
                 });
             }
         });

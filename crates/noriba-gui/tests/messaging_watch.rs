@@ -53,10 +53,11 @@ fn key() -> MasterKey {
 /// instance.
 fn respond_as(
     s: &mut TcpStream,
+    peer: std::net::SocketAddr,
     accept: &[Kind],
     own: [u8; 16],
 ) -> Result<Session, HandshakeFailure> {
-    let ends = Endpoints::of_responder(s).expect("endpoints of the accepted socket");
+    let ends = Endpoints::of_responder(s, peer).expect("endpoints of the accepted socket");
     let guard = ProjectGuard::new(Arc::new(SystemClock));
     let mut gate = Admission::new(AdmissionLimits::default())
         .admit(Ipv4Addr::LOCALHOST, &guard)
@@ -243,11 +244,11 @@ fn two_records_of_one_peer_make_one_connection() {
         let accepted = accepted.clone();
         let stop = stop.clone();
         std::thread::spawn(move || {
-            while let Ok((mut s, _)) = listener.accept() {
+            while let Ok((mut s, peer)) = listener.accept() {
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
-                if respond_as(&mut s, &[Kind::Message, Kind::Mirror], [0x55; 16]).is_ok() {
+                if respond_as(&mut s, peer, &[Kind::Message, Kind::Mirror], [0x55; 16]).is_ok() {
                     accepted.fetch_add(1, Ordering::SeqCst);
                 }
                 // Hold the stream open without sending: the watcher stays connected.
@@ -311,9 +312,9 @@ fn a_peer_that_refuses_the_mirror_kind_is_not_dialled_again_at_once() {
     {
         let attempts = attempts.clone();
         std::thread::spawn(move || {
-            while let Ok((mut s, _)) = listener.accept() {
+            while let Ok((mut s, peer)) = listener.accept() {
                 attempts.fetch_add(1, Ordering::SeqCst);
-                let _ = respond_as(&mut s, &[Kind::Message], [0x55; 16]);
+                let _ = respond_as(&mut s, peer, &[Kind::Message], [0x55; 16]);
             }
         });
     }
@@ -486,8 +487,9 @@ impl FakePublisher {
         let (ctl, crx) = mpsc::channel::<Ctl>();
         let app_version = app_version.to_string();
         std::thread::spawn(move || {
-            while let Ok((mut s, _)) = listener.accept() {
-                let Ok(session) = respond_as(&mut s, &[Kind::Mirror], session_instance) else {
+            while let Ok((mut s, peer)) = listener.accept() {
+                let Ok(session) = respond_as(&mut s, peer, &[Kind::Mirror], session_instance)
+                else {
                     continue;
                 };
                 let mut out: FrameWriter = session.send;

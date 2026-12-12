@@ -95,8 +95,8 @@ impl Forger {
             thread::spawn(move || {
                 loop {
                     // A transient accept error (a reset of a connection that never completed) is not the end.
-                    let mut s = match listener.accept() {
-                        Ok((s, _)) => s,
+                    let (mut s, peer) = match listener.accept() {
+                        Ok(accepted) => accepted,
                         Err(_) if !stop.load(Ordering::SeqCst) => continue,
                         Err(_) => break,
                     };
@@ -119,8 +119,8 @@ impl Forger {
                             }
                             return;
                         }
-                        let ends = Endpoints::of_responder(&s).unwrap();
-                        let ip = match s.peer_addr().unwrap() {
+                        let ends = Endpoints::of_responder(&s, peer).unwrap();
+                        let ip = match peer {
                             std::net::SocketAddr::V4(v4) => *v4.ip(),
                             std::net::SocketAddr::V6(_) => unreachable!("an IPv4 listener"),
                         };

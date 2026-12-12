@@ -62,11 +62,11 @@ impl ResettingPeer {
         let counter = accepted.clone();
         let reset_count = resets.clone();
         thread::spawn(move || {
-            while let Ok((mut s, _)) = listener.accept() {
+            while let Ok((mut s, peer)) = listener.accept() {
                 counter.fetch_add(1, Ordering::SeqCst);
                 let (guard, key, reset_count) = (guard.clone(), key.clone(), reset_count.clone());
                 thread::spawn(move || {
-                    let Ok(ends) = Endpoints::of_responder(&s) else {
+                    let Ok(ends) = Endpoints::of_responder(&s, peer) else {
                         return;
                     };
                     let admission = Admission::new(AdmissionLimits {

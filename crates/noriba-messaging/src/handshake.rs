@@ -120,10 +120,12 @@ impl Endpoints {
         })
     }
 
-    /// The responder's view, taken from the accepted socket (not the listening one).
-    pub fn of_responder(s: &TcpStream) -> Result<Self, HandshakeError> {
+    /// The responder's view, taken from the accepted socket (not the listening one). `peer` is the address
+    /// `accept` returned with `s`: on macOS 27 `peer_addr` (getpeername) fails with EINVAL on a socket accepted
+    /// from one of the Mac's own non-loopback addresses, while `accept` reports it correctly.
+    pub fn of_responder(s: &TcpStream, peer: SocketAddr) -> Result<Self, HandshakeError> {
         Ok(Self {
-            initiator: socket_v4(s.peer_addr().map_err(io_kind)?)?,
+            initiator: socket_v4(peer)?,
             responder: socket_v4(s.local_addr().map_err(io_kind)?)?,
         })
     }
