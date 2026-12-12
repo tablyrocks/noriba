@@ -79,7 +79,7 @@ fn multicast_broadcast_and_unspecified_are_not_unicast() {
         sa(0, 0, 0, 0, 1),
     ] {
         assert_eq!(
-            resolve_dial(addr, OWN_PORT, &t, &NamedScope::default()),
+            resolve_dial(addr, OWN_PORT, &t),
             Err(ScopeRefusal::NotUnicast),
             "{addr}"
         );
@@ -95,7 +95,7 @@ fn an_address_outside_every_own_subnet_is_refused() {
         sa(169, 254, 3, 3, 1),
     ] {
         assert_eq!(
-            resolve_dial(addr, OWN_PORT, &t, &NamedScope::default()),
+            resolve_dial(addr, OWN_PORT, &t),
             Err(ScopeRefusal::OutsideOwnSubnets),
             "{addr}"
         );
@@ -106,33 +106,9 @@ fn an_address_outside_every_own_subnet_is_refused() {
 fn an_own_ip_or_a_loopback_address_dials_loopback() {
     let t = lan_table();
     let want = Ok(DialTarget::OwnPc(sa(127, 0, 0, 1, 51000)));
-    assert_eq!(
-        resolve_dial(
-            sa(192, 168, 1, 5, 51000),
-            OWN_PORT,
-            &t,
-            &NamedScope::default()
-        ),
-        want
-    );
-    assert_eq!(
-        resolve_dial(
-            sa(127, 0, 0, 1, 51000),
-            OWN_PORT,
-            &t,
-            &NamedScope::default()
-        ),
-        want
-    );
-    assert_eq!(
-        resolve_dial(
-            sa(127, 3, 4, 5, 51000),
-            OWN_PORT,
-            &t,
-            &NamedScope::default()
-        ),
-        want
-    );
+    assert_eq!(resolve_dial(sa(192, 168, 1, 5, 51000), OWN_PORT, &t), want);
+    assert_eq!(resolve_dial(sa(127, 0, 0, 1, 51000), OWN_PORT, &t), want);
+    assert_eq!(resolve_dial(sa(127, 3, 4, 5, 51000), OWN_PORT, &t), want);
 }
 
 #[test]
@@ -144,19 +120,14 @@ fn the_own_listener_is_never_dialled() {
         sa(127, 9, 9, 9, OWN_PORT),
     ] {
         assert_eq!(
-            resolve_dial(addr, OWN_PORT, &t, &NamedScope::default()),
+            resolve_dial(addr, OWN_PORT, &t),
             Err(ScopeRefusal::OwnListener),
             "{addr}"
         );
     }
     // The same port on another PC of the LAN is a different listener.
     assert_eq!(
-        resolve_dial(
-            sa(192, 168, 1, 20, OWN_PORT),
-            OWN_PORT,
-            &t,
-            &NamedScope::default()
-        ),
+        resolve_dial(sa(192, 168, 1, 20, OWN_PORT), OWN_PORT, &t),
         Ok(DialTarget::Lan(sa(192, 168, 1, 20, OWN_PORT)))
     );
 }
@@ -165,12 +136,7 @@ fn the_own_listener_is_never_dialled() {
 fn a_peer_in_an_own_subnet_is_a_lan_target() {
     let t = lan_table();
     assert_eq!(
-        resolve_dial(
-            sa(192, 168, 1, 20, 51000),
-            OWN_PORT,
-            &t,
-            &NamedScope::default()
-        ),
+        resolve_dial(sa(192, 168, 1, 20, 51000), OWN_PORT, &t),
         Ok(DialTarget::Lan(sa(192, 168, 1, 20, 51000)))
     );
     assert!(in_dial_scope(ip(192, 168, 1, 20), &t));
@@ -200,13 +166,13 @@ fn the_dial_scope_keeps_own_pc_addresses_and_drops_non_unicast_ones() {
 fn a_subnet_network_address_is_not_unicast_but_only_for_prefixes_up_to_30() {
     let t = lan_table();
     assert_eq!(
-        resolve_dial(sa(192, 168, 1, 0, 1), OWN_PORT, &t, &NamedScope::default()),
+        resolve_dial(sa(192, 168, 1, 0, 1), OWN_PORT, &t),
         Err(ScopeRefusal::NotUnicast)
     );
     // A /31 has no network or broadcast address: both ends are hosts.
     let p2p = vec![iface(10, 0, 0, 1, 31)];
     assert_eq!(
-        resolve_dial(sa(10, 0, 0, 0, 1), OWN_PORT, &p2p, &NamedScope::default()),
+        resolve_dial(sa(10, 0, 0, 0, 1), OWN_PORT, &p2p),
         Ok(DialTarget::Lan(sa(10, 0, 0, 0, 1)))
     );
 }
@@ -217,12 +183,7 @@ fn link_local_needs_an_interface_with_a_link_local_address() {
     assert!(!in_dial_scope(ip(169, 254, 7, 7), &t));
     t.push(iface(169, 254, 1, 1, 16));
     assert_eq!(
-        resolve_dial(
-            sa(169, 254, 7, 7, 51000),
-            OWN_PORT,
-            &t,
-            &NamedScope::default()
-        ),
+        resolve_dial(sa(169, 254, 7, 7, 51000), OWN_PORT, &t),
         Ok(DialTarget::Lan(sa(169, 254, 7, 7, 51000)))
     );
 }
@@ -550,36 +511,23 @@ fn another_projects_listener_port_of_the_process_is_refused_on_the_own_pc_only()
     let _sibling = register_own_listener(same, "alpha");
     for addr in [sa(127, 0, 0, 1, theirs), sa(192, 168, 1, 5, theirs)] {
         assert_eq!(
-            resolve_dial(addr, mine, &t, &NamedScope::default()),
+            resolve_dial(addr, mine, &t),
             Err(ScopeRefusal::OwnListener),
             "{addr}"
         );
     }
     assert_eq!(
-        resolve_dial(
-            sa(192, 168, 1, 20, theirs),
-            mine,
-            &t,
-            &NamedScope::default()
-        ),
+        resolve_dial(sa(192, 168, 1, 20, theirs), mine, &t),
         Ok(DialTarget::Lan(sa(192, 168, 1, 20, theirs))),
         "another PC's port is its own business"
     );
+    assert!(resolve_dial(sa(127, 0, 0, 1, theirs + 5), mine, &t).is_ok());
     assert!(
-        resolve_dial(
-            sa(127, 0, 0, 1, theirs + 5),
-            mine,
-            &t,
-            &NamedScope::default()
-        )
-        .is_ok()
-    );
-    assert!(
-        resolve_dial(sa(127, 0, 0, 1, same), mine, &t, &NamedScope::default()).is_ok(),
+        resolve_dial(sa(127, 0, 0, 1, same), mine, &t).is_ok(),
         "a listener of the same project is a peer"
     );
     assert!(
-        resolve_dial(sa(127, 0, 0, 1, theirs), 0, &t, &NamedScope::default()).is_ok(),
+        resolve_dial(sa(127, 0, 0, 1, theirs), 0, &t).is_ok(),
         "a caller with no host here has no project"
     );
 }
@@ -594,11 +542,11 @@ fn a_port_leaves_the_set_when_its_registration_drops_and_stays_while_one_is_left
     );
     drop(a);
     assert_eq!(
-        resolve_dial(sa(127, 0, 0, 1, 53122), 53120, &t, &NamedScope::default()),
+        resolve_dial(sa(127, 0, 0, 1, 53122), 53120, &t),
         Err(ScopeRefusal::OwnListener)
     );
     drop(b);
-    assert!(resolve_dial(sa(127, 0, 0, 1, 53122), 53120, &t, &NamedScope::default()).is_ok());
+    assert!(resolve_dial(sa(127, 0, 0, 1, 53122), 53120, &t).is_ok());
 }
 
 fn tag_of(project: &str) -> crate::lookup::Tag {

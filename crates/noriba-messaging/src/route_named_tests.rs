@@ -17,54 +17,48 @@ fn tunnel_table() -> Vec<IfaceV4> {
 }
 
 #[test]
-fn a_named_ip_outside_the_own_subnets_resolves_to_named() {
+fn a_named_ip_outside_the_own_subnets_routes_to_named() {
     let t = tunnel_table();
+    let view = FakeNetView::new(t.clone()).source(PEER, TUNNEL_SRC);
+    let cand = sa(100, 120, 19, 84, 51000);
     assert_eq!(
-        resolve_dial(sa(100, 120, 19, 84, 51000), OWN_PORT, &t, &named_scope()),
-        Ok(DialTarget::Named(sa(100, 120, 19, 84, 51000)))
+        named_route(cand, &t, &view, &named_scope()),
+        Some(Ok(DialTarget::Named(cand)))
     );
 }
 
 #[test]
 fn an_ip_outside_the_scope_is_still_refused() {
     let t = tunnel_table();
+    let view = FakeNetView::new(t.clone()).source(ip(100, 99, 0, 1), TUNNEL_SRC);
+    let cand = sa(100, 99, 0, 1, 51000);
+    assert_eq!(named_route(cand, &t, &view, &named_scope()), None);
     assert_eq!(
-        resolve_dial(sa(100, 99, 0, 1, 51000), OWN_PORT, &t, &named_scope()),
+        resolve_dial(cand, OWN_PORT, &t),
         Err(ScopeRefusal::OutsideOwnSubnets)
     );
     // The same named IP with an empty scope is refused as it always was.
+    let named = sa(100, 120, 19, 84, 51000);
+    assert_eq!(named_route(named, &t, &view, &NamedScope::default()), None);
     assert_eq!(
-        resolve_dial(
-            sa(100, 120, 19, 84, 51000),
-            OWN_PORT,
-            &t,
-            &NamedScope::default()
-        ),
+        resolve_dial(named, OWN_PORT, &t),
         Err(ScopeRefusal::OutsideOwnSubnets)
-    );
-}
-
-#[test]
-fn a_scope_entry_inside_an_own_subnet_stays_lan() {
-    let t = tunnel_table();
-    let scope = NamedScope::new([ip(192, 168, 1, 20)]);
-    assert_eq!(
-        resolve_dial(sa(192, 168, 1, 20, 51000), OWN_PORT, &t, &scope),
-        Ok(DialTarget::Lan(sa(192, 168, 1, 20, 51000)))
     );
 }
 
 #[test]
 fn a_scope_entry_that_is_not_unicast_is_still_refused() {
     let t = tunnel_table();
+    let view = FakeNetView::new(t.clone());
     let scope = NamedScope::new([ip(224, 0, 0, 251), ip(0, 1, 2, 3), ip(255, 255, 255, 255)]);
     for addr in [
         sa(224, 0, 0, 251, 5353),
         sa(0, 1, 2, 3, 1),
         sa(255, 255, 255, 255, 1),
     ] {
+        assert_eq!(named_route(addr, &t, &view, &scope), None, "{addr}");
         assert_eq!(
-            resolve_dial(addr, OWN_PORT, &t, &scope),
+            resolve_dial(addr, OWN_PORT, &t),
             Err(ScopeRefusal::NotUnicast),
             "{addr}"
         );
@@ -74,18 +68,16 @@ fn a_scope_entry_that_is_not_unicast_is_still_refused() {
 #[test]
 fn a_scope_entry_that_is_an_own_ip_keeps_the_own_pc_rules() {
     let t = tunnel_table();
+    let view = FakeNetView::new(t.clone());
     let scope = NamedScope::new([TUNNEL_SRC]);
+    let own = SocketAddrV4::new(TUNNEL_SRC, 51000);
+    assert_eq!(named_route(own, &t, &view, &scope), None);
     assert_eq!(
-        resolve_dial(SocketAddrV4::new(TUNNEL_SRC, 51000), OWN_PORT, &t, &scope),
+        resolve_dial(own, OWN_PORT, &t),
         Ok(DialTarget::OwnPc(sa(127, 0, 0, 1, 51000)))
     );
     assert_eq!(
-        resolve_dial(
-            SocketAddrV4::new(TUNNEL_SRC, OWN_PORT),
-            OWN_PORT,
-            &t,
-            &scope
-        ),
+        resolve_dial(SocketAddrV4::new(TUNNEL_SRC, OWN_PORT), OWN_PORT, &t),
         Err(ScopeRefusal::OwnListener)
     );
 }
@@ -374,10 +366,7 @@ fn a_non_named_ip_inside_the_cgnat_subnet_is_still_lan() {
     let cand = sa(100, 120, 19, 84, 51000);
     // Not in the scope: exactly today's behaviour.
     assert_eq!(named_route(cand, &t, &view, &NamedScope::default()), None);
-    assert_eq!(
-        resolve_dial(cand, OWN_PORT, &t, &NamedScope::default()),
-        Ok(DialTarget::Lan(cand))
-    );
+    assert_eq!(resolve_dial(cand, OWN_PORT, &t), Ok(DialTarget::Lan(cand)));
     let seam = Seam::new();
     seam.reported.set(Some(WIFI));
     let (_s, target) = named_dial(cand, &view, &NamedScope::default(), &seam).expect("lan");

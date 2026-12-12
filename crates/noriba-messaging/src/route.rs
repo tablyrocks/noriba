@@ -18,6 +18,11 @@
 //! longest-prefix rules, and one outside every own subnet is refused (`LeavesTunnel`). An address that is not
 //! in the scope is never touched by this and keeps the rules above.
 //!
+//! Known limit (N1): an adapter whose own prefix equals, or is more specific than, the LAN's
+//! (a VPN `/24` over the same `/24`) ties with, or beats, the LAN in the longest-prefix rule, so
+//! the check accepts its route. Such a route is out of LAN scope, like NAT; the endpoint binding
+//! of the handshake is the backstop, not this check.
+
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -293,22 +298,13 @@ pub fn named_route(
 /// address only when an interface has one too, which falls out of the subnet test); an own IP or
 /// a loopback address is the own PC, dialled through `127.0.0.1`, unless it names the own
 /// listener port or the listener port of another project's host of this process
-/// (`register_own_listener`). An address outside every own subnet that `named` contains is a `Named` target;
-/// every other result is the same with or without a scope (a non-unicast address is still `NotUnicast`).
+/// (`register_own_listener`).
 pub fn resolve_dial(
     candidate: SocketAddrV4,
     own_listen_port: u16,
     ifaces: &[IfaceV4],
-    named: &NamedScope,
 ) -> Result<DialTarget, ScopeRefusal> {
-    let scope = match scope_of(*candidate.ip(), ifaces) {
-        Ok(scope) => scope,
-        Err(ScopeRefusal::OutsideOwnSubnets) if named.contains(*candidate.ip()) => {
-            return Ok(DialTarget::Named(candidate));
-        }
-        Err(refusal) => return Err(refusal),
-    };
-    match scope {
+    match scope_of(*candidate.ip(), ifaces)? {
         Scope::Lan => Ok(DialTarget::Lan(candidate)),
         Scope::OwnPc
             if candidate.port() == own_listen_port
@@ -427,9 +423,7 @@ pub(crate) fn dial_with(
     let target = match named_route(candidate, &ifaces, view, named) {
         Some(Ok(target)) => target,
         Some(Err(why)) => return Err(DialError::Route(why)),
-        None => {
-            resolve_dial(candidate, own_listen_port, &ifaces, named).map_err(DialError::Scope)?
-        }
+        None => resolve_dial(candidate, own_listen_port, &ifaces).map_err(DialError::Scope)?,
     };
     let expected = check_route(target, &ifaces, view).map_err(DialError::Route)?;
     let addr = match target {
