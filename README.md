@@ -330,6 +330,8 @@ noriba-cli msg leave
 - Joining also lets another machine's noriba of the same project show this terminal's screen and, since v0.5.17, type
   text and keys into it (text plus Enter, arrow keys, Esc, Tab, Ctrl+C) from its GUI; join with `--no-screen` to avoid both.
 - noriba listens on IPv4 only, and the LAN must pass mDNS (multicast) between the machines.
+- On macOS, noriba needs the Local Network permission (System Settings ▸ Privacy & Security ▸
+  Local Network); without it `msg list` stays empty.
 - Full guide: [`docs/guide/en/messaging.md`](docs/guide/en/messaging.md)
   (日本語: [`docs/guide/ja/messaging.md`](docs/guide/ja/messaging.md)).
 
