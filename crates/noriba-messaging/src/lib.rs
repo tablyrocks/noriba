@@ -6,6 +6,7 @@ pub mod discovery;
 pub mod frame;
 pub mod handshake;
 pub mod header;
+pub mod lookup;
 pub mod mirror;
 pub mod net;
 pub mod peers;
