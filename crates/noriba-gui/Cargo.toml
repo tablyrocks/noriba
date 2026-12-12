@@ -127,7 +127,7 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
 
 # Test-only items (the guard's FakeClock and budget probes) for integration tests.
 [features]
-test-support = []
+test-support = ["noriba-messaging/test-support"]
 
 [dev-dependencies]
 tempfile = "3"

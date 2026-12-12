@@ -16,6 +16,7 @@ use std::net::SocketAddrV4;
 use std::time::Instant;
 
 use noriba_messaging::handshake::{HandshakeError, HandshakeFailure, Kind, OfferPlan, SendLease};
+use noriba_messaging::named::NamedScope;
 
 use super::mirror_watch_client::{Connected, run_session};
 use super::{ClientCtx, lock};
@@ -95,6 +96,9 @@ fn attempt(
         own_instance: ctx.own_instance,
         listen_port: ctx.listen_port,
         kind: Kind::Mirror,
+        named: &NamedScope::default(),
+        #[cfg(feature = "test-support")]
+        connector: ctx.parts.connector.clone(),
     };
     match run_step(&env, addr, epoch, deadline, step, &|| (ctx.shared.wake)()) {
         Ok(Open {

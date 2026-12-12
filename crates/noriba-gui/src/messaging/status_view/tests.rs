@@ -46,7 +46,7 @@ fn the_epoch_discard_count_is_shown() {
 }
 
 #[test]
-fn the_three_route_reasons_are_distinct_strings() {
+fn the_four_route_reasons_are_distinct_strings() {
     assert_eq!(route_reason(RouteError::LeavesLan), "route leaves the LAN");
     assert_eq!(
         route_reason(RouteError::InterfacesUnavailable),
@@ -55,6 +55,10 @@ fn the_three_route_reasons_are_distinct_strings() {
     assert_eq!(
         route_reason(RouteError::SourceChanged),
         "connection source address changed"
+    );
+    assert_eq!(
+        route_reason(RouteError::LeavesTunnel),
+        "route leaves the tunnel"
     );
 }
 

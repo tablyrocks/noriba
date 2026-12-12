@@ -8,6 +8,8 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "test-support")]
+use noriba_messaging::route::Connector;
 use noriba_messaging::route::{NetView, SystemNetView};
 
 use super::admission::{Admission, AdmissionLimits};
@@ -22,6 +24,9 @@ pub struct ProjectNet {
     pub admission: Arc<Admission>,
     pub directory: Arc<Directory>,
     pub net: Arc<dyn NetView>,
+    /// A test's connect step (maps a tunnel address to a loopback listener); `None` connects for real.
+    #[cfg(feature = "test-support")]
+    pub connector: Option<Arc<Connector>>,
 }
 
 impl ProjectNet {
@@ -37,6 +42,8 @@ impl ProjectNet {
             admission: Admission::new(AdmissionLimits::default()),
             directory: Arc::new(Directory::new(clock)),
             net: Arc::new(SystemNetView),
+            #[cfg(feature = "test-support")]
+            connector: None,
         }
     }
 
@@ -48,6 +55,8 @@ impl ProjectNet {
             directory: self.directory.clone(),
             net: self.net.clone(),
             registry: Arc::new(Registry::new()),
+            #[cfg(feature = "test-support")]
+            connector: self.connector.clone(),
         }
     }
 
@@ -60,6 +69,8 @@ impl ProjectNet {
             admission: Admission::new(limits),
             directory: Arc::new(Directory::new(Arc::new(SystemClock))),
             net: Arc::new(SystemNetView),
+            #[cfg(feature = "test-support")]
+            connector: None,
         }
     }
 }
@@ -81,6 +92,9 @@ pub struct HostParts {
     pub net: Arc<dyn NetView>,
     /// The registry of this host's credential epoch: every transport of the host registers with it.
     pub registry: Arc<Registry>,
+    /// A test's connect step; see `ProjectNet::connector`.
+    #[cfg(feature = "test-support")]
+    pub connector: Option<Arc<Connector>>,
 }
 
 impl HostParts {

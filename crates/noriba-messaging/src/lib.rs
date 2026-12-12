@@ -8,6 +8,7 @@ pub mod handshake;
 pub mod header;
 pub mod lookup;
 pub mod mirror;
+pub mod named;
 pub mod net;
 pub mod peers;
 pub mod protocol;

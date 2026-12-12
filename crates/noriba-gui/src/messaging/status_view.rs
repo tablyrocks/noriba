@@ -13,6 +13,7 @@ pub fn route_reason(why: RouteError) -> &'static str {
         RouteError::LeavesLan => "route leaves the LAN",
         RouteError::InterfacesUnavailable => "network interface list unavailable",
         RouteError::SourceChanged => "connection source address changed",
+        RouteError::LeavesTunnel => "route leaves the tunnel",
     }
 }
 

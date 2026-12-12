@@ -634,6 +634,9 @@ pub fn send_to(
         own_instance: env.instance,
         listen_port: env.listener_port,
         kind: Kind::Message,
+        named: &noriba_messaging::named::NamedScope::default(),
+        #[cfg(feature = "test-support")]
+        connector: None,
     };
     let notice = || (env.wake)();
     // The plan is fixed here, before anything is dialled.

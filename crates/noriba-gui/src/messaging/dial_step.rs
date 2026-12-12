@@ -10,6 +10,8 @@
 //! `Hello`, a message body) and how it classifies a failure is its own.
 
 use std::net::SocketAddrV4;
+#[cfg(feature = "test-support")]
+use std::sync::Arc;
 use std::time::Instant;
 
 use noriba_messaging::cpace::CI_LAN;
@@ -18,7 +20,10 @@ use noriba_messaging::handshake::{
     Endpoints, HandshakeError, HandshakeFailure, InstanceId, Kind, OfferPlan, SendLease, Session,
     initiate,
 };
+use noriba_messaging::named::NamedScope;
 use noriba_messaging::net::DeadlineStream;
+#[cfg(feature = "test-support")]
+use noriba_messaging::route::{Connector, dial_lan_via};
 use noriba_messaging::route::{DialError, NetView, dial_lan};
 
 use crate::messaging::guard::ProjectGuard;
@@ -34,6 +39,11 @@ pub(crate) struct DialEnv<'a> {
     /// Our own listener port: a dial never targets it.
     pub listen_port: u16,
     pub kind: Kind,
+    /// The resolved named peers: an address of it outside the own subnets is dialled through a /32 tunnel only.
+    pub named: &'a NamedScope,
+    /// The connect step of a test: maps a tunnel address to a loopback listener. `None` connects for real.
+    #[cfg(feature = "test-support")]
+    pub connector: Option<Arc<Connector>>,
 }
 
 /// One connection's plan, decided before it is dialled.
@@ -64,6 +74,26 @@ pub(crate) struct Open {
     pub reg: RegistrationGuard,
 }
 
+/// The scope-and-route-checked connect: the test connector when the env has one, else the real one.
+fn dial(
+    env: &DialEnv<'_>,
+    addr: SocketAddrV4,
+    deadline: Instant,
+) -> Result<(std::net::TcpStream, noriba_messaging::route::DialTarget), DialError> {
+    #[cfg(feature = "test-support")]
+    if let Some(connect) = &env.connector {
+        return dial_lan_via(
+            addr,
+            env.listen_port,
+            env.net,
+            env.named,
+            deadline,
+            connect.as_ref(),
+        );
+    }
+    dial_lan(addr, env.listen_port, env.net, env.named, deadline)
+}
+
 /// Dials `addr` and handshakes. `notice` runs when an end made a mismatch notice due (the caller wakes the UI).
 pub(crate) fn run_step(
     env: &DialEnv<'_>,
@@ -80,7 +110,8 @@ pub(crate) fn run_step(
     } = step;
     let guard = env.guard;
     // A refusal of the route or the scope opens no connection: no slot is used, no attempt stopped.
-    let stream = match dial_lan(addr, env.listen_port, env.net, deadline) {
+    let dialled = dial(env, addr, deadline);
+    let stream = match dialled {
         Ok((stream, _)) => stream,
         Err(DialError::Route(why)) => {
             guard.record_route_refusal(epoch, addr, why);

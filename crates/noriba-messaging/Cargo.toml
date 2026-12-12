@@ -36,3 +36,7 @@ pakery-core = "=0.6.2"
 pakery-cpace = "=0.6.2"
 pakery-crypto = { version = "=0.6.2", features = ["cpace", "ristretto255"] }
 rand_core = "0.10"
+
+# Test-only seams (the connector of `route::dial_lan_via`) for integration tests of dependent crates.
+[features]
+test-support = []
