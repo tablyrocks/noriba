@@ -159,17 +159,17 @@ pub fn listener_for_tag(tag: &crate::lookup::Tag) -> Option<u16>; // the newest 
 pub fn own_listener_tags() -> Vec<crate::lookup::Tag>;            // the distinct tags of this process's listeners (what the asker asks for)
 ```
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - two registrations of the same project (a hand-over) return the newer port, including after the older one drops
   - a `swap_remove` of a third entry does not change which registration is the newest
   - an unknown tag gives `None`
   - another project's tag gives that project's port only
   - `own_listener_tags` lists each project once, even during a hand-over
   - `is_other_project_listener` behaviour is unchanged (existing tests stay green)
-- [ ] **Step 2: Run** → fails.
-- [ ] **Step 3: Implement.** Compare tags in constant time (`subtle` is not a dependency; a byte loop without early return over 32 bytes is enough here, and the comment says why).
-- [ ] **Step 4: Run** `cargo test -p noriba-messaging route` and the cross-target checks.
-- [ ] **Step 5: Commit, push, post the review**
+- [x] **Step 2: Run** → fails.
+- [x] **Step 3: Implement.** Compare tags in constant time (`subtle` is not a dependency; a byte loop without early return over 32 bytes is enough here, and the comment says why).
+- [x] **Step 4: Run** `cargo test -p noriba-messaging route` and the cross-target checks.
+- [x] **Step 5: Commit, push, post the review**
   - Commit: `feat(messaging): find this process's listener port by project tag, newest registration first (#375)`
 
 ### Task 4: `NamedScope`, `DialTarget::Named` and the tunnel-source route check 🔐
