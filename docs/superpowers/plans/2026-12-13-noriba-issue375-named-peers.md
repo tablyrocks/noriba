@@ -218,7 +218,7 @@ pub fn dial_lan_via(candidate, own_listen_port, view, named, deadline, connect: 
 // dial_step.rs: DialEnv gains `pub named: &'a NamedScope` and `#[cfg(feature = "test-support")] pub connector: Option<Arc<Connector>>`; run_step uses dial_lan_via when it is Some
 ```
 
-- [ ] **Step 1: Write failing tests** in `route_tests.rs`, using a fake `NetView`:
+- [x] **Step 1: Write failing tests** in `route_tests.rs`, using a fake `NetView`:
   - setup: interfaces `192.168.1.10/24` and `100.68.250.16/32`, scope `{100.120.19.84}`
   - `100.120.19.84` resolves to `Named`
   - `100.99.0.1` (not in the scope) gives `OutsideOwnSubnets`
@@ -233,13 +233,13 @@ pub fn dial_lan_via(candidate, own_listen_port, view, named, deadline, connect: 
   - `dial_lan_via` with a connector that reports a local IP other than the expected source gives `SourceChanged` and an RST
   - `dial_lan_via` with a connector that maps `100.120.19.84:p` to a loopback listener and reports `100.68.250.16` connects as `Named`
   - an empty scope gives byte-for-byte the old results: the existing table-driven tests run with `&NamedScope::default()`
-- [ ] **Step 2: Run** → fails.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run** → fails.
+- [x] **Step 3: Implement.**
   - Thread `named` through every caller. Callers that have no scope yet pass an empty one.
   - Map `LeavesTunnel` everywhere `LeavesLan` is matched: `guard.record_route_refusal`, and the `msg status` reason text `route leaves the tunnel`. Find these with `grep -rn LeavesLan crates`.
   - Update the `route.rs` module docs.
-- [ ] **Step 4: Run** the whole workspace test suite. With empty scopes, nothing else may change. Then run the cross-target checks.
-- [ ] **Step 5: Commit, push, post the review (security)**
+- [x] **Step 4: Run** the whole workspace test suite. With empty scopes, nothing else may change. Then run the cross-target checks.
+- [x] **Step 5: Commit, push, post the review (security)**
   - Commit: `feat(messaging): dial named IPs only through a /32 tunnel source (#375)`
 
 ### Task 5: Responder and asker logic (pure, injected clock) 🔐
