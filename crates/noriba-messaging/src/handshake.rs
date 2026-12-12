@@ -121,8 +121,8 @@ impl Endpoints {
     }
 
     /// The responder's view, taken from the accepted socket (not the listening one). `peer` is the address
-    /// `accept` returned with `s`: on macOS 27 `peer_addr` (getpeername) fails with EINVAL on a socket accepted
-    /// from one of the Mac's own non-loopback addresses, while `accept` reports it correctly.
+    /// `accept` returned with `s`, so the view needs no `peer_addr` (getpeername) call, which a network filter
+    /// can make fail on an accepted socket (seen on a Mac with ESET, where it gave EINVAL).
     pub fn of_responder(s: &TcpStream, peer: SocketAddr) -> Result<Self, HandshakeError> {
         Ok(Self {
             initiator: socket_v4(peer)?,
