@@ -14,6 +14,7 @@
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -150,40 +151,91 @@ fn scope_of(ip: Ipv4Addr, ifaces: &[IfaceV4]) -> Result<Scope, ScopeRefusal> {
     Err(ScopeRefusal::OutsideOwnSubnets)
 }
 
-/// The listeners of this process, one entry per registration: the port and the project it serves. A port can
-/// only be bound once at a time, but a hand-over may register the next before the old one is gone.
-static OWN_LISTENERS: Mutex<Vec<(u16, String)>> = Mutex::new(Vec::new());
+/// The listeners of this process, one entry per registration: the port, the project it serves and a sequence
+/// number (registration order). A port can only be bound once at a time, but a hand-over may register the next
+/// before the old one is gone.
+static OWN_LISTENERS: Mutex<Vec<(u16, String, u64)>> = Mutex::new(Vec::new());
+
+/// Source of the registration sequence numbers; only ever increases, so a larger one is a newer registration.
+static NEXT_LISTENER_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// A listener of this process in the process-wide set; it leaves the set when this drops.
 #[derive(Debug)]
-pub struct OwnListenerPort(u16, String);
+pub struct OwnListenerPort(u16, String, u64);
 
 /// Registers `port`, the listener of `project`, as one of this process's: `resolve_dial` refuses, for a host
 /// of another project of the process, the port of every such listener on the own PC (a forged record could
 /// make it dial one). Hosts of one project are not refused among themselves: a process never has two
 /// (project names are unique), so such a host is a peer like any other.
 pub fn register_own_listener(port: u16, project: &str) -> OwnListenerPort {
+    let seq = NEXT_LISTENER_SEQ.fetch_add(1, Ordering::Relaxed);
     OWN_LISTENERS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push((port, project.to_string()));
-    OwnListenerPort(port, project.to_string())
+        .push((port, project.to_string(), seq));
+    OwnListenerPort(port, project.to_string(), seq)
 }
 
 impl Drop for OwnListenerPort {
     fn drop(&mut self) {
         let mut all = OWN_LISTENERS.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(i) = all.iter().position(|e| e.0 == self.0 && e.1 == self.1) {
+        // Port, project and sequence number: exactly this registration, not a twin of a hand-over.
+        if let Some(i) = all
+            .iter()
+            .position(|e| e.0 == self.0 && e.1 == self.1 && e.2 == self.2)
+        {
             all.swap_remove(i);
         }
     }
+}
+
+/// The port of this process's listener for the project whose `crypto::project_tag` is `tag`. During a hand-over
+/// two registrations of one project exist; the newest (highest sequence number) answers, whatever order the
+/// set holds them in. `None` when no listener serves that tag.
+pub fn listener_for_tag(tag: &crate::lookup::Tag) -> Option<u16> {
+    let all = OWN_LISTENERS.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut best: Option<(u64, u16)> = None;
+    for (port, project, seq) in all.iter() {
+        let Some(own) = crate::lookup::tag_bytes(&crate::crypto::project_tag(project)) else {
+            continue;
+        };
+        if tags_equal(&own, tag) && best.is_none_or(|(s, _)| *seq > s) {
+            best = Some((*seq, *port));
+        }
+    }
+    best.map(|(_, port)| port)
+}
+
+/// The distinct tags of this process's listeners (a project registered twice during a hand-over appears once):
+/// what the asker asks a named peer for.
+pub fn own_listener_tags() -> Vec<crate::lookup::Tag> {
+    let all = OWN_LISTENERS.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut tags: Vec<crate::lookup::Tag> = Vec::new();
+    for (_, project, _) in all.iter() {
+        if let Some(t) = crate::lookup::tag_bytes(&crate::crypto::project_tag(project))
+            && !tags.contains(&t)
+        {
+            tags.push(t);
+        }
+    }
+    tags
+}
+
+/// Compares two tags without returning at the first difference. The tag is public (it is in the mDNS TXT
+/// record), but the comparison stays data-independent anyway; `subtle` is not a dependency.
+fn tags_equal(a: &crate::lookup::Tag, b: &crate::lookup::Tag) -> bool {
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 /// Whether `port` is a listener of this process that serves another project than the host listening on
 /// `own_listen_port` does. `false` when `own_listen_port` is not registered (a caller with no host here).
 pub fn is_other_project_listener(own_listen_port: u16, port: u16) -> bool {
     let all = OWN_LISTENERS.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some((_, mine)) = all.iter().find(|e| e.0 == own_listen_port) else {
+    let Some((_, mine, _)) = all.iter().find(|e| e.0 == own_listen_port) else {
         return false;
     };
     all.iter().any(|e| e.0 == port && e.1 != *mine)

@@ -516,3 +516,77 @@ fn a_port_leaves_the_set_when_its_registration_drops_and_stays_while_one_is_left
     drop(b);
     assert!(resolve_dial(sa(127, 0, 0, 1, 53122), 53120, &t).is_ok());
 }
+
+fn tag_of(project: &str) -> crate::lookup::Tag {
+    crate::lookup::tag_bytes(&crate::crypto::project_tag(project)).expect("a project tag is 64 hex")
+}
+
+#[test]
+fn a_handover_answers_with_the_newer_port_even_after_the_older_drops() {
+    let p = "tag-handover-project";
+    let old = register_own_listener(53201, p);
+    let new = register_own_listener(53202, p);
+    assert_eq!(listener_for_tag(&tag_of(p)), Some(53202));
+    drop(old);
+    assert_eq!(listener_for_tag(&tag_of(p)), Some(53202));
+    drop(new);
+    assert_eq!(listener_for_tag(&tag_of(p)), None);
+}
+
+#[test]
+fn the_newest_registration_wins_even_when_the_older_is_registered_with_a_higher_port() {
+    let p = "tag-order-project";
+    let old = register_own_listener(53210, p);
+    let new = register_own_listener(53205, p);
+    assert_eq!(listener_for_tag(&tag_of(p)), Some(53205));
+    drop((old, new));
+}
+
+#[test]
+fn a_swap_remove_of_another_entry_keeps_the_newest_registration() {
+    let p = "tag-swap-project";
+    let first = register_own_listener(53220, "tag-swap-filler");
+    let old = register_own_listener(53221, p);
+    let new = register_own_listener(53222, p);
+    // Dropping the first entry swap_removes it, moving the last entry into its slot.
+    drop(first);
+    assert_eq!(listener_for_tag(&tag_of(p)), Some(53222));
+    drop((old, new));
+}
+
+#[test]
+fn an_unknown_tag_has_no_listener() {
+    let _own = register_own_listener(53230, "tag-known-project");
+    assert_eq!(listener_for_tag(&tag_of("tag-never-registered")), None);
+    assert_eq!(listener_for_tag(&[0u8; 32]), None);
+}
+
+#[test]
+fn another_projects_tag_gives_that_projects_port_only() {
+    let (a, b) = (
+        register_own_listener(53240, "tag-proj-a"),
+        register_own_listener(53241, "tag-proj-b"),
+    );
+    assert_eq!(listener_for_tag(&tag_of("tag-proj-a")), Some(53240));
+    assert_eq!(listener_for_tag(&tag_of("tag-proj-b")), Some(53241));
+    drop((a, b));
+}
+
+#[test]
+fn own_listener_tags_lists_each_project_once_during_a_handover() {
+    let p = "tag-list-project";
+    let (old, new) = (
+        register_own_listener(53250, p),
+        register_own_listener(53251, p),
+    );
+    let other = register_own_listener(53252, "tag-list-other");
+    let tags = own_listener_tags();
+    assert_eq!(tags.iter().filter(|t| **t == tag_of(p)).count(), 1);
+    assert_eq!(
+        tags.iter()
+            .filter(|t| **t == tag_of("tag-list-other"))
+            .count(),
+        1
+    );
+    drop((old, new, other));
+}
