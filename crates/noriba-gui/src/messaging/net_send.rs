@@ -18,7 +18,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::handshake::{HandshakeError, InstanceId, Kind, OfferPlan};
+use noriba_messaging::handshake::{HandshakeError, InstanceId, OfferPlan};
 use noriba_messaging::mirror::wire::TerminalUuid;
 use noriba_messaging::net::{NotSentReason, SendOutcome, payload_fits, send_over};
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION};
@@ -26,11 +26,12 @@ use noriba_messaging::route::NetView;
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::{TargetOutcome, TargetState};
 
+use self::env::dial_env;
 use super::IncomingMessage;
 use super::discovery_wait;
 use super::net_jobs::NetContext;
 use super::send_report::{Attempt, PlanReport, SendAnswer, SendFailure, SendReport};
-use crate::messaging::dial_step::{BareDenied, DialEnv, Open, Step, StepFail, bare_step, run_step};
+use crate::messaging::dial_step::{BareDenied, Open, Step, StepFail, bare_step, run_step};
 use crate::messaging::directory::{Directory, DirectoryRow};
 use crate::messaging::guard::ProjectGuard;
 use crate::messaging::registry::Registry;
@@ -626,18 +627,8 @@ pub fn send_to(
     let deadline = Instant::now() + timeout;
     let epoch = env.guard.epoch();
     let expect = Some(dest.instance);
-    let dial = DialEnv {
-        guard: env.guard,
-        registry: env.registry,
-        net: env.net,
-        key: env.key,
-        own_instance: env.instance,
-        listen_port: env.listener_port,
-        kind: Kind::Message,
-        named: &noriba_messaging::named::NamedScope::default(),
-        #[cfg(feature = "test-support")]
-        connector: None,
-    };
+    let named = noriba_messaging::named::NamedScope::default();
+    let dial = dial_env(env, &named);
     let notice = || (env.wake)();
     // The plan is fixed here, before anything is dialled.
     let mut opened = None;
@@ -964,6 +955,8 @@ impl NetContext {
     }
 }
 
+#[path = "net_send_env.rs"]
+mod env;
 #[cfg(test)]
 #[path = "net_send_fake.rs"]
 mod fake;
