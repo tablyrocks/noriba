@@ -413,6 +413,19 @@ fn loading_dialog_shows_the_placeholder() {
 /// A passcode that meets the policy (#357), for the tests below that need one.
 const GOOD_PASSCODE: &str = "tulip-garden-2026";
 
+/// A save starts the close animation and changes the project list only when it ends, so a dialog that was
+/// not saved is the top modal not closing, not the stack length alone.
+fn assert_stays_open(app: &App, what: &str) {
+    assert_eq!(app.state().modal_stack.len(), 1, "{what}");
+    assert!(
+        !matches!(
+            app.state().modal_stack.last().unwrap().animation,
+            crate::state::modal::ModalAnimation::Closing { .. }
+        ),
+        "{what} (the dialog is closing)"
+    );
+}
+
 fn field_text(app: &App) -> String {
     match &app.state().modal_stack.last().expect("modal").form {
         ModalForm::NewProject { passcode_field, .. }
@@ -430,9 +443,9 @@ fn a_refused_passcode_keeps_the_new_project_dialog_open() {
     app.state_mut().modal_stack.last_mut().unwrap().focus_next();
     type_into_focused(&mut app, "short");
     app.confirm_top_modal();
-    assert_eq!(app.state().modal_stack.len(), 1, "Enter did not save");
+    assert_stays_open(&app, "Enter did not save");
     app.dispatch(crate::dispatch::WidgetAction::ModalPrimary);
-    assert_eq!(app.state().modal_stack.len(), 1, "the button did not save");
+    assert_stays_open(&app, "the button did not save");
     assert_eq!(app.state().projects.len(), before);
     app.test_drain_passcode_store();
     assert_eq!(fake.calls(), Vec::<FakeCall>::new());
@@ -449,7 +462,7 @@ fn a_refused_passcode_keeps_the_rename_dialog_open_and_the_old_one() {
     type_into_focused(&mut app, "1234567890");
     app.confirm_top_modal();
     app.dispatch(crate::dispatch::WidgetAction::ModalPrimary);
-    assert_eq!(app.state().modal_stack.len(), 1);
+    assert_stays_open(&app, "the rename was not saved");
     app.test_drain_passcode_store();
     assert_eq!(fake.calls(), calls);
     assert_eq!(
@@ -499,7 +512,7 @@ fn enter_on_the_generate_button_generates_and_does_not_save() {
         .unwrap()
         .focused_ordinal = 4;
     app.confirm_top_modal();
-    assert_eq!(app.state().modal_stack.len(), 1, "the dialog stays open");
+    assert_stays_open(&app, "the dialog stays open");
     assert_eq!(app.state().projects.len(), before);
     assert_eq!(field_text(&app).chars().count(), 23);
 }
