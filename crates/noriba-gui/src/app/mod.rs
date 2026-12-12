@@ -541,6 +541,7 @@ impl App {
             appearance: self.settings.appearance,
             sidebar: self.settings.sidebar,
             browser: self.settings.browser,
+            network: self.settings.network.clone(),
         });
     }
 

@@ -127,6 +127,7 @@ mod tests {
             },
             sidebar: crate::settings::SidebarSettings::default(),
             browser: Default::default(),
+            network: Default::default(),
         }
     }
 

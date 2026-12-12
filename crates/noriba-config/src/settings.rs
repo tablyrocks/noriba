@@ -39,6 +39,9 @@ pub struct SettingsState {
     /// #169: in-app web browser settings.
     #[serde(default)]
     pub browser: crate::browser::BrowserSettings,
+    /// #375: named peers and the lookup port.
+    #[serde(default)]
+    pub network: crate::network::NetworkSettings,
 }
 
 impl Default for SettingsState {
@@ -59,6 +62,7 @@ impl Default for SettingsState {
             appearance: crate::appearance::AppearanceSettings::default(),
             sidebar: SidebarSettings::default(),
             browser: Default::default(),
+            network: Default::default(),
         }
     }
 }
@@ -456,6 +460,7 @@ mod tests {
             appearance: crate::appearance::AppearanceSettings::default(),
             sidebar: SidebarSettings::default(),
             browser: Default::default(),
+            network: Default::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -514,6 +519,7 @@ mod tests {
             appearance: crate::appearance::AppearanceSettings::default(),
             sidebar: SidebarSettings::default(),
             browser: Default::default(),
+            network: Default::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
