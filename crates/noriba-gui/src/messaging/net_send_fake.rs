@@ -24,8 +24,11 @@ use crate::messaging::guard::{Clock, ProjectGuard, SystemClock};
 pub(super) const OWN: InstanceId = [0xA0; 16];
 pub(super) const PEER: InstanceId = [0xB1; 16];
 
+/// The project key, derived once (Argon2id, 64 MiB each run): the tests share it, so parallel tests neither hold a
+/// derivation each nor run one inside a timed section.
 pub(super) fn key() -> MasterKey {
-    MasterKey::derive("p", "c")
+    static KEY: std::sync::OnceLock<MasterKey> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| MasterKey::derive("p", "c")).clone()
 }
 
 pub(super) fn wait_until(what: &str, d: Duration, f: impl Fn() -> bool) {

@@ -36,7 +36,9 @@ fn bare_bad_tag(guard: &ProjectGuard, addr: SocketAddrV4) {
 }
 
 fn other_passcode() -> MasterKey {
-    MasterKey::derive("p", "another passcode")
+    static KEY: std::sync::OnceLock<MasterKey> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| MasterKey::derive("p", "another passcode"))
+        .clone()
 }
 
 // ---- 5.2 the offer sequence ----

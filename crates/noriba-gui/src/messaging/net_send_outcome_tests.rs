@@ -78,7 +78,9 @@ fn bare_bad_tag(guard: &crate::messaging::guard::ProjectGuard, addr: SocketAddrV
 }
 
 fn other_key() -> MasterKey {
-    MasterKey::derive("p", "another passcode")
+    static KEY: std::sync::OnceLock<MasterKey> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| MasterKey::derive("p", "another passcode"))
+        .clone()
 }
 
 const THIRD: InstanceId = [0xC3; 16];
