@@ -8,19 +8,16 @@
 //! looks like tampering, so it is refused before any TCP connection is opened.
 //!
 //! One exception to "an own subnet": an address in the [`NamedScope`] (the resolved IPs of the configured
-//! named peers) is dialled as [`DialTarget::Named`], and only through a tunnel. [`tunnel_source`] demands that
-//! the OS picks, as the source for the destination, the address of an own non-loopback `/32` interface. A
-//! Tailscale-like adapter is exactly that (a `/32` on a `100.64.0.0/10` address), and nothing else qualifies:
-//! with the tunnel down the default route leaves from the Wi-Fi or Ethernet address instead, and that must
-//! never be taken for the tunnel, not even when the Wi-Fi itself sits in the carrier-grade NAT range
-//! (`100.64.0.0/10`, e.g. `100.70.0.5/10`). The named IP is then refused (`LeavesTunnel`) before any TCP
-//! connection is opened, as a route that leaves the LAN is.
+//! named peers) is routed by [`named_route`] before the generic rules, in this order. A non-unicast address and
+//! an own-PC address are decided as always. Otherwise, if [`tunnel_source`] passes (the OS picks, as the source
+//! for the destination, the address of an own non-loopback `/32` interface, which is what a Tailscale-like
+//! adapter is), the target is [`DialTarget::Named`], whatever the own subnets say. If it does not pass and the
+//! address is in the carrier-grade NAT range `100.64.0.0/10`, it is refused (`LeavesTunnel`), even when an own
+//! Wi-Fi prefix holds it: with the tunnel down the default route would carry a name's traffic to whoever else
+//! holds that `100.x` there. Any other named address inside an own subnet is a `Lan` target under the usual
+//! longest-prefix rules, and one outside every own subnet is refused (`LeavesTunnel`). An address that is not
+//! in the scope is never touched by this and keeps the rules above.
 //!
-//! Known limit (N1): an adapter whose own prefix equals, or is more specific than, the LAN's
-//! (a VPN `/24` over the same `/24`) ties with, or beats, the LAN in the longest-prefix rule, so
-//! the check accepts its route. Such a route is out of LAN scope, like NAT; the endpoint binding
-//! of the handshake is the backstop, not this check.
-
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -255,6 +252,43 @@ pub fn is_other_project_listener(own_listen_port: u16, port: u16) -> bool {
     all.iter().any(|e| e.0 == port && e.1 != *mine)
 }
 
+/// `ip` is in the carrier-grade NAT range `100.64.0.0/10`, which Tailscale uses and which an ISP or a café Wi-Fi
+/// can hand to strangers.
+fn in_cgnat(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    o[0] == 100 && (o[1] & 0xC0) == 0x40
+}
+
+/// The route of a candidate whose IP is in `named` (spec v3 5.4), or `None` when it is not: then the generic
+/// `resolve_dial` decides, as it always did. `None` also for a non-unicast or own-PC address, which keep their
+/// usual results (`NotUnicast`, `OwnPc` / `OwnListener`). Otherwise, in this order: `Named` when `tunnel_source`
+/// passes, whatever the own subnets say; `LeavesTunnel` when the IP is in `100.64.0.0/10` (never `Lan`, even
+/// inside an own subnet); `Lan` when an own subnet holds it (`check_route` then applies the usual longest-prefix
+/// rule); `LeavesTunnel` otherwise. A caller that only needs to know whether a name's IP can be reached sends
+/// when this is `Some(Ok(Named | Lan))`.
+pub fn named_route(
+    candidate: SocketAddrV4,
+    ifaces: &[IfaceV4],
+    view: &dyn NetView,
+    named: &NamedScope,
+) -> Option<Result<DialTarget, RouteError>> {
+    let ip = *candidate.ip();
+    if !named.contains(ip) {
+        return None;
+    }
+    let scope = match scope_of(ip, ifaces) {
+        Err(ScopeRefusal::NotUnicast) | Ok(Scope::OwnPc) => return None,
+        other => other,
+    };
+    if tunnel_source(candidate, ifaces, view).is_ok() {
+        return Some(Ok(DialTarget::Named(candidate)));
+    }
+    Some(match scope {
+        Ok(Scope::Lan) if !in_cgnat(ip) => Ok(DialTarget::Lan(candidate)),
+        _ => Err(RouteError::LeavesTunnel),
+    })
+}
+
 /// Classifies a candidate: a unicast address of an own subnet is a LAN target (a 169.254/16
 /// address only when an interface has one too, which falls out of the subnet test); an own IP or
 /// a loopback address is the own PC, dialled through `127.0.0.1`, unless it names the own
@@ -390,8 +424,13 @@ pub(crate) fn dial_with(
     let ifaces = view
         .interfaces()
         .map_err(|_| DialError::Route(RouteError::InterfacesUnavailable))?;
-    let target =
-        resolve_dial(candidate, own_listen_port, &ifaces, named).map_err(DialError::Scope)?;
+    let target = match named_route(candidate, &ifaces, view, named) {
+        Some(Ok(target)) => target,
+        Some(Err(why)) => return Err(DialError::Route(why)),
+        None => {
+            resolve_dial(candidate, own_listen_port, &ifaces, named).map_err(DialError::Scope)?
+        }
+    };
     let expected = check_route(target, &ifaces, view).map_err(DialError::Route)?;
     let addr = match target {
         DialTarget::Lan(a) | DialTarget::OwnPc(a) | DialTarget::Named(a) => a,

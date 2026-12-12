@@ -12,16 +12,19 @@ pub struct NamedScope {
 }
 
 impl NamedScope {
+    /// A scope of exactly these addresses.
     pub fn new(ips: impl IntoIterator<Item = Ipv4Addr>) -> Self {
         Self {
             ips: ips.into_iter().collect(),
         }
     }
 
+    /// Whether `ip` is a resolved named-peer address.
     pub fn contains(&self, ip: Ipv4Addr) -> bool {
         self.ips.contains(&ip)
     }
 
+    /// Whether no name has resolved (every dial then behaves as without named peers).
     pub fn is_empty(&self) -> bool {
         self.ips.is_empty()
     }

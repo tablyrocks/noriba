@@ -9,7 +9,7 @@
 //! CPace with a known instance it calls `on_peer_proved`. What the caller does with the session (a mirror
 //! `Hello`, a message body) and how it classifies a failure is its own.
 
-use std::net::SocketAddrV4;
+use std::net::{SocketAddrV4, TcpStream};
 #[cfg(feature = "test-support")]
 use std::sync::Arc;
 use std::time::Instant;
@@ -24,7 +24,7 @@ use noriba_messaging::named::NamedScope;
 use noriba_messaging::net::DeadlineStream;
 #[cfg(feature = "test-support")]
 use noriba_messaging::route::{Connector, dial_lan_via};
-use noriba_messaging::route::{DialError, NetView, dial_lan};
+use noriba_messaging::route::{DialError, DialTarget, NetView, dial_lan};
 
 use crate::messaging::guard::ProjectGuard;
 use crate::messaging::registry::{RegistrationGuard, Registry};
@@ -79,7 +79,7 @@ fn dial(
     env: &DialEnv<'_>,
     addr: SocketAddrV4,
     deadline: Instant,
-) -> Result<(std::net::TcpStream, noriba_messaging::route::DialTarget), DialError> {
+) -> Result<(TcpStream, DialTarget), DialError> {
     #[cfg(feature = "test-support")]
     if let Some(connect) = &env.connector {
         return dial_lan_via(
