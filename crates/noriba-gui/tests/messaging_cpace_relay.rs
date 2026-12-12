@@ -500,6 +500,7 @@ impl RawResponder {
                             std::net::SocketAddr::V6(_) => unreachable!("an IPv4 listener"),
                         };
                         let Some(mut gate) = admission.admit(ip, &guard) else {
+                            eprintln!("raw responder: {ip} was not admitted");
                             return;
                         };
                         let end = respond(
@@ -627,8 +628,13 @@ fn the_same_handshake_without_a_relay_passes_when_the_views_agree() {
     let guard = a_guard();
     let mut s = TcpStream::connect(loopback(b_port)).unwrap();
     let ends = Endpoints::of_initiator(&s).unwrap();
-    raw_initiate(&mut s, ends, &guard, instance).expect("A passes");
-    b.next_end().expect("B passes");
+    let a_end = raw_initiate(&mut s, ends, &guard, instance);
+    // On a failure both ends are reported: a responder that closes after msg1 is otherwise seen only as A's EOF.
+    let b_end = b.seen.recv_timeout(Duration::from_secs(5));
+    assert!(
+        a_end.is_ok() && matches!(b_end, Ok(Ok(()))),
+        "A: {a_end:?}, B: {b_end:?}"
+    );
 }
 
 #[test]
