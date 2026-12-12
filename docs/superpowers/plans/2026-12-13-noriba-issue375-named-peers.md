@@ -135,16 +135,16 @@ impl Query { pub fn encode(&self) -> [u8; QUERY_LEN]; pub fn decode(b: &[u8]) ->
 impl Answer { pub fn encode(&self) -> [u8; ANSWER_LEN]; pub fn decode(b: &[u8]) -> Option<Self>; } // kind 0x02; port 0 → None
 ```
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - encode/decode round trips
   - a fixed byte vector for one query and one answer (so the layout is pinned)
   - `decode` returns `None` for: a wrong magic, version 2, an unknown kind, every length from 0 to 200 except the exact one, and an answer with port 0
   - `ANSWER_LEN < QUERY_LEN` (a const assertion)
   - `tag_bytes` of `crypto::project_tag("x")` round trips; non-hex or a wrong length gives `None`
-- [ ] **Step 2: Run** `cargo test -p noriba-messaging lookup` → fails.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the tests and both cross-target checks.
-- [ ] **Step 5: Commit, push, post the review (security)**
+- [x] **Step 2: Run** `cargo test -p noriba-messaging lookup` → fails.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the tests and both cross-target checks.
+- [x] **Step 5: Commit, push, post the review (security)**
   - Commit: `feat(messaging): add the NRBL lookup query and answer codec (#375)`
 
 ### Task 3: `listener_for_tag` with registration order 🔐
