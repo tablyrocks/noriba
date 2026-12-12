@@ -126,19 +126,19 @@ bind に失敗したとき (ポートが使用中など) は、5 秒、10 秒、
 
 - `watch_targets.rs` の `Sources` に `NAMED` を足す。`refresh()` に案内の答えの引数 (`named: &[SocketAddrV4]`) を足し、ほかの 4 つの出どころと同じく `SocketAddrV4` で合わせる。上限 (256 個、`next_dials` の同時接続数、IP ごと 2 本) は今のまま。案内で得た候補は、名簿の行やチケット付きの候補と同じく、古いものから捨てる対象から外す (守る)。`watch_targets.rs` はすでに 862 行あるので、`NAMED` の合わせ込みは別のファイル (`watch_targets_named.rs`) に置く。
 - watcher は `PeerTable` の変化か 500 ms ごとにしか起きない (`mirror_watch.rs`)。案内の答えは、watcher が持つ `NamedAnswers` (世代番号付き) に入れ、次の周回の `refresh()` で読む。最長 500 ms の遅れは許す。
-- `route.rs` に `DialTarget::Named(SocketAddrV4)` を足す。`resolve_dial` は、呼び出し元から渡された `NamedScope` に入っている IP (名前の IP) を次の順で決める (第 3 版):
+- `route.rs` に `DialTarget::Named(SocketAddrV4)` を足す。新しい `pub fn named_route(candidate: SocketAddrV4, ifaces, view, named: &NamedScope)` が、`NamedScope` に入っている IP (名前の IP) を次の順で決める (第 3 版)。`dial_with` は `resolve_dial` より先にこれを呼び、名前でない IP は `resolve_dial` が今まで通り決める:
   1. ユニキャストでない、自分の PC、自分の待ち受け、の判定は今まで通り (`NotUnicast` / `OwnPc` / `OwnListener`)。
   2. OS がその IP へ送る送信元が /32 のインターフェースの IP (`tunnel_source` が通る) なら、**サブネットに関係なく `Named`**。Wi-Fi がキャリアグレード NAT の 100.x/10 で名前の IP を含んでいても、トンネルが動いていればトンネルで送る。
   3. 名前の IP が **100.64.0.0/10 の中なら、トンネル以外では送らない** (`LeavesTunnel`)。自分のサブネットに入っていても `Lan` にしない。Tailscale のアドレスはトンネルを通してだけ意味があり、キャリアグレード NAT の LAN には他人がいる。
   4. それ以外の名前の IP は、自分のサブネットに入れば今まで通り `Lan` (家の LAN の IP を名前で書いた場合)、入らなければ `LeavesTunnel`。
   - 名前でない IP (mDNS、ヒント、名簿) の規則は変わらない。
-  - 案内の問い合わせ (5.3) も、送る前にこの同じ判定 (`named_route`) を通し、`Named` か `Lan` になる IP にだけ送る。
-- **配線**: `resolve_dial` は `dial_lan` → `dial_with` からしか呼ばれず、その呼び出し元は `noriba-gui::messaging::dial_step::run_step` の 1 か所 (`DialEnv` を通る。watcher と `net_send.rs` の両方が使う)。`NamedScope` は `DialEnv` に持たせ、`dial_lan` / `dial_with` / `resolve_dial` の引数に足す。
+  - 案内の問い合わせ (5.3) も、送る前にこの同じ判定 (`named_route(SocketAddrV4::new(ip, 案内ポート), …)`) を通し、`Named` か `Lan` になる IP にだけ送る。
+- **配線**: `resolve_dial` は `dial_lan` → `dial_with` からしか呼ばれず、その呼び出し元は `noriba-gui::messaging::dial_step::run_step` の 1 か所 (`DialEnv` を通る。watcher と `net_send.rs` の両方が使う)。`NamedScope` は `DialEnv` に持たせ、`dial_lan` / `dial_with` の引数に足す (`resolve_dial` は変えない)。
 - `check_route` の `Named`: **OS が選ぶ送信元 (`NetView::source_for`) が、自分のインターフェースのうちプレフィックスが /32 のもの (point-to-point のトンネル) の IP であること**を求める。最長プレフィックスの規則は使わない (Tailscale の /32 では成り立たないので)。Tailscale が落ちていて既定の経路 (Wi-Fi、キャリアグレード NAT の 100.x を含む) に出るときは送信元が /32 ではないので、`RouteError::LeavesTunnel` (新設) で、推測も停止も通知もなく終える (`LeavesLan` と同じ扱い)。接続後の `local_addr` の確認 (`SourceChanged`) は `Lan` と同じに残す。
 - `Named` の CPace も `CI_LAN` を使う。経路の確認とエンドポイントの結び付けが LAN と同じ役を果たすので、チャネル ID を分ける必要はない (ADR 0040 に書く)。
 - 名前を消したあと、その IP の名簿の行や確かめた待ち受けへの接続は `Scope` の拒否 (`on_unreachable`) になり、60 秒ごとの再試行が最長 24 時間 (確かめた待ち受けとヒントの寿命) 続く。安いので、そのままにする。
 - `NamedScope` は `Arc` で共有するスナップショット。接続ごとに 1 回読む。名前を消したら、次の接続から例外ではなくなる。**すでに認証済みのミラーの接続は切らない** (名簿の規則「認証済みの接続だけが自分の行を変える」に合わせる)。
-- `msg send` は名簿の行のアドレスにだけ接続する (今まで通り)。その行が名前の相手なら、`resolve_dial` に同じ `NamedScope` を渡して `Named` で接続する。
+- `msg send` は名簿の行のアドレスにだけ接続する (今まで通り)。その行が名前の相手なら、`dial_lan` に同じ `NamedScope` を渡し、`named_route` の判定で接続する。
 - `Hello.listen_port` から作るヒント (`add_dial_hint`) は `in_dial_scope` (自分のサブネットだけ) のまま変えない。名前の相手の待ち受けは、案内で分かるので要らない。
 
 ### 5.5 状態 (`NamedStatus`)
