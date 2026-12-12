@@ -42,6 +42,7 @@ Shell-neutral (developers use both Windows and macOS hosts).
 # Run app / gallery
 cargo run -p noriba-gui [-- --shell wsl [-d Ubuntu]]
 cargo run -p noriba-gallery
+NORIBA_DEV_PROFILE=<absolute dir> cargo run -p noriba-gui  # debug build beside an installed noriba: own config / local data / passcode names
 cargo run -p noriba-gui --bin noriba-cli -- open README.md  # CLI bin (open / close / view / msg / terminal / list); needs a running noriba
 
 # Type checking & linting

@@ -80,3 +80,8 @@ Tests must be fully isolated, deterministic, and sandboxed from user environment
 - macOS AppKit tests live under `crates/noriba-gui/tests/macos_events/` (`harness = false`, executed on the main thread via `MacHarness`).
 - Test seams are marked `#[doc(hidden)]` and remain completely inert unless explicitly invoked by test configurations.
 - `noriba_pty::conpty::ensure_for_tests()` is the console-host seam (v0.5.23): production uses `install` with the `%LOCALAPPDATA%` directory from `App::new` only.
+
+### 5. Live Checks Beside an Installed noriba
+- A debug build started with `NORIBA_DEV_PROFILE=<absolute folder>` keeps its config (`<folder>/config/noriba`), its local data (`<folder>/local`: ConPTY host, WebView2 profiles, shell integration hooks) and its crash reports under that folder. It also names its passcodes apart (`noriba-dev/passcode/<uuid>` on Windows, keychain service `noriba-dev` on macOS). A release build ignores the variable.
+- The notification AUMID and its icon stay shared, because every noriba of the user registers the same ones. A debug build is a separate single instance by its executable path.
+- Use it for a manual check of a branch build on a PC whose installed noriba is in use, instead of the user's real profile.
