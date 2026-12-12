@@ -76,7 +76,13 @@ impl Responder {
             .as_millis()
             .min(1_000_000) as u64;
         b.milli = (b.milli + ms * REFILL_MILLI_PER_MS).min(BUCKET_CAPACITY_MILLI);
-        b.last = now;
+        if b.milli >= BUCKET_CAPACITY_MILLI {
+            // Full: no remainder is owed, so restart the clock here.
+            b.last = now;
+        } else {
+            // Advance by the milliseconds counted, so the sub-millisecond remainder is kept for the next call.
+            b.last += Duration::from_millis(ms);
+        }
         if b.milli < TOKEN_MILLI {
             return false;
         }
@@ -120,6 +126,7 @@ pub enum AskerEvent {
 /// Schedules queries per (ip, tag) and accepts only the answers it asked for.
 #[derive(Debug, Default)]
 pub struct Asker {
+    /// `sent_at` is kept for diagnostics or a later expiry; nothing reads it yet (no answer timeout).
     pending: HashMap<Key, ([u8; 8], Instant)>,
     schedule: HashMap<Key, Sched>,
     last_sent: HashMap<Ipv4Addr, Instant>,

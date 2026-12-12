@@ -219,6 +219,46 @@ mod peer {
     }
 
     #[test]
+    fn responder_bucket_never_holds_more_than_32_after_a_long_idle() {
+        let mut r = Responder::new();
+        let scope = NamedScope::new([A, B]);
+        let t0 = Instant::now();
+        for _ in 0..32 {
+            assert!(r.decide(A, &q(TAG1), &scope, &known, t0).is_some());
+        }
+        let t1 = t0 + secs(60);
+        for _ in 0..32 {
+            assert!(r.decide(A, &q(TAG1), &scope, &known, t1).is_some());
+        }
+        assert!(r.decide(A, &q(TAG1), &scope, &known, t1).is_none());
+        // First contact after a long idle: a fresh IP still gets only the 32 burst.
+        let t2 = t1 + secs(600);
+        for _ in 0..32 {
+            assert!(r.decide(B, &q(TAG1), &scope, &known, t2).is_some());
+        }
+        assert!(r.decide(B, &q(TAG1), &scope, &known, t2).is_none());
+    }
+
+    #[test]
+    fn responder_refill_keeps_the_sub_millisecond_remainder() {
+        let mut r = Responder::new();
+        let scope = NamedScope::new([A]);
+        let t0 = Instant::now();
+        for _ in 0..32 {
+            r.decide(A, &q(TAG1), &scope, &known, t0);
+        }
+        // 0.9 ms spacing for 1.8 s: the bucket must still refill about 8 per second (about 14 tokens).
+        let mut answered = 0;
+        for i in 1..=2000u64 {
+            let now = t0 + Duration::from_micros(i * 900);
+            if r.decide(A, &q(TAG1), &scope, &known, now).is_some() {
+                answered += 1;
+            }
+        }
+        assert!((13..=15).contains(&answered), "answered {answered}");
+    }
+
+    #[test]
     fn responder_buckets_are_per_ip() {
         let mut r = Responder::new();
         let scope = NamedScope::new([A, B]);
@@ -355,6 +395,40 @@ mod peer {
             a.due_with(t0 + secs(300), &targets, &online, &mut n).len(),
             1
         );
+    }
+
+    #[test]
+    fn asker_a_formerly_connected_target_backs_off_from_2s() {
+        let mut a = Asker::new();
+        let mut n = counter();
+        let targets = [(A, TAG1)];
+        let t0 = Instant::now();
+        a.due_with(t0, &targets, &online, &mut n);
+        let t1 = t0 + secs(300);
+        assert_eq!(a.due_with(t1, &targets, &offline, &mut n).len(), 1);
+        assert!(
+            a.due_with(t1 + secs(2) - ms(1), &targets, &offline, &mut n)
+                .is_empty()
+        );
+        let t2 = t1 + secs(2);
+        assert_eq!(a.due_with(t2, &targets, &offline, &mut n).len(), 1);
+        // The next gap is 4 s, not 60 s.
+        assert_eq!(
+            a.due_with(t2 + secs(4), &targets, &offline, &mut n).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn asker_a_target_dropped_by_retain_is_asked_at_once_when_re_added() {
+        let mut a = Asker::new();
+        let mut n = counter();
+        let targets = [(A, TAG1)];
+        let t0 = Instant::now();
+        a.due_with(t0, &targets, &offline, &mut n);
+        a.retain(&[]);
+        let t1 = t0 + ms(100);
+        assert_eq!(a.due_with(t1, &targets, &offline, &mut n).len(), 1);
     }
 
     #[test]
