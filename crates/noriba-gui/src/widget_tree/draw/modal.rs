@@ -391,7 +391,7 @@ pub(super) fn draw_modal_text_field(
     palette: &Palette,
     view: &TextFieldView,
 ) {
-    let field = GalleryTextField {
+    let mut field = GalleryTextField {
         rect: view.rect,
         text: view.text.clone(),
         cursor_pos: view.cursor_pos,
@@ -407,6 +407,8 @@ pub(super) fn draw_modal_text_field(
     };
     let metrics = BodyMdCaretMetrics(fonts);
     field.draw(canvas, fonts, palette, &metrics);
+    // The copy may hold a passcode; wipe it as the view itself is wiped on drop.
+    zeroize::Zeroize::zeroize(&mut field.text);
     if view.focused {
         FocusRing::new(view.rect, Radius::Sm).draw(canvas, palette);
     }

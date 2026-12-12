@@ -403,6 +403,14 @@ pub struct TextFieldView {
     pub scroll_offset_dip: f32,
 }
 
+/// A view is rebuilt every frame and may hold a passcode, so its text is wiped
+/// when it is dropped rather than left in freed memory (#357 spec §4 item 12).
+impl Drop for TextFieldView {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.text);
+    }
+}
+
 /// #169: the checkbox row of a page dialog burst (spec §4 [dialogs]).
 pub struct StopRowView {
     /// The whole row: the box and its label are one hit target.
