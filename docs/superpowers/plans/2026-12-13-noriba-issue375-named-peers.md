@@ -71,6 +71,14 @@ The audit criteria are spec §4 items 0–8. Every task marked 🔐 gets a secur
 5. **The session-end hook is `Drop for Roster`.** Spec 5.3 calls it `on_end`, but no function has that name; the session end lives in `mirror_watch_client.rs:88`.
 6. **The test connector reports a local IP.** The `SourceChanged` check compares the IP the connector reports; production reports the real `local_addr`. Without this, a test cannot reach the `Named` path on one machine.
 
+7. **Spec v3 (2026-12-13, 洋一郎さん's decision after Task 4's quality review): the named-IP route order.** `resolve_dial` decides a scope IP in this order:
+   - NotUnicast, OwnPc and OwnListener are decided as before.
+   - If `tunnel_source` passes, the IP is `Named`, whatever the subnets.
+   - Otherwise an IP in 100.64.0.0/10 gives `LeavesTunnel`, even inside an own subnet.
+   - Otherwise an IP in an own subnet is `Lan`, and any other IP gives `LeavesTunnel`.
+   
+   `route::named_route(ip, ifaces, view, scope)` exposes this decision. The asker (Task 9) sends a query only to IPs that it returns as `Named` or `Lan`. The fix goes into Task 4 as a fix round.
+
 Plan review v1 (Claude subagent, against the code): two blockers (B1, the e2e `SourceChanged`; B2, both responders answering with the same process-wide port) and eleven should-fix items. All of them are folded into Tasks 3, 4, 5, 7, 8, 9, 10, 11, 13 and 17 above.
 
 ---
@@ -437,7 +445,7 @@ Behaviour of the two threads (spec 5.3):
   - loops on `recv_from(…, 50 ms)` and hands each datagram to `Responder::decide` (with `port_of` = `route::listener_for_tag` in production) or `Asker::accept`
   - each turn:
     - reads `hub.take_lost()` → `poke`
-    - computes the targets: scope IPs × `own_tags()` (`route::own_listener_tags` in production), skipping `ThisPc` names and IPs whose `tunnel_source` fails (state `NoTunnel`)
+    - computes the targets: scope IPs × `own_tags()` (`route::own_listener_tags` in production), skipping `ThisPc` names and IPs that `route::named_route` does not give as `Named` / `Lan` (state `NoTunnel`)
     - calls `Asker::retain` and `Responder::retain`, and drops the answers of IPs that left the scope from `hub.set_answers`
     - sends `Asker::due`
   - `poke(None)` on a scope change and on the resolve thread's wake signal

@@ -1,7 +1,7 @@
 # 設計仕様書: 名前で指定した PC と mDNS なしでつながる (Tailscale / VPN 越し)
 
 - **Issue**: #375: Messaging: reach peers over Tailscale (or any VPN) by naming them, without mDNS
-- **ステータス**: ドラフト（レビュー中、第 2 版: コードとの照合レビュー 1 回を反映、9 章）
+- **ステータス**: 承認済み 第 3 版（第 2 版の承認のあと、Task 4 の品質レビューで見つかった CGNAT /10 の穴を 5.4 で塞いだ。洋一郎さんの判断 2026-12-13、9 章）
 - **日付**: 2026-12-13
 - **作成者**: Claude Code & Yoichiro
 - **対象エリア**: area:messaging, security
@@ -126,7 +126,13 @@ bind に失敗したとき (ポートが使用中など) は、5 秒、10 秒、
 
 - `watch_targets.rs` の `Sources` に `NAMED` を足す。`refresh()` に案内の答えの引数 (`named: &[SocketAddrV4]`) を足し、ほかの 4 つの出どころと同じく `SocketAddrV4` で合わせる。上限 (256 個、`next_dials` の同時接続数、IP ごと 2 本) は今のまま。案内で得た候補は、名簿の行やチケット付きの候補と同じく、古いものから捨てる対象から外す (守る)。`watch_targets.rs` はすでに 862 行あるので、`NAMED` の合わせ込みは別のファイル (`watch_targets_named.rs`) に置く。
 - watcher は `PeerTable` の変化か 500 ms ごとにしか起きない (`mirror_watch.rs`)。案内の答えは、watcher が持つ `NamedAnswers` (世代番号付き) に入れ、次の周回の `refresh()` で読む。最長 500 ms の遅れは許す。
-- `route.rs` に `DialTarget::Named(SocketAddrV4)` を足す。`resolve_dial` は、`scope_of` が `OutsideOwnSubnets` を返した IP が、呼び出し元から渡された `NamedScope` に入っているときだけ `Named` にする。自分のサブネットに入る IP は今まで通り `Lan` (名前で指定しても規則は変わらない)。
+- `route.rs` に `DialTarget::Named(SocketAddrV4)` を足す。`resolve_dial` は、呼び出し元から渡された `NamedScope` に入っている IP (名前の IP) を次の順で決める (第 3 版):
+  1. ユニキャストでない、自分の PC、自分の待ち受け、の判定は今まで通り (`NotUnicast` / `OwnPc` / `OwnListener`)。
+  2. OS がその IP へ送る送信元が /32 のインターフェースの IP (`tunnel_source` が通る) なら、**サブネットに関係なく `Named`**。Wi-Fi がキャリアグレード NAT の 100.x/10 で名前の IP を含んでいても、トンネルが動いていればトンネルで送る。
+  3. 名前の IP が **100.64.0.0/10 の中なら、トンネル以外では送らない** (`LeavesTunnel`)。自分のサブネットに入っていても `Lan` にしない。Tailscale のアドレスはトンネルを通してだけ意味があり、キャリアグレード NAT の LAN には他人がいる。
+  4. それ以外の名前の IP は、自分のサブネットに入れば今まで通り `Lan` (家の LAN の IP を名前で書いた場合)、入らなければ `LeavesTunnel`。
+  - 名前でない IP (mDNS、ヒント、名簿) の規則は変わらない。
+  - 案内の問い合わせ (5.3) も、送る前にこの同じ判定 (`named_route`) を通し、`Named` か `Lan` になる IP にだけ送る。
 - **配線**: `resolve_dial` は `dial_lan` → `dial_with` からしか呼ばれず、その呼び出し元は `noriba-gui::messaging::dial_step::run_step` の 1 か所 (`DialEnv` を通る。watcher と `net_send.rs` の両方が使う)。`NamedScope` は `DialEnv` に持たせ、`dial_lan` / `dial_with` / `resolve_dial` の引数に足す。
 - `check_route` の `Named`: **OS が選ぶ送信元 (`NetView::source_for`) が、自分のインターフェースのうちプレフィックスが /32 のもの (point-to-point のトンネル) の IP であること**を求める。最長プレフィックスの規則は使わない (Tailscale の /32 では成り立たないので)。Tailscale が落ちていて既定の経路 (Wi-Fi、キャリアグレード NAT の 100.x を含む) に出るときは送信元が /32 ではないので、`RouteError::LeavesTunnel` (新設) で、推測も停止も通知もなく終える (`LeavesLan` と同じ扱い)。接続後の `local_addr` の確認 (`SourceChanged`) は `Lan` と同じに残す。
 - `Named` の CPace も `CI_LAN` を使う。経路の確認とエンドポイントの結び付けが LAN と同じ役を果たすので、チャネル ID を分ける必要はない (ADR 0040 に書く)。
@@ -240,3 +246,9 @@ ADR は英語で、この spec が承認されたあと、PR を Ready にする
 | 結合テストで `Named` の道を通せない | 直すべき | 接続と名前解決の差し替え口 (6 章) |
 | 一覧に自分の PC が入る | 直すべき | `ThisPc` (5.3、5.5) |
 | `PeerLost` は IP で来ない、watcher の起き方、port 0、`Connected` の比べ方、`CI_LAN`、`SO_EXCLUSIVEADDRUSE`、862 行、名前を消したあとの再試行、開発プロファイル | 細かい | それぞれ 5.3 / 5.4 / 5.5 / 7 章に反映 |
+
+### 第 2 版 → 第 3 版 (Task 4 の品質レビュー、洋一郎さんの判断 2026-12-13)
+
+| 指摘 | 扱い |
+|---|---|
+| Wi-Fi のキャリアグレード NAT の 100.x/10 が名前の IP を含むと、`resolve_dial` が `Lan` にする。Tailscale が落ちていると Wi-Fi 経由で接続でき (4 章 0 の穴)、動いていると最長プレフィックスの規則で `LeavesLan` になりつながらない | 5.4 の順序に変更: トンネルが通るなら常に `Named`、100.64.0.0/10 の名前の IP はトンネル以外で送らない、それ以外の名前の IP は今まで通り。問い合わせにも同じ判定 |
