@@ -422,3 +422,73 @@ fn a_ticketed_mirror_reconnect_gets_in_under_a_flood_of_bare_attempts_with_the_r
     // Held until here: the flood fills B's normal tier for the whole test.
     drop(flood);
 }
+
+/// A bare `Kind::Message` handshake to `b` that passes Ta and then sends no frame, so `b` keeps its handshake
+/// slot through the frame read (the R1 bound); the stream is returned to hold it.
+fn held_bare_message(b: &noriba_gui::messaging::MessagingHost) -> TcpStream {
+    use noriba_gui::messaging::guard::{ProjectGuard, SystemClock};
+    use noriba_messaging::handshake::{Endpoints, Kind, OfferPlan, initiate};
+    let mut raw = TcpStream::connect(loopback(b.listener_port())).expect("connect");
+    let ends = Endpoints::of_initiator(&raw).expect("endpoints");
+    let sender = ProjectGuard::new(Arc::new(SystemClock));
+    let lease = sender.try_send_lease().expect("a fresh guard has budget");
+    initiate(
+        &mut raw,
+        ends,
+        &key(),
+        noriba_messaging::cpace::CI_LAN,
+        Kind::Message,
+        [0xC3; 16],
+        None,
+        OfferPlan::Bare(lease),
+        &sender,
+    )
+    .map(|_| raw)
+    .unwrap_or_else(|f| panic!("a bare handshake with the passcode failed: {}", f.error))
+}
+
+#[test]
+fn a_ticketed_mirror_reconnect_gets_in_while_held_bare_message_connections_fill_the_bare_handshake_slots()
+ {
+    // B has 4 handshake slots, 1 of them for ticketed connections only: 3 bare ones fill the rest.
+    let b_limits = AdmissionLimits {
+        handshake: 4,
+        handshake_ticketed: 1,
+        ..wide_limits()
+    };
+    let mut b = host_on(&net_on(
+        Arc::new(noriba_gui::messaging::guard::SystemClock),
+        b_limits,
+    ));
+    let id = join_terminal(&mut b, "worker");
+    let a = host();
+    mirror_up(&a, &b, &id);
+    let (before_a, before_b) = (tickets(&a), tickets(&b));
+
+    let held: Vec<TcpStream> = (0..3).map(|_| held_bare_message(&b)).collect();
+    wait_until(
+        "the bare handshake slots to fill",
+        Duration::from_secs(5),
+        || b.admission().counts().handshake == 3,
+    );
+
+    cut(&a);
+    // The A->B mirror reconnect needs one of B's handshake slots; only the ticketed one is left, so it comes
+    // back only by its ticket. Both directions must be back, as in the flood case.
+    wait_for_new_tickets("A to make its tickets again", &a, &before_a, 2);
+    wait_for_new_tickets("B to make its tickets again", &b, &before_b, 2);
+    wait_mirrors(
+        &a,
+        &b,
+        &before_a,
+        &before_b,
+        tickets_after_cut(before_a.len()),
+    );
+    assert_eq!(
+        b.admission().counts().handshake,
+        3,
+        "the held bare connections kept their slots for the whole reconnect"
+    );
+    // Held until here: the bare slots stay full for the whole test.
+    drop(held);
+}

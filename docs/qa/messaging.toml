@@ -244,7 +244,7 @@ tests = [
 
 [[item]]
 id = "MSG-014"
-title = "Bounded transport: a peer's handshake and frame are cut at an absolute deadline even while it trickles bytes, a stalled peer never delays another sender, msg1 has 1 s and the whole handshake 3 s from the accept, a connection the admission refuses is closed at accept without a thread, and the sender's connect + handshake + frame share one absolute deadline too, and authenticated message connections that send no frame keep their handshake slots (a bare connection past the cap is refused until they close)"
+title = "Bounded transport: a peer's handshake and frame are cut at an absolute deadline even while it trickles bytes, a stalled peer never delays another sender, msg1 has 1 s and the whole handshake 3 s from the accept, a connection the admission refuses is closed at accept without a thread, and the sender's connect + handshake + frame share one absolute deadline too, and authenticated message connections that send no frame keep their handshake slots (a bare connection past the cap is refused until they close), while a ticketed mirror reconnect still gets the slot kept for tickets"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -258,6 +258,7 @@ tests = [
   "noriba-gui[test:messaging_host_deadlines]::a_third_stalled_connection_of_one_ip_is_refused_at_once",
   "noriba-gui[test:messaging_host_admission]::a_flood_and_stalled_connections_start_no_extra_threads_and_a_known_peer_still_passes",
   "noriba-gui[test:messaging_host_admission]::authenticated_message_connections_that_send_no_frame_keep_their_handshake_slot",
+  "noriba-gui[test:messaging_cpace_tickets]::a_ticketed_mirror_reconnect_gets_in_while_held_bare_message_connections_fill_the_bare_handshake_slots",
   "noriba-gui[test:messaging_host_admission]::a_same_pc_peer_on_loopback_is_an_ordinary_peer_under_the_per_ip_limit",
   "noriba-gui[test:messaging_host_admission]::msg1_must_be_complete_within_one_second_of_the_accept_and_the_source_is_backed_off",
   "noriba-gui[test:messaging_host_admission]::a_peer_closing_before_any_byte_is_free_four_times_in_ten_seconds_then_a_stall",
