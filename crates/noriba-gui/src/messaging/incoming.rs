@@ -61,6 +61,7 @@ impl IncomingQueue {
     }
 
     /// `push` of a message whose epoch stamp is already set (the test seam sets it explicitly), with no stale check.
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn push_stamped(&self, msg: IncomingMessage) -> bool {
         self.insert(
             self.queue.lock().unwrap_or_else(PoisonError::into_inner),
