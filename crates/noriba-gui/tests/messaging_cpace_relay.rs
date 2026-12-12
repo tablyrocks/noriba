@@ -665,6 +665,11 @@ fn a_responder_with_several_ips_passes_when_dialled_on_the_one_the_initiator_use
     let mut s = TcpStream::connect(SocketAddrV4::new(ip, b_port)).unwrap();
     assert_eq!(s.peer_addr().unwrap().ip(), std::net::IpAddr::V4(ip));
     let ends = Endpoints::of_initiator(&s).unwrap();
-    raw_initiate(&mut s, ends, &guard, instance).expect("A passes");
-    b.next_end().expect("B passes");
+    let a_end = raw_initiate(&mut s, ends, &guard, instance);
+    // On a failure both ends are reported: a responder that closes after msg1 is otherwise seen only as A's EOF.
+    let b_end = b.seen.recv_timeout(Duration::from_secs(5));
+    assert!(
+        a_end.is_ok() && matches!(b_end, Ok(Ok(()))),
+        "A: {a_end:?}, B: {b_end:?}"
+    );
 }
