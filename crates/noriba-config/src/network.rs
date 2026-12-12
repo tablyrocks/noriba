@@ -46,19 +46,24 @@ pub enum PeerNameError {
     TooMany,
 }
 
-/// True for an IPv4 dotted-decimal literal (four decimal octets, 0..=255).
+/// True for a strict IPv4 dotted-decimal literal: four decimal octets with
+/// no leading zeros, exactly what `Ipv4Addr` parses. Other spellings (octal,
+/// hex, short forms) are not literals.
 fn is_ipv4_literal(s: &str) -> bool {
-    let mut parts = 0;
-    for part in s.split('.') {
-        parts += 1;
-        if part.is_empty() || part.len() > 3 || !part.bytes().all(|b| b.is_ascii_digit()) {
-            return false;
-        }
-        if part.parse::<u16>().map_or(true, |n| n > 255) {
-            return false;
-        }
+    s.parse::<std::net::Ipv4Addr>().is_ok()
+}
+
+/// True for a label a libc resolver may read as a number: all decimal digits,
+/// or `0x` / `0X` followed by hex digits. BSD `inet_aton` turns names made of
+/// such labels (`127.1`, `2130706433`, `010.1.1.1`) into IPv4 addresses.
+fn is_numeric_label(label: &str) -> bool {
+    let hex = label
+        .strip_prefix("0x")
+        .or_else(|| label.strip_prefix("0X"));
+    match hex {
+        Some(h) => !h.is_empty() && h.bytes().all(|b| b.is_ascii_hexdigit()),
+        None => !label.is_empty() && label.bytes().all(|b| b.is_ascii_digit()),
     }
-    parts == 4
 }
 
 /// True for one LDH label: 1..=63 letters, digits or hyphens, with no
@@ -73,7 +78,10 @@ fn is_ldh_label(label: &str) -> bool {
 }
 
 /// Validates one peer name and returns its normalized form: trimmed, and
-/// lowercased when it is a host name. `existing` are the names already kept;
+/// lowercased when it is a host name. A name is a strict IPv4 decimal literal
+/// or dot-separated LDH labels; a name whose labels are ALL numeric but that is
+/// not a strict literal is refused as `BadLabel`, because a libc resolver may
+/// read it as a non-decimal IPv4 form. `existing` are the names already kept;
 /// a name equal to one of them (ignoring case) is a duplicate, and a full
 /// list refuses any further name.
 pub fn validate_peer_name(name: &str, existing: &[String]) -> Result<String, PeerNameError> {
@@ -89,7 +97,7 @@ pub fn validate_peer_name(name: &str, existing: &[String]) -> Result<String, Pee
     }
     let normalized = if is_ipv4_literal(name) {
         name.to_string()
-    } else if name.split('.').all(is_ldh_label) {
+    } else if name.split('.').all(is_ldh_label) && !name.split('.').all(is_numeric_label) {
         name.to_ascii_lowercase()
     } else {
         return Err(PeerNameError::BadLabel);
@@ -111,18 +119,22 @@ pub fn validate_lookup_port(port: u16) -> bool {
 impl NetworkSettings {
     /// Keeps the valid entries in order (normalized), drops invalid,
     /// duplicate and surplus ones, and resets a bad port to the default.
-    /// Logs only counts, never the names.
+    /// Logs only the dropped count and name lengths, never the names.
     pub fn sanitized(self) -> Self {
         let mut kept: Vec<String> = Vec::new();
         let mut dropped = 0usize;
+        let mut lengths: Vec<usize> = Vec::new();
         for raw in &self.peers {
             match validate_peer_name(raw, &kept) {
                 Ok(name) => kept.push(name),
-                Err(_) => dropped += 1,
+                Err(_) => {
+                    dropped += 1;
+                    lengths.push(raw.len());
+                }
             }
         }
         if dropped > 0 {
-            tracing::warn!(dropped, "dropped invalid [network] peers entries");
+            tracing::warn!(dropped, lengths = ?lengths, "dropped invalid [network] peers entries");
         }
         let lookup_port = if validate_lookup_port(self.lookup_port) {
             self.lookup_port
@@ -230,15 +242,29 @@ mod tests {
     }
 
     #[test]
-    fn out_of_range_ipv4_octets_are_not_literals_but_are_host_names() {
-        // "999.1.1.1" is all-digit LDH labels, so it stays a legal host name.
-        assert_eq!(
-            validate_peer_name("999.1.1.1", &[]).as_deref(),
-            Ok("999.1.1.1")
-        );
-        assert!(!is_ipv4_literal("999.1.1.1"));
-        assert!(!is_ipv4_literal("1.2.3"));
-        assert!(is_ipv4_literal("0.0.0.0"));
+    fn numeric_only_names_that_are_not_strict_literals_are_refused() {
+        for bad in [
+            "010.1.1.1",
+            "999.1.1.1",
+            "127.1",
+            "1.2.3",
+            "2130706433",
+            "0x7f000001",
+        ] {
+            assert_eq!(
+                validate_peer_name(bad, &[]),
+                Err(PeerNameError::BadLabel),
+                "{bad}"
+            );
+        }
+        for ok in [
+            "0.0.0.0",
+            "100.120.19.84",
+            "pc1.tail1234.ts.net",
+            "1.2.3.example",
+        ] {
+            assert_eq!(validate_peer_name(ok, &[]).as_deref(), Ok(ok), "{ok}");
+        }
     }
 
     #[test]
