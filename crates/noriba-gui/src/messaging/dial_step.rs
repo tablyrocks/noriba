@@ -39,7 +39,8 @@ pub(crate) struct DialEnv<'a> {
     /// Our own listener port: a dial never targets it.
     pub listen_port: u16,
     pub kind: Kind,
-    /// The resolved named peers: an address of it outside the own subnets is dialled through a /32 tunnel only.
+    /// The resolved named peers, routed by `named_route`: through a /32 tunnel when it carries them; a
+    /// 100.64.0.0/10 one only then.
     pub named: &'a NamedScope,
     /// The connect step of a test: maps a tunnel address to a loopback listener. `None` connects for real.
     #[cfg(feature = "test-support")]
@@ -110,8 +111,7 @@ pub(crate) fn run_step(
     } = step;
     let guard = env.guard;
     // A refusal of the route or the scope opens no connection: no slot is used, no attempt stopped.
-    let dialled = dial(env, addr, deadline);
-    let stream = match dialled {
+    let stream = match dial(env, addr, deadline) {
         Ok((stream, _)) => stream,
         Err(DialError::Route(why)) => {
             guard.record_route_refusal(epoch, addr, why);

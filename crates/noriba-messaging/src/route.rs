@@ -105,8 +105,8 @@ pub enum DialTarget {
     Lan(SocketAddrV4),
     /// Always `127.0.0.1:port`.
     OwnPc(SocketAddrV4),
-    /// An address of the [`NamedScope`] outside every own subnet, dialled only through a `/32` tunnel source
-    /// ([`tunnel_source`]).
+    /// An address of the [`NamedScope`] whose route leaves from a `/32` tunnel source ([`tunnel_source`]),
+    /// whatever the own subnets say (see [`named_route`]).
     Named(SocketAddrV4),
 }
 
@@ -491,14 +491,7 @@ pub fn dial_lan_via(
     deadline: Instant,
     connect: &Connector,
 ) -> Result<(TcpStream, DialTarget), DialError> {
-    dial_with(
-        candidate,
-        own_listen_port,
-        view,
-        named,
-        deadline,
-        &|addr, t| connect(addr, t),
-    )
+    dial_with(candidate, own_listen_port, view, named, deadline, connect)
 }
 
 #[cfg(test)]

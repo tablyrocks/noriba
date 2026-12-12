@@ -2,8 +2,6 @@
 
 use super::*;
 
-// ---- named peers over a /32 tunnel (#375) -----------------------------------------
-
 const PEER: Ipv4Addr = Ipv4Addr::new(100, 120, 19, 84);
 const TUNNEL_SRC: Ipv4Addr = Ipv4Addr::new(100, 68, 250, 16);
 
@@ -371,4 +369,30 @@ fn a_non_named_ip_inside_the_cgnat_subnet_is_still_lan() {
     seam.reported.set(Some(WIFI));
     let (_s, target) = named_dial(cand, &view, &NamedScope::default(), &seam).expect("lan");
     assert_eq!(target, DialTarget::Lan(cand));
+}
+
+#[test]
+fn in_cgnat_covers_exactly_100_64_0_0_to_100_127_255_255() {
+    for (addr, want) in [
+        (ip(100, 63, 255, 255), false),
+        (ip(100, 64, 0, 0), true),
+        (ip(100, 127, 255, 255), true),
+        (ip(100, 128, 0, 0), false),
+        (ip(101, 64, 0, 1), false),
+        (ip(99, 64, 0, 1), false),
+    ] {
+        assert_eq!(in_cgnat(addr), want, "{addr}");
+    }
+}
+
+#[test]
+fn a_named_ip_just_outside_the_cgnat_range_in_an_own_subnet_stays_lan() {
+    // 100.128.0.1 is not carrier-grade NAT, so the normal own-subnet rule applies with the tunnel down.
+    let t = vec![iface(100, 0, 0, 5, 8), iface(100, 68, 250, 16, 32)];
+    let cand = sa(100, 128, 0, 1, 51000);
+    let view = FakeNetView::new(t.clone()).source(*cand.ip(), ip(100, 0, 0, 5));
+    assert_eq!(
+        named_route(cand, &t, &view, &NamedScope::new([*cand.ip()])),
+        Some(Ok(DialTarget::Lan(cand)))
+    );
 }
