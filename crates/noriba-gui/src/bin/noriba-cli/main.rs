@@ -18,6 +18,7 @@ mod demo;
 mod ipc;
 mod list_input;
 mod paths;
+mod send_result;
 mod stdin_message;
 mod usage;
 mod web;
@@ -32,6 +33,7 @@ use noriba_viewer::protocol::{IpcRequest, MAX_REQUEST_BYTES, decode_response, en
 use args::{Cli, HelpTopic, MessageSource, UsageError, parse_args};
 use ipc::round_trip_retrying;
 use paths::{resolve_cwd, resolve_path};
+use send_result::{Settled, Verdict, settle};
 use stdin_message::{NoInput, StdinError, list_read_failure, read_all, read_all_strict};
 use usage::{command, render_command, render_group, render_usage};
 use web::{is_url_arg, url_request};
@@ -389,59 +391,64 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
 
+    let is_msg_send = matches!(request, IpcRequest::MsgSend { .. });
     let timeout = Duration::from_secs(request.reply_secs() + TIMEOUT_SLACK_SECS);
-    match round_trip_retrying(&endpoint, &line, timeout) {
-        Ok(answer) => match decode_response(answer.trim_end()) {
-            Ok(r) if r.ok => {
-                match r.data {
-                    Some(data) => out(&format!("{}\n", data)),
-                    None if is_terminal_open => out("\n"),
-                    // An older noriba drops the unknown `at` field and opens
-                    // the file without answering where it landed.
-                    None if asked_location => {
-                        err("noriba-cli: this noriba ignored the location (update noriba)\n");
-                    }
-                    None => {}
+    let answer = match settle(round_trip_retrying(&endpoint, &line, timeout), is_msg_send) {
+        Settled::Done(v) => return print_verdict(&v),
+        Settled::Answer(a) => a,
+    };
+    // (a `msg send` answer, which carries its own exit code, was settled above)
+    match decode_response(answer.trim_end()) {
+        Ok(r) if r.ok => {
+            match r.data {
+                Some(data) => out(&format!("{}\n", data)),
+                None if is_terminal_open => out("\n"),
+                // An older noriba drops the unknown `at` field and opens
+                // the file without answering where it landed.
+                None if asked_location => {
+                    err("noriba-cli: this noriba ignored the location (update noriba)\n");
                 }
-                ExitCode::SUCCESS
+                None => {}
             }
-            Ok(r) => {
-                let error = r.error.unwrap_or_else(|| "refused".into());
-                match (view_sub, terminal_sub, list_sub) {
-                    // An older noriba does not know the op at all.
-                    (Some(sub), _, _) if error.starts_with("bad request: unknown variant") => {
-                        err(&format!(
-                            "noriba-cli: this noriba does not support `view {sub}` (update noriba)\n"
-                        ))
-                    }
-                    (_, Some(sub), _) if error.starts_with("bad request: unknown variant") => {
-                        err(&format!(
-                            "noriba-cli: this noriba does not support `terminal {sub}` (update noriba)\n"
-                        ))
-                    }
-                    (_, _, Some(sub)) if error.starts_with("bad request: unknown variant") => {
-                        err(&format!(
-                            "noriba-cli: this noriba does not support `list {sub}` (update noriba)\n"
-                        ))
-                    }
-                    _ => err(&format!("noriba-cli: {error}\n")),
+            ExitCode::SUCCESS
+        }
+        Ok(r) => {
+            let error = r.error.unwrap_or_else(|| "refused".into());
+            match (view_sub, terminal_sub, list_sub) {
+                // An older noriba does not know the op at all.
+                (Some(sub), _, _) if error.starts_with("bad request: unknown variant") => {
+                    err(&format!(
+                        "noriba-cli: this noriba does not support `view {sub}` (update noriba)\n"
+                    ))
                 }
-                ExitCode::from(1)
+                (_, Some(sub), _) if error.starts_with("bad request: unknown variant") => {
+                    err(&format!(
+                        "noriba-cli: this noriba does not support `terminal {sub}` (update noriba)\n"
+                    ))
+                }
+                (_, _, Some(sub)) if error.starts_with("bad request: unknown variant") => {
+                    err(&format!(
+                        "noriba-cli: this noriba does not support `list {sub}` (update noriba)\n"
+                    ))
+                }
+                _ => err(&format!("noriba-cli: {error}\n")),
             }
-            Err(e) => {
-                err(&format!(
-                    "noriba-cli: corrupted response from noriba: {e}\n"
-                ));
-                ExitCode::from(1)
-            }
-        },
+            ExitCode::from(1)
+        }
         Err(e) => {
             err(&format!(
-                "noriba-cli: cannot communicate with noriba: {e}\n"
+                "noriba-cli: corrupted response from noriba: {e}\n"
             ));
             ExitCode::from(1)
         }
     }
+}
+
+/// Print a `msg send` verdict and exit with its code.
+fn print_verdict(v: &Verdict) -> ExitCode {
+    out(&v.stdout);
+    err(&v.stderr);
+    ExitCode::from(v.code)
 }
 
 /// #298: a stdin that cannot be read is an error, not "no rows": the latter

@@ -253,3 +253,72 @@ tests = [
   "noriba-terminal[lib]::terminal::tests::notify::osc_99_chunks_of_one_id_are_appended",
   "noriba-terminal[lib]::terminal::tests::notify::osc_99_appended_chunks_are_capped_at_4_kb_on_a_char_boundary",
 ]
+
+[[item]]
+id = "OSNOTIFY-016"
+title = "Failed-authentication OS notice (#357): one bare BadTag on either side is a verified notice and three Abandoned ends (two are not enough, ends far apart do not add up) an unverified one, a ticketed BadTag counts on both sides while a ticketed Abandoned, an initiator Abandoned, a BadTag of the hourly retry, the end of a stale epoch and anything else count for nothing, a bad tag among Abandoned makes the notice verified and counts all, there is one notice per 30 minutes per project (a second waits for the interval, also across rebuilt hosts that share the guard, and one that becomes due inside it wakes once and is shown after it), taking a notice empties the counts, counts survive a rebuilt host until taken and an epoch bump clears them and keeps the interval; the UI thread posts it under the project mismatch key only when the setting is on and the OS allows it (it is dropped, not posted later, while notifications are off and for a project that is gone), two projects notify under two keys and the earliest deadline wins, Phase A arms a deadline when a held-back notice becomes due; the two texts read differently (a count of one is singular), name the project, the IP and the count, the verified one does not claim guessing and the unverified one names it, the project name is sanitized and cut, the text is a pure function of project, IP and count and the worst case still ends with its advice; a project key never equals a terminal key or another project key, a click on a project key maps to bringing the window forward only (the pure mapping, not the OS click) and a terminal key keeps its bare UUID identifier"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::os_notify::mismatch::tests::a_verified_notice_names_the_project_the_ip_and_the_count_and_does_not_claim_guessing",
+  "noriba-gui[lib]::os_notify::mismatch::tests::an_unverified_notice_says_less_and_names_guessing",
+  "noriba-gui[lib]::os_notify::mismatch::tests::the_command_posts_under_the_projects_mismatch_key_and_group",
+  "noriba-gui[lib]::os_notify::mismatch::tests::the_project_name_is_sanitized_and_cut",
+  "noriba-gui[lib]::os_notify::mismatch::tests::the_texts_are_a_pure_function_of_the_project_the_ip_and_the_count",
+  "noriba-gui[lib]::os_notify::mismatch::tests::the_two_kinds_read_differently_and_a_count_of_one_is_singular",
+  "noriba-gui[lib]::os_notify::mismatch::tests::the_worst_case_text_still_ends_with_its_advice",
+  "noriba-gui[lib]::os_notify::mismatch::tests::two_projects_post_under_two_keys",
+  "noriba-gui[lib]::app::messaging_notice::tests::a_due_notice_deadline_wakes_phase_a_on_a_hidden_window",
+  "noriba-gui[lib]::app::messaging_notice::tests::a_due_notice_is_posted_under_the_projects_mismatch_key",
+  "noriba-gui[lib]::app::messaging_notice::tests::a_held_back_notice_reports_the_moment_it_is_due_and_is_posted_then",
+  "noriba-gui[lib]::app::messaging_notice::tests::a_notice_is_dropped_not_posted_later_while_os_notifications_are_off",
+  "noriba-gui[lib]::app::messaging_notice::tests::a_notice_of_a_project_that_is_gone_is_dropped",
+  "noriba-gui[lib]::app::messaging_notice::tests::a_pending_notice_deadline_is_kept_on_a_hidden_window",
+  "noriba-gui[lib]::app::messaging_notice::tests::phase_a_arms_a_deadline_at_the_moment_a_held_back_notice_is_due",
+  "noriba-gui[lib]::app::messaging_notice::tests::phase_a_drops_the_notice_while_notifications_are_off_and_disarms_with_no_project_state",
+  "noriba-gui[lib]::app::messaging_notice::tests::phase_a_posts_nothing_when_the_os_refuses_notifications",
+  "noriba-gui[lib]::app::messaging_notice::tests::phase_a_posts_nothing_while_the_setting_is_off",
+  "noriba-gui[lib]::app::messaging_notice::tests::phase_a_posts_one_mismatch_notice_when_the_setting_is_on_and_the_os_allows_it",
+  "noriba-gui[lib]::app::messaging_notice::tests::two_projects_notify_under_two_keys_and_the_earliest_deadline_wins",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::a_bad_tag_among_abandoned_makes_it_verified_and_counts_all",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::a_notice_that_becomes_due_inside_the_interval_wakes_once_and_is_shown_after_it",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::a_second_notice_waits_for_the_interval",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::a_stale_epoch_end_is_not_counted",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::a_ticketed_abandoned_is_not_counted",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::a_ticketed_bad_tag_is_counted_on_both_sides",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::abandoned_ends_far_apart_do_not_add_up",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::an_end_reports_true_only_when_a_notice_becomes_due",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::an_epoch_bump_clears_the_counts",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::an_epoch_bump_keeps_the_interval",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::an_hourly_retry_bad_tag_is_not_counted",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::an_initiator_abandoned_is_not_counted",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::counts_survive_a_rebuilt_host_until_taken",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::nothing_else_is_counted",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::one_bare_initiator_bad_tag_is_a_verified_notice",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::one_bare_responder_bad_tag_is_a_verified_notice",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::taking_the_notice_empties_the_counts",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::the_interval_holds_across_rebuilt_hosts_that_share_the_guard",
+  "noriba-gui[lib]::messaging::guard::notify::notify_tests::two_abandoned_are_not_enough_and_three_are_unverified",
+  "noriba-gui[lib]::os_notify::tests::a_click_on_a_project_key_only_brings_the_window_forward",
+  "noriba-gui[lib]::os_notify::tests::a_notification_is_possible_when_the_setting_is_on_and_the_os_does_not_refuse",
+  "noriba-gui[lib]::app::frame_deadlines::tests::messaging_notice_deadline_is_armed_reported_and_disarmed",
+  "noriba-gui[lib]::os_notify::tests::a_terminal_key_keeps_its_bare_uuid_identifier",
+  "noriba-gui[lib]::os_notify::tests::parse_refuses_what_is_not_an_identifier",
+  "noriba-gui[lib]::os_notify::tests::project_keys_never_equal_a_terminal_key_nor_each_other",
+]
+
+[[item]]
+id = "OSNOTIFY-017"
+title = "Passcode-policy OS notice (#357): the text names the project and the way out (the stored-passcode text too), a hostile or long project name is sanitized and cut to 32 graphemes (also in the stored-passcode text) and the way out stays whole, and both commands (name collision and stored passcode) use the project policy key and group"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::os_notify::policy::tests::a_hostile_or_long_name_is_sanitized_and_cut_to_fit",
+  "noriba-gui[lib]::os_notify::policy::tests::the_command_uses_the_projects_policy_key_and_group",
+  "noriba-gui[lib]::os_notify::policy::tests::the_stored_passcode_command_uses_the_projects_policy_key_and_group",
+  "noriba-gui[lib]::os_notify::policy::tests::a_long_stored_passcode_notice_name_is_cut_to_the_name_limit",
+  "noriba-gui[lib]::os_notify::policy::tests::the_stored_passcode_text_names_the_project_and_the_way_out",
+  "noriba-gui[lib]::os_notify::policy::tests::the_text_names_the_project_and_the_way_out",
+]

@@ -97,9 +97,12 @@ fn marker_loads_then_messaging_starts() {
     let (mut app, pid, id) = app_with_project(ProjectPasscode::Loading);
     app.sync_messaging_hosts();
     assert!(!app.messaging_hosts().contains_key(&pid));
-    app.test_use_passcode_store(FakeStore::new().with_entry(id, "pw"));
+    app.test_use_passcode_store(FakeStore::new().with_entry(id, "pw-shared-secret"));
     app.test_drain_passcode_store();
-    assert_eq!(passcode_of(&app, pid), ProjectPasscode::set_in_store("pw"));
+    assert_eq!(
+        passcode_of(&app, pid),
+        ProjectPasscode::set_in_store("pw-shared-secret")
+    );
     for _ in 0..100 {
         app.sync_messaging_hosts();
         if app.messaging_hosts().contains_key(&pid) {
@@ -150,7 +153,7 @@ fn denied_load_marks_unreadable_and_never_writes_plain_text() {
 
 #[test]
 fn no_marker_means_no_load_call() {
-    let (mut app, _, _) = app_with_project(plain("pw"));
+    let (mut app, _, _) = app_with_project(plain("pw-shared-secret"));
     let fake = FakeStore::new();
     app.test_use_passcode_store(fake.clone());
     app.test_drain_passcode_store();
@@ -214,14 +217,17 @@ fn a_failed_migration_notifies_once_without_a_passcode_or_id() {
 #[test]
 fn a_loaded_passcode_starts_the_host_in_the_same_pass() {
     let (mut app, pid, id) = app_with_project(ProjectPasscode::Loading);
-    app.test_use_passcode_store(FakeStore::new().with_entry(id, "pw"));
+    app.test_use_passcode_store(FakeStore::new().with_entry(id, "pw-shared-secret"));
     // Let the worker answer, but apply nothing yet: the one render below must
     // apply the answer (`sync_passcode_store`) before it reconciles the hosts
     // (`sync_messaging_hosts`).
     app.test_wait_passcode_store_idle();
     assert!(!app.messaging_hosts().contains_key(&pid));
     app.render().expect("render");
-    assert_eq!(passcode_of(&app, pid), ProjectPasscode::set_in_store("pw"));
+    assert_eq!(
+        passcode_of(&app, pid),
+        ProjectPasscode::set_in_store("pw-shared-secret")
+    );
     assert!(
         app.messaging_starting.contains_key(&pid) || app.messaging_hosts().contains_key(&pid),
         "the host did not start in the pass that applied the passcode"

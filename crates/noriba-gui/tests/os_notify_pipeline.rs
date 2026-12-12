@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use noriba_gui::app::App;
 use noriba_gui::os_notify::{
-    OsNotifyAvailability, OsNotifyCommand as C, UnavailableReason, hint_for,
+    NotifyKey, OsNotifyAvailability, OsNotifyCommand as C, UnavailableReason, hint_for,
 };
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::modal::ModalForm;
@@ -72,9 +72,9 @@ fn a_background_terminal_waiting_posts_with_project_and_terminal_title() {
     let expected = format!("{} / {}", project.name, terminal.display_name());
     match &cmds[0] {
         C::Post {
-            tid, title, body, ..
+            key, title, body, ..
         } => {
-            assert_eq!(*tid, bg);
+            assert_eq!(*key, NotifyKey::Terminal(bg));
             assert_eq!(*title, expected);
             assert_eq!(body, "Waiting for input");
         }

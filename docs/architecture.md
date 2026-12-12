@@ -72,7 +72,8 @@ noriba-cli view … / msg … / terminal … / list …
                ├─ view open <URL>             → OpenUrl: App::answer_browser_ipc (app/browser/ipc.rs);
                │     view status / close with slot=web reach the web slot only
                ├─ msg join / leave / status   → answered on the UI thread
-               ├─ msg list / send             → MessagingHost::submit(NetJob) (below)
+               ├─ msg list / send             → MessagingHost::submit(NetJob) (below); a send to a full 36-character
+               │     UUID of a terminal of this noriba is answered on the UI thread (deliver_same_noriba_now) without the worker
                ├─ terminal open / close       → App::answer_terminal_request (app/terminal_ipc.rs)
                │     open:  launch_spec + spawn_terminal_custom (+ quoted `-- <cmd>`),
                │            optional synchronous msg join, reply = new terminal UUID
@@ -109,16 +110,20 @@ noriba-cli msg …  ─→ IPC server (viewer/ipc.rs; app/viewer.rs sync_viewer_
                               ├─ join / leave / status  → answered on the UI thread
                               │                           (join / leave also update TerminalSpec.messaging)
                               └─ list / send            → MessagingHost::submit(NetJob)
+                                                          (a full-UUID send to a terminal of this noriba is answered on the UI thread by
+                                                           deliver_same_noriba_now; the others go to the worker)
                                                               │
                               worker thread (one per host) ←──┘
-                                ├─ DiscoveryService::browse_peers_continuous -> PeerTable (mdns-sd, base type, TXT project filter; list answers from the table, a send waits until send_can_stop; the browse is re-issued every 5 min and after a wall-clock jump, and terminals register without probing under a per-daemon noriba-<hex8>.local. host, #237)
-                                ├─ candidate_addrs → deliver_first_reachable (TCP, handshake, frame)
+                                ├─ DiscoveryService::browse_peers_continuous -> PeerTable (mdns-sd, base type, TXT project filter; it only feeds the mirror watcher's candidates, list and send read the authenticated directory; the browse is re-issued every 5 min and after a wall-clock jump, and terminals register without probing under a per-daemon noriba-<hex8>.local. host, #237)
+                                ├─ same-noriba terminals first (deliver_local, straight into the incoming queue), then directory rows → select_destinations → deliver_plan → send_to (offer sequence: tickets, one bare try; TCP, handshake, frame)
+                                ├─ mirror watcher sessions feed the authenticated Directory (claim, first list, lists, end) that msg list and send read
                                 └─ reply closure → IPC response to the CLI (never the UI thread)
 
-peer ─→ listener thread (port 0, IPv4) ─→ short-lived peer thread (≤ MAX_INFLIGHT_PEERS,
+peer ─→ listener thread (port 0, IPv4; never waits: Admission decides from a table lookup,
+        no thread for a refused connection) ─→ short-lived peer thread (one per admitted connection,
                                             DeadlineStream under PEER_DEADLINE)
-                                              ├─ server_handshake + read_encrypted_frame
-                                              └─ incoming queue + WakeFn
+                                              ├─ respond (CPace + key confirmation; a ticket skips the guess budget) + net::receive_message (the reader of the frame)
+                                              └─ IncomingQueue (256) + WakeFn
                                                      └─ Phase A sync_messaging_incoming
                                                            → exact terminal id → format_sender_header + LF + text
                                                               (bare text for a --raw join) → enqueue_delivery
@@ -167,7 +172,7 @@ pushes one when no modal is open.
 ## Remote terminal view (v0.5.15, input v0.5.17, wait kinds v0.5.25, Seen v0.5.31, scrollback v0.5.35)
 
 Mirror connections share the messaging port but are their own connection kind
-(`MIRROR-CLIENT` / `MIRROR-SERVER`); the wire types (`MirrorFrame`, `WireStatus`, `InputKey`)
+(`Kind::Mirror`, chosen by the kind byte of ADa in msg1: after the magic, the sid and the AD length byte); the wire types (`MirrorFrame`, `WireStatus`, `InputKey`)
 live in `noriba-messaging/src/mirror/`, the GUI side in `crates/noriba-gui/src/messaging/`
 (`host_mirror.rs`, `mirror_publish.rs`, `mirror_watch.rs`, `remote_input.rs`) and `app/`.
 
@@ -184,7 +189,7 @@ publisher (the machine running the terminal)            viewer (another machine)
 ```
 
 New frames and enum variants are appended last and sent only to peers whose `Hello.app_version`
-passes the matching `supports_*` check; `MIRROR_VERSION` stays 1.
+passes the matching `supports_*` check; `MIRROR_VERSION` stays 1. One exception: `Hello.listen_port` (the sender's own messaging port) was added to the `Hello` (postcard has no optional field), so the wire magic became `NRB2` and older versions do not talk to this one at all (ADR 0038).
 
 ## Viewer assets and the PDF path (v0.5.8; code v0.5.13, images v0.5.26, Mermaid v0.5.34)
 

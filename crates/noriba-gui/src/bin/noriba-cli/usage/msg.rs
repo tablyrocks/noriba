@@ -162,7 +162,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             "noriba-cli msg send 4c5ce1f8 < prompt.md",
             "slow-command | noriba-cli msg send --role mac -",
         ],
-        exit: "0 delivered, 1 not delivered, 2 usage error",
+        exit: "0 delivered, 1 not delivered, 2 usage error, 3 delivery uncertain",
         hidden: false,
     },
 ];

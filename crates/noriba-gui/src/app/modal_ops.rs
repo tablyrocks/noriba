@@ -11,6 +11,7 @@ use noriba_config::crash_report::ActionKind;
 use noriba_config::settings::TerminalSettings;
 use noriba_gallery::primitives::{BodyMdCaretMetrics, CompositionSnapshot, KeyMods};
 use noriba_render::RenderBackend;
+use zeroize::Zeroizing;
 
 use crate::composition::CompositionState;
 use crate::shortcut::ShortcutScheme;
@@ -555,9 +556,10 @@ impl App {
 
     /// Confirm the top modal (Enter, or the primary/destructive button).
     /// Semantics differ by form: a name-entry form (`NewProject` /
-    /// `RenameProject`) always fires its primary action on Enter, but
-    /// only when validation passes; a confirm form (`DeleteProject` /
-    /// `CloseTerminal` / `ExitApp`) fires whichever button
+    /// `RenameProject`) fires its primary action on Enter, but only when
+    /// validation passes (name and passcode policy), except that Enter on its
+    /// Generate stop generates a passcode instead (#357); a confirm form
+    /// (`DeleteProject` / `CloseTerminal` / `ExitApp`) fires whichever button
     /// `focused_ordinal` currently sits on — the destructive action at
     /// ordinal 1, otherwise a plain cancel.
     pub fn confirm_top_modal(&mut self) {
@@ -566,7 +568,9 @@ impl App {
         };
         match &modal.form {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
-                if modal.primary_enabled(&self.state.projects) {
+                if modal.generate_has_focus() {
+                    self.dispatch(crate::dispatch::WidgetAction::ModalGeneratePasscode);
+                } else if modal.primary_enabled(&self.state.projects) {
                     self.commit_primary_action();
                 }
             }
@@ -616,7 +620,7 @@ impl App {
     /// Commit the top modal's name-entry primary action: `NewProject`
     /// creates and activates the project once the closing animation
     /// finishes; `RenameProject` renames it, or cancels if the trimmed
-    /// name is unchanged. Re-validates (empty name / conflict) rather
+    /// name is unchanged. Re-validates (empty name / conflict / passcode policy) rather
     /// than trusting `confirm_top_modal`'s
     /// `primary_enabled` gate alone — defensive because this also runs
     /// as the mouse-click path for `WidgetAction::ModalPrimary`, not just
@@ -625,6 +629,9 @@ impl App {
         let Some(modal) = self.state.modal_stack.last() else {
             return;
         };
+        if modal.passcode_policy_error().is_some() {
+            return;
+        }
         match &modal.form {
             ModalForm::NewProject {
                 text_field,
@@ -634,12 +641,14 @@ impl App {
                 if name.is_empty() || self.state.project_name_conflict(&name, None) {
                     return;
                 }
+                // The typed passcode is copied once, into a wiping wrapper; its value is moved out (not copied) when handed
+                // to `save_passcode`, so no plain second copy is made here (spec 4 item 12).
                 let passcode = (!passcode_field.text.trim().is_empty())
-                    .then(|| passcode_field.text.trim().to_string());
+                    .then(|| Zeroizing::new(passcode_field.text.trim().to_string()));
                 self.close_top_modal_confirm_with(move |app| {
                     let pid = app.state.add_project(name);
-                    if passcode.is_some() {
-                        app.save_passcode(pid, passcode);
+                    if let Some(mut passcode) = passcode {
+                        app.save_passcode(pid, Some(std::mem::take(&mut *passcode)));
                     }
                     app.state.set_active_project(pid);
                     app.action_history.push(ActionKind::ProjectSwitch {
@@ -660,7 +669,7 @@ impl App {
                     return;
                 }
                 let passcode = (!passcode_field.text.trim().is_empty())
-                    .then(|| passcode_field.text.trim().to_string());
+                    .then(|| Zeroizing::new(passcode_field.text.trim().to_string()));
                 // #332 D2: an empty field over a passcode that was never read
                 // keeps it; anything else is a change when the text differs.
                 // A non-empty field over a session-only passcode (its save
@@ -681,7 +690,7 @@ impl App {
                             home: PasscodeHome::SessionOnly,
                             ..
                         } if passcode.is_some() => true,
-                        _ => p.passcode.as_set() != passcode.as_deref(),
+                        _ => p.passcode.as_set() != passcode.as_ref().map(|p| p.as_str()),
                     });
                 let name_unchanged = self
                     .state
@@ -696,7 +705,7 @@ impl App {
                 self.close_top_modal_confirm_with(move |app| {
                     let _ = app.state.rename_project(pid, name);
                     if changed_passcode {
-                        app.save_passcode(pid, passcode);
+                        app.save_passcode(pid, passcode.map(|mut p| std::mem::take(&mut *p)));
                     }
                     app.mark_dirty();
                     app.invalidate();

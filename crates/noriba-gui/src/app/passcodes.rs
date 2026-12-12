@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 use super::App;
-use crate::os_notify::{OsNotifyAvailability, OsNotifyCommand, PASSCODE_STORE_TID};
+use crate::os_notify::{NotifyKey, OsNotifyAvailability, OsNotifyCommand, PASSCODE_STORE_TID};
 use crate::passcode_store::{FakeStore, StoreError, StoreJob, StoreOutcome, StoreWorker};
 use crate::state::ids::ProjectId;
 use crate::state::project::{PasscodeHome, ProjectPasscode};
@@ -20,7 +20,7 @@ use crate::state::project::{PasscodeHome, ProjectPasscode};
 pub(super) const MIGRATION_FAILED_BODY: &str = "Couldn't move project passcodes to the OS credential store. They stay in workspace.toml; noriba tries again at the next start.";
 
 /// The notification text when a typed passcode could not be written.
-pub(super) const SAVE_FAILED_BODY: &str = "Couldn't save the passcode of a project to the OS credential store; it is used until noriba quits. Enter it again in the project settings.";
+pub(crate) const SAVE_FAILED_BODY: &str = "Couldn't save the passcode of a project to the OS credential store; it is used until noriba quits, and the previous passcode may come back after a restart. Enter it again in the project settings.";
 
 /// The notification text when a store entry could not be removed.
 pub(super) const REMOVE_FAILED_BODY: &str =
@@ -271,7 +271,7 @@ impl App {
         }
         self.window()
             .apply_os_notifications(vec![OsNotifyCommand::Post {
-                tid: PASSCODE_STORE_TID,
+                key: NotifyKey::Terminal(PASSCODE_STORE_TID),
                 title: "noriba".to_owned(),
                 body: body.to_owned(),
                 group: "passcode_store".to_owned(),

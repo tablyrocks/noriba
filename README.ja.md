@@ -49,7 +49,7 @@ noriba はオープンソースでの公開に向けて開発中の個人プロ�
 
 ### ターミナル間メッセージング (v0.5.4)
 - 同じプロジェクトのターミナル同士が、同じマシン内でも LAN 上の別のマシンとの間でも、サーバーなしでメッセージを送り合えます。`noriba-cli msg join --role <role>` でターミナルを受信できる状態にし、`msg send --role <role> "text"` でそのターミナルに文字列を貼り付けます。エージェント同士で作業を頼み合えます (たとえば Windows のターミナルが Mac のターミナルにビルドを頼む、など)。
-- 相手の発見には mDNS を使い、接続はすべてプロジェクトのパスコードで認証します (Argon2id で導出した鍵、相互 HMAC ハンドシェイク、ChaCha20-Poly1305 のフレーム)。パスコードのないプロジェクトは参加できません。
+- 相手の発見には mDNS を使い、接続はすべてプロジェクトのパスコードで認証します (Argon2id で導出した鍵、CPace のハンドシェイクと鍵の確認、ChaCha20-Poly1305 のフレーム)。パスコードのないプロジェクトは参加できません。
 - 届いたメッセージは送信者の行 (`[noriba msg from <role>@<host> <id>]`、v0.5.7) の後に貼り付けられるので、受け取ったエージェントは誰に返事をすればよいか分かります。Enter を押すかどうかは受信側が決めます (`--auto-enter`)。
 - 参加中のターミナルには、サイドバーの行、プレビューカード、メインのヘッダに稲妻のアイコン (届いたら実行) または一時停止のアイコン (貼り付けだけ) が表示されます。[ターミナル間メッセージングを使う](#ターミナル間メッセージングを使う) も見てください。
 - **参加の永続化** (v0.5.35, #65): 参加中のターミナルとロールは `workspace.toml` に保存され、noriba の次回起動時やプロジェクト復元時に自動的に再参加します。
@@ -169,7 +169,7 @@ noriba-cli view close            # close it (--web / --file picks one when both 
 
 ### ターミナル間メッセージングを使う
 
-1. プロジェクトにパスコードを設定します。New Project / Rename Project ダイアログの **Passcode (optional)** です。やりとりするすべてのマシンで、同じプロジェクト名と同じパスコードを使ってください。
+1. プロジェクトにパスコードを設定します。New Project / Rename Project ダイアログの **Passcode (optional)** です。やりとりするすべてのマシンで、同じプロジェクト名と同じパスコードを使ってください。パスコードは 10 文字以上で、よくあるパスワードやプロジェクト名を含むものは使えません。**Generate** でランダムなものを作れます。`msg list` には、パスコードを知っていると認証できたマシンのターミナルだけが出ます。
 2. メッセージを受け取りたいターミナルそれぞれで:
 
 ```sh
@@ -321,7 +321,7 @@ noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, t
   ├── noriba-gallery  (design tokens, primitives, composed widgets; `noriba-gallery` showcase bin)
   ├── noriba-render   (OS-neutral Canvas / FontLoader / RenderBackend; Direct2D on Windows, Metal + CoreText on macOS)
   ├── noriba-viewer   (pure Rust: Markdown to HTML, quote format, path resolution, IPC protocol, viewer page, bundled pdf.js)
-  ├── noriba-messaging (pure Rust: passcode-derived key, HMAC handshake, AEAD frames, mDNS discovery)
+  ├── noriba-messaging (pure Rust: passcode-derived key, CPace handshake, AEAD frames, mDNS discovery)
   ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; FakePty for tests)
   ├── noriba-input    (pure Rust: keyboard / mouse encoding)
   ├── noriba-config   (pure Rust: TOML settings / workspace schema, CLI overrides)
@@ -334,7 +334,7 @@ noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, t
 | `noriba-gallery` | デザイントークン、基本部品、組み合わせたウィジェット。ショーケース用の実行ファイル `noriba-gallery` |
 | `noriba-render` | OS に依存しない Canvas / FontLoader / RenderBackend。Windows は Direct2D、macOS は Metal + CoreText |
 | `noriba-viewer` | 純粋な Rust: Markdown から HTML への変換、引用の書式、パスの解決、IPC プロトコル、ビューアのページ、同梱の pdf.js |
-| `noriba-messaging` | 純粋な Rust: パスコードから導出する鍵、HMAC ハンドシェイク、AEAD のフレーム、mDNS による発見 |
+| `noriba-messaging` | 純粋な Rust: パスコードから導出する鍵、CPace のハンドシェイク、AEAD のフレーム、mDNS による発見 |
 | `noriba-pty` | portable-pty: Windows は ConPTY、macOS は openpty。テスト用の FakePty |
 | `noriba-input` | 純粋な Rust: キーボード / マウスのエンコード |
 | `noriba-config` | 純粋な Rust: TOML の設定 / ワークスペースのスキーマ、CLI による上書き |

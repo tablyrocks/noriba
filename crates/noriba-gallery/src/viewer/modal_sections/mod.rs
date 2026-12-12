@@ -39,7 +39,8 @@ use crate::target_wrap::{
     open_body_lines, open_intro, open_title, wrap_host, wrap_modal_target,
 };
 use showcase::{
-    ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, open_buttons, primary_buttons,
+    ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, generate_button, open_buttons,
+    passcode_field, primary_buttons,
 };
 use terminal_settings::draw_terminal_settings_mockup;
 use terminal_settings_appearance::draw_terminal_settings_appearance_mockup;
@@ -106,7 +107,7 @@ pub fn calculate_total_height() -> f32 {
     // NameEntry row, Delete row, Close/Exit row, two animation rows, Settings mockup row.
     // Plus the OpenExternal rows: Url + Folder, then the long wrapped URL.
     header
-        + row(180.0)
+        + row(220.0)
         + row(220.0)
         + row(200.0)
         + row(200.0)
@@ -154,18 +155,21 @@ pub fn draw_modals_page(
     y += LABEL_HEIGHT;
     {
         let mut field = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "");
+        field.placeholder = "Project name".into();
         field.focused = true;
         draw_modal_showcase(
             canvas,
             fonts,
             palette,
             shadow,
-            Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 180.0),
+            Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
             "NameEntry (New Project)",
             "New project",
             1.0,
             ModalBody::NameEntry {
                 field,
+                passcode: passcode_field(),
+                generate: generate_button(),
                 buttons: [
                     ShowcaseButton {
                         label: "Cancel".into(),
@@ -191,12 +195,14 @@ pub fn draw_modals_page(
             fonts,
             palette,
             shadow,
-            Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 180.0),
+            Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
             "NameEntry (Rename Project)",
             "Rename project",
             1.0,
             ModalBody::NameEntry {
                 field,
+                passcode: passcode_field(),
+                generate: generate_button(),
                 buttons: [
                     ShowcaseButton {
                         label: "Cancel".into(),
@@ -214,7 +220,7 @@ pub fn draw_modals_page(
             },
         );
     }
-    y += 180.0 + ROW_GAP;
+    y += 220.0 + ROW_GAP;
 
     // ── Row 2: Delete Project confirms ──
     y += LABEL_HEIGHT;

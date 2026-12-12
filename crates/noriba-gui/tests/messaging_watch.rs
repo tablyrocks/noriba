@@ -2,23 +2,27 @@
 //! a remote inbox. Own binary: these timing-bound tests flaked beside the
 //! publisher tests.
 
-use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use noriba_gui::messaging::HostParts;
+use noriba_gui::messaging::admission::{Admission, AdmissionLimits};
+use noriba_gui::messaging::guard::{ProjectGuard, SystemClock};
 use noriba_gui::messaging::mirror_publish::ScreenSnapshot;
 use noriba_gui::messaging::mirror_watch::{InboxEvent, PeerKey, RemoteInbox};
 use noriba_gui::messaging::{MessagingHost, gethostname};
 use noriba_gui::state::ids::TerminalId;
+use noriba_messaging::cpace::CI_LAN;
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
+use noriba_messaging::handshake::{Endpoints, HandshakeFailure, Kind, Session, respond};
 use noriba_messaging::mirror::{
-    FrameReader, FrameWriter, HostOs, InputAction, InputKey, InputOutcome, MIRROR_VERSION,
-    MirrorFrame, TerminalState, WireCursor, WireStatus, WireWaitKind, derive_direction_keys,
+    FrameWriter, HostOs, InputAction, InputKey, InputOutcome, MIRROR_VERSION, MirrorFrame,
+    TerminalState, WireCursor, WireStatus, WireWaitKind,
 };
-use noriba_messaging::net::{server_handshake, server_handshake_any};
 use noriba_messaging::peers::PeerEvent;
 use noriba_pty::WakeFn;
 use noriba_terminal::{Cell, Row};
@@ -28,18 +32,43 @@ const PASSCODE: &str = "correct horse battery staple";
 
 fn host() -> MessagingHost {
     let wake: WakeFn = Arc::new(|| {});
-    MessagingHost::new_with_discovery(PROJECT, PASSCODE, wake, DiscoveryService::disabled())
-        .expect("messaging host")
+    MessagingHost::new_with_discovery(
+        PROJECT,
+        zeroize::Zeroizing::new(PASSCODE.to_string()),
+        wake,
+        DiscoveryService::disabled(),
+        // Several bare sessions at once from one IP: more budget and room than a project starts with (tickets
+        // only arrive with the mirror sessions of Tasks 21b - 23b).
+        HostParts::many_sessions(),
+    )
+    .expect("messaging host")
 }
 
 fn key() -> MasterKey {
     MasterKey::derive(PROJECT, PASSCODE)
 }
 
+/// The responder side of the handshake on an accepted socket, as a fake peer plays it: a guard and an admission
+/// of its own (so it holds the budget it needs), the endpoints of this very socket and `own` as the announced
+/// instance.
+fn respond_as(
+    s: &mut TcpStream,
+    peer: std::net::SocketAddr,
+    accept: &[Kind],
+    own: [u8; 16],
+) -> Result<Session, HandshakeFailure> {
+    let ends = Endpoints::of_responder(s, peer).expect("endpoints of the accepted socket");
+    let guard = ProjectGuard::new(Arc::new(SystemClock));
+    let mut gate = Admission::new(AdmissionLimits::default())
+        .admit(Ipv4Addr::LOCALHOST, &guard)
+        .expect("a slot for the fake peer");
+    respond(s, ends, &key(), CI_LAN, accept, own, &guard, &mut gate)
+}
+
 fn record(name: &str, host: &str, port: u16, ip: [u8; 4]) -> DiscoveredPeer {
     DiscoveredPeer {
         instance_name: name.into(),
-        project_hash: key().project_hash(),
+        project_tag: noriba_messaging::crypto::project_tag("noriba"),
         terminal_id: "t".into(),
         role: "dev".into(),
         host: host.into(),
@@ -215,11 +244,11 @@ fn two_records_of_one_peer_make_one_connection() {
         let accepted = accepted.clone();
         let stop = stop.clone();
         std::thread::spawn(move || {
-            while let Ok((mut s, _)) = listener.accept() {
+            while let Ok((mut s, peer)) = listener.accept() {
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
-                if server_handshake_any(&mut s, &key()).is_ok() {
+                if respond_as(&mut s, peer, &[Kind::Message, Kind::Mirror], [0x55; 16]).is_ok() {
                     accepted.fetch_add(1, Ordering::SeqCst);
                 }
                 // Hold the stream open without sending: the watcher stays connected.
@@ -275,17 +304,17 @@ fn a_watcher_never_connects_to_its_own_instance() {
 }
 
 #[test]
-fn an_old_peer_is_retried_only_after_the_old_peer_backoff() {
-    // Plays a peer that predates mirror connections: message handshake only.
+fn a_peer_that_refuses_the_mirror_kind_is_not_dialled_again_at_once() {
+    // Plays a peer that answers the message kind only and so refuses a mirror connection.
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let attempts = Arc::new(AtomicUsize::new(0));
     {
         let attempts = attempts.clone();
         std::thread::spawn(move || {
-            while let Ok((mut s, _)) = listener.accept() {
+            while let Ok((mut s, peer)) = listener.accept() {
                 attempts.fetch_add(1, Ordering::SeqCst);
-                let _ = server_handshake(&mut s, &key());
+                let _ = respond_as(&mut s, peer, &[Kind::Message], [0x55; 16]);
             }
         });
     }
@@ -340,8 +369,10 @@ fn losing_the_publisher_reports_peer_lost_then_reconnects() {
     });
 }
 
+/// Spec 5.4: an mDNS Goodbye (or the TTL) changes nothing about a live authenticated session. The record is
+/// gone, the connection and its roster row stay.
 #[test]
-fn a_record_leaving_the_table_reports_peer_gone_within_two_seconds() {
+fn a_record_leaving_the_table_does_not_close_a_live_session() {
     let (a, _) = publisher();
     let b = host();
     add(
@@ -352,22 +383,30 @@ fn a_record_leaving_the_table_reports_peer_gone_within_two_seconds() {
     wait_until("Hello", Duration::from_secs(3), || {
         with_inbox(&inbox, has_hello)
     });
+    wait_until("a usable roster row", Duration::from_secs(3), || {
+        b.directory().snapshot().iter().any(|r| r.live)
+    });
     inbox.lock().unwrap().events.clear();
 
     // A Goodbye (or the TTL) removes the record; A itself is still up.
     b.peers().apply(PeerEvent::Removed {
         fullname: "a".into(),
     });
-    wait_until("PeerGone", Duration::from_secs(2), || {
-        with_inbox(&inbox, |i| {
-            i.events.iter().any(
-                |e| matches!(e, InboxEvent::PeerGone { peer } if peer.instance == a.instance()),
-            )
-        })
+    std::thread::sleep(Duration::from_millis(2500));
+    with_inbox(&inbox, |i| {
+        assert!(
+            !i.events
+                .iter()
+                .any(|e| matches!(e, InboxEvent::PeerLost { .. })),
+            "{:?}",
+            i.events
+        );
     });
-    wait_until("the connection to end", Duration::from_secs(2), || {
-        a.viewers() == 0
-    });
+    assert_eq!(a.viewers(), 1, "the session is still open");
+    assert!(
+        b.directory().snapshot().iter().any(|r| r.live),
+        "the roster row stays"
+    );
 }
 
 #[test]
@@ -437,20 +476,24 @@ struct FakePublisher {
 
 impl FakePublisher {
     fn start(app_version: &str) -> Self {
+        Self::start_announcing(app_version, [0x77; 16], [0x77; 16])
+    }
+
+    /// A publisher whose handshake announces `session_instance` while its `Hello` names `instance`.
+    fn start_announcing(app_version: &str, session_instance: [u8; 16], instance: [u8; 16]) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let instance = [0x77; 16];
         let (ftx, frames) = mpsc::channel();
         let (ctl, crx) = mpsc::channel::<Ctl>();
         let app_version = app_version.to_string();
         std::thread::spawn(move || {
-            while let Ok((mut s, _)) = listener.accept() {
-                let Ok((session, _)) = server_handshake_any(&mut s, &key()) else {
+            while let Ok((mut s, peer)) = listener.accept() {
+                let Ok(session) = respond_as(&mut s, peer, &[Kind::Mirror], session_instance)
+                else {
                     continue;
                 };
-                let keys = derive_direction_keys(&session);
-                let mut out = FrameWriter::new(&keys.s2c);
-                let mut input = FrameReader::new(&keys.c2s);
+                let mut out: FrameWriter = session.send;
+                let mut input = session.recv;
                 let mut rs = s.try_clone().unwrap();
                 let tx = ftx.clone();
                 std::thread::spawn(move || {
@@ -469,6 +512,8 @@ impl FakePublisher {
                     host: "fake".into(),
                     os: HostOs::Other,
                     app_version: app_version.clone(),
+                    // The fake publisher is a hand-rolled test peer with no messaging listener.
+                    listen_port: 0,
                 };
                 if out.write(&mut s, &hello.encode()).is_err() {
                     continue;
@@ -733,4 +778,59 @@ fn a_plain_terminals_frame_has_no_kinds() {
             })
         })
     });
+}
+
+/// A peer whose `Hello` names another instance than its handshake authenticated is closed: the watcher
+/// never shows it.
+#[test]
+fn a_hello_naming_another_instance_than_the_handshake_is_not_shown() {
+    let fake = FakePublisher::start_announcing("0.5.17", [0x66; 16], [0x77; 16]);
+    let b = host();
+    add(
+        &b.peers(),
+        record("liar", "peer-liar", fake.port, [127, 0, 0, 1]),
+    );
+    // Positive control: the watcher completed the handshake and spoke (its own Hello reached the fake
+    // publisher), so the absence below is the identity check, not a connection that never happened.
+    let mut saw_own_hello = false;
+    let end = Instant::now() + Duration::from_secs(3);
+    while let Ok((_, f)) = fake
+        .frames
+        .recv_timeout(end.saturating_duration_since(Instant::now()))
+    {
+        if matches!(f, MirrorFrame::Hello { .. }) {
+            saw_own_hello = true;
+            break;
+        }
+    }
+    assert!(
+        saw_own_hello,
+        "the watcher never reached the fake publisher"
+    );
+    std::thread::sleep(Duration::from_millis(1500));
+    with_inbox(&b.remote_inbox(), |i| {
+        assert!(
+            !i.events
+                .iter()
+                .any(|e| matches!(e, InboxEvent::Hello { .. })),
+            "{:?}",
+            i.events
+        );
+    });
+}
+
+#[test]
+fn the_watcher_announces_its_own_listener_port_in_its_hello() {
+    let fake = FakePublisher::start("0.5.31");
+    let (b, _inbox) = watch(&fake);
+    let frames = fake.drain_for(Duration::from_millis(500));
+    let announced = frames.iter().find_map(|(_, f)| match f {
+        MirrorFrame::Hello { listen_port, .. } => Some(*listen_port),
+        _ => None,
+    });
+    assert_eq!(
+        announced,
+        Some(b.listener_port()),
+        "the watcher's Hello names its own host's listener: {frames:?}"
+    );
 }

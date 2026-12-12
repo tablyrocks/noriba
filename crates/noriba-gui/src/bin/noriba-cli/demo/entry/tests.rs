@@ -666,7 +666,7 @@ fn messaging_not_ready_prints_noricas_text_then_the_hint_and_does_nothing_else()
     );
     let hint = ran
         .err
-        .find("noriba-cli: demo sdd needs messaging for this project (set a passcode in the project settings)")
+        .find("noriba-cli: demo sdd needs messaging for this project (fix what the message above names in the project settings)")
         .expect("the hint");
     assert!(hint > 0, "{}", ran.err);
     assert!(!ran.err.contains('\x1b'));

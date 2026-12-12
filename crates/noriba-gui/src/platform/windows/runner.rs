@@ -296,8 +296,8 @@ impl WindowHandler for Runner {
     fn on_modal_surfaces_changed(&mut self) {
         self.app.on_modal_surfaces_changed();
     }
-    fn on_os_notification_clicked(&mut self, tid: crate::state::ids::TerminalId) {
-        self.app.on_os_notification_clicked(tid);
+    fn on_os_notification_clicked(&mut self, key: crate::os_notify::NotifyKey) {
+        self.app.on_os_notification_key_clicked(key);
         self.invalidate();
     }
     fn on_os_appearance_changed(&mut self) {

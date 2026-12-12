@@ -46,7 +46,6 @@ fn event_peer(event: &InboxEvent) -> &PeerKey {
         | InboxEvent::Terminals { peer, .. }
         | InboxEvent::Gone { peer, .. }
         | InboxEvent::PeerLost { peer }
-        | InboxEvent::PeerGone { peer }
         | InboxEvent::PeerStale { peer, .. }
         | InboxEvent::InputResult { peer, .. }
         | InboxEvent::InputDropped { peer, .. } => peer,
@@ -286,8 +285,6 @@ impl App {
                     p.lost_at = Some(now);
                 }
             }
-            // Its records left the table (Goodbye or TTL): gone, not unreachable.
-            InboxEvent::PeerGone { peer } => self.forget_remote_peer(pid, &peer),
             InboxEvent::PeerStale { peer, stale } => {
                 let link = if stale {
                     LinkState::Stale
@@ -510,7 +507,7 @@ impl App {
         any
     }
 
-    /// Every way a peer is forgotten (`PeerGone`, the 150 s expiry, a new
+    /// Every way a peer is forgotten (the 150 s expiry, a new
     /// instance of the same host) ends here, so the host drops its `Wants`
     /// entry and receipt time too.
     fn forget_remote_peer(&mut self, pid: ProjectId, peer: &PeerKey) {

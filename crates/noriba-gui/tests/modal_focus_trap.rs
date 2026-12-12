@@ -4,11 +4,11 @@ use noriba_gui::widget_id::WidgetId;
 #[test]
 fn tab_from_last_focusable_wraps_to_first_new_project() {
     let mut m = Modal::new_project();
-    // 4 focusables: TextField, PasscodeField, Primary, Secondary
-    for _ in 0..3 {
+    // 5 focusables: TextField, PasscodeField, Primary, Secondary, Generate
+    for _ in 0..4 {
         m.focus_next();
     }
-    assert_eq!(m.focused_widget_id(), WidgetId::ModalSecondaryButton);
+    assert_eq!(m.focused_widget_id(), WidgetId::ModalGeneratePasscode);
     m.focus_next();
     assert_eq!(m.focused_widget_id(), WidgetId::ModalTextField); // wrapped
 }
@@ -18,7 +18,7 @@ fn shift_tab_from_first_wraps_to_last_new_project() {
     let mut m = Modal::new_project();
     assert_eq!(m.focused_widget_id(), WidgetId::ModalTextField);
     m.focus_prev();
-    assert_eq!(m.focused_widget_id(), WidgetId::ModalSecondaryButton);
+    assert_eq!(m.focused_widget_id(), WidgetId::ModalGeneratePasscode);
 }
 
 #[test]

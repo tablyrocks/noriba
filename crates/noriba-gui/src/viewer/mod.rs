@@ -20,7 +20,7 @@ pub mod watch;
 /// and handed to the App, like `hook_dir` (Windows `dirs` ignores env
 /// overrides, so tests pass a temp folder instead).
 pub fn webview_data_dir() -> Option<std::path::PathBuf> {
-    dirs::data_local_dir().map(|d| d.join("noriba").join("webview2"))
+    noriba_config::paths::data_local_dir().map(|d| d.join("noriba").join("webview2"))
 }
 
 /// The origin the viewer page is served from (relative image URLs resolve

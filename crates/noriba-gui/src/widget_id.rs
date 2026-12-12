@@ -122,6 +122,8 @@ pub enum WidgetId {
     ModalFrame,
     ModalTextField,
     ModalPasscodeField,
+    /// The project dialog's "Generate" button beside the passcode field (#357).
+    ModalGeneratePasscode,
     ModalPrimaryButton,
     ModalSecondaryButton,
     ModalDestructiveButton,

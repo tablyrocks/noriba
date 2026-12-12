@@ -1,55 +1,20 @@
 //! Tests of `mirror_watch.rs`.
 
 use super::*;
-use std::net::{IpAddr, Ipv4Addr};
-
-fn peer(name: &str, host: &str, port: u16, ip: [u8; 4]) -> DiscoveredPeer {
-    DiscoveredPeer {
-        instance_name: name.into(),
-        project_hash: "h".into(),
-        terminal_id: "t".into(),
-        role: "r".into(),
-        host: host.into(),
-        desc: None,
-        port,
-        addresses: vec![IpAddr::V4(Ipv4Addr::from(ip))],
-    }
-}
-
-#[test]
-fn records_of_one_process_merge_into_one_endpoint() {
-    let list = [
-        peer("a", "Box", 4000, [192, 168, 0, 5]),
-        peer("b", "box", 4000, [10, 0, 0, 9]),
-        peer("c", "box", 4001, [10, 0, 0, 9]),
-        peer("d", "other", 4000, [10, 0, 0, 9]),
-    ];
-    let eps = endpoints(&list, "me");
-    assert_eq!(eps.len(), 3);
-    assert_eq!(eps[0].1.len(), 2);
-}
-
-#[test]
-fn a_rejected_peer_waits_the_old_peer_backoff_and_failures_climb_the_steps() {
-    assert_eq!(retry_delay(ClientEnd::Rejected, 1), OLD_PEER_BACKOFF);
-    assert_eq!(retry_delay(ClientEnd::Unreachable, 1), BACKOFF[0]);
-    assert_eq!(retry_delay(ClientEnd::Unreachable, 3), BACKOFF[2]);
-    assert_eq!(retry_delay(ClientEnd::Unreachable, 40), BACKOFF[3]);
-    assert_eq!(
-        retry_delay(ClientEnd::Ended { hello: true }, 0),
-        RECONNECT_DELAY
-    );
-}
 
 #[test]
 fn dropping_the_watcher_stops_its_thread() {
     let watcher = MirrorWatcher::start(
         PeerTable::new(),
         MasterKey::derive("p", "c"),
-        [1; 16],
-        "h".into(),
+        OwnHost {
+            instance: [1; 16],
+            hostname: "h".into(),
+            listen_port: 0,
+        },
         Arc::new(|| {}),
         Arc::new(AtomicBool::new(false)),
+        HostParts::standalone(),
     );
     let exited = watcher.exited.clone();
     assert!(!exited.load(Ordering::Acquire));
@@ -69,10 +34,14 @@ fn forgotten_peers_free_their_wants_entry_so_new_peers_always_get_one() {
     let watcher = MirrorWatcher::start(
         PeerTable::new(),
         MasterKey::derive("p", "c"),
-        [1; 16],
-        "h".into(),
+        OwnHost {
+            instance: [1; 16],
+            hostname: "h".into(),
+            listen_port: 0,
+        },
         Arc::new(|| {}),
         Arc::new(AtomicBool::new(false)),
+        HostParts::standalone(),
     );
     for n in 0..300u16 {
         let mut instance = [0u8; 16];
@@ -181,11 +150,11 @@ fn screen() -> ScreenUpdate {
     }
 }
 
-fn peer_lost_or_gone(shared: &Shared) -> Vec<String> {
+fn peer_lost(shared: &Shared) -> Vec<String> {
     lock(&shared.inbox)
         .events
         .iter()
-        .filter(|e| matches!(e, InboxEvent::PeerLost { .. } | InboxEvent::PeerGone { .. }))
+        .filter(|e| matches!(e, InboxEvent::PeerLost { .. }))
         .map(|e| format!("{e:?}"))
         .collect()
 }
@@ -204,11 +173,7 @@ fn ending_a_replaced_session_leaves_the_peer_to_its_new_connection() {
     shared.put_screen(&p, [1; 16], screen());
 
     end_session(&shared, p.clone(), &old);
-    assert!(
-        peer_lost_or_gone(&shared).is_empty(),
-        "{:?}",
-        peer_lost_or_gone(&shared)
-    );
+    assert!(peer_lost(&shared).is_empty(), "{:?}", peer_lost(&shared));
     assert!(lock(&shared.last_heard).contains_key(&p));
     assert!(
         lock(&shared.inbox)
@@ -218,29 +183,12 @@ fn ending_a_replaced_session_leaves_the_peer_to_its_new_connection() {
 
     end_session(&shared, p.clone(), &new);
     assert_eq!(
-        peer_lost_or_gone(&shared).len(),
+        peer_lost(&shared).len(),
         1,
         "the live session ending is a loss"
     );
     assert!(!lock(&shared.last_heard).contains_key(&p));
     assert!(lock(&shared.inbox).screens.is_empty());
-}
-
-/// #249: an endpoint that left the table reports its peer gone only when no
-/// other connection holds that peer.
-#[test]
-fn a_left_endpoint_reports_its_peer_gone_only_without_a_live_connection() {
-    let shared = test_shared();
-    let p = PeerKey { instance: [8; 16] };
-    let conn = shared.outbox.open(&p, true, true);
-    report_peer_gone(&shared, p.clone());
-    assert!(
-        peer_lost_or_gone(&shared).is_empty(),
-        "a live connection holds it"
-    );
-    shared.outbox.close(&p, &conn, || {});
-    report_peer_gone(&shared, p.clone());
-    assert_eq!(peer_lost_or_gone(&shared).len(), 1);
 }
 
 fn stale_events(shared: &Shared) -> usize {

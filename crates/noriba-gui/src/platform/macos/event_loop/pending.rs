@@ -201,7 +201,7 @@ pub enum PendingInput {
         y: i32,
     },
     /// v0.5.2: an OS notification of this instance was clicked.
-    OsNotificationClicked(crate::state::ids::TerminalId),
+    OsNotificationClicked(crate::os_notify::NotifyKey),
     /// v0.5.2: the notification authorization changed; repaint.
     OsNotifyStatusChanged,
     /// #144: the menu bar item was clicked or the popup panel got input

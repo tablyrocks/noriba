@@ -102,12 +102,14 @@ fn draw_modal_contents(
             text_field_view,
             passcode_field_view,
             buttons,
+            generate_button,
             error_text,
             error_rect,
             ..
         } => {
             draw_modal_text_field(canvas, fonts, palette, text_field_view);
             draw_modal_text_field(canvas, fonts, palette, passcode_field_view);
+            draw_modal_button(canvas, fonts, palette, generate_button);
             if let Some(msg) = error_text {
                 draw_modal_field_error(canvas, fonts, palette, *error_rect, msg);
             }
@@ -209,8 +211,10 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
             text_field_view,
             passcode_field_view,
             buttons,
+            generate_button,
             ..
         } => {
+            button(hits, generate_button);
             hits.push(text_field_view.rect, 0.0, text_field_view.widget_id.clone());
             hits.push(
                 passcode_field_view.rect,
@@ -387,7 +391,7 @@ pub(super) fn draw_modal_text_field(
     palette: &Palette,
     view: &TextFieldView,
 ) {
-    let field = GalleryTextField {
+    let mut field = GalleryTextField {
         rect: view.rect,
         text: view.text.clone(),
         cursor_pos: view.cursor_pos,
@@ -397,11 +401,14 @@ pub(super) fn draw_modal_text_field(
         ime: view.ime.clone(),
         max_len: None,
         masked: view.masked,
+        reveal_hash: None,
         scroll_offset_dip: view.scroll_offset_dip,
         caret_visible: true,
     };
     let metrics = BodyMdCaretMetrics(fonts);
     field.draw(canvas, fonts, palette, &metrics);
+    // The copy may hold a passcode; wipe it as the view itself is wiped on drop.
+    zeroize::Zeroize::zeroize(&mut field.text);
     if view.focused {
         FocusRing::new(view.rect, Radius::Sm).draw(canvas, palette);
     }

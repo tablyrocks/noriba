@@ -137,6 +137,9 @@ pub(crate) fn main() -> anyhow::Result<()> {
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
 
+    if let Some(profile) = noriba_config::paths::dev_profile() {
+        tracing::info!(target: "noriba", path = %profile.display(), "dev profile in use (NORIBA_DEV_PROFILE)");
+    }
     let _single_instance_guard = if !bypass {
         match noriba_gui::platform::acquire_single_instance() {
             Ok(noriba_gui::platform::SingleInstanceStatus::Acquired(guard)) => Some(guard),
@@ -295,5 +298,10 @@ pub(crate) fn main() -> anyhow::Result<()> {
     noriba_gui::window::shutdown_os_notifications();
     noriba_gui::window::shutdown_status_item();
     drop(runner);
+    // Dropping the runner dropped the App and its messaging hosts, whose accept-thread joins and
+    // mDNS unregisters run on cleanup threads: give them a short, bounded chance to say Goodbye.
+    noriba_gui::messaging::host_cleanup::wait_for_cleanups(
+        noriba_gui::messaging::host_cleanup::EXIT_CLEANUP_WAIT,
+    );
     Ok(())
 }

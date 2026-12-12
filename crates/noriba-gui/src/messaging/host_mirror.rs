@@ -18,6 +18,14 @@ impl MessagingHost {
         self.instance
     }
 
+    /// Makes this host the one the project's guard knows: its instance becomes the owner of every ticket, so the
+    /// tickets of the host it replaces end (the peers bound theirs to the old instance). The App calls this when
+    /// the host is installed, not when it is built: a build that is discarded must not end the installed host's
+    /// tickets.
+    pub fn adopt_instance(&self) {
+        self.parts.guard.set_own_instance(self.instance);
+    }
+
     /// Mirror subscribers connected right now.
     pub fn viewers(&self) -> usize {
         self.publishers.viewers()
@@ -43,7 +51,7 @@ impl MessagingHost {
     /// unless called.
     #[doc(hidden)]
     pub fn test_push_remote_input(&self, input: IncomingInput) {
-        self.publishers.push_input(input);
+        self.publishers.push_input(input, &self.parts.guard);
     }
 
     /// Test seam: the `app_version` this host announces in its mirror `Hello`

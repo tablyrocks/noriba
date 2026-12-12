@@ -86,7 +86,7 @@ flowchart LR
         C_INP["noriba-input<br/><i>Key/mouse escape encodings</i>"]
         C_CFG["noriba-config<br/><i>Config parser & TOML schema</i>"]
         C_VIEW["noriba-viewer<br/><i>Viewer IPC & markdown quote</i>"]
-        C_MSG["noriba-messaging<br/><i>Argon2id, HMAC, AEAD, mDNS</i>"]
+        C_MSG["noriba-messaging<br/><i>Argon2id, CPace, AEAD, mDNS</i>"]
     end
 
     subgraph PlatformSpecific["Platform-Specific Implementations"]
@@ -121,7 +121,7 @@ flowchart LR
 | **`noriba-gallery`** | `bin` + `lib` | Design system tokens, color palettes, visual primitives (Sidebar, Preview Carousel, Splitter, Tabs), and standalone showcase runner (`cargo run -p noriba-gallery`). |
 | **`noriba-render`** | `lib` | OS-neutral render traits (`Canvas`, `FontLoader`, `RenderBackend`), font metrics, and cell grid painter. Implements Direct2D/DirectWrite on Windows and Metal/CoreText on macOS. |
 | **`noriba-viewer`** | `lib` | Built-in file viewer and `noriba-cli` IPC protocol (`IpcRequest` / `IpcResponse`, including `TerminalOpen` / `TerminalClose` and `ListSet` / `ListClear`), the sidebar list's row types and checks (`list`), document kind detection (Markdown, PDF, image, Mermaid, source code), Markdown resolution, document quote formatters, and the `web` module of the in-app browser (`WebUrl` parser and display, the link URL gate shared with `noriba-cli`, download file-name rules; depends on the `url`, `psl` and `unicode-width` crates). Embeds bundled viewer assets (HTML/CSS/JS), the modern PDF.js distribution, and `mermaid.min.js`. |
-| **`noriba-messaging`** | `lib` | P2P encrypted terminal bus. Derives project keys via Argon2id, negotiates secure HMAC handshakes, transmits AEAD encrypted frames, discovers local peers using mDNS (`mdns-sd`), and defines the remote terminal view's mirror wire format (`MirrorFrame`, `WireStatus`, `InputKey`). |
+| **`noriba-messaging`** | `lib` | P2P encrypted terminal bus. Derives project keys via Argon2id, runs CPace handshakes with key confirmation, transmits AEAD encrypted frames, discovers local peers using mDNS (`mdns-sd`), and defines the remote terminal view's mirror wire format (`MirrorFrame`, `WireStatus`, `InputKey`). |
 | **`noriba-pty`** | `lib` | Platform PTY abstractions wrapping `portable-pty` (Windows ConPTY, macOS openpty) with bounded backpressure flow control and an in-memory `FakePty` for hermetic testing. |
 | **`noriba-config`** | `lib` | Pure-Rust configuration TOML schema, file loader, validation, and command-line argument overrides. |
 | **`noriba-input`** | `lib` | Pure-Rust keyboard, mouse, and ANSI/VT escape sequence encoder. Transforms semantic events into terminal byte streams. |

@@ -98,8 +98,8 @@ impl App {
 
     /// `on_deadline` while the window is hidden: no frame is presented (a minimized Windows
     /// window gets no `WM_PAINT`), so run Phase A for a due tray age, a due publish deadline
-    /// (#154) or a due delivery step (#288) through a wake-up and keep a pending tray age asked
-    /// for. `true` when the wake-up was handled here.
+    /// (#154), a due delivery step (#288) or a due messaging notice (#357) through a wake-up and keep a
+    /// pending tray age asked for. `true` when the wake-up was handled here.
     pub(super) fn wake_hidden_for_phase_a_deadlines(&mut self, now: Instant) -> bool {
         // #154: Phase A re-arms the publish deadline while the throttle still holds a screen back;
         // one not due yet is asked for itself, as a stale deadline of another kind may have fired this wake-up.
@@ -118,6 +118,16 @@ impl App {
         } else if let Some(at) = delivery {
             self.window().request_frame_at(at);
         }
+        // #357: a mismatch notice the 30 minute interval held back; Phase A takes it and re-arms the next.
+        let notice = self
+            .frame_deadlines
+            .deadline_of(DeadlineKind::MessagingNotice);
+        let notice_due = notice.is_some_and(|at| at <= now);
+        if notice_due {
+            self.frame_deadlines.disarm(DeadlineKind::MessagingNotice);
+        } else if let Some(at) = notice {
+            self.window().request_frame_at(at);
+        }
         let age = self
             .frame_deadlines
             .deadline_of(DeadlineKind::StatusItemAge);
@@ -125,7 +135,7 @@ impl App {
         if let Some(at) = age.filter(|_| !age_due) {
             self.window().request_frame_at(at);
         }
-        if mirror_due || delivery_due || age_due {
+        if mirror_due || delivery_due || notice_due || age_due {
             self.window().request_frame_after_render();
             return true;
         }

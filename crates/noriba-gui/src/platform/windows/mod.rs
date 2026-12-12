@@ -257,7 +257,7 @@ pub trait WindowHandler {
     ) {
     }
     /// v0.5.2: an OS notification was clicked.
-    fn on_os_notification_clicked(&mut self, _tid: crate::state::ids::TerminalId) {}
+    fn on_os_notification_clicked(&mut self, _key: crate::os_notify::NotifyKey) {}
     /// v0.5.10: a deadline from `Window::request_frame_at` was reached.
     fn on_deadline(&mut self) {}
     /// #144: the tray icon or its popup reported an input.

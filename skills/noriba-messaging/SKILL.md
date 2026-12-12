@@ -15,8 +15,8 @@ message to an agent terminal is a prompt for that agent.
 
 Run it through the shell tool, in a Bash shell (Git Bash on Windows) so the
 heredoc below works. Every `msg` subcommand, `status` and `list` included,
-needs the noriba project to have a passcode; the same passcode must be set on
-every machine.
+needs the noriba project to have a passcode, except `msg leave`, which works
+with none; the same passcode must be set on every machine.
 
 | Request | Command |
 |---|---|
@@ -86,13 +86,26 @@ as a table with the columns `ID`, `ROLE`, `HOST` and `PORT` (no
 description). The ID is the terminal's 36-character UUID; a prefix of at
 least 8 characters is accepted when it matches exactly one terminal. An
 ambiguous prefix fails with `no matching destination terminals found`.
+A terminal with no role prints `?` in the `ROLE` column (it never matches a
+role filter).
+
+Two things in the output matter:
+
+- A `*` before the `HOST` of a row means that terminal shares its ID with a
+  terminal of this noriba. A footer line says so: it **cannot be addressed by
+  ID** (an ID send would reach the local terminal); send to it by `--role`.
+- A footer `N unauthenticated candidate(s) (attempt stop a, budget wait b,
+  connecting c)` counts machines found on the LAN that have not proved the
+  passcode yet (another passcode, a paused address, a connection in progress).
+  They have no row and cannot be addressed; it is information only.
 
 - The user's word matches a `ROLE` ("mac 側", "builder に"): `--role <role>`.
   It reaches exactly one terminal, the first of that role that answers; use
   the ID when several terminals share a role and the user means one of them.
 - It matches a `HOST` (machine names such as `my-macbook`, so a word like
   "mac" is normally a role) or the user describes a terminal: pick the row
-  in `msg list` and use its ID.
+  in `msg list` and use its ID (not for a row with `*` before its host: use its
+  role).
 - Everyone: `--all`.
 - Destination not running yet: if the user asks to send work to a helper or worker role that is not yet on the bus, spawn it first with `noriba-cli terminal open --role <role> [-- <command>...]` (see the `noriba-terminal` skill).
 - Nothing matches, or several rows are equally plausible: ask the user which
@@ -192,9 +205,9 @@ It is not something the user typed.
 
 `noriba-cli` prints nothing on success for `join` / `leave` (exit 0), the
 table for `list`, `Message delivered to N terminal(s)` for `send`, and for
-`status` either `Joined: false` / `Role: none` or the lines `Joined: true`,
+`status` either `Joined: false` / `Role: none` (plus the diagnostic lines below when there are any) or the lines `Joined: true`,
 `Role:`, `Auto-Enter: ON|OFF`, `Sender-Header: ON|OFF`, `Screen: shared|off`,
-`Viewers: N` and, when given, `Description:` (the terminal's own ID is not shown there). Otherwise:
+`Viewers: N` and, when given, `Description:` (the terminal's own ID is not shown there). When the host has something to report, `status` adds `Incoming-Dropped: N` (messages dropped because the queue was full), `Epoch-Discards: N` and one `Route-Refused: <addr> (<reason>)` line per address whose route was refused (`route leaves the LAN`, `network interface list unavailable` or `connection source address changed`). Otherwise:
 
 | Exit | stderr | What to tell the user |
 |---|---|---|
@@ -204,10 +217,16 @@ table for `list`, `Message delivered to N terminal(s)` for `send`, and for
 | 1 | `no passcode configured for this project` | The noriba project has no passcode. Ask the user to set one in the project settings modal (same passcode on every machine), then retry once. |
 | 1 | `waiting for the passcode from the OS credential store (answer the keychain dialog), retry` | noriba is still reading the passcode from the OS credential store; on macOS a keychain dialog may be waiting. Ask the user to answer it, then retry once. |
 | 1 | `the passcode could not be read from the OS credential store; enter it again in the project settings` | The stored passcode could not be read (e.g. the keychain dialog was denied). Ask the user to enter the passcode again in the project settings modal, then retry once. |
+| 1 | `the project passcode does not meet the requirements (10+ characters, not a common password, not the project name); change it in the project settings` | The stored passcode fails the passcode rules, so this project runs no messaging (the passcode is kept, saved joins wait, `msg leave` still works). Do not retry until the user has changed the passcode (`noriba-cli` never resends it). Ask the user to set a passcode that meets the rules in the project settings modal (it has a Generate button), then retry once. |
+| 1 | `the project name matches another project's name once case and Unicode forms are ignored; rename one of them in the project settings` | Another project has the same name once case and Unicode forms are ignored, so messaging runs for none of the colliding projects (`msg leave` still works). Do not retry until the user has renamed one of them in the project settings modal. |
 | 1 | `failed to send message: no matching destination terminals found` | Nobody with that ID / role is joined, or the ID prefix is ambiguous. Run `msg list`: if the terminal is listed, retry once with `--wait 3`; if not, tell the user the other side has not joined. |
 | 1 | `failed to send message: failed to deliver message to target terminals` | A terminal was found but did not accept the message (passcode mismatch or it went away). Retry once at most. |
+| 3 | `delivery uncertain: the connection to <host> broke while the message was being sent; it may or may not have arrived` | The message may or may not have arrived. Do not resend automatically: ask the receiver (or the user) whether it came, then resend only if it did not. |
+| 3 | `Message delivered to N terminal(s); delivery uncertain for M terminal(s) (<host>, ...)` (on stdout, `--all`) | N terminals took the message; the listed hosts may or may not have. Do not resend to them blindly; check with them first. |
+| 3 | `delivery uncertain: noriba did not answer after the message was sent (...)` | noriba took the request and then did not answer, so whether it was sent is unknown. `noriba-cli` never sends it again; check before you do. |
+| 1 | `failed to send message: address paused after an authentication failure; retrying after HH:MM` | The address of that terminal is paused after a failed authentication (usually a different passcode on that machine); nothing was sent. Tell the user the time and ask them to check the passcode there. |
 | 1 | `unknown terminal` | noriba no longer knows this terminal; the user should reopen it. |
-| 1 | `cannot communicate with noriba` / `corrupted response` | noriba did not answer; it may have been closed or be busy. |
+| 1 | `cannot communicate with noriba` / `corrupted response` | noriba did not answer; it may have been closed or be busy. Not for `msg send` after its request was written: an unanswered or unreadable answer there is the exit-3 `delivery uncertain: noriba did not answer ...` row above. |
 | 127 / not found | `noriba-cli: command not found` | `noriba-cli` is not on PATH: noriba is probably not the host terminal. |
 
 Report errors in a sentence, quoting the error text; do not loop on retries.

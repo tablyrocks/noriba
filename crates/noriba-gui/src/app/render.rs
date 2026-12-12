@@ -412,7 +412,11 @@ impl App {
         self.sync_passcode_store();
         self.sync_shell_probe();
         self.flush_pending_notices();
-        self.sync_messaging_hosts();
+        let colliding = self.state.colliding_project_ids();
+        self.sync_messaging_hosts_in(&colliding);
+        self.sync_messaging_notices(Instant::now());
+        self.sync_name_collision_notices_in(&colliding);
+        self.sync_stored_passcode_notices_in(&colliding);
         self.sync_viewer_requests();
         self.sync_messaging_incoming();
         self.sync_remote_input();

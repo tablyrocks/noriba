@@ -18,5 +18,21 @@ tracing = { workspace = true }
 thiserror = { workspace = true }
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 zeroize = "1"
+# NFC of a typed project name / passcode (crypto.rs); MIT OR Apache-2.0, one version in the tree.
+unicode-normalization = "0.1"
+# Constant-time tag comparison; already in the tree through hmac / curve25519-dalek.
+subtle = "2"
+curve25519-dalek = { version = "4.1", features = ["zeroize", "rand_core"] }
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 noriba-terminal = { path = "../noriba-terminal" }
+# LAN dialling (route.rs): the interface table, and SO_LINGER 0 on a socket that std cannot configure.
+if-addrs = "0.15"
+socket2 = "0.6"
+
+[dev-dependencies]
+# Differential tests only (cpace/tests/diff.rs); never part of the shipped binary. rand_core 0.10 is the
+# generation pakery-cpace's RNG bound comes from, so the test RNG can implement it.
+pakery-core = "=0.6.2"
+pakery-cpace = "=0.6.2"
+pakery-crypto = { version = "=0.6.2", features = ["cpace", "ristretto255"] }
+rand_core = "0.10"

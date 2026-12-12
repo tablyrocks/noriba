@@ -207,7 +207,7 @@ impl App {
         }
         self.window()
             .apply_os_notifications(vec![crate::os_notify::OsNotifyCommand::Post {
-                tid: crate::os_notify::BROWSER_DATA_TID,
+                key: crate::os_notify::NotifyKey::Terminal(crate::os_notify::BROWSER_DATA_TID),
                 title: CLEAR_FAILED_TITLE.to_owned(),
                 body: reason.to_owned(),
                 group: "browser_data".to_owned(),

@@ -8,45 +8,57 @@
 //! that point), so `--wait` is clamped to `MAX_DISCOVERY_WAIT`.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::discovery::{BrowseHandle, DiscoveredPeer, DiscoveryService, txt_value};
-use noriba_messaging::net::{
-    DeadlineStream, HandshakeKind, bind_dynamic_listener, send_message, server_handshake_any,
-};
+use noriba_messaging::crypto::{MasterKey, project_tag};
+use noriba_messaging::discovery::{BrowseHandle, DiscoveryService};
+use noriba_messaging::net::bind_dynamic_listener;
 use noriba_messaging::peers::PeerTable;
-use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION, read_encrypted_frame};
+
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::IpcResponse;
+use zeroize::Zeroizing;
 
+use super::admission::Admission;
+use super::directory::Directory;
+use super::guard::ProjectGuard;
+use super::host_cleanup::{self, CleanupEvent, CleanupSeams};
+use super::host_parts::HostParts;
 use super::mirror_publish::{MirrorGate, MirrorPublishers, hello_frame};
-use super::mirror_watch::MirrorWatcher;
+use super::mirror_watch::{MirrorWatcher, OwnHost, WatchTimings};
+use super::registry::Registry;
+use super::watch_targets::WatchTargets;
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::viewer::ipc::REPLY_TIMEOUT;
+use host_serve::{ServeCtx, accept_loop};
+use net_jobs::NetContext;
+pub use net_jobs::{NetJob, NetReply};
+#[cfg(any(test, feature = "test-support"))]
+pub use net_send::SendKit;
+pub use net_send::{
+    Destination, ID_PREFIX_MIN, Selection, SelectionKind, SendEnv, Sender, TriedKey, deliver_plan,
+    full_uuid_match, job_expired, local_message, local_payload, plan_payloads, select,
+    select_destinations, send_to,
+};
+pub use send_report::{
+    Attempt, PlanReport, SendAnswer, SendFailure, SendReport, local_hhmm, paused_text,
+};
 
-/// How long `msg list` waits when the peer table is still empty.
+/// How long `msg list` waits for a PC that may be about to appear (no other PC in the directory, a dial or claim pending).
 pub const LIST_DISCOVERY_WAIT: Duration = Duration::from_millis(500);
 /// How long `msg send` waits for a destination without `--wait`.
 pub const DEFAULT_DISCOVERY_WAIT: Duration = Duration::from_secs(2);
 /// Upper bound of `--wait`: discovery plus one delivery must fit in `REPLY_TIMEOUT`.
 pub const MAX_DISCOVERY_WAIT: Duration = Duration::from_secs(3);
-/// Per-peer connect / handshake / write timeout.
-const CONNECT_TIMEOUT: Duration = Duration::from_millis(1500);
-/// Whole-job budget, kept under `REPLY_TIMEOUT` so the answer reaches the CLI.
-const JOB_BUDGET: Duration = REPLY_TIMEOUT.saturating_sub(Duration::from_millis(500));
+/// How long a dropped host's cleanup waits for the subscriber writers to flush the farewell before it ends the epoch.
+const FAREWELL_FLUSH_WAIT: Duration = Duration::from_millis(500);
 /// Jobs queued beyond this are refused at once instead of piling up.
 const JOB_QUEUE_DEPTH: usize = 16;
-/// Peers served at the same time; one more is closed at accept so a flood of
-/// half-open connections can hold at most this many threads.
-pub const MAX_INFLIGHT_PEERS: usize = 32;
-/// Absolute budget for one peer's handshake plus its single frame: a peer
-/// that trickles bytes is cut here, not renewed per read.
+/// Absolute budget for one peer's handshake plus its single frame, counted from the accept: a peer
+/// that trickles bytes is cut here, not renewed per read. (Its msg1 has the admission's shorter limit.)
 pub const PEER_DEADLINE: Duration = Duration::from_secs(3);
 
 /// Discovery wait for `msg send`: the CLI's `--wait` clamped into the IPC budget.
@@ -83,420 +95,16 @@ pub struct IncomingMessage {
     /// names them (the sender's own claim; the receiver shows, never trusts).
     pub sender_term: Option<String>,
     pub sender_role: Option<String>,
-}
-
-/// Network work that must not run on the UI thread.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NetJob {
-    List {
-        role_filter: Option<String>,
-    },
-    Send {
-        sender_term: Option<String>,
-        sender_role: Option<String>,
-        target_id: Option<String>,
-        target_role: Option<String>,
-        message: String,
-        no_enter: bool,
-        all: bool,
-        wait_secs: Option<u64>,
-    },
-}
-
-/// Called once, on the worker thread, with the job's answer.
-pub type NetReply = Box<dyn FnOnce(IpcResponse) + Send + 'static>;
-
-/// Everything the worker needs; owned by the worker thread, never by `App`.
-struct NetContext {
-    peers: Arc<PeerTable>,
-    master_key: MasterKey,
-    hostname: String,
-    /// Set by the host's `Drop`: a send waiting for the table ends at its
-    /// next poll and the worker answers at once.
-    shutdown: Arc<AtomicBool>,
-}
-
-impl NetContext {
-    fn run(&self, job: NetJob) -> IpcResponse {
-        match job {
-            NetJob::List { role_filter } => {
-                // The table is fed by a browse that never stops, so a list
-                // answers from it at once; only an empty table (a host just
-                // created, nothing resolved yet) is given a short grace.
-                let seen = self.peers.generation();
-                let mut peers = self.peers.snapshot();
-                if peers.is_empty() && self.peers.wait_past(seen, LIST_DISCOVERY_WAIT) {
-                    peers = self.peers.snapshot();
-                }
-                let filtered: Vec<DiscoveredPeer> = peers
-                    .into_iter()
-                    .filter(|p| {
-                        role_filter
-                            .as_deref()
-                            .is_none_or(|rf| p.role.eq_ignore_ascii_case(rf))
-                    })
-                    .collect();
-                IpcResponse::ok_with_data(format_peer_table(&filtered))
-            }
-            NetJob::Send {
-                sender_term,
-                sender_role,
-                target_id,
-                target_role,
-                message,
-                no_enter,
-                all,
-                wait_secs,
-            } => match self.send(
-                Sender {
-                    host: &self.hostname,
-                    term: sender_term.as_deref(),
-                    role: sender_role.as_deref(),
-                },
-                target_id.as_deref(),
-                target_role.as_deref(),
-                &message,
-                no_enter,
-                all,
-                wait_secs,
-            ) {
-                Ok(count) => {
-                    IpcResponse::ok_with_data(format!("Message delivered to {count} terminal(s)"))
-                }
-                Err(e) => IpcResponse::err(format!("failed to send message: {e}")),
-            },
-        }
-    }
-
-    /// The peers to pick destinations from, under two rules. A targeted
-    /// send stops at the first deliverable match (`send_can_stop`). A send
-    /// with `--all` waits the whole window up to `deadline`, so peers that
-    /// resolve a little later are not left out (the table may still be
-    /// filling on a fresh host). Records whose fullname is in `tried` are
-    /// left out. Either way it answers with what the table holds at the
-    /// end (possibly nothing), or at once when the host is shutting down.
-    fn wait_for_destinations(
-        &self,
-        target_id: Option<&str>,
-        target_role: Option<&str>,
-        all: bool,
-        deadline: Instant,
-        tried: &[String],
-    ) -> Vec<DiscoveredPeer> {
-        loop {
-            // Generation before snapshot: a change in between is seen by
-            // `wait_past`, never lost.
-            let seen = self.peers.generation();
-            let mut peers = self.peers.snapshot();
-            peers.retain(|p| !tried.contains(&p.instance_name));
-            let ready = !all && send_can_stop(&peers, target_id, target_role, &self.hostname);
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if ready || remaining.is_zero() || self.shutdown.load(Ordering::Relaxed) {
-                return peers;
-            }
-            // Capped so a host being dropped is noticed within one turn.
-            self.peers
-                .wait_past(seen, remaining.min(Duration::from_millis(150)));
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn send(
-        &self,
-        sender: Sender<'_>,
-        target_id: Option<&str>,
-        target_role: Option<&str>,
-        message: &str,
-        no_enter: bool,
-        all: bool,
-        wait_secs: Option<u64>,
-    ) -> Result<usize, Box<dyn std::error::Error>> {
-        let started = Instant::now();
-        let deadline = started + discovery_wait(wait_secs);
-        // The role travels with the payload only when the send asked for
-        // one: the receiver then checks it against the role its terminal
-        // joined with, so a forged record cannot steer the message.
-        let requested_role = target_role.filter(|_| target_id.is_none());
-        // A role send without `--all` that reached nobody looks again: the
-        // records it tried may be stale, and another peer of the role may
-        // have resolved since the browse stopped (#40).
-        let retry = requested_role.is_some() && !all;
-        let mut tried: Vec<String> = Vec::new();
-        loop {
-            let peers = self.wait_for_destinations(target_id, target_role, all, deadline, &tried);
-            if self.shutdown.load(Ordering::Relaxed) {
-                return Err("messaging host is shutting down".into());
-            }
-            let targets = select_targets(peers, target_id, target_role, all);
-            if targets.is_empty() {
-                return Err(if tried.is_empty() {
-                    "no matching destination terminals found".into()
-                } else {
-                    "failed to deliver message to target terminals".into()
-                });
-            }
-
-            let plan = plan_deliveries(&targets, requested_role, sender, message, no_enter);
-            let sent_count = deliver_plan(
-                &plan,
-                &self.master_key,
-                JOB_BUDGET.saturating_sub(started.elapsed()),
-                all,
-            );
-            if sent_count > 0 {
-                return Ok(sent_count);
-            }
-            if !retry || started.elapsed() >= JOB_BUDGET {
-                return Err("failed to deliver message to target terminals".into());
-            }
-            tried.extend(targets.into_iter().map(|t| t.instance_name));
-        }
-    }
-}
-
-/// Delivers a plan in order within `budget`. Without `all` the first peer
-/// whose connection authenticates and takes the frame is the destination
-/// and the rest are left alone, so a stale or forged record that nobody
-/// answers at (or that a peer without the passcode answers at) is skipped;
-/// with `all` every reachable peer gets it. Answers how many took it.
-pub fn deliver_plan(
-    plan: &[(Vec<SocketAddr>, MessagePayload)],
-    key: &MasterKey,
-    budget: Duration,
-    all: bool,
-) -> usize {
-    let started = Instant::now();
-    let mut sent_count = 0;
-    for (addrs, payload) in plan {
-        let remaining = budget.saturating_sub(started.elapsed());
-        if remaining.is_zero() {
-            break;
-        }
-        if deliver_first_reachable(addrs, key, payload, remaining).is_some() {
-            sent_count += 1;
-            if !all {
-                break;
-            }
-        }
-    }
-    sent_count
-}
-
-/// Whether a send without `--all` can stop browsing: one of the peers that
-/// `select_targets` picks for `target_id` / `target_role` already has an
-/// address `candidate_addrs` would try (`deliver_plan` skips the others).
-///
-/// Matching the id alone is not enough (v0.5.6): mdns-sd answers a browse
-/// once per interface and IP family, each reply carrying only that
-/// interface's addresses and delayed by its own random 10-50 ms, and
-/// `stop_browse` empties the cache, so the first `ServiceResolved` of a
-/// send holds exactly one address of the peer's choosing. Stopping there
-/// left a peer on another host with only an IPv6 (or an internal adapter's)
-/// address and the send failed at random with "failed to deliver".
-pub fn send_can_stop(
-    found: &[DiscoveredPeer],
-    target_id: Option<&str>,
-    target_role: Option<&str>,
-    local_host: &str,
-) -> bool {
-    select_targets(found.to_vec(), target_id, target_role, false)
-        .iter()
-        .any(|t| !candidate_addrs(t, local_host).is_empty())
-}
-
-/// Shortest `target_id` accepted as a prefix of a terminal id.
-pub const ID_PREFIX_MIN: usize = 8;
-
-/// Sender-side destination choice. `all` alone (no id, no role) is a
-/// broadcast to every peer of the project. `target_id` is the exact terminal id
-/// (case-insensitive) or a prefix of at least `ID_PREFIX_MIN` characters,
-/// never a substring; `target_role` matches the advertised role
-/// case-insensitively. Without `all` an id keeps one peer: the exact id, or
-/// a prefix that fits a single peer (an ambiguous prefix selects nobody
-/// rather than guessing). A role keeps every peer with that role, in browse
-/// order; `deliver_plan` then stops at the first that takes the frame.
-pub fn select_targets(
-    peers: Vec<DiscoveredPeer>,
-    target_id: Option<&str>,
-    target_role: Option<&str>,
-    all: bool,
-) -> Vec<DiscoveredPeer> {
-    let id = target_id
-        .map(str::to_ascii_lowercase)
-        .filter(|s| !s.is_empty());
-    let mut matches: Vec<DiscoveredPeer> = peers
-        .into_iter()
-        .filter(|p| {
-            let by_id = id.as_deref().is_some_and(|id| {
-                let peer_id = p.terminal_id.to_ascii_lowercase();
-                peer_id == id || (id.len() >= ID_PREFIX_MIN && peer_id.starts_with(id))
-            });
-            // An id decides on its own: a role given alongside it never widens
-            // the match (the CLI refuses the pair; a hand-written IPC client
-            // gets the same answer).
-            let by_role =
-                id.is_none() && target_role.is_some_and(|r| p.role.eq_ignore_ascii_case(r));
-            let everyone = all && target_id.is_none() && target_role.is_none();
-            by_id || by_role || everyone
-        })
-        .collect();
-    if all {
-        return matches;
-    }
-    if let Some(id) = &id {
-        if let Some(exact) = matches
-            .iter()
-            .position(|p| p.terminal_id.eq_ignore_ascii_case(id))
-        {
-            let p = matches.swap_remove(exact);
-            return vec![p];
-        }
-        return if matches.len() == 1 {
-            matches
-        } else {
-            Vec::new()
-        };
-    }
-    matches
-}
-
-/// Where to try reaching `peer`, best first (spike §3): over loopback when
-/// the peer advertised our own host name (a same-machine peer may list only
-/// adapters we cannot route to), then its private IPv4 addresses with
-/// 192.168/16 and 10/8 ahead of 172.16/12 (the WSL / Hyper-V / Docker range),
-/// then any other IPv4, link-local 169.254/16 last. Duplicates are dropped and
-/// IPv6 is skipped because the listener binds IPv4 only.
-pub fn candidate_addrs(peer: &DiscoveredPeer, local_host: &str) -> Vec<SocketAddr> {
-    fn rank(ip: &Ipv4Addr) -> u8 {
-        let [a, b, ..] = ip.octets();
-        match (a, b) {
-            (192, 168) => 0,
-            (10, _) => 1,
-            (172, 16..=31) => 2,
-            (169, 254) => 4,
-            _ => 3,
-        }
-    }
-    let mut v4: Vec<Ipv4Addr> = Vec::new();
-    if peer.host.eq_ignore_ascii_case(local_host) {
-        v4.push(Ipv4Addr::LOCALHOST);
-    }
-    let mut lan: Vec<Ipv4Addr> = peer
-        .addresses
-        .iter()
-        .filter_map(|a| match a {
-            IpAddr::V4(ip) => Some(*ip),
-            IpAddr::V6(_) => None,
-        })
-        .collect();
-    lan.sort_by_key(rank);
-    for ip in lan {
-        if !v4.contains(&ip) {
-            v4.push(ip);
-        }
-    }
-    v4.into_iter()
-        .map(|ip| SocketAddr::new(IpAddr::V4(ip), peer.port))
-        .collect()
-}
-
-/// Who a send is from, as the payload names it: this host, the sending
-/// terminal's id and the role it joined with. The role is resolved on the UI
-/// thread (`App::dispatch_ipc_request`, from the host's join table); the
-/// worker only carries it.
-#[derive(Debug, Clone, Copy)]
-pub struct Sender<'a> {
-    pub host: &'a str,
-    pub term: Option<&'a str>,
-    pub role: Option<&'a str>,
-}
-
-/// One payload per target, addressed to that peer's exact terminal id (the
-/// receiver matches nothing else) and, for a role-addressed send, naming
-/// `requested_role` (the receiver checks it against the role its terminal
-/// joined with), with the addresses to try in order (`candidate_addrs`); a
-/// peer with no reachable address is skipped.
-pub fn plan_deliveries(
-    targets: &[DiscoveredPeer],
-    requested_role: Option<&str>,
-    sender: Sender<'_>,
-    message: &str,
-    no_enter: bool,
-) -> Vec<(Vec<SocketAddr>, MessagePayload)> {
-    targets
-        .iter()
-        .filter_map(|t| {
-            let addrs = candidate_addrs(t, sender.host);
-            if addrs.is_empty() {
-                return None;
-            }
-            Some((
-                addrs,
-                MessagePayload {
-                    v: WIRE_VERSION,
-                    sender_host: sender.host.to_string(),
-                    sender_term: sender.term.map(str::to_string),
-                    sender_role: sender.role.map(str::to_string),
-                    target_id: Some(t.terminal_id.clone()),
-                    target_role: requested_role.map(str::to_string),
-                    content: message.to_string(),
-                    no_enter,
-                },
-            ))
-        })
-        .collect()
-}
-
-/// Tries `candidates` in order until one connection authenticates and takes
-/// the frame; each attempt gets at most `CONNECT_TIMEOUT`, all of them
-/// together at most `budget`. Answers the address that took it.
-pub fn deliver_first_reachable(
-    candidates: &[SocketAddr],
-    key: &MasterKey,
-    payload: &MessagePayload,
-    budget: Duration,
-) -> Option<SocketAddr> {
-    let started = Instant::now();
-    for addr in candidates {
-        let remaining = budget.saturating_sub(started.elapsed());
-        if remaining.is_zero() {
-            return None;
-        }
-        if send_message(*addr, key, payload, CONNECT_TIMEOUT.min(remaining)).is_ok() {
-            return Some(*addr);
-        }
-    }
-    None
-}
-
-/// The `msg list` table. The cells are TXT values of records anyone on the
-/// LAN can publish; discovery already cleans them (`txt_value`) and this
-/// cleans them once more, so no control character ever reaches the
-/// operator's terminal through `noriba-cli`.
-pub fn format_peer_table(peers: &[DiscoveredPeer]) -> String {
-    const ID_WIDTH: usize = 36; // a full UUID
-    let mut lines = Vec::with_capacity(peers.len() + 2);
-    lines.push(format!(
-        "{:<ID_WIDTH$} {:<15} {:<15} {:<6}",
-        "ID", "ROLE", "HOST", "PORT"
-    ));
-    lines.push("-".repeat(ID_WIDTH + 1 + 15 + 1 + 15 + 1 + 6));
-    for p in peers {
-        lines.push(format!(
-            "{:<ID_WIDTH$} {:<15} {:<15} {:<6}",
-            txt_value(&p.terminal_id),
-            txt_value(&p.role),
-            txt_value(&p.host),
-            p.port
-        ));
-    }
-    lines.join("\n")
+    /// The credential epoch the queue accepted it under (stamped by `IncomingQueue`, never by the producer): Phase A
+    /// drops a message whose epoch is not the project's live one.
+    pub epoch: u64,
 }
 
 pub struct MessagingHost {
     project_name: String,
-    passcode: String,
-    project_hash: String,
+    /// Wiped when the host drops (spec 4 item 13).
+    passcode: Zeroizing<String>,
+    project_tag: String,
     discovery: Arc<DiscoveryService>,
     /// Every peer of the project, fed by a browse that runs as long as the host.
     peers: Arc<PeerTable>,
@@ -508,13 +116,24 @@ pub struct MessagingHost {
     /// `None` once `Drop` has closed the queue.
     jobs: Option<SyncSender<(NetJob, NetReply)>>,
     worker_thread: Option<JoinHandle<()>>,
-    incoming_queue: Arc<Mutex<Vec<IncomingMessage>>>,
+    incoming_queue: Arc<IncomingQueue>,
     /// Random per host; a mirror peer announcing it is ourselves.
     instance: [u8; 16],
     publishers: Arc<MirrorPublishers>,
     mirror_gate: Arc<MirrorGate>,
+    /// The project's guard, admission and authenticated directory (they outlive this host) and the registry of
+    /// this host's credential epoch.
+    parts: HostParts,
+    /// Peer threads the accept loop has started (`peer_threads_spawned`).
+    peer_threads: Arc<AtomicUsize>,
     /// Connects to the other noriba processes in `peers` (`None` only for a host built without one).
     watcher: Option<MirrorWatcher>,
+    /// Shared with the worker: how long `msg list` waits for a PC that may be about to appear.
+    #[cfg(any(test, feature = "test-support"))]
+    list_wait_ms: Arc<AtomicU64>,
+    /// Shared with the worker: runs between the handshake and the body of every `msg send` (test seam).
+    #[cfg(any(test, feature = "test-support"))]
+    send_hook: net_jobs::SendHook,
     pub(crate) terminals: HashMap<TerminalId, TerminalMessagingInfo>,
 }
 
@@ -524,91 +143,143 @@ impl MessagingHost {
     /// message is queued, exactly like the PTY reader's `WakeFn`.
     pub fn new(
         project_name: &str,
-        passcode: &str,
+        passcode: Zeroizing<String>,
         wake: WakeFn,
+        parts: HostParts,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::new_with_discovery(project_name, passcode, wake, DiscoveryService::new()?)
+        Self::new_with_discovery(
+            project_name,
+            passcode,
+            wake,
+            DiscoveryService::new()?,
+            parts,
+        )
     }
 
     /// `new` with the mDNS service supplied, so a test or a host that must
     /// stay off the LAN can pass `DiscoveryService::disabled()`.
     pub fn new_with_discovery(
         project_name: &str,
-        passcode: &str,
+        passcode: Zeroizing<String>,
         wake: WakeFn,
         discovery: DiscoveryService,
+        parts: HostParts,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let master_key = MasterKey::derive(project_name, passcode);
-        let project_hash = master_key.project_hash();
+        Self::build(
+            project_name,
+            passcode,
+            wake,
+            discovery,
+            parts,
+            bind_dynamic_listener,
+        )
+    }
+
+    /// `new_with_discovery` listening on `port` instead of an ephemeral one: a test that restarts a peer at the
+    /// address its neighbours already know (a restarted process gets a new instance but, here, the same address).
+    /// Loopback only (127.0.0.1): a test seam, never reachable from the LAN.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn new_with_discovery_on_port(
+        project_name: &str,
+        passcode: Zeroizing<String>,
+        wake: WakeFn,
+        discovery: DiscoveryService,
+        parts: HostParts,
+        port: u16,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::build(project_name, passcode, wake, discovery, parts, move || {
+            let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))?;
+            let bound = listener.local_addr()?.port();
+            Ok((listener, bound))
+        })
+    }
+
+    /// The one constructor: `bind` supplies the listener and its port.
+    fn build(
+        project_name: &str,
+        passcode: Zeroizing<String>,
+        wake: WakeFn,
+        discovery: DiscoveryService,
+        parts: HostParts,
+        bind: impl FnOnce() -> Result<(std::net::TcpListener, u16), Box<dyn std::error::Error>>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let master_key = MasterKey::derive(project_name, &passcode);
+        let project_tag = project_tag(project_name);
         let discovery = Arc::new(discovery);
         let peers = PeerTable::new();
-        let browse = discovery.browse_peers_continuous(&project_hash, peers.clone())?;
-        let (listener, listener_port) = bind_dynamic_listener()?;
+        // The table's caps spare the records that point at an address of the authenticated roster (spec 5.4).
+        let roster = parts.directory.clone();
+        peers.set_protected(Arc::new(move |addr| roster.holds_addr(addr)));
+        let browse = discovery.browse_peers_continuous(&project_tag, peers.clone())?;
+        let (listener, listener_port) = bind()?;
         listener.set_nonblocking(true)?;
 
         let shutdown = Arc::new(AtomicBool::new(false));
-        let incoming_queue = Arc::new(Mutex::new(Vec::new()));
+        let incoming_queue = Arc::new(IncomingQueue::new(wake.clone(), parts.guard.clone()));
         let instance = *uuid::Uuid::new_v4().as_bytes();
+        // A guard that has no owner yet learns this host's instance. A guard that has one keeps it: tickets are bound
+        // to the owner, and a host that is built but never installed (a rename superseded by a newer one) must not end
+        // the installed host's tickets. The App hands the instance over when it installs the host (`adopt_instance`).
+        parts.guard.set_own_instance_if_unset(instance);
         let publishers = Arc::new(MirrorPublishers::new(wake.clone()));
         let gate = Arc::new(MirrorGate {
             publishers: publishers.clone(),
             instance,
-            hello: Mutex::new(hello_frame(instance, gethostname())),
+            hello: Mutex::new(hello_frame(instance, gethostname(), listener_port)),
             shutdown: shutdown.clone(),
-            count: Arc::new(AtomicUsize::new(0)),
+            guard: parts.guard.clone(),
+            net: parts.net.clone(),
+            registry: parts.registry.clone(),
         });
 
         let watch_wake = wake.clone();
         let watch_key = master_key.clone();
-        let listener_thread = {
-            let shutdown = shutdown.clone();
-            let queue = incoming_queue.clone();
-            let master_key = master_key.clone();
-            let gate = gate.clone();
-            let inflight = Arc::new(AtomicUsize::new(0));
-            thread::Builder::new()
-                .name("noriba-messaging-listener".into())
-                .spawn(move || {
-                    while !shutdown.load(Ordering::Relaxed) {
-                        match listener.accept() {
-                            Ok((stream, _)) => {
-                                if inflight.load(Ordering::Acquire) >= MAX_INFLIGHT_PEERS {
-                                    tracing::debug!(
-                                        "messaging: peer refused, {MAX_INFLIGHT_PEERS} already in flight"
-                                    );
-                                    drop(stream);
-                                    continue;
-                                }
-                                let slot = InflightSlot::take(&inflight);
-                                let queue = queue.clone();
-                                let master_key = master_key.clone();
-                                let wake = wake.clone();
-                                let gate = gate.clone();
-                                let spawned = thread::Builder::new()
-                                    .name("noriba-messaging-peer".into())
-                                    .spawn(move || {
-                                        serve_peer(stream, &master_key, &queue, &wake, &gate, slot);
-                                    });
-                                if let Err(e) = spawned {
-                                    tracing::warn!("messaging: cannot serve a peer: {e}");
-                                }
-                            }
-                            Err(_) => {
-                                // WouldBlock or a transient accept failure: poll again.
-                                thread::sleep(Duration::from_millis(50));
-                            }
-                        }
-                    }
-                })?
-        };
+        let peer_threads = Arc::new(AtomicUsize::new(0));
+        let serve = Arc::new(ServeCtx {
+            shutdown: shutdown.clone(),
+            queue: incoming_queue.clone(),
+            key: master_key.clone(),
+            own: instance,
+            wake: wake.clone(),
+            mirror_gate: gate.clone(),
+            guard: parts.guard.clone(),
+            admission: parts.admission.clone(),
+            registry: parts.registry.clone(),
+            stall: host_cleanup::seams().listener_stall,
+            spawned: peer_threads.clone(),
+        });
+        let own_port = noriba_messaging::route::register_own_listener(listener_port, project_name);
+        let listener_thread = thread::Builder::new()
+            .name("noriba-messaging-listener".into())
+            .spawn(move || {
+                // Registered for as long as the accept loop (and so the bound port) lives.
+                let _own_port = own_port;
+                accept_loop(listener, serve)
+            })?;
 
+        // The watcher fills this candidate table; the worker only reads counts from it (`msg list` footer).
+        let candidates = Arc::new(Mutex::new(WatchTargets::new()));
+        let list_wait_ms = Arc::new(AtomicU64::new(LIST_DISCOVERY_WAIT.as_millis() as u64));
+        #[cfg(any(test, feature = "test-support"))]
+        let send_hook = net_jobs::SendHook::default();
         let (jobs, job_rx) = mpsc::sync_channel::<(NetJob, NetReply)>(JOB_QUEUE_DEPTH);
         let worker_thread = {
             let ctx = NetContext {
-                peers: peers.clone(),
                 master_key,
+                instance,
+                listener_port,
                 hostname: gethostname(),
                 shutdown: shutdown.clone(),
+                guard: parts.guard.clone(),
+                net: parts.net.clone(),
+                directory: parts.directory.clone(),
+                registry: parts.registry.clone(),
+                wake: wake.clone(),
+                incoming: incoming_queue.clone(),
+                candidates: candidates.clone(),
+                list_wait_ms: list_wait_ms.clone(),
+                #[cfg(any(test, feature = "test-support"))]
+                send_hook: send_hook.clone(),
             };
             thread::Builder::new()
                 .name("noriba-messaging-net".into())
@@ -620,19 +291,25 @@ impl MessagingHost {
         };
 
         // Last, so a failed spawn above never leaves a watcher without a host.
-        let watcher = MirrorWatcher::start(
+        let watcher = MirrorWatcher::start_with_targets(
             peers.clone(),
             watch_key,
-            instance,
-            gethostname(),
+            OwnHost {
+                instance,
+                hostname: gethostname(),
+                listen_port: listener_port,
+            },
             watch_wake,
             shutdown.clone(),
+            parts.clone(),
+            WatchTimings::default(),
+            candidates,
         );
 
         Ok(Self {
             project_name: project_name.to_string(),
-            passcode: passcode.to_string(),
-            project_hash,
+            passcode,
+            project_tag,
             discovery,
             peers,
             browse: Some(browse),
@@ -645,9 +322,32 @@ impl MessagingHost {
             instance,
             publishers,
             mirror_gate: gate,
+            parts,
+            peer_threads,
+            #[cfg(any(test, feature = "test-support"))]
+            list_wait_ms,
+            #[cfg(any(test, feature = "test-support"))]
+            send_hook,
             watcher: Some(watcher),
             terminals: HashMap::new(),
         })
+    }
+
+    /// `new_with_discovery` with a plain `&str` passcode and the default standalone parts (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn new_for_test(
+        project_name: &str,
+        passcode: &str,
+        wake: WakeFn,
+        discovery: DiscoveryService,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::new_with_discovery(
+            project_name,
+            Zeroizing::new(passcode.to_string()),
+            wake,
+            discovery,
+            HostParts::standalone(),
+        )
     }
 
     pub fn project_name(&self) -> &str {
@@ -656,6 +356,48 @@ impl MessagingHost {
 
     pub fn passcode(&self) -> &str {
         &self.passcode
+    }
+
+    /// How many peer threads the accept loop has started: one per admitted connection, none for a refused one.
+    pub fn peer_threads_spawned(&self) -> usize {
+        self.peer_threads.load(Ordering::Relaxed)
+    }
+
+    /// The project's guard (the same state every host of the project shares).
+    pub fn guard(&self) -> &ProjectGuard {
+        &self.parts.guard
+    }
+
+    pub fn admission(&self) -> &Arc<Admission> {
+        &self.parts.admission
+    }
+
+    /// The project's authenticated roster.
+    pub fn directory(&self) -> &Arc<Directory> {
+        &self.parts.directory
+    }
+
+    /// The registry of this host's credential epoch; `cutover` ends the epoch's transports.
+    pub fn registry(&self) -> &Arc<Registry> {
+        &self.parts.registry
+    }
+
+    /// Test seam: the `msg list` wait for a PC that may be about to appear (default `LIST_DISCOVERY_WAIT`), so a
+    /// timing test can keep its outcomes a second apart.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_list_wait(&self, wait: Duration) {
+        self.list_wait_ms
+            .store(wait.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Test seam: `hook` runs between the handshake and the body of every `msg send` this host makes, so a test
+    /// can let a peer's reset arrive before the first write (an `Unknown` that does not depend on buffering).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_send_hook(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self
+            .send_hook
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(hook));
     }
 
     /// The project's peers as the continuous browse last saw them.
@@ -695,7 +437,7 @@ impl MessagingHost {
         let hostname = gethostname();
         let short_id = tid.into_uuid().to_string();
         let instance = self.discovery.register_terminal(
-            &self.project_hash,
+            &self.project_tag,
             &short_id,
             role,
             &hostname,
@@ -751,24 +493,43 @@ impl MessagingHost {
     }
 
     pub fn drain_incoming(&self) -> Vec<IncomingMessage> {
-        if let Ok(mut q) = self.incoming_queue.lock() {
-            std::mem::take(&mut *q)
-        } else {
-            Vec::new()
-        }
+        self.incoming_queue.drain()
+    }
+
+    /// Queue a message from a terminal of this same host (spec 5.3 same-noriba): no TCP, no crypto, and the
+    /// receiver's checks (UUID, requested role, sanitation, delivery queue) are the ones a network message
+    /// gets in `sync_messaging_incoming`. `false` when the queue is full. Never waits.
+    pub fn enqueue_local(&self, msg: IncomingMessage) -> bool {
+        self.incoming_queue.push(msg)
+    }
+
+    /// Test seam: queues `msg` under an explicit credential epoch stamp, as a producer of that epoch would have.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_push_incoming_at(&self, mut msg: IncomingMessage, epoch: u64) -> bool {
+        msg.epoch = epoch;
+        self.incoming_queue.push_stamped(msg)
+    }
+
+    /// How many incoming messages were dropped because the queue was full.
+    pub fn incoming_dropped(&self) -> u64 {
+        self.incoming_queue.dropped()
     }
 }
 
 impl Drop for MessagingHost {
     /// Runs on the UI thread (a project rename / passcode change / delete in
-    /// Phase A, or exit), so it waits only for what is bounded and short: the
-    /// Goodbye acknowledgement of each join (`DAEMON_REPLY_WAIT` apiece) and
-    /// the listener's next 50 ms poll. The worker is never joined: the
+    /// Phase A, or exit), so it keeps only bounded, short work here: the
+    /// farewell and the flags, closing the job queue and detaching the
+    /// worker, watcher and browse. The accept-thread join and the mDNS
+    /// unregisters (each waits for the daemon's confirmation, up to
+    /// `DAEMON_REPLY_WAIT`) plus the daemon's own shutdown wait run on a
+    /// cleanup thread (`host_cleanup`); if that thread cannot be spawned the
+    /// work is detached and logged, still without a wait. Only app exit waits
+    /// for cleanups, with a short bound. The worker is never joined: the
     /// shutdown flag cuts a send's wait for the table at its next poll, the closed
     /// queue ends the thread after that job, and the job's reply closure
-    /// still answers its caller from there. The daemon's own shutdown wait
-    /// happens on whichever thread drops the last `DiscoveryService`
-    /// reference, which is moved off this one.
+    /// still answers its caller from there.
     fn drop(&mut self) {
         // Subscribers hear an empty terminal list before their connection
         // ends, so a clean quit removes this host's rows at once (spec D11).
@@ -777,90 +538,87 @@ impl Drop for MessagingHost {
         if let Some(w) = self.watcher.as_mut() {
             w.stop();
         }
-        for (_, info) in self.terminals.drain() {
-            if let Some(inst) = &info.mdns_instance {
-                let _ = self.discovery.unregister(inst);
-            }
-        }
         // Closing the queue ends the worker after its current job.
         self.jobs.take();
-        if let Some(handle) = self.listener_thread.take() {
-            let _ = handle.join();
-        }
-        // Detach the worker; it only holds the peer table now.
+        // Detach the worker; it only holds shared tables now.
         self.worker_thread.take();
         // Raises the browse's stop flag and detaches it (never joins).
         self.browse.take();
-        // Shut the daemon down (Goodbye for anything left, `DaemonStatus::
-        // Shutdown` wait) away from this thread.
-        let discovery =
-            std::mem::replace(&mut self.discovery, Arc::new(DiscoveryService::disabled()));
-        let spawned = thread::Builder::new()
-            .name("noriba-messaging-shutdown".into())
-            .spawn(move || drop(discovery));
-        if let Err(e) = spawned {
-            tracing::warn!("messaging: daemon shutdown runs inline: {e}");
+        let work = CleanupWork {
+            listener: self.listener_thread.take(),
+            instances: self
+                .terminals
+                .drain()
+                .filter_map(|(_, info)| info.mdns_instance)
+                .collect(),
+            discovery: std::mem::replace(
+                &mut self.discovery,
+                Arc::new(DiscoveryService::disabled()),
+            ),
+            publishers: self.publishers.clone(),
+            registry: self.parts.registry.clone(),
+            seams: host_cleanup::seams(),
+        };
+        host_cleanup::tracker().spawn(work, CleanupWork::run, CleanupWork::detach);
+    }
+}
+
+/// What a dropped host leaves for its cleanup thread: everything that waits.
+struct CleanupWork {
+    listener: Option<JoinHandle<()>>,
+    /// The mDNS instances of the joined terminals.
+    instances: Vec<String>,
+    /// The last reference normally; dropping it shuts the daemon down (with its wait).
+    discovery: Arc<DiscoveryService>,
+    /// The subscribers the farewell went to, and the registry of this host's credential epoch: the epoch is cut over
+    /// once the farewell is flushed (a host dropped after a cutover finds nothing to flush).
+    publishers: Arc<MirrorPublishers>,
+    registry: Arc<Registry>,
+    seams: CleanupSeams,
+}
+
+impl CleanupWork {
+    /// On the cleanup thread: let the subscribers' farewell leave (at most `FAREWELL_FLUSH_WAIT`), cut the
+    /// epoch over, join the accept thread, say Goodbye for each terminal, then let the daemon shut down.
+    fn run(self) {
+        let probe = |ev: CleanupEvent| {
+            if let Some(p) = &self.seams.probe {
+                let _ = p.send(ev);
+            }
+        };
+        // The farewell leaves before the epoch ends: a write after a cutover is refused, so a host dropped for an
+        // exit or a deleted project says goodbye first (a passcode change cuts over before the drop and says none).
+        // The wait is bounded; the cutover then ends every transport of the epoch whatever is left.
+        self.publishers
+            .wait_writers_idle(self.seams.farewell_flush.unwrap_or(FAREWELL_FLUSH_WAIT));
+        self.registry.cutover();
+        if let Some(handle) = self.listener {
+            let _ = handle.join();
+            probe(CleanupEvent::Joined(thread::current().id()));
         }
-    }
-}
-
-/// Counts one peer being served; released when the worker ends, however it ends.
-struct InflightSlot(Arc<AtomicUsize>);
-
-impl InflightSlot {
-    fn take(counter: &Arc<AtomicUsize>) -> Self {
-        counter.fetch_add(1, Ordering::AcqRel);
-        Self(counter.clone())
-    }
-}
-
-impl Drop for InflightSlot {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
-/// One accepted peer: authenticate, read its single frame, queue it and wake
-/// the app. Everything is bounded by `PEER_DEADLINE`.
-fn serve_peer(
-    stream: std::net::TcpStream,
-    master_key: &MasterKey,
-    queue: &Mutex<Vec<IncomingMessage>>,
-    wake: &WakeFn,
-    gate: &MirrorGate,
-    slot: InflightSlot,
-) {
-    let _ = stream.set_nonblocking(false);
-    let mut stream = DeadlineStream::new(stream, Instant::now() + PEER_DEADLINE);
-    let (session_key, kind) = match server_handshake_any(&mut stream, master_key) {
-        Ok(k) => k,
-        Err(e) => {
-            tracing::debug!("messaging handshake rejected: {e}");
-            return;
+        if !self.seams.unregister_stall.is_zero() {
+            thread::sleep(self.seams.unregister_stall);
         }
-    };
-    if kind == HandshakeKind::Mirror {
-        // A subscriber lives on its own threads: free the in-flight slot now.
-        drop(slot);
-        gate.accept(stream.into_inner(), session_key);
-        return;
+        for inst in &self.instances {
+            let _ = self.discovery.unregister(inst);
+        }
+        probe(CleanupEvent::Unregistered(thread::current().id()));
+        drop(self.discovery);
     }
-    let _slot = slot;
-    let Ok(payload) = read_encrypted_frame(&mut stream, &session_key) else {
-        return;
-    };
-    if let Ok(mut q) = queue.lock() {
-        q.push(IncomingMessage {
-            target_id: payload.target_id,
-            target_role: payload.target_role,
-            content: payload.content,
-            no_enter: payload.no_enter,
-            sender_host: payload.sender_host,
-            sender_term: payload.sender_term,
-            sender_role: payload.sender_role,
-        });
-        drop(q);
-        wake();
+
+    /// On the dropping thread, when no cleanup thread could be spawned: nothing here may wait.
+    /// The accept thread is detached (it ends at its next poll, the shutdown flag is up) and the
+    /// daemon is told to stop without waiting for its confirmation.
+    fn detach(self) {
+        // No thread to wait on: the epoch ends at once and the farewell may not have gone out.
+        self.registry.cutover();
+        drop(self.listener);
+        if let Ok(mut discovery) = Arc::try_unwrap(self.discovery) {
+            discovery.shutdown_without_wait();
+        }
+        if let Some(p) = &self.seams.probe {
+            let _ = p.send(CleanupEvent::Detached);
+        }
     }
 }
 
@@ -904,3 +662,17 @@ pub fn gethostname() -> String {
 
 #[path = "host_mirror.rs"]
 mod host_mirror;
+#[path = "incoming.rs"]
+mod incoming;
+pub use incoming::{INCOMING_QUEUE_CAP, IncomingQueue};
+#[path = "host_serve.rs"]
+mod host_serve;
+#[cfg(test)]
+#[path = "incoming_tests.rs"]
+mod incoming_tests;
+#[path = "net_jobs.rs"]
+mod net_jobs;
+#[path = "net_send.rs"]
+mod net_send;
+#[path = "send_report.rs"]
+mod send_report;

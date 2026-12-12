@@ -314,6 +314,15 @@ fn send_help_tells_about_the_stdin_wait_and_the_dash() {
 }
 
 #[test]
+fn send_help_lists_exit_code_three_for_an_uncertain_delivery() {
+    let send = render_command(command(Group::Msg, "send").unwrap());
+    assert!(
+        send.contains("EXIT: 0 delivered, 1 not delivered, 2 usage error, 3 delivery uncertain"),
+        "{send}"
+    );
+}
+
+#[test]
 fn list_set_help_explains_the_row_format_and_the_stdin_wait() {
     let set = render_command(command(Group::List, "set").unwrap());
     for needle in [

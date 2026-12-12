@@ -321,6 +321,28 @@ fn os_notification_click_still_activates() {
     assert_eq!(app.window().test_bring_to_front_requests(), 1);
 }
 
+/// #357: a click on a project-scoped notification brings noriba forward and nothing else. Its id is a project
+/// id, so even one that equals a live terminal's UUID must not activate that terminal.
+#[test]
+fn a_project_scoped_notification_click_only_brings_the_window_forward() {
+    use crate::os_notify::NotifyKey;
+    use crate::state::ids::ProjectId;
+    let (mut app, _, other, _) = two_project_app();
+    let before = app.state().active_terminal;
+    assert_ne!(before, Some(other));
+    let same_uuid = ProjectId::from_uuid(other.into_uuid());
+    for key in [
+        NotifyKey::PasscodeMismatch(same_uuid),
+        NotifyKey::PasscodePolicy(same_uuid),
+    ] {
+        app.on_os_notification_key_clicked(key);
+    }
+    assert_eq!(app.state().active_terminal, before, "no terminal lookup");
+    assert_eq!(app.window().test_bring_to_front_requests(), 2);
+    app.on_os_notification_key_clicked(NotifyKey::Terminal(other));
+    assert_eq!(app.state().active_terminal, Some(other), "a terminal key");
+}
+
 /// While the window is minimized a due tray age gets a wake-up instead of a paint (no
 /// `WM_PAINT` reaches a minimized window), and the frame it brings re-arms the next age.
 #[cfg(target_os = "windows")]

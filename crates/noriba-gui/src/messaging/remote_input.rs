@@ -70,6 +70,9 @@ pub struct IncomingInput {
     pub seq: u64,
     pub terminal: TerminalUuid,
     pub action: InputAction,
+    /// The credential epoch of the connection it arrived on; Phase A drops an input whose epoch is not the
+    /// project's live one.
+    pub epoch: u64,
 }
 
 /// The reply text is the user's private words: a log line shows its length only.
@@ -160,6 +163,7 @@ mod tests {
             seq: 2,
             terminal: [0; 16],
             action: InputAction::Text("my secret reply".into()),
+            epoch: 0,
         };
         let shown = format!("{input:?}");
         assert!(!shown.contains("secret"), "{shown}");

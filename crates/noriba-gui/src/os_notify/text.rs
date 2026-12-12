@@ -37,7 +37,7 @@ pub fn sanitize(raw: &str) -> String {
 }
 
 /// At most `max` (>= 1) grapheme clusters: `max - 1` and `…` when `s` is longer.
-fn truncate_graphemes(s: &str, max: usize) -> String {
+pub(super) fn truncate_graphemes(s: &str, max: usize) -> String {
     let mut graphemes = s.graphemes(true);
     let head: Vec<&str> = graphemes.by_ref().take(max).collect();
     if graphemes.next().is_none() {

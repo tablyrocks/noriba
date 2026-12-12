@@ -30,8 +30,16 @@ use super::table::{decode_table, encode_table};
 use super::{PasscodeStore, StoreError};
 
 const SERVICE: &str = "noriba";
+/// The service under a dev profile (`noriba_config::paths::dev_profile`): the keychain item holds every passcode, so
+/// a development build that wrote the installed noriba's item would replace that noriba's whole table.
+const DEV_SERVICE: &str = "noriba-dev";
 const ACCOUNT: &str = "project-passcodes";
 const LABEL: &str = "noriba project passcodes";
+
+/// The keychain service of the item, apart under a dev profile.
+fn service_in(dev: bool) -> &'static str {
+    if dev { DEV_SERVICE } else { SERVICE }
+}
 
 /// The macOS keychain: one generic-password item holding every passcode.
 #[derive(Default)]
@@ -55,7 +63,7 @@ fn dict(pairs: &[(&CFString, &CFType)]) -> CFRetained<CFDictionary<CFType, CFTyp
 
 /// `{class: generic password, service: SERVICE, account: ACCOUNT}` plus `extra`.
 fn query(extra: &[(&CFString, &CFType)]) -> CFRetained<CFDictionary<CFType, CFType>> {
-    let service = CFString::from_str(SERVICE);
+    let service = CFString::from_str(service_in(noriba_config::paths::dev_profile().is_some()));
     let account = CFString::from_str(ACCOUNT);
     // SAFETY: the Security constants are immutable statics initialised by the
     // framework before any Rust code runs.
@@ -199,5 +207,16 @@ impl PasscodeStore for MacKeychainStore {
             Some(new) => self.write_table(new),
             None => Err(StoreError::UnknownFormat),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dev_profile_names_its_keychain_item_apart() {
+        assert_eq!(service_in(false), "noriba");
+        assert_eq!(service_in(true), "noriba-dev");
     }
 }

@@ -671,3 +671,43 @@ fn a_right_press_on_the_terminal_keeps_viewer_focus() {
     f.click(MouseButton::Right, at, 0);
     assert!(f.app.test_viewer_focused());
 }
+
+// ---- #357: the Generate button of the project dialog, clicked through the router ----
+
+#[test]
+fn clicking_the_generate_button_fills_and_selects_a_compliant_passcode() {
+    let mut f = fixture();
+    f.cell(0, 0);
+    f.app.push_modal(Modal::new_project());
+    for c in "Lan".chars() {
+        f.app.modal_stack_mut()[0]
+            .text_field_mut()
+            .expect("name field")
+            .insert_char(c);
+    }
+    f.router.render_frame(&mut f.app, &mut f.host);
+    // On Windows the modal paints in its own window: that frame builds the hit map.
+    f.app.test_render_modal_surfaces();
+
+    let point = (0..800)
+        .step_by(2)
+        .flat_map(|y| (0..1280).step_by(2).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            f.app.hit_test_at(x as f32, y as f32) == Some(WidgetId::ModalGeneratePasscode)
+        })
+        .expect("the Generate button has a hit region");
+    f.click(MouseButton::Left, point, 0);
+
+    let ModalForm::NewProject { passcode_field, .. } = &f.app.modal_stack()[0].form else {
+        panic!("New Project dialog expected");
+    };
+    let text = passcode_field.text.clone();
+    assert_eq!(text.chars().count(), 23, "{text}");
+    assert_eq!(
+        noriba_config::passcode_policy::check(&text, "Lan"),
+        Ok(noriba_config::passcode_policy::PolicyVerdict::Ok)
+    );
+    assert_eq!(passcode_field.selection, Some(0..text.len()));
+    assert_eq!(f.app.focused_widget(), WidgetId::ModalPasscodeField);
+    assert_eq!(f.app.modal_stack().len(), 1, "the dialog stays open");
+}

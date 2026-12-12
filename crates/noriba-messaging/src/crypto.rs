@@ -1,14 +1,9 @@
-//! Cryptographic operations and mutual authentication primitives for noriba-messaging.
+//! Cryptographic primitives for noriba-messaging: the Argon2id master key and the project-name tag.
 
 use argon2::{Algorithm, Argon2, Params, Version};
-use hkdf::Hkdf;
-use hmac::digest::KeyInit;
-use hmac::{Hmac, Mac};
-use rand::RngCore;
-use sha2::Sha256;
-use zeroize::Zeroize;
-
-type HmacSha256 = Hmac<Sha256>;
+use sha2::{Digest, Sha256};
+use unicode_normalization::UnicodeNormalization;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Argon2id memory cost in KiB (64 MiB).
 const KDF_MEMORY_KIB: u32 = 64 * 1024;
@@ -19,17 +14,16 @@ const KDF_LANES: u32 = 1;
 /// Salt prefix: domain-separates the master key derivation from any other
 /// use of the passcode, and guarantees the salt meets Argon2's minimum length.
 const KDF_SALT_PREFIX: &str = "noriba-master-key/v1/";
-/// HMAC message for the one-way project hash advertised over mDNS.
-const PROJECT_HASH_INFO: &[u8] = b"noriba-project-hash/v1";
+/// Domain-separation prefix of the project-name tag advertised over mDNS.
+const PROJECT_TAG_PREFIX: &[u8] = b"noriba-project-tag/v1";
 
 /// The shared secret of one project: everything in the handshake derives from it.
 ///
 /// It is derived from the project name and passcode with Argon2id (a stretched
-/// KDF, so a sniffed proof or the broadcast project hash is an expensive
-/// offline oracle), and the only value ever put on the wire unauthenticated —
-/// [`MasterKey::project_hash`] — is a one-way HMAC of the key, never the key
-/// itself. The newtype keeps the two inputs from being swapped at a call site
-/// and zeroizes the key on drop.
+/// KDF). Nothing derived from the passcode is ever put on the wire or in
+/// mDNS: the only advertised identifier, [`project_tag`], is a hash of the
+/// project NAME alone. The newtype keeps the two inputs from being swapped at
+/// a call site and zeroizes the key on drop.
 #[derive(Clone, PartialEq, Eq)]
 pub struct MasterKey([u8; 32]);
 
@@ -37,9 +31,16 @@ impl MasterKey {
     /// Derives the master key with Argon2id: password = passcode,
     /// salt = `KDF_SALT_PREFIX || project_name`.
     ///
+    /// Both inputs go through [`normalize_secret_input`] first, so the same
+    /// text typed on another OS or IME gives the same key.
+    ///
     /// This takes on the order of 100 ms, so call it once per host, not per
     /// connection.
     pub fn derive(project_name: &str, passcode: &str) -> Self {
+        let project_name = normalize_secret_input(project_name);
+        // The normalized copy is wiped on drop; the intermediate NFC buffers
+        // are not (accepted, spec 4 item 12).
+        let passcode = Zeroizing::new(normalize_secret_input(passcode));
         let params = Params::new(KDF_MEMORY_KIB, KDF_PASSES, KDF_LANES, Some(32))
             .expect("Argon2 parameters are compile-time constants");
         let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
@@ -56,18 +57,31 @@ impl MasterKey {
         Self(bytes)
     }
 
-    /// One-way project identifier safe to advertise in the mDNS TXT record:
-    /// `hex(HMAC-SHA256(master_key, PROJECT_HASH_INFO))`.
-    pub fn project_hash(&self) -> String {
-        let mut mac =
-            <HmacSha256 as KeyInit>::new_from_slice(&self.0).expect("HMAC accepts any key length");
-        mac.update(PROJECT_HASH_INFO);
-        hex::encode(mac.finalize().into_bytes())
-    }
-
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
+}
+
+/// Normalizes a typed project name or passcode: trims `char::is_whitespace`
+/// (incl. U+3000) at both ends, then NFC. Case is kept and inner whitespace
+/// is kept (spec 5.8).
+pub fn normalize_secret_input(input: &str) -> String {
+    // NFC can grow the text (UAX #15 bounds it at three times), so one allocation holds it and a regrow never
+    // leaves an unwiped partial copy of a passcode.
+    let mut out = String::with_capacity(input.len() * 3);
+    out.extend(input.trim_matches(char::is_whitespace).nfc());
+    out
+}
+
+/// Project identifier advertised in the mDNS TXT `project` and the subtype:
+/// `hex(SHA-256("noriba-project-tag/v1" || normalize_secret_input(name)))`.
+/// It is of the project NAME, not of the passcode (spec 5.6), so it gives a
+/// LAN observer nothing to guess the passcode against.
+pub fn project_tag(project_name: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(PROJECT_TAG_PREFIX);
+    hasher.update(normalize_secret_input(project_name).as_bytes());
+    hex::encode(hasher.finalize())
 }
 
 impl std::fmt::Debug for MasterKey {
@@ -82,69 +96,9 @@ impl Drop for MasterKey {
     }
 }
 
-/// Computes HMAC proof: `HMAC(Key, Nonce || Label)`
-pub fn compute_proof(key: &MasterKey, nonce: &[u8; 32], label: &str) -> [u8; 32] {
-    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(key.as_bytes()).expect("HMAC key");
-    mac.update(nonce);
-    mac.update(label.as_bytes());
-    let mut proof = [0u8; 32];
-    proof.copy_from_slice(&mac.finalize().into_bytes());
-    proof
-}
-
-/// Constant-time verification of proof.
-pub fn verify_proof(key: &MasterKey, nonce: &[u8; 32], label: &str, expected: &[u8; 32]) -> bool {
-    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(key.as_bytes()).expect("HMAC key");
-    mac.update(nonce);
-    mac.update(label.as_bytes());
-    mac.verify_slice(expected).is_ok()
-}
-
-/// Generates a cryptographically secure 32-byte random nonce.
-pub fn generate_nonce() -> [u8; 32] {
-    let mut nonce = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut nonce);
-    nonce
-}
-
-/// Derives a 32-byte symmetric AEAD session key from `(Key, ServerNonce, ClientNonce)` using HKDF-SHA256.
-pub fn derive_session_key(
-    key: &MasterKey,
-    server_nonce: &[u8; 32],
-    client_nonce: &[u8; 32],
-) -> [u8; 32] {
-    let mut ikm = Vec::with_capacity(96);
-    ikm.extend_from_slice(key.as_bytes());
-    ikm.extend_from_slice(server_nonce);
-    ikm.extend_from_slice(client_nonce);
-
-    let hk = Hkdf::<Sha256>::new(None, &ikm);
-    let mut okm = [0u8; 32];
-    hk.expand(b"noriba-session-key", &mut okm)
-        .expect("32 bytes is valid length for HKDF-SHA256");
-    ikm.zeroize();
-    okm
-}
-
 pub mod hex {
     pub fn encode(data: impl AsRef<[u8]>) -> String {
         data.as_ref().iter().map(|b| format!("{:02x}", b)).collect()
-    }
-
-    /// Decodes lowercase or uppercase hex; `None` for an odd length or a non-hex digit.
-    pub fn decode(text: &str) -> Option<Vec<u8>> {
-        let bytes = text.as_bytes();
-        if !bytes.len().is_multiple_of(2) {
-            return None;
-        }
-        bytes
-            .chunks(2)
-            .map(|pair| {
-                let hi = (pair[0] as char).to_digit(16)?;
-                let lo = (pair[1] as char).to_digit(16)?;
-                Some((hi * 16 + lo) as u8)
-            })
-            .collect()
     }
 }
 
@@ -152,52 +106,89 @@ pub mod hex {
 mod tests {
     use super::*;
 
+    /// The advertised tag is 64 hex and is never the hex of a master key of
+    /// that project, whichever passcode the key was derived with.
     #[test]
-    fn test_mutual_proof_verification() {
-        let key = MasterKey::derive("noriba", "secret123");
-        let nonce = generate_nonce();
-        let proof = compute_proof(&key, &nonce, "CLIENT");
+    fn project_tag_is_not_the_master_key() {
+        let tag = project_tag("noriba");
+        assert_eq!(tag.len(), 64);
+        for passcode in ["secret123", "secret456"] {
+            let key = MasterKey::derive("noriba", passcode);
+            assert_ne!(tag, hex::encode(key.as_bytes()));
+        }
+    }
 
-        assert!(verify_proof(&key, &nonce, "CLIENT", &proof));
-        assert!(!verify_proof(&key, &nonce, "SERVER", &proof));
-
-        let wrong_key = MasterKey::derive("noriba", "wrong_secret");
-        assert!(!verify_proof(&wrong_key, &nonce, "CLIENT", &proof));
+    /// Independent vectors, never computed by the Rust code:
+    ///   PYTHONUTF8=1 py -3 -c "import hashlib,unicodedata; n='noriba'; print(hashlib.sha256(b'noriba-project-tag/v1'+unicodedata.normalize('NFC',n).encode()).hexdigest())"
+    ///   noriba       -> 6fc43a488c6e30e7750e2b046c35dc54807b40b4c4060bd6bb74f96b71a2599a
+    ///   プロジェクト -> b9dbf23a9e452adcf456480c3373a0dd9f590f024371d90aaaf9f8d79b99852f
+    ///   Café         -> f267378ae3e89407923b10fc063bc17cd1fd0887764fe2acbb58bbf50c925f94
+    #[test]
+    fn project_tag_matches_independently_computed_vectors() {
+        assert_eq!(
+            project_tag("noriba"),
+            "6fc43a488c6e30e7750e2b046c35dc54807b40b4c4060bd6bb74f96b71a2599a"
+        );
+        assert_eq!(
+            project_tag("プロジェクト"),
+            "b9dbf23a9e452adcf456480c3373a0dd9f590f024371d90aaaf9f8d79b99852f"
+        );
+        assert_eq!(
+            project_tag("Café"),
+            "f267378ae3e89407923b10fc063bc17cd1fd0887764fe2acbb58bbf50c925f94"
+        );
     }
 
     #[test]
-    fn test_session_key_derivation() {
-        let key = MasterKey::from_bytes([7u8; 32]);
-        let s_nonce = generate_nonce();
-        let c_nonce = generate_nonce();
-
-        let k1 = derive_session_key(&key, &s_nonce, &c_nonce);
-        let k2 = derive_session_key(&key, &s_nonce, &c_nonce);
-        assert_eq!(k1, k2);
-        assert_ne!(k1, *key.as_bytes());
-    }
-
-    /// The broadcast project hash must never reveal the master key: a LAN
-    /// observer reads the mDNS TXT record, so the hash has to be one-way.
-    #[test]
-    fn project_hash_is_not_the_master_key() {
-        let key = MasterKey::derive("noriba", "secret123");
-        let hash = key.project_hash();
-        assert_eq!(hash.len(), 64);
-        assert_ne!(hash, hex::encode(key.as_bytes()));
-        assert_ne!(hex::decode(&hash).expect("hex"), key.as_bytes().to_vec());
+    fn nfc_and_nfd_names_give_the_same_tag_and_the_same_master_key() {
+        // "プロジェクト" with the voiced marks decomposed (ジ = シ + U+3099, etc.).
+        let nfc_jp = "プロジェクト";
+        let nfd_jp = "フ\u{309a}ロシ\u{3099}ェクト";
+        let nfc_cafe = "Caf\u{e9}";
+        let nfd_cafe = "Cafe\u{301}";
+        assert_ne!(nfc_jp, nfd_jp);
+        assert_ne!(nfc_cafe, nfd_cafe);
+        assert_eq!(project_tag(nfc_jp), project_tag(nfd_jp));
+        assert_eq!(project_tag(nfc_cafe), project_tag(nfd_cafe));
+        assert_eq!(
+            MasterKey::derive(nfc_jp, nfc_cafe).as_bytes(),
+            MasterKey::derive(nfd_jp, nfd_cafe).as_bytes()
+        );
     }
 
     #[test]
-    fn project_hash_is_deterministic_and_bound_to_project_and_passcode() {
+    fn surrounding_whitespace_is_ignored_but_inner_whitespace_and_case_are_kept() {
+        assert_eq!(project_tag("  noriba \u{3000}"), project_tag("noriba"));
+        assert_eq!(
+            MasterKey::derive(" noriba", "\u{3000}secret ").as_bytes(),
+            MasterKey::derive("noriba", "secret").as_bytes()
+        );
+        assert_ne!(project_tag("no riba"), project_tag("noriba"));
+        assert_ne!(project_tag("Noriba"), project_tag("noriba"));
+        assert_ne!(
+            MasterKey::derive("noriba", "Secret").as_bytes(),
+            MasterKey::derive("noriba", "secret").as_bytes()
+        );
+        assert_ne!(
+            MasterKey::derive("noriba", "sec ret").as_bytes(),
+            MasterKey::derive("noriba", "secret").as_bytes()
+        );
+        assert_eq!(normalize_secret_input(" a b\u{3000}"), "a b");
+    }
+
+    #[test]
+    fn master_key_is_deterministic_and_bound_to_project_and_passcode() {
         let a = MasterKey::derive("noriba", "secret123");
         let b = MasterKey::derive("noriba", "secret123");
-        let other_passcode = MasterKey::derive("noriba", "secret456");
-        let other_project = MasterKey::derive("other", "secret123");
-        assert_eq!(a.project_hash(), b.project_hash());
         assert_eq!(a.as_bytes(), b.as_bytes());
-        assert_ne!(a.project_hash(), other_passcode.project_hash());
-        assert_ne!(a.project_hash(), other_project.project_hash());
+        assert_ne!(
+            a.as_bytes(),
+            MasterKey::derive("noriba", "secret456").as_bytes()
+        );
+        assert_ne!(
+            a.as_bytes(),
+            MasterKey::derive("other", "secret123").as_bytes()
+        );
     }
 
     /// Guards against the call-site argument swap the v0.5.4 review found:
@@ -219,12 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn hex_round_trip() {
-        let bytes = [0u8, 1, 0xab, 0xff];
-        let text = hex::encode(bytes);
-        assert_eq!(text, "0001abff");
-        assert_eq!(hex::decode(&text).expect("decode"), bytes.to_vec());
-        assert!(hex::decode("abc").is_none());
-        assert!(hex::decode("zz").is_none());
+    fn hex_encode_is_lowercase_two_digits_per_byte() {
+        assert_eq!(hex::encode([0u8, 1, 0xab, 0xff]), "0001abff");
     }
 }

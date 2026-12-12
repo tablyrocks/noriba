@@ -12,12 +12,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::net::send_message;
+use noriba_messaging::net::SendOutcome;
 use noriba_messaging::protocol::MessagePayload;
 use noriba_pty::FakePty;
 use noriba_viewer::protocol::IpcRequest;
 
 use crate::app::{App, DeadlineKind};
+use crate::messaging::{Destination, SendKit, send_to};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::TerminalStatus;
 use crate::state::shell_choice::available_picker_shells;
@@ -83,11 +84,17 @@ impl Fixture {
     /// Deliver `payload` to this app's host over loopback, as a peer would.
     fn deliver(&self, payload: MessagePayload) {
         let host = &self.app.messaging_hosts()[&self.pid];
-        let addr = format!("127.0.0.1:{}", host.listener_port())
+        let addr: std::net::SocketAddrV4 = format!("127.0.0.1:{}", host.listener_port())
             .parse()
             .unwrap();
+        let dest = Destination::at(addr, host.instance());
         let key = MasterKey::derive(host.project_name(), PASSCODE);
-        send_message(addr, &key, &payload, Duration::from_secs(3)).expect("deliver");
+        let kit = SendKit::new();
+        let env = kit.env(&key, [0xAB; 16], 0);
+        assert_eq!(
+            send_to(&dest, &env, &payload, Duration::from_secs(3)),
+            SendOutcome::Written
+        );
     }
 
     /// Run Phase A's injection until `done` holds or 3 s pass.

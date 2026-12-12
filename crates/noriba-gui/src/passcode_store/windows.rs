@@ -22,6 +22,9 @@ use super::{PasscodeStore, StoreError};
 
 /// Prefix of every credential target name this store writes.
 const TARGET_PREFIX: &str = "noriba/passcode/";
+/// The prefix under a dev profile (`noriba_config::paths::dev_profile`), so a development build never reads or
+/// overwrites an installed noriba's passcodes.
+const DEV_TARGET_PREFIX: &str = "noriba-dev/passcode/";
 
 /// Windows Credential Manager: one generic credential per project (spec §5.1).
 #[derive(Debug, Default)]
@@ -29,7 +32,17 @@ pub struct WindowsCredentialStore;
 
 /// The credential target name for a project id.
 pub(crate) fn target_name(id: Uuid) -> String {
-    format!("{TARGET_PREFIX}{}", id.hyphenated())
+    target_name_in(id, noriba_config::paths::dev_profile().is_some())
+}
+
+/// `target_name` with the dev profile given.
+fn target_name_in(id: Uuid, dev: bool) -> String {
+    let prefix = if dev {
+        DEV_TARGET_PREFIX
+    } else {
+        TARGET_PREFIX
+    };
+    format!("{prefix}{}", id.hyphenated())
 }
 
 /// A passcode must fit one credential blob.
@@ -136,6 +149,16 @@ mod tests {
     fn target_name_is_prefix_plus_lowercase_uuid() {
         let id = Uuid::parse_str(&ID.to_uppercase()).unwrap();
         assert_eq!(target_name(id), format!("noriba/passcode/{ID}"));
+    }
+
+    #[test]
+    fn a_dev_profile_names_its_credentials_apart() {
+        let id = Uuid::parse_str(ID).unwrap();
+        assert_eq!(target_name_in(id, false), format!("noriba/passcode/{ID}"));
+        assert_eq!(
+            target_name_in(id, true),
+            format!("noriba-dev/passcode/{ID}")
+        );
     }
 
     #[test]

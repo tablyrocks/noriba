@@ -105,9 +105,9 @@ impl App {
     /// are called only from the UI thread (Phase A); the publisher does not
     /// reorder across threads otherwise.
     ///
-    /// A host with no viewers publishes nothing and forgets what it sent, so
-    /// the next viewer starts from a full publish; wait epochs and texts stay
-    /// with the wait. A screen is published only
+    /// A host with no viewers is still given the terminal list when it changes (the publisher keeps the last list
+    /// for the next subscriber and sends it once on registration, empty when there is no terminal), but no screens;
+    /// wait epochs and texts stay with the wait. A screen is published only
     /// when the generation moved (at most every `MIRROR_MIN_INTERVAL`); the
     /// publisher replays its cached screen to a subscriber that newly wants one.
     pub(crate) fn sync_mirror_publish(&mut self, now: Instant) {
@@ -134,16 +134,16 @@ impl App {
                 .joined()
                 .map(|(t, info)| (t, info.share_screen))
                 .collect();
-            if viewers == 0 {
-                // The next viewer starts from a full publish.
+            let wants = if viewers == 0 {
+                // The list is still handed to the publisher (it keeps the last one for the next subscriber, and
+                // sends it once on registration); screens start over for the next viewer.
                 for (tid, _) in &joined {
-                    self.mirror_last_state.remove(tid);
                     self.mirror_last_screen.remove(tid);
-                    self.mirror_last_kinds.remove(tid);
                 }
-                continue;
-            }
-            let wants = host.mirror_wants();
+                HashSet::new()
+            } else {
+                host.mirror_wants()
+            };
 
             // Wait epochs: one per entry into the waiting state. The text is
             // not frozen with it: it is read fresh when the state is built.
@@ -266,6 +266,12 @@ impl App {
             waiting,
             shares_screen: info.share_screen,
         })
+    }
+
+    /// Forget the list state last handed to a publisher, so the next pass hands it again (a host was installed).
+    pub(super) fn mirror_forget_published(&mut self, tid: TerminalId) {
+        self.mirror_last_state.remove(&tid);
+        self.mirror_last_kinds.remove(&tid);
     }
 
     /// Drop everything remembered about what `tid` last published.

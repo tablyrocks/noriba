@@ -17,8 +17,8 @@
 //! directory kept, the tail of `controller.log` printed). A `msg list` that
 //! fails is unknown, never absence. A tab whose command exits non-zero stays
 //! in `msg list` as a Dead tab (#213), so that case still waits for
-//! `--timeout`. A gap of a few seconds in the mDNS peer table can also read as
-//! absence; the agents already leave after two such misses.
+//! `--timeout`. This noriba lists its own tabs from their joins, not from the
+//! mDNS peer table, so a listed tab does not drop out for a few seconds.
 //!
 //! Everything read from the directory is data written by another process of
 //! ours: it is printed through `display_safe` and parsed without trust.
@@ -60,7 +60,7 @@ use super::tid::normalise_tid;
 const CONTROLLER_ROLE: &str = "demo-controller";
 
 /// Printed under noriba's own text when messaging is not ready.
-const MESSAGING_HINT: &str = "noriba-cli: demo sdd needs messaging for this project (set a passcode in the project settings)";
+const MESSAGING_HINT: &str = "noriba-cli: demo sdd needs messaging for this project (fix what the message above names in the project settings)";
 
 /// How often the run directory is looked at.
 const POLL: Duration = Duration::from_millis(200);
@@ -76,7 +76,8 @@ const CHECK_LEAVE_LIMIT: Duration = Duration::from_secs(5);
 const CONTROLLER_CHECK: Duration = Duration::from_secs(1);
 
 /// How long after the open an unlisted controller already counts as gone,
-/// when it was never listed (the peer table may not show a new tab at once).
+/// when it was never listed (a margin for a slow open; this noriba lists its
+/// own tab as soon as it joins).
 const CONTROLLER_GRACE: Duration = Duration::from_secs(15);
 
 /// Looks in a row that must find the controller unlisted before the run fails.

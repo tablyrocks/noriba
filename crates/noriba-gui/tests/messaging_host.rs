@@ -5,50 +5,29 @@
 //! discovery service, so nothing leaves the machine.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use noriba_gui::messaging::{MessagingHost, NetJob, discovery_wait};
+use noriba_gui::messaging::{LIST_DISCOVERY_WAIT, MessagingHost, NetJob, discovery_wait};
 use noriba_gui::viewer::ipc::REPLY_TIMEOUT;
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::DiscoveryService;
-use noriba_messaging::net::send_message;
+use noriba_messaging::net::{NotSentReason, SendOutcome};
 use noriba_messaging::protocol::MessagePayload;
-use noriba_pty::WakeFn;
 
-const PROJECT: &str = "wake-test";
-const PASSCODE: &str = "correct horse battery staple";
-
-fn counting_wake() -> (WakeFn, Arc<AtomicUsize>) {
-    let count = Arc::new(AtomicUsize::new(0));
-    let c = count.clone();
-    let wake: WakeFn = Arc::new(move || {
-        c.fetch_add(1, Ordering::SeqCst);
-    });
-    (wake, count)
-}
-
-fn host() -> (MessagingHost, Arc<AtomicUsize>) {
-    let (wake, count) = counting_wake();
-    let host =
-        MessagingHost::new_with_discovery(PROJECT, PASSCODE, wake, DiscoveryService::disabled())
-            .expect("messaging host");
-    (host, count)
-}
+#[path = "support/messaging_host_common.rs"]
+mod common;
+use common::*;
 
 #[test]
 fn an_incoming_message_is_queued_and_wakes_the_app() {
     let (host, wakes) = host();
-    let addr: SocketAddr = format!("127.0.0.1:{}", host.listener_port())
-        .parse()
-        .unwrap();
     let key = MasterKey::derive(PROJECT, PASSCODE);
-    let mut payload = MessagePayload::new("PEER", Some("term-x".into()), None, "echo hi");
+    let mut payload = MessagePayload::new("PEER", Some(A.into()), None, "echo hi");
     payload.sender_term = Some("sender-1".into());
     payload.sender_role = Some("dev".into());
-    send_message(addr, &key, &payload, Duration::from_secs(3)).expect("deliver");
+    assert_eq!(send(&host, &key, &payload), SendOutcome::Written);
 
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut got = Vec::new();
@@ -70,12 +49,12 @@ fn an_incoming_message_is_queued_and_wakes_the_app() {
 #[test]
 fn a_peer_with_the_wrong_key_queues_nothing_and_does_not_wake() {
     let (host, wakes) = host();
-    let addr: SocketAddr = format!("127.0.0.1:{}", host.listener_port())
-        .parse()
-        .unwrap();
     let wrong = MasterKey::derive(PROJECT, "wrong passcode");
     let payload = MessagePayload::new("EVIL", None, Some("dev".into()), "rm -rf ~");
-    assert!(send_message(addr, &wrong, &payload, Duration::from_secs(3)).is_err());
+    assert!(matches!(
+        send(&host, &wrong, &payload),
+        SendOutcome::NotSent(NotSentReason::Handshake(_))
+    ));
 
     std::thread::sleep(Duration::from_millis(200));
     assert!(host.drain_incoming().is_empty());
@@ -89,7 +68,10 @@ fn submit_returns_at_once_and_the_reply_arrives_later() {
 
     let started = Instant::now();
     host.submit(
-        NetJob::List { role_filter: None },
+        NetJob::List {
+            role_filter: None,
+            same_noriba: Vec::new(),
+        },
         Box::new(move |resp| {
             let _ = tx.send(resp);
         }),
@@ -123,6 +105,8 @@ fn send_with_a_huge_wait_is_clamped_and_fails_fast_without_peers() {
             no_enter: false,
             all: false,
             wait_secs: Some(60),
+            same_noriba: Vec::new(),
+            accepted_at: Instant::now(),
         },
         Box::new(move |resp| {
             let _ = tx.send(resp);
@@ -153,274 +137,20 @@ fn discovery_wait_is_clamped_into_the_ipc_budget() {
     assert!(discovery_wait(Some(60)) + Duration::from_millis(1500) < REPLY_TIMEOUT);
 }
 
-// --- sender-side destination choice (C5) ---
+// --- delivery to a plan of destinations ---
+// The choice of destinations from the directory (ids, prefixes, roles, `--all`) is tested on
+// `select_destinations` in `messaging/net_send_select_tests.rs`; what an attempt at one destination does is in
+// `messaging/net_send_tests.rs`.
 
-use noriba_gui::messaging::{Sender, plan_deliveries, select_targets};
-use noriba_messaging::discovery::DiscoveredPeer;
-use std::net::IpAddr;
+use noriba_gui::messaging::{Destination, deliver_plan};
 
-fn peer(id: &str, role: &str, addrs: &[&str]) -> DiscoveredPeer {
-    DiscoveredPeer {
-        instance_name: format!("{id}_4000._noriba._tcp.local."),
-        project_hash: "h".into(),
-        terminal_id: id.into(),
-        role: role.into(),
-        host: "HOST".into(),
-        desc: None,
-        port: 4000,
-        addresses: addrs.iter().map(|a| a.parse::<IpAddr>().unwrap()).collect(),
-    }
-}
-
-const A: &str = "0b3f2c1a-1111-4aaa-8bbb-000000000001";
 const B: &str = "0b3f2c1a-2222-4aaa-8bbb-000000000002";
 
-fn ids(peers: &[DiscoveredPeer]) -> Vec<&str> {
-    peers.iter().map(|p| p.terminal_id.as_str()).collect()
-}
-
+/// A plan stops at the first destination whose connection authenticates and takes the frame, so a stale row
+/// nobody answers at is skipped and the message still lands in exactly one terminal; `--all` delivers to every
+/// reachable one and counts them.
 #[test]
-fn select_targets_matches_the_exact_id_case_insensitively_and_never_a_substring() {
-    let peers = vec![peer(A, "dev", &[]), peer(B, "dev", &[])];
-    let upper = B.to_uppercase();
-    assert_eq!(
-        ids(&select_targets(peers.clone(), Some(&upper), None, false)),
-        [B]
-    );
-    // "noriba" is in every instance name; "4aaa" is inside every id.
-    assert!(select_targets(peers.clone(), Some("noriba"), None, true).is_empty());
-    assert!(select_targets(peers.clone(), Some("4aaa"), None, true).is_empty());
-    assert!(select_targets(peers.clone(), Some(""), None, true).is_empty());
-    // An id that matches nobody is not rescued by a role given alongside it.
-    assert!(
-        select_targets(
-            peers,
-            Some("ffffffff-0000-4aaa-8bbb-000000000009"),
-            Some("dev"),
-            false
-        )
-        .is_empty()
-    );
-}
-
-#[test]
-fn select_targets_accepts_an_id_prefix_of_at_least_eight_chars() {
-    let peers = vec![peer(A, "dev", &[]), peer(B, "dev", &[])];
-    assert_eq!(
-        ids(&select_targets(
-            peers.clone(),
-            Some("0b3f2c1a-2222"),
-            None,
-            false
-        )),
-        [B]
-    );
-    // Seven chars is too short to be an address.
-    assert!(select_targets(peers.clone(), Some("0b3f2c1"), None, true).is_empty());
-    // A prefix both share is ambiguous: `--all` gets both, a single send none.
-    assert_eq!(
-        ids(&select_targets(peers.clone(), Some("0b3f2c1a"), None, true)),
-        [A, B]
-    );
-    assert!(select_targets(peers, Some("0b3f2c1a"), None, false).is_empty());
-}
-
-#[test]
-fn select_targets_by_role_keeps_every_peer_with_that_role_in_order() {
-    let peers = vec![
-        peer(A, "dev", &[]),
-        peer(B, "DEV", &[]),
-        peer("c", "builder", &[]),
-    ];
-    // Without `--all` the sender still gets every candidate: it delivers to
-    // the first one that authenticates (`deliver_plan`), so a stale or
-    // forged record that nobody answers at cannot block the real peer.
-    assert_eq!(
-        ids(&select_targets(peers.clone(), None, Some("dev"), false)),
-        [A, B]
-    );
-    assert_eq!(
-        ids(&select_targets(peers.clone(), None, Some("dev"), true)),
-        [A, B]
-    );
-    // `--all` alone is a broadcast; without it nothing is addressed.
-    assert_eq!(
-        ids(&select_targets(peers.clone(), None, None, true)),
-        [A, B, "c"]
-    );
-    assert!(select_targets(peers, None, None, false).is_empty());
-}
-
-#[test]
-fn candidate_addrs_puts_loopback_first_on_the_same_host_then_private_ipv4_and_skips_ipv6() {
-    use noriba_gui::messaging::candidate_addrs;
-    let p = peer(
-        A,
-        "dev",
-        &[
-            "fe80::1",
-            "169.254.7.7",
-            "8.8.8.8",
-            "172.17.0.1",
-            "10.0.0.9",
-            "192.168.1.10",
-            "192.168.1.10",
-        ],
-    );
-    let strs = |v: Vec<SocketAddr>| v.iter().map(ToString::to_string).collect::<Vec<_>>();
-    assert_eq!(
-        strs(candidate_addrs(&p, "elsewhere")),
-        [
-            "192.168.1.10:4000",
-            "10.0.0.9:4000",
-            "172.17.0.1:4000",
-            "8.8.8.8:4000",
-            "169.254.7.7:4000"
-        ],
-        "private LAN first (172/12 last among them: WSL / Hyper-V), link-local last, IPv6 never, no duplicates"
-    );
-    assert_eq!(
-        strs(candidate_addrs(&p, "host")),
-        [
-            "127.0.0.1:4000",
-            "192.168.1.10:4000",
-            "10.0.0.9:4000",
-            "172.17.0.1:4000",
-            "8.8.8.8:4000",
-            "169.254.7.7:4000"
-        ],
-        "a peer on this very host (case-insensitive name match) is reached over loopback first"
-    );
-    assert!(candidate_addrs(&peer(B, "dev", &["fe80::2"]), "x").is_empty());
-}
-
-/// v0.5.6: mdns-sd answers a browse once per interface and IP family, each
-/// reply carrying only that interface's addresses and delayed by its own
-/// random 10-50 ms, and `stop_browse` empties the cache, so the first
-/// `ServiceResolved` of a send carries exactly one address of the peer's
-/// choosing. A send that stopped at the first id match sometimes held only
-/// an IPv6 (or an unreachable internal adapter's) address and failed with
-/// "failed to deliver" on a Windows <-> macOS LAN. The stop predicate must
-/// wait for a peer it can actually reach.
-#[test]
-fn send_can_stop_only_once_a_matching_peer_has_a_deliverable_address() {
-    use noriba_gui::messaging::send_can_stop;
-    let v6_only = peer(A, "worker", &["fe80::9525:b6e3:2ae9:7e1a"]);
-    let v4 = peer(A, "worker", &["fe80::9525:b6e3:2ae9:7e1a", "192.168.0.25"]);
-
-    assert!(
-        !send_can_stop(std::slice::from_ref(&v6_only), Some(A), None, "elsewhere"),
-        "an IPv6-only record of a peer on another host is not deliverable yet"
-    );
-    assert!(
-        send_can_stop(std::slice::from_ref(&v4), Some(A), None, "elsewhere"),
-        "an IPv4 address makes the peer deliverable"
-    );
-    assert!(
-        send_can_stop(std::slice::from_ref(&v6_only), Some(A), None, "host"),
-        "a peer on this very host is reached over loopback whatever it advertised"
-    );
-    assert!(
-        !send_can_stop(std::slice::from_ref(&v4), Some(B), None, "elsewhere"),
-        "a deliverable peer that is not the target does not stop the browse"
-    );
-    assert!(
-        !send_can_stop(
-            std::slice::from_ref(&v6_only),
-            None,
-            Some("worker"),
-            "elsewhere"
-        ),
-        "a role send waits as well"
-    );
-    assert!(
-        send_can_stop(
-            &[v6_only, peer(B, "worker", &["10.0.0.9"])],
-            None,
-            Some("worker"),
-            "elsewhere"
-        ),
-        "a role send stops once any peer of the role is deliverable (deliver_plan skips the rest)"
-    );
-    assert!(!send_can_stop(&[], Some(A), None, "elsewhere"));
-}
-
-#[test]
-fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates() {
-    let targets = vec![
-        peer(A, "dev", &["fe80::1", "172.20.0.2", "192.168.1.10"]),
-        peer(B, "dev", &["fe80::2"]),
-        peer("no-address", "dev", &[]),
-    ];
-    let plan = plan_deliveries(
-        &targets,
-        None,
-        Sender {
-            host: "ME",
-            term: Some("sender-term"),
-            role: Some("mac"),
-        },
-        "cargo check",
-        true,
-    );
-    assert_eq!(
-        plan.len(),
-        1,
-        "a peer without a reachable address is skipped: {plan:?}"
-    );
-    let (addrs, payload) = &plan[0];
-    assert_eq!(
-        addrs.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        ["192.168.1.10:4000", "172.20.0.2:4000"]
-    );
-    assert_eq!(payload.target_id.as_deref(), Some(A));
-    assert_eq!(
-        payload.target_role, None,
-        "an id-addressed send asks for no role"
-    );
-    assert_eq!(payload.sender_host, "ME");
-    assert_eq!(payload.sender_term.as_deref(), Some("sender-term"));
-    assert_eq!(
-        payload.sender_role.as_deref(),
-        Some("mac"),
-        "v0.5.7: the sender's joined role rides along"
-    );
-    assert_eq!(payload.content, "cargo check");
-    assert!(payload.no_enter);
-}
-
-/// Gate 2 re-review A: the advertised role is unauthenticated, so a
-/// role-addressed payload names the role it asked for and the receiver
-/// compares it with the role its terminal really joined with.
-#[test]
-fn plan_deliveries_carries_the_requested_role_of_a_role_addressed_send() {
-    let targets = vec![peer(A, "dev", &["192.168.1.10"])];
-    let plan = plan_deliveries(
-        &targets,
-        Some("dev"),
-        Sender {
-            host: "ME",
-            term: None,
-            role: None,
-        },
-        "cargo check",
-        false,
-    );
-    assert_eq!(
-        plan[0].1.sender_role, None,
-        "an unjoined sender names no role"
-    );
-    assert_eq!(plan[0].1.target_id.as_deref(), Some(A));
-    assert_eq!(plan[0].1.target_role.as_deref(), Some("dev"));
-}
-
-/// Gate 2 re-review A: without `--all` a role send goes to the first
-/// candidate whose connection authenticates, so a record nobody answers at
-/// (stale, or forged by a peer without the passcode) is skipped, and the
-/// message still lands in exactly one terminal.
-#[test]
-fn deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all() {
-    use noriba_gui::messaging::deliver_plan;
+fn deliver_plan_stops_at_the_first_destination_that_takes_the_frame_unless_all() {
     let (first, first_wakes) = host();
     let (second, second_wakes) = host();
     let key = MasterKey::derive(PROJECT, PASSCODE);
@@ -428,6 +158,7 @@ fn deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         l.local_addr().unwrap()
     };
+    let at = |addr: SocketAddr, instance: [u8; 16]| dest(addr, instance);
     let port_of = |h: &MessagingHost| -> SocketAddr {
         format!("127.0.0.1:{}", h.listener_port()).parse().unwrap()
     };
@@ -441,13 +172,16 @@ fn deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all() {
         content: "one".into(),
         no_enter: false,
     };
-    let plan = vec![
-        (vec![closed], payload_to("forged")),
-        (vec![port_of(&first)], payload_to(A)),
-        (vec![port_of(&second)], payload_to(B)),
+    let plan: Vec<(Destination, MessagePayload)> = vec![
+        (at(closed, [0xEE; 16]), payload_to("forged")),
+        (at(port_of(&first), first.instance()), payload_to(A)),
+        (at(port_of(&second), second.instance()), payload_to(B)),
     ];
 
-    assert_eq!(deliver_plan(&plan, &key, Duration::from_secs(5), false), 1);
+    assert_eq!(
+        deliver_plan(&plan, &env(&kit(), &key), Duration::from_secs(5), false).written(),
+        1
+    );
     let deadline = Instant::now() + Duration::from_secs(3);
     while first.drain_incoming().is_empty() {
         assert!(Instant::now() < deadline, "the first reachable peer got it");
@@ -462,7 +196,10 @@ fn deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all() {
     assert_eq!(second_wakes.load(Ordering::SeqCst), 0);
 
     // `--all` delivers to everyone reachable and counts them.
-    assert_eq!(deliver_plan(&plan, &key, Duration::from_secs(5), true), 2);
+    assert_eq!(
+        deliver_plan(&plan, &env(&kit(), &key), Duration::from_secs(5), true).written(),
+        2
+    );
     let deadline = Instant::now() + Duration::from_secs(3);
     while second.drain_incoming().is_empty() {
         assert!(
@@ -473,44 +210,6 @@ fn deliver_plan_stops_at_the_first_peer_that_takes_the_frame_unless_all() {
     }
 }
 
-#[test]
-fn delivery_falls_through_a_refused_candidate_to_the_next_one() {
-    use noriba_gui::messaging::deliver_first_reachable;
-    let (host, wake_count) = host();
-    let key = MasterKey::derive(PROJECT, PASSCODE);
-    // A port nobody listens on refuses at once; the host's own port accepts.
-    let closed = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap()
-    };
-    let open: SocketAddr = format!("127.0.0.1:{}", host.listener_port())
-        .parse()
-        .unwrap();
-    let payload = MessagePayload {
-        v: noriba_messaging::protocol::WIRE_VERSION,
-        sender_host: "ME".into(),
-        sender_term: None,
-        sender_role: None,
-        target_id: Some("t".into()),
-        target_role: None,
-        content: "fallback".into(),
-        no_enter: false,
-    };
-    let reached = deliver_first_reachable(&[closed, open], &key, &payload, Duration::from_secs(3));
-    assert_eq!(reached, Some(open));
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while host.drain_incoming().is_empty() {
-        assert!(Instant::now() < deadline, "the message reaches the host");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert_eq!(wake_count.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        deliver_first_reachable(&[closed], &key, &payload, Duration::from_secs(3)),
-        None,
-        "no reachable candidate is a failed delivery"
-    );
-}
-
 /// Gate 2 re-review F: every host drop happens on the UI thread (rename,
 /// passcode change, delete, exit). It must not wait for the worker's current
 /// job: the worker is told to stop, the queue is closed, and the reply of
@@ -519,7 +218,7 @@ fn delivery_falls_through_a_refused_candidate_to_the_next_one() {
 fn dropping_a_host_with_a_job_in_flight_returns_at_once_and_the_job_still_answers() {
     let (wake, _) = counting_wake();
     let discovery = DiscoveryService::new().expect("mDNS daemon");
-    let host = MessagingHost::new_with_discovery("drop-latency-project", PASSCODE, wake, discovery)
+    let host = MessagingHost::new_for_test("drop-latency-project", PASSCODE, wake, discovery)
         .expect("messaging host");
     let (tx, rx) = mpsc::channel();
     host.submit(
@@ -532,6 +231,8 @@ fn dropping_a_host_with_a_job_in_flight_returns_at_once_and_the_job_still_answer
             no_enter: false,
             all: false,
             wait_secs: Some(3),
+            same_noriba: Vec::new(),
+            accepted_at: Instant::now(),
         },
         Box::new(move |resp| {
             let _ = tx.send(resp);
@@ -548,7 +249,7 @@ fn dropping_a_host_with_a_job_in_flight_returns_at_once_and_the_job_still_answer
         "drop blocked the UI thread for {drop_took:?}"
     );
 
-    // The browse is cut short by the shutdown flag rather than sitting out
+    // The directory wait is cut short by the shutdown flag rather than sitting out
     // its 3 s, and the caller still gets an answer.
     let resp = rx
         .recv_timeout(Duration::from_secs(2))
@@ -614,18 +315,28 @@ fn sanitize_content_drops_bidi_and_zero_width_format_characters() {
     assert_eq!(sanitize_content("日本語\t✓\r\n"), "日本語\t✓\r\n");
 }
 
-use noriba_gui::messaging::format_peer_table;
+use noriba_gui::messaging::{ListRow, format_peer_table};
+
+fn list_row(id: &str, role: &str, host: &str) -> ListRow {
+    ListRow {
+        id: id.into(),
+        role: role.into(),
+        host: host.into(),
+        port: 4000,
+        shadowed: false,
+    }
+}
 
 /// Gate 2 re-review C: the table goes through `noriba-cli` to the operator's
-/// terminal, and its cells come from mDNS TXT records anyone on the LAN can
-/// publish. A record that bypassed the discovery-side cleaning (built in
-/// process, as here) is cleaned again here, and a 36-char UUID gets a
-/// column of its own width.
+/// terminal, and its cells can carry peer-supplied text. A row built without
+/// any earlier cleaning (as here) is cleaned when printed, and a 36-char UUID
+/// gets a column of its own width.
 #[test]
 fn the_peer_table_strips_control_characters_and_fits_a_full_uuid() {
-    let mut hostile = peer(A, "wor\x1b]0;owned\x07ker", &["192.168.1.9"]);
-    hostile.host = "mac\u{9b}31m".into();
-    let table = format_peer_table(&[hostile, peer(B, "manager", &["192.168.1.10"])]);
+    let table = format_peer_table(&[
+        list_row(A, "wor\x1b]0;owned\x07ker", "mac\u{9b}31m"),
+        list_row(B, "manager", "other"),
+    ]);
     assert!(
         !table
             .chars()
@@ -657,113 +368,6 @@ fn strip_paste_close_removes_nested_and_eight_bit_forms_until_none_is_left() {
     assert_eq!(
         strip_paste_close("plain\n\x1b[200~ok"),
         "plain\n\x1b[200~ok"
-    );
-}
-
-// --- bounded listener (Important: receive DoS) ---
-
-use noriba_gui::messaging::{MAX_INFLIGHT_PEERS, PEER_DEADLINE};
-use std::io::{Read, Write};
-use std::net::TcpStream;
-
-fn stalled_connection(host: &MessagingHost) -> TcpStream {
-    let mut s = TcpStream::connect(("127.0.0.1", host.listener_port())).expect("connect");
-    // One byte: accepted and mid-handshake, never completing.
-    s.write_all(&[0u8]).expect("first byte");
-    s
-}
-
-#[test]
-fn a_trickling_peer_does_not_delay_a_legitimate_message() {
-    let (host, _) = host();
-    let _stalled = stalled_connection(&host);
-
-    let addr: SocketAddr = format!("127.0.0.1:{}", host.listener_port())
-        .parse()
-        .unwrap();
-    let key = MasterKey::derive(PROJECT, PASSCODE);
-    let started = Instant::now();
-    send_message(
-        addr,
-        &key,
-        &MessagePayload::new("PEER", Some("t".into()), None, "ls"),
-        Duration::from_secs(3),
-    )
-    .expect("a legitimate peer is served while another stalls");
-    let mut got = Vec::new();
-    while got.is_empty() && started.elapsed() < Duration::from_secs(2) {
-        got = host.drain_incoming();
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert_eq!(
-        got.len(),
-        1,
-        "queued within 2 s, not after the stalled peer's timeout"
-    );
-}
-
-#[test]
-fn a_trickling_peer_is_cut_at_the_absolute_deadline() {
-    let (host, _) = host();
-    let mut s = stalled_connection(&host);
-    s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
-    let started = Instant::now();
-    let closed_after = loop {
-        if started.elapsed() > PEER_DEADLINE + Duration::from_millis(1500) {
-            panic!(
-                "the server kept the trickling peer for {:?}",
-                started.elapsed()
-            );
-        }
-        // Trickle keeps a per-read timeout alive; only an absolute deadline cuts it.
-        if s.write_all(&[0u8]).is_err() {
-            break started.elapsed();
-        }
-        let mut buf = [0u8; 1];
-        match s.read(&mut buf) {
-            Ok(0) => break started.elapsed(),
-            Ok(_) => {}
-            Err(e)
-                if e.kind() == std::io::ErrorKind::WouldBlock
-                    || e.kind() == std::io::ErrorKind::TimedOut => {}
-            Err(_) => break started.elapsed(),
-        }
-        std::thread::sleep(Duration::from_millis(200));
-    };
-    assert!(
-        closed_after >= PEER_DEADLINE - Duration::from_millis(500),
-        "cut too early: {closed_after:?}"
-    );
-}
-
-#[test]
-fn peers_beyond_the_inflight_cap_are_refused_at_once() {
-    let (host, _) = host();
-    let _stalled: Vec<TcpStream> = (0..MAX_INFLIGHT_PEERS)
-        .map(|_| stalled_connection(&host))
-        .collect();
-    // Let the listener accept and park every one of them.
-    std::thread::sleep(Duration::from_millis(500));
-
-    let mut extra = TcpStream::connect(("127.0.0.1", host.listener_port())).expect("connect");
-    extra
-        .set_read_timeout(Some(Duration::from_secs(1)))
-        .unwrap();
-    let mut buf = [0u8; 32];
-    let started = Instant::now();
-    let outcome = extra.read(&mut buf);
-    let refused = match &outcome {
-        Ok(0) => true,
-        Ok(_) => false,
-        Err(e) => !matches!(
-            e.kind(),
-            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-        ),
-    };
-    assert!(
-        refused,
-        "the 33rd peer must be closed at once, got {outcome:?} after {:?}",
-        started.elapsed()
     );
 }
 
@@ -814,7 +418,7 @@ fn header_status_label_keeps_the_session_label_first_and_appends_the_role() {
     assert_eq!(info("x", false).badge_kind(), BadgeKind::MsgManual);
 }
 
-// --- msg list / send answer from the host's continuous PeerTable ---
+// --- msg list / send answer from the authenticated directory ---
 
 use noriba_messaging::peers::PeerEvent;
 
@@ -829,12 +433,63 @@ fn run_job(host: &MessagingHost, job: NetJob) -> noriba_viewer::protocol::IpcRes
     rx.recv_timeout(REPLY_TIMEOUT).expect("the job answers")
 }
 
-/// A record of `receiver`'s listener, reachable over loopback.
-fn loopback_peer(id: &str, role: &str, receiver: &MessagingHost) -> DiscoveredPeer {
-    let mut p = peer(id, role, &["127.0.0.1"]);
-    p.host = "another-host".into();
-    p.port = receiver.listener_port();
-    p
+/// An mDNS record as a forger on the LAN could publish it.
+fn forged_record(id: &str, role: &str) -> noriba_messaging::discovery::DiscoveredPeer {
+    noriba_messaging::discovery::DiscoveredPeer {
+        instance_name: format!("{id}_4000._noriba._tcp.local."),
+        project_tag: "h".into(),
+        terminal_id: id.into(),
+        role: role.into(),
+        host: "HOST".into(),
+        desc: None,
+        port: 4000,
+        addresses: vec!["127.0.0.1".parse().unwrap()],
+    }
+}
+
+fn uuid_bytes(id: &str) -> [u8; 16] {
+    *uuid::Uuid::parse_str(id).unwrap().as_bytes()
+}
+
+/// Where a row of the sender's directory for `receiver` points: the receiver's loopback listener and the
+/// receiver's own instance (the sender expects it there).
+struct RowAt {
+    dir: std::sync::Arc<noriba_gui::messaging::directory::Directory>,
+    instance: [u8; 16],
+    addr: std::net::SocketAddrV4,
+}
+
+fn row_at(sender: &MessagingHost, receiver: &MessagingHost) -> RowAt {
+    RowAt {
+        dir: sender.directory().clone(),
+        instance: receiver.instance(),
+        addr: std::net::SocketAddrV4::new([127, 0, 0, 1].into(), receiver.listener_port()),
+    }
+}
+
+impl RowAt {
+    /// The terminal `id` with `role` joins the directory; `live` false leaves the row stale.
+    fn add(&self, id: &str, role: &str, live: bool) {
+        let session = self
+            .dir
+            .claim(self.instance, self.addr, "another-host")
+            .unwrap();
+        assert!(self.dir.set_terminals(
+            self.instance,
+            session,
+            vec![(uuid_bytes(id), role.into())]
+        ));
+        if !live {
+            self.dir.end(self.instance, session);
+        }
+    }
+}
+
+fn list_job() -> NetJob {
+    NetJob::List {
+        role_filter: None,
+        same_noriba: Vec::new(),
+    }
 }
 
 fn send_by_id(id: &str, wait_secs: Option<u64>) -> NetJob {
@@ -847,51 +502,64 @@ fn send_by_id(id: &str, wait_secs: Option<u64>) -> NetJob {
         no_enter: false,
         all: false,
         wait_secs,
+        same_noriba: Vec::new(),
+        accepted_at: Instant::now(),
     }
 }
 
 #[test]
-fn list_answers_from_the_peer_table_without_waiting() {
+fn list_answers_from_the_directory_without_waiting() {
+    // Task 23a: the premise of the old test (rows from the mDNS peer table) no longer holds. `msg list`
+    // answers from the authenticated directory, and a forged mDNS record never adds a row.
     let (host, _) = host();
     host.peers()
-        .apply(PeerEvent::Resolved(peer(A, "worker", &["127.0.0.1"])));
+        .apply(PeerEvent::Resolved(forged_record(A, "forged")));
+    let dir = host.directory();
+    let session = dir
+        .claim([7; 16], "192.168.1.7:4007".parse().unwrap(), "PEER")
+        .unwrap();
+    assert!(dir.set_terminals([7; 16], session, vec![([0x42; 16], "worker".into())]));
 
     let started = Instant::now();
-    let resp = run_job(&host, NetJob::List { role_filter: None });
+    let resp = run_job(&host, list_job());
     assert!(
-        started.elapsed() < Duration::from_millis(250),
-        "a table with peers is answered at once, took {:?}",
+        started.elapsed() < LIST_DISCOVERY_WAIT,
+        "a directory with another PC is answered without the discovery wait, took {:?}",
         started.elapsed()
     );
     assert!(resp.ok, "{:?}", resp.error);
     let table = resp.data.expect("table");
-    assert!(table.contains("worker") && table.contains(A), "{table}");
+    assert!(
+        table.contains("worker") && table.contains("PEER"),
+        "{table}"
+    );
+    assert!(!table.contains("forged") && !table.contains(A), "{table}");
 }
 
 #[test]
-fn an_empty_table_makes_list_wait_at_most_the_list_wait() {
+fn an_empty_directory_with_no_candidate_makes_list_answer_at_once() {
+    // Task 23a: the discovery wait is for a connecting candidate only (spec 5.4), not for an empty table.
     let (host, _) = host();
     let started = Instant::now();
-    let resp = run_job(&host, NetJob::List { role_filter: None });
+    let resp = run_job(&host, list_job());
     let took = started.elapsed();
     assert!(resp.ok, "{:?}", resp.error);
     assert!(
-        took >= Duration::from_millis(400) && took <= Duration::from_millis(1200),
-        "an empty table waits LIST_DISCOVERY_WAIT once, took {took:?}"
+        took < LIST_DISCOVERY_WAIT,
+        "nothing to wait for, took {took:?}"
     );
     let table = resp.data.expect("table");
     assert_eq!(table.lines().skip(2).count(), 0, "{table}");
 }
 
 #[test]
-fn send_waits_for_the_table_to_fill_then_delivers() {
+fn send_waits_for_the_directory_to_fill_then_delivers() {
     let (sender, _) = host();
     let (receiver, _) = host();
-    let table = sender.peers();
-    let record = loopback_peer(A, "worker", &receiver);
+    let row = row_at(&sender, &receiver);
     let filler = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(300));
-        table.apply(PeerEvent::Resolved(record));
+        row.add(A, "worker", true);
     });
 
     let started = Instant::now();
@@ -922,14 +590,12 @@ fn send_all_waits_the_whole_window_and_reaches_a_late_peer() {
     let (sender, _) = host();
     let (first, _) = host();
     let (second, _) = host();
-    let table = sender.peers();
-    let a = loopback_peer(A, "worker", &first);
-    let b = loopback_peer(B, "worker", &second);
+    let (a, b) = (row_at(&sender, &first), row_at(&sender, &second));
     let filler = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(100));
-        table.apply(PeerEvent::Resolved(a));
+        a.add(A, "worker", true);
         std::thread::sleep(Duration::from_millis(300));
-        table.apply(PeerEvent::Resolved(b));
+        b.add(B, "worker", true);
     });
 
     let started = Instant::now();
@@ -944,6 +610,8 @@ fn send_all_waits_the_whole_window_and_reaches_a_late_peer() {
             no_enter: false,
             all: true,
             wait_secs: Some(1),
+            same_noriba: Vec::new(),
+            accepted_at: Instant::now(),
         },
     );
     filler.join().unwrap();
@@ -978,15 +646,17 @@ fn a_role_send_passes_a_stale_peer_and_reaches_a_live_one_found_later() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         l.local_addr().unwrap().port()
     };
-    let mut stale = peer(A, "worker", &["127.0.0.1"]);
-    stale.host = "another-host".into();
-    stale.port = closed_port;
-    let table = sender.peers();
-    table.apply(PeerEvent::Resolved(stale));
-    let fresh = loopback_peer(B, "worker", &live);
+    // A stale row whose address nobody listens at, and a live row that appears later.
+    RowAt {
+        dir: sender.directory().clone(),
+        instance: [0x5A; 16],
+        addr: std::net::SocketAddrV4::new([127, 0, 0, 1].into(), closed_port),
+    }
+    .add(A, "worker", false);
+    let fresh = row_at(&sender, &live);
     let filler = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(300));
-        table.apply(PeerEvent::Resolved(fresh));
+        fresh.add(B, "worker", true);
     });
 
     let resp = run_job(
@@ -1000,6 +670,8 @@ fn a_role_send_passes_a_stale_peer_and_reaches_a_live_one_found_later() {
             no_enter: false,
             all: false,
             wait_secs: None,
+            same_noriba: Vec::new(),
+            accepted_at: Instant::now(),
         },
     );
     filler.join().unwrap();

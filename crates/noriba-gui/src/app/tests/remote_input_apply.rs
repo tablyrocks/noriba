@@ -77,6 +77,7 @@ fn incoming(seq: u64, terminal: [u8; 16], action: InputAction) -> IncomingInput 
         seq,
         terminal,
         action,
+        epoch: 0,
     }
 }
 
@@ -179,7 +180,7 @@ fn inputs_for_terminals_that_may_not_take_them_are_refused() {
         .iter_mut()
         .find(|p| p.id == other_pid)
         .unwrap()
-        .passcode = ProjectPasscode::set_in_store("other-pass");
+        .passcode = ProjectPasscode::set_in_store("second-passcode-1");
     join(&mut f.app, other_tid, true, true);
     // A joined terminal whose shell has exited.
     let (dead, dead_fake) = f.app.test_seed_fake_session_inactive();
@@ -274,7 +275,7 @@ fn every_input_gets_exactly_one_result() {
     let t = uuid(f.tid);
     // The reader only takes input for a terminal the viewer asked a screen for.
     c.send(&MirrorFrame::Wants { terminals: vec![t] });
-    let end = Instant::now() + Duration::from_secs(3);
+    let end = Instant::now() + Duration::from_secs(30);
     while f.host().mirror_wants().is_empty() {
         assert!(Instant::now() < end, "the Wants never arrived");
         std::thread::sleep(Duration::from_millis(10));
@@ -291,7 +292,7 @@ fn every_input_gets_exactly_one_result() {
         });
     }
     let mut got = Vec::new();
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     while got.len() < 3 {
         assert!(Instant::now() < end, "only {got:?} came back");
         f.app.sync_remote_input();

@@ -19,7 +19,6 @@ use noriba_gui::os_notify::OsNotifyCommand;
 use noriba_gui::session::{Session, session_with_fake};
 use noriba_gui::state::ids::{ProjectId, TerminalId};
 use noriba_gui::widget_tree::WidgetNode;
-use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
 use noriba_messaging::mirror::{TerminalState, TerminalUuid, Wait, WireStatus, WireWaitKind};
 use noriba_messaging::peers::PeerEvent;
@@ -42,13 +41,9 @@ struct Publisher {
 impl Publisher {
     fn new(project: &str) -> Self {
         let wake: WakeFn = Arc::new(|| {});
-        let mut host = MessagingHost::new_with_discovery(
-            project,
-            PASSCODE,
-            wake,
-            DiscoveryService::disabled(),
-        )
-        .expect("publisher host");
+        let mut host =
+            MessagingHost::new_for_test(project, PASSCODE, wake, DiscoveryService::disabled())
+                .expect("publisher host");
         let tid = TerminalId::new();
         host.join(tid, "mac", None, true, false, true)
             .expect("join");
@@ -159,7 +154,7 @@ fn viewer(a: &Publisher) -> (App, ProjectId) {
         .expect("B builds a host for a project with a passcode");
     host.peers().apply(PeerEvent::Resolved(DiscoveredPeer {
         instance_name: "a-claude".into(),
-        project_hash: MasterKey::derive(&name, PASSCODE).project_hash(),
+        project_tag: noriba_messaging::crypto::project_tag(&name),
         terminal_id: uuid::Uuid::from_bytes(a.id).to_string(),
         role: "mac".into(),
         // Same host: loopback is tried first.

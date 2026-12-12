@@ -41,17 +41,39 @@ pub(super) fn fixture() -> (
     (app, tid, fake)
 }
 
-fn connect(app: &App) -> TestMirrorClient {
+/// A subscriber with nothing read yet: the publisher says its `Hello` and then always one list (what it last
+/// held, empty when it was given none).
+fn connect_raw(app: &App) -> TestMirrorClient {
     let host = app.messaging_hosts().values().next().expect("a host");
     let key = MasterKey::derive(host.project_name(), PASS);
     TestMirrorClient::connect(host.listener_port(), &key, [7; 16])
 }
 
-/// A subscriber that announces 0.5.25, so it is sent `TerminalsV2`.
+/// Reads past the list every subscriber is sent on registration, so a test sees what Phase A publishes next.
+fn skip_registration_list(c: &mut TestMirrorClient) {
+    assert!(
+        c.wait_for(Duration::from_secs(3), |f| is_terminals(f)
+            || is_terminals_v2(f))
+            .is_some(),
+        "no list on registration"
+    );
+}
+
+/// `connect_raw` past the list sent on registration.
+fn connect(app: &App) -> TestMirrorClient {
+    let mut c = connect_raw(app);
+    skip_registration_list(&mut c);
+    c
+}
+
+/// A subscriber that announces 0.5.25, so it is sent `TerminalsV2` (past the list sent on registration).
 pub(super) fn connect_v2(app: &App) -> TestMirrorClient {
     let host = app.messaging_hosts().values().next().expect("a host");
     let key = MasterKey::derive(host.project_name(), PASS);
-    TestMirrorClient::connect_with_version(host.listener_port(), &key, [7; 16], "0.5.25")
+    let mut c =
+        TestMirrorClient::connect_with_version(host.listener_port(), &key, [7; 16], "0.5.25");
+    skip_registration_list(&mut c);
+    c
 }
 
 pub(super) fn wait_for_viewer(app: &App) {
@@ -80,13 +102,13 @@ pub(super) fn row_text(row: &WireRow) -> String {
 }
 
 #[test]
-fn nothing_is_published_without_viewers() {
+fn the_first_viewer_is_sent_the_list_once_after_phase_a_ran_with_no_viewers() {
     let (mut app, tid, _fake) = fixture();
     for _ in 0..5 {
         app.test_pump_all_sessions();
         app.sync_mirror_publish(Instant::now());
     }
-    let mut c = connect(&app);
+    let mut c = connect_raw(&app);
     wait_for_viewer(&app);
     app.sync_mirror_publish(Instant::now());
     app.sync_mirror_publish(Instant::now());
@@ -106,6 +128,122 @@ fn nothing_is_published_without_viewers() {
             .is_none(),
         "nothing was queued or duplicated"
     );
+}
+
+/// The wait age of the first `Terminals` a fresh connection is sent.
+fn first_wait_age(c: &mut TestMirrorClient) -> u64 {
+    match c.wait_for(Duration::from_secs(3), is_terminals) {
+        Some(MirrorFrame::Terminals { all }) => all[0].waiting.clone().expect("waiting").age_ms,
+        other => panic!("expected Terminals, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_viewer_that_registers_after_a_wait_began_is_sent_its_true_age() {
+    let (mut app, tid, _fake) = fixture();
+    app.test_set_waiting(tid, Some("Allow this command?"));
+    // The wait begins while nobody watches: the list is published (age about 0) and kept.
+    app.sync_mirror_publish(Instant::now());
+    std::thread::sleep(Duration::from_millis(400));
+    let mut c = connect_raw(&app);
+    wait_for_viewer(&app);
+    let age = first_wait_age(&mut c);
+    assert!(
+        age >= 400,
+        "the registration list carries the age at the moment it is sent, got {age} ms"
+    );
+}
+
+#[test]
+fn a_second_viewer_is_sent_the_age_at_its_own_registration() {
+    let (mut app, tid, _fake) = fixture();
+    let _first = connect(&app);
+    wait_for_viewer(&app);
+    app.test_set_waiting(tid, Some("Allow this command?"));
+    app.sync_mirror_publish(Instant::now());
+    std::thread::sleep(Duration::from_millis(400));
+    // Another instance joins while the first watches: the cached list is replayed to it.
+    let host = app.messaging_hosts().values().next().expect("a host");
+    let key = MasterKey::derive(host.project_name(), PASS);
+    let mut second = TestMirrorClient::connect(host.listener_port(), &key, [8; 16]);
+    let age = first_wait_age(&mut second);
+    assert!(
+        age >= 400,
+        "the replayed list carries the age at the moment it is sent, got {age} ms"
+    );
+}
+
+#[test]
+fn no_screen_reaches_a_viewer_for_output_made_while_nobody_watched() {
+    let (mut app, _tid, fake) = fixture();
+    for i in 0..3 {
+        fake.lock()
+            .unwrap()
+            .push_incoming(format!("unwatched{i}\n").as_bytes());
+        app.test_pump_all_sessions();
+        app.sync_mirror_publish(Instant::now());
+    }
+    let mut c = connect_raw(&app);
+    wait_for_viewer(&app);
+    app.sync_mirror_publish(Instant::now());
+    assert!(
+        c.wait_for(Duration::from_millis(700), is_screen).is_none(),
+        "a screen was published although the viewer never sent wants"
+    );
+}
+
+#[test]
+fn the_last_list_is_kept_for_a_viewer_that_connects_later() {
+    let (mut app, tid, _fake) = fixture();
+    // Phase A runs with nobody watching; the publisher still keeps what it was last given.
+    for _ in 0..3 {
+        app.test_pump_all_sessions();
+        app.sync_mirror_publish(Instant::now());
+    }
+    let mut c = connect_raw(&app);
+    wait_for_viewer(&app);
+    // No Phase A pass after the connection: the list comes from the publisher itself.
+    match c.wait_for(Duration::from_secs(3), is_terminals) {
+        Some(MirrorFrame::Terminals { all }) => {
+            assert_eq!(all.len(), 1);
+            assert_eq!(all[0].id, tid.into_uuid().into_bytes());
+        }
+        other => panic!("expected the kept list, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_rebuilt_host_is_given_the_list_again() {
+    let (mut app, tid, _fake) = fixture();
+    let old_instance = app
+        .messaging_hosts()
+        .values()
+        .next()
+        .expect("a host")
+        .instance();
+    app.sync_mirror_publish(Instant::now());
+    // A new project name rebuilds the host with its joins: its publisher starts with no list.
+    let pid = app.state().active_project.expect("seeded project");
+    app.state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .unwrap()
+        .name = "renamed-mirror-project".into();
+    app.sync_messaging_hosts();
+    let host = app.messaging_hosts().values().next().expect("a host");
+    assert_eq!(host.project_name(), "renamed-mirror-project");
+    assert_ne!(host.instance(), old_instance, "the host was rebuilt");
+    app.sync_mirror_publish(Instant::now());
+    let mut c = connect_raw(&app);
+    wait_for_viewer(&app);
+    match c.wait_for(Duration::from_secs(3), is_terminals) {
+        Some(MirrorFrame::Terminals { all }) => {
+            assert_eq!(all.len(), 1, "the new host's publisher was given the list");
+            assert_eq!(all[0].id, tid.into_uuid().into_bytes());
+        }
+        other => panic!("expected the list, got {other:?}"),
+    }
 }
 
 #[test]
@@ -305,7 +443,7 @@ fn a_viewer_that_reconnects_mid_wait_sees_the_same_epoch_and_text() {
     app.sync_mirror_publish(Instant::now());
     app.sync_mirror_publish(Instant::now());
 
-    let mut second = connect(&app);
+    let mut second = connect_raw(&app);
     wait_for_viewer(&app);
     app.sync_mirror_publish(Instant::now());
     let after = next_terminals(&mut second)[0]

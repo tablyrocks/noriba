@@ -1,66 +1,65 @@
-//! Watching side of terminal mirroring (#87): one thread follows the peer table
-//! and runs a `MirrorClient` per noriba process found there; clients fill a
-//! `RemoteInbox` that the UI thread drains. Nothing here blocks the UI thread:
-//! every push is a short lock plus a `wake()`.
+//! Watching side of terminal mirroring (#87): one thread follows the candidate addresses of the peers
+//! (`WatchTargets`: the roster, the guard's verified listeners and dial hints, mDNS) and runs a dial thread per
+//! `Dial` it hands out; the dial thread connects through `dial_lan`, offers its tickets newest used first and
+//! then one bare try, and runs the session that results. Sessions fill a `RemoteInbox` that the UI thread
+//! drains. Nothing here blocks the UI thread: every push is a short lock plus a `wake()`.
 //!
-//! Per connected peer two threads run: the client thread reads frames, and a
-//! writer thread sends heartbeats and `Wants`. Every thread polls the stop
-//! flags, so a host shutdown, `stop()` or a vanished record ends them within
-//! one turn (a read blocked on the socket is woken by shutting the socket down).
+//! Per connected peer two threads run: the dial thread reads frames, and a writer thread sends heartbeats and
+//! `Wants`. Every thread polls the stop flags, so a host shutdown or `stop()` ends them within one turn (a
+//! read blocked on the socket is woken by shutting the socket down, which a credential-epoch cutover does too).
+//! An mDNS Goodbye changes nothing about a live session (spec 5.4).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::ErrorKind;
-use std::net::{Shutdown, SocketAddr, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::net::TcpStream;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::discovery::DiscoveredPeer;
 use noriba_messaging::mirror::{
-    FrameReader, FrameWriter, HostOs, InputAction, InputOutcome, MIRROR_VERSION, MirrorFrame,
-    TerminalState, TerminalUuid, WaitKinds, WireCursor, apply_screen, derive_direction_keys,
-    supports_input, supports_seen,
-};
-use noriba_messaging::net::{
-    DEFAULT_CONNECT_TIMEOUT, DeadlineStream, HandshakeKind, client_handshake_kind,
+    FrameReader, HostOs, InputAction, InputOutcome, MirrorFrame, TerminalState, TerminalUuid,
+    WaitKinds, WireCursor,
 };
 use noriba_messaging::peers::PeerTable;
 use noriba_pty::WakeFn;
 use noriba_terminal::Row;
 
-use super::host::candidate_addrs;
+use super::host_parts::HostParts;
 use super::mirror_outbox::{Conn, Outbox, QueuedInput};
-use super::mirror_publish::{MIRROR_HEARTBEAT, MIRROR_STALE, hello_frame};
+use super::watch_targets::{LocalPc, WatchTargets};
 
-/// Waits before the next attempt at an endpoint that could not be reached.
+#[path = "mirror_watch_client.rs"]
+mod mirror_watch_client;
+#[path = "mirror_watch_dial.rs"]
+mod mirror_watch_dial;
+#[cfg(test)]
+use mirror_watch_client::next_frame;
+use mirror_watch_dial::run_dial;
+
+/// Waits before the next attempt at an address that could not be reached.
 pub const BACKOFF: [Duration; 4] = [
     Duration::from_secs(5),
     Duration::from_secs(10),
     Duration::from_secs(20),
     Duration::from_secs(60),
 ];
-/// Waits before the next attempt at a peer that rejected the mirror handshake
-/// (it predates mirroring, or holds another passcode).
-pub const OLD_PEER_BACKOFF: Duration = Duration::from_secs(60);
-/// A session that had reached `Hello` reconnects after this short pause.
+/// A session that had reached `Hello` is not dialled again for this short pause after it ended.
 const RECONNECT_DELAY: Duration = Duration::from_secs(1);
-/// How often the watcher re-reads the peer table when nothing changed.
+/// How often the watcher re-reads the candidate sources when nothing changed.
 const WATCH_TURN: Duration = Duration::from_millis(500);
-/// Connect excluded: the handshake must finish within this.
-const HANDSHAKE_BUDGET: Duration = Duration::from_secs(3);
-/// The peer's `Hello` must arrive this soon after ours.
-const HELLO_WAIT: Duration = Duration::from_secs(5);
+/// How often the guard's tickets and hints are swept for expiry (spec 5.2 "期限").
+const GUARD_SWEEP: Duration = Duration::from_secs(60);
+/// How often the watcher reads this PC's interface addresses again (for `WatchTargets::set_local`).
+const LOCAL_REFRESH: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Upper bound of one writer turn, so stop flags and `Wants` are noticed.
 const WRITER_TURN: Duration = Duration::from_millis(100);
-/// Mirror clients running at the same time.
-const MAX_CLIENTS: usize = 16;
 /// Screens kept per peer; a frame for a further terminal is ignored.
 const MAX_SCREENS_PER_PEER: usize = 64;
 /// Terminals taken from one peer's list.
-const MAX_TERMINALS_PER_PEER: usize = 256;
+pub(crate) const MAX_TERMINALS_PER_PEER: usize = 256;
 /// Events held for the UI thread; beyond it the oldest is dropped.
 const MAX_INBOX_EVENTS: usize = 1024;
 /// Peers the UI may name in `set_wants`.
@@ -96,10 +95,6 @@ pub enum InboxEvent {
     },
     /// The connection broke (or never came back): the peer may only be unreachable.
     PeerLost {
-        peer: PeerKey,
-    },
-    /// The peer's records left the table (mDNS Goodbye or TTL): it is gone.
-    PeerGone {
         peer: PeerKey,
     },
     PeerStale {
@@ -195,49 +190,30 @@ impl Shared {
 struct Flags {
     shutdown: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
-    close: Arc<AtomicBool>,
 }
 
 impl Flags {
     fn raised(&self) -> bool {
-        self.shutdown.load(Ordering::Relaxed)
-            || self.stop.load(Ordering::Relaxed)
-            || self.close.load(Ordering::Relaxed)
+        self.shutdown.load(Ordering::Relaxed) || self.stop.load(Ordering::Relaxed)
     }
 }
 
-/// How one client run ended; the watcher turns it into the next attempt time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ClientEnd {
-    /// No address answered, or the handshake timed out.
-    Unreachable,
-    /// The peer refused the mirror handshake or speaks another version.
-    Rejected,
-    /// The peer is this very host.
-    SelfPeer,
-    /// A session that ended; `hello` tells whether it had got going.
-    Ended { hello: bool },
-}
-
-/// How long to wait before trying an endpoint again after `end`;
-/// `failures` counts the consecutive failed runs including this one.
-fn retry_delay(end: ClientEnd, failures: usize) -> Duration {
-    match end {
-        ClientEnd::Rejected => OLD_PEER_BACKOFF,
-        ClientEnd::Ended { hello: true } => RECONNECT_DELAY,
-        _ => BACKOFF[failures.saturating_sub(1).min(BACKOFF.len() - 1)],
-    }
-}
-
+/// Everything one dial thread needs.
 struct ClientCtx {
     shared: Arc<Shared>,
+    parts: HostParts,
     key: MasterKey,
     own_instance: [u8; 16],
     hostname: String,
-    addrs: Vec<SocketAddr>,
+    /// Our own host's listener port, announced in our `Hello`.
+    listen_port: u16,
     flags: Flags,
-    /// The peer that said `Hello` on this run, for the endpoint's bookkeeping.
-    seen: Arc<Mutex<Option<PeerKey>>>,
+    timings: WatchTimings,
+    /// The candidate table, told how each dial and session ends. Lock order: this, then the directory or the
+    /// guard (the claim holds this while it calls `directory.claim`); nothing takes this while holding either.
+    targets: Arc<Mutex<WatchTargets>>,
+    /// Sessions that are up (between the claim and the end), for `WatchTargets::next_dials`.
+    live: Arc<AtomicUsize>,
 }
 
 enum ReadFail {
@@ -254,20 +230,6 @@ fn read_frame(reader: &mut FrameReader, stream: &mut TcpStream) -> Result<Mirror
         }
         Err(_) => Err(ReadFail::Closed),
     }
-}
-
-fn connect_any(addrs: &[SocketAddr], flags: &Flags) -> Option<TcpStream> {
-    addrs.iter().find_map(|addr| {
-        if flags.raised() {
-            return None;
-        }
-        TcpStream::connect_timeout(addr, DEFAULT_CONNECT_TIMEOUT).ok()
-    })
-}
-
-fn is_timeout(e: &(dyn std::error::Error + 'static)) -> bool {
-    e.downcast_ref::<std::io::Error>()
-        .is_some_and(|e| matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock))
 }
 
 /// A peer's host name is shown to the user: no control characters, capped.
@@ -291,120 +253,6 @@ fn clamp_cursor(mut cursor: WireCursor, cols: u16, lines: u16) -> WireCursor {
     cursor.col = cursor.col.min(cols.saturating_sub(1));
     cursor.row = cursor.row.min(lines.saturating_sub(1));
     cursor
-}
-
-fn run_client(ctx: ClientCtx) -> ClientEnd {
-    let Some(stream) = connect_any(&ctx.addrs, &ctx.flags) else {
-        return ClientEnd::Unreachable;
-    };
-    let mut deadline = DeadlineStream::new(stream, Instant::now() + HANDSHAKE_BUDGET);
-    let session = match client_handshake_kind(&mut deadline, &ctx.key, HandshakeKind::Mirror) {
-        Ok(s) => s,
-        Err(e) if is_timeout(&*e) => return ClientEnd::Unreachable,
-        Err(_) => return ClientEnd::Rejected,
-    };
-    let stream = deadline.into_inner();
-    let setup = (|| -> std::io::Result<_> {
-        stream.set_nodelay(true).ok();
-        stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
-        stream.set_read_timeout(Some(HELLO_WAIT))?;
-        Ok((stream.try_clone()?, stream.try_clone()?))
-    })();
-    let Ok((mut write_stream, ctl)) = setup else {
-        return ClientEnd::Unreachable;
-    };
-    let mut read_stream = stream;
-    let keys = derive_direction_keys(&session);
-    let mut writer = FrameWriter::new(&keys.c2s);
-    let mut reader = FrameReader::new(&keys.s2c);
-
-    let hello = hello_frame(ctx.own_instance, ctx.hostname.clone());
-    if writer.write(&mut write_stream, &hello.encode()).is_err() {
-        return ClientEnd::Unreachable;
-    }
-    let (peer, host, os, app_version) = match read_frame(&mut reader, &mut read_stream) {
-        Ok(MirrorFrame::Hello {
-            v,
-            instance,
-            host,
-            os,
-            app_version,
-        }) if v == MIRROR_VERSION => (
-            PeerKey { instance },
-            clean_host(&host),
-            os,
-            clean_version(&app_version),
-        ),
-        Err(ReadFail::Timeout | ReadFail::Closed) => return ClientEnd::Unreachable,
-        Ok(_) | Err(ReadFail::Invalid) => return ClientEnd::Rejected,
-    };
-    if peer.instance == ctx.own_instance {
-        return ClientEnd::SelfPeer;
-    }
-    if read_stream.set_read_timeout(Some(MIRROR_STALE)).is_err() {
-        return ClientEnd::Unreachable;
-    }
-    *lock(&ctx.seen) = Some(peer.clone());
-    ctx.shared.heard(&peer);
-    // Registered before the UI hears `Hello`, so an input sent on seeing it is queued.
-    let conn = ctx.shared.outbox.open(
-        &peer,
-        supports_input(&app_version),
-        supports_seen(&app_version),
-    );
-    ctx.shared.push(InboxEvent::Hello {
-        peer: peer.clone(),
-        host,
-        os,
-        app_version,
-    });
-
-    let ended = Arc::new(AtomicBool::new(false));
-    let writer_thread = match ctl.try_clone().map(|ctl| {
-        let shared = ctx.shared.clone();
-        let peer = peer.clone();
-        let flags = ctx.flags.clone();
-        let ended = ended.clone();
-        let conn = conn.clone();
-        thread::Builder::new()
-            .name("noriba-mirror-client-tx".into())
-            .spawn(move || {
-                let tx = TxCtx {
-                    shared: &shared,
-                    peer: &peer,
-                    conn: &conn,
-                    flags: &flags,
-                    ended: &ended,
-                };
-                write_loop(write_stream, writer, ctl, &tx)
-            })
-    }) {
-        Ok(Ok(handle)) => handle,
-        _ => {
-            let _ = ctl.shutdown(Shutdown::Both);
-            end_session(&ctx.shared, peer, &conn);
-            return ClientEnd::Ended { hello: true };
-        }
-    };
-
-    read_loop(&mut reader, &mut read_stream, &ctx, &peer, &conn);
-
-    ended.store(true, Ordering::Release);
-    let _ = ctl.shutdown(Shutdown::Both);
-    conn.shut();
-    let _ = writer_thread.join();
-    end_session(&ctx.shared, peer, &conn);
-    ClientEnd::Ended { hello: true }
-}
-
-/// An endpoint whose records left the table last spoke to `peer`: the UI
-/// hears `PeerGone`, unless a connection on another endpoint holds the same
-/// peer process now (#249: its TXT host changed while its instance and port
-/// stayed, so it shows up under a new endpoint key).
-fn report_peer_gone(shared: &Shared, peer: PeerKey) {
-    shared.outbox.if_none(&peer, || {
-        shared.push(InboxEvent::PeerGone { peer: peer.clone() })
-    });
 }
 
 /// A session's read timed out: the UI marks the peer stale, but only while
@@ -441,244 +289,20 @@ fn end_session(shared: &Shared, peer: PeerKey, conn: &Arc<Conn>) {
     }
 }
 
-/// A peer's whole terminal list (with the kinds of its OSC 7501 waits): the
-/// ids it names become the screens this side accepts, the rest are dropped.
-fn apply_terminal_list(
-    ctx: &ClientCtx,
-    peer: &PeerKey,
-    mut all: Vec<TerminalState>,
-    mut kinds: WaitKinds,
-    known: &mut HashSet<TerminalUuid>,
-    current: &mut HashMap<TerminalUuid, Vec<Row>>,
-) {
-    all.truncate(MAX_TERMINALS_PER_PEER);
-    kinds.truncate(MAX_TERMINALS_PER_PEER);
-    *known = all.iter().map(|t| t.id).collect();
-    current.retain(|id, _| known.contains(id));
-    ctx.shared.push(InboxEvent::Terminals {
-        peer: peer.clone(),
-        all,
-        kinds,
-    });
-}
-
-/// Follows the peer's frames until anything fails, the peer goes silent for
-/// `MIRROR_STALE` or a stop flag is raised.
-///
-/// A `Screen` is applied only for a terminal the peer listed (`Terminals`,
-/// minus `Gone`), so a passcode holder cannot make this side build grids for
-/// made-up ids.
-fn read_loop(
-    reader: &mut FrameReader,
-    stream: &mut TcpStream,
-    ctx: &ClientCtx,
-    peer: &PeerKey,
-    conn: &Arc<Conn>,
-) {
-    let mut current: HashMap<TerminalUuid, Vec<Row>> = HashMap::new();
-    let mut known: HashSet<TerminalUuid> = HashSet::new();
-    while !ctx.flags.raised() {
-        let frame = match read_frame(reader, stream) {
-            Ok(f) => f,
-            Err(ReadFail::Timeout) => {
-                report_stale(&ctx.shared, peer, conn);
-                return;
-            }
-            Err(_) => return,
-        };
-        ctx.shared.heard(peer);
-        match frame {
-            MirrorFrame::Terminals { all } => {
-                apply_terminal_list(ctx, peer, all, Vec::new(), &mut known, &mut current);
-            }
-            MirrorFrame::TerminalsV2 { all, kinds } => {
-                apply_terminal_list(ctx, peer, all, kinds, &mut known, &mut current);
-            }
-            MirrorFrame::Gone { terminal } => {
-                known.remove(&terminal);
-                current.remove(&terminal);
-                ctx.shared.drop_screens(peer, Some(terminal));
-                ctx.shared.push(InboxEvent::Gone {
-                    peer: peer.clone(),
-                    terminal,
-                });
-            }
-            MirrorFrame::Screen {
-                terminal,
-                generation,
-                cols,
-                lines,
-                full,
-                rows,
-                cursor,
-            } => {
-                if !known.contains(&terminal) {
-                    continue;
-                }
-                if !current.contains_key(&terminal) && current.len() >= MAX_SCREENS_PER_PEER {
-                    continue;
-                }
-                // An empty `rows` with `full == false` is a cursor-only update:
-                // the rows stay as they are and the new cursor still goes out.
-                let target = current.entry(terminal).or_default();
-                if !apply_screen(target, cols, lines, full, &rows) {
-                    if target.is_empty() {
-                        current.remove(&terminal);
-                    }
-                    continue;
-                }
-                let update = ScreenUpdate {
-                    rows: target.clone(),
-                    cols,
-                    lines,
-                    cursor: clamp_cursor(cursor, cols, lines),
-                    generation,
-                };
-                ctx.shared.put_screen(peer, terminal, update);
-            }
-            MirrorFrame::InputResult { seq, outcome } => {
-                ctx.shared.push(InboxEvent::InputResult {
-                    peer: peer.clone(),
-                    seq,
-                    outcome,
-                });
-            }
-            MirrorFrame::Heartbeat
-            | MirrorFrame::Hello { .. }
-            | MirrorFrame::Wants { .. }
-            | MirrorFrame::Input { .. }
-            | MirrorFrame::Seen { .. } => {}
-        }
-    }
-}
-
-/// What the writer thread of one connection borrows.
-struct TxCtx<'a> {
-    shared: &'a Shared,
-    peer: &'a PeerKey,
-    conn: &'a Conn,
-    flags: &'a Flags,
-    ended: &'a AtomicBool,
-}
-
-/// Sends queued `Input` frames first (the thread sleeps on the connection's
-/// queue, so one leaves at once), then a `Wants` when the UI's list for this
-/// peer differs from the last one sent, else a `Heartbeat` when idle. Ends
-/// the connection on any failure.
-fn write_loop(mut stream: TcpStream, mut writer: FrameWriter, ctl: TcpStream, tx: &TxCtx) {
-    let TxCtx {
-        shared,
-        peer,
-        conn,
-        flags,
-        ended,
-    } = *tx;
-    let mut last_sent: Option<Vec<TerminalUuid>> = None;
-    let mut last_write = Instant::now();
-    while !ended.load(Ordering::Acquire) && !flags.raised() {
-        if let Some(QueuedInput {
-            seq,
-            terminal,
-            action,
-        }) = conn.pop()
-        {
-            let frame = MirrorFrame::Input {
-                seq,
-                terminal,
-                action,
-            };
-            if writer.write(&mut stream, &frame.encode()).is_err() {
-                conn.mark_lost(seq);
-                break;
-            }
-            last_write = Instant::now();
-            continue;
-        }
-        let wanted = lock(&shared.desired).get(peer).cloned();
-        let idle = last_write.elapsed() >= MIRROR_HEARTBEAT;
-        if let Some(frame) = next_frame(conn, wanted, &mut last_sent, idle) {
-            if writer.write(&mut stream, &frame.encode()).is_err() {
-                break;
-            }
-            last_write = Instant::now();
-            continue;
-        }
-        conn.wait(WRITER_TURN);
-    }
-    // Wakes the reader, whichever side ended first.
-    let _ = ctl.shutdown(Shutdown::Both);
-}
-
-/// The next frame after the queued inputs: a `Wants` when the UI's list
-/// differs from the last one sent (#155: a `Seen` queued in the same turn is
-/// only valid for a wanted terminal), then a queued `Seen`, else a `Heartbeat` when `idle`.
-fn next_frame(
-    conn: &Conn,
-    wanted: Option<Vec<TerminalUuid>>,
-    last_sent: &mut Option<Vec<TerminalUuid>>,
-    idle: bool,
-) -> Option<MirrorFrame> {
-    if let Some(list) = wanted.filter(|list| last_sent.as_ref() != Some(list)) {
-        *last_sent = Some(list.clone());
-        return Some(MirrorFrame::Wants { terminals: list });
-    }
-    if let Some((terminal, epoch)) = conn.pop_seen() {
-        return Some(MirrorFrame::Seen { terminal, epoch });
-    }
-    idle.then_some(MirrorFrame::Heartbeat)
-}
-
-/// One endpoint is one noriba process: its records share a host name and a port,
-/// and the addresses of all of them are candidates.
-type EndpointKey = (String, u16);
-
-fn endpoints(peers: &[DiscoveredPeer], local_host: &str) -> Vec<(EndpointKey, Vec<SocketAddr>)> {
-    let mut out: Vec<(EndpointKey, Vec<SocketAddr>)> = Vec::new();
-    for p in peers {
-        let addrs = candidate_addrs(p, local_host);
-        if addrs.is_empty() {
-            continue;
-        }
-        let key = (p.host.to_ascii_lowercase(), p.port);
-        match out.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, known)) => {
-                for a in addrs {
-                    if !known.contains(&a) {
-                        known.push(a);
-                    }
-                }
-            }
-            None => out.push((key, addrs)),
-        }
-    }
-    out
-}
-
-struct Running {
-    handle: JoinHandle<ClientEnd>,
-    close: Arc<AtomicBool>,
-    seen: Arc<Mutex<Option<PeerKey>>>,
-}
-
-struct Endpoint {
-    running: Option<Running>,
-    failures: usize,
-    next_try: Instant,
-    is_self: bool,
-    /// The instance that last said `Hello` here; told `PeerGone` when the
-    /// endpoint's records leave the table.
-    last_peer: Option<PeerKey>,
-}
-
 struct WatchCtx {
     peers: Arc<PeerTable>,
+    parts: HostParts,
     key: MasterKey,
     own_instance: [u8; 16],
     hostname: String,
+    listen_port: u16,
     shared: Arc<Shared>,
     shutdown: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     exited: Arc<AtomicBool>,
+    timings: WatchTimings,
+    /// The candidate table, shared with `msg list` (read-only there: `unauthenticated_summary`).
+    targets: Arc<Mutex<WatchTargets>>,
 }
 
 impl WatchCtx {
@@ -686,96 +310,81 @@ impl WatchCtx {
         self.shutdown.load(Ordering::Relaxed) || self.stop.load(Ordering::Relaxed)
     }
 
-    fn spawn_client(&self, addrs: Vec<SocketAddr>) -> Option<Running> {
-        let close = Arc::new(AtomicBool::new(false));
-        let seen = Arc::new(Mutex::new(None));
+    fn spawn_dial(
+        &self,
+        dial: super::watch_targets::Dial,
+        targets: &Arc<Mutex<WatchTargets>>,
+        live: &Arc<AtomicUsize>,
+    ) -> Option<JoinHandle<()>> {
         let ctx = ClientCtx {
             shared: self.shared.clone(),
+            parts: self.parts.clone(),
             key: self.key.clone(),
             own_instance: self.own_instance,
             hostname: self.hostname.clone(),
-            addrs,
+            listen_port: self.listen_port,
             flags: Flags {
                 shutdown: self.shutdown.clone(),
                 stop: self.stop.clone(),
-                close: close.clone(),
             },
-            seen: seen.clone(),
+            timings: self.timings,
+            targets: targets.clone(),
+            live: live.clone(),
         };
-        let handle = thread::Builder::new()
+        // A failed spawn drops `dial` with the closure: its slots and send lease come back.
+        thread::Builder::new()
             .name("noriba-mirror-client".into())
-            .spawn(move || run_client(ctx))
+            .spawn(move || run_dial(ctx, dial))
             .map_err(|e| tracing::warn!("mirror: cannot start a client: {e}"))
-            .ok()?;
-        Some(Running {
-            handle,
-            close,
-            seen,
-        })
-    }
-
-    fn reap(ep: &mut Endpoint) {
-        if !ep.running.as_ref().is_some_and(|r| r.handle.is_finished()) {
-            return;
-        }
-        let Some(run) = ep.running.take() else {
-            return;
-        };
-        let end = run.handle.join().unwrap_or(ClientEnd::Unreachable);
-        if let Some(peer) = lock(&run.seen).take() {
-            ep.last_peer = Some(peer);
-        }
-        match end {
-            ClientEnd::SelfPeer => ep.is_self = true,
-            ClientEnd::Ended { hello: true } => ep.failures = 0,
-            _ => ep.failures += 1,
-        }
-        ep.next_try = Instant::now() + retry_delay(end, ep.failures);
+            .ok()
     }
 
     fn run(self) {
-        let mut table: HashMap<EndpointKey, Endpoint> = HashMap::new();
+        let targets = self.targets.clone();
+        let live = Arc::new(AtomicUsize::new(0));
+        let mut running: Vec<JoinHandle<()>> = Vec::new();
+        let mut last_guard_sweep = Instant::now();
+        let mut last_local: Option<Instant> = None;
         while !self.stopping() {
             let seen = self.peers.generation();
-            let found = endpoints(&self.peers.snapshot(), &self.hostname);
-            for ep in table.values_mut() {
-                Self::reap(ep);
+            let (finished, still): (Vec<_>, Vec<_>) =
+                running.into_iter().partition(|h| h.is_finished());
+            running = still;
+            for h in finished {
+                let _ = h.join();
             }
-            // An endpoint that left the table: close its client; once it ended,
-            // forget the endpoint and tell the UI its peer is gone (not just lost).
-            table.retain(|key, ep| {
-                if found.iter().any(|(k, _)| k == key) {
-                    return true;
-                }
-                if let Some(run) = &ep.running {
-                    run.close.store(true, Ordering::Relaxed);
-                    return true;
-                }
-                if let Some(peer) = ep.last_peer.take() {
-                    report_peer_gone(&self.shared, peer);
-                }
-                false
-            });
             let now = Instant::now();
-            for (key, addrs) in found {
-                let running = table.values().filter(|e| e.running.is_some()).count();
-                let ep = table.entry(key).or_insert_with(|| Endpoint {
-                    running: None,
-                    failures: 0,
-                    next_try: now,
-                    is_self: false,
-                    last_peer: None,
-                });
-                if ep.running.is_some() || ep.is_self || now < ep.next_try || running >= MAX_CLIENTS
-                {
-                    continue;
+            self.parts.directory.sweep(now);
+            if last_guard_sweep.elapsed() >= GUARD_SWEEP {
+                self.parts.guard.sweep();
+                last_guard_sweep = now;
+            }
+            let rows = self.parts.directory.snapshot();
+            let mdns = self.peers.snapshot();
+            // Which PC this is, for a record of a peer on it: read when the first record shows up and every
+            // `LOCAL_REFRESH` after, so an idle watcher does not walk the interface table.
+            let local = (!mdns.is_empty()
+                && last_local.is_none_or(|at| at.elapsed() >= LOCAL_REFRESH))
+            .then(|| {
+                last_local = Some(now);
+                LocalPc {
+                    host: self.hostname.clone(),
+                    listen_port: self.listen_port,
+                    addrs: noriba_messaging::route::own_ip_addrs(),
                 }
-                match self.spawn_client(addrs) {
-                    Some(run) => ep.running = Some(run),
-                    None => {
-                        ep.failures += 1;
-                        ep.next_try = now + retry_delay(ClientEnd::Unreachable, ep.failures);
-                    }
+            });
+            // The dials are chosen under the targets lock and started after it is released.
+            let dials = {
+                let mut t = lock(&targets);
+                if let Some(local) = local {
+                    t.set_local(local);
+                }
+                t.refresh(&rows, &self.parts.guard, &mdns);
+                t.next_dials(now, &self.parts.guard, live.load(Ordering::Acquire))
+            };
+            for dial in dials {
+                if let Some(handle) = self.spawn_dial(dial, &targets, &live) {
+                    running.push(handle);
                 }
             }
             self.peers.wait_past(seen, WATCH_TURN);
@@ -784,7 +393,7 @@ impl WatchCtx {
     }
 }
 
-/// Follows the peer table and mirrors every peer noriba process in it.
+/// Follows the candidate addresses and mirrors every peer noriba process in it.
 pub struct MirrorWatcher {
     shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
@@ -793,14 +402,77 @@ pub struct MirrorWatcher {
     exited: Arc<AtomicBool>,
 }
 
+/// Who the watching host is, as it announces itself in its `Hello`.
+pub struct OwnHost {
+    pub instance: [u8; 16],
+    pub hostname: String,
+    /// The port its own messaging listener answers on.
+    pub listen_port: u16,
+}
+
+/// The two waits of a mirror dial, overridable so a test need not sit through them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WatchTimings {
+    /// Connect, handshake and the peer's `Hello` all finish inside this (spec 5.4).
+    pub connect_budget: Duration,
+    /// The first terminal list must follow the peer's `Hello` this soon (spec 5.4).
+    pub first_list_wait: Duration,
+}
+
+impl Default for WatchTimings {
+    fn default() -> Self {
+        Self {
+            connect_budget: Duration::from_secs(6),
+            first_list_wait: Duration::from_secs(10),
+        }
+    }
+}
+
 impl MirrorWatcher {
     pub fn start(
         peers: Arc<PeerTable>,
         key: MasterKey,
-        own_instance: [u8; 16],
-        hostname: String,
+        own: OwnHost,
         wake: WakeFn,
         shutdown: Arc<AtomicBool>,
+        parts: HostParts,
+    ) -> Self {
+        Self::start_with_timings(
+            peers,
+            key,
+            own,
+            wake,
+            shutdown,
+            parts,
+            WatchTimings::default(),
+        )
+    }
+
+    pub(crate) fn start_with_timings(
+        peers: Arc<PeerTable>,
+        key: MasterKey,
+        own: OwnHost,
+        wake: WakeFn,
+        shutdown: Arc<AtomicBool>,
+        parts: HostParts,
+        timings: WatchTimings,
+    ) -> Self {
+        let targets = Arc::new(Mutex::new(WatchTargets::new()));
+        Self::start_with_targets(peers, key, own, wake, shutdown, parts, timings, targets)
+    }
+
+    /// `start_with_timings` over a candidate table the caller keeps a handle to (the host gives it to its
+    /// worker, which only reads counts from it).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn start_with_targets(
+        peers: Arc<PeerTable>,
+        key: MasterKey,
+        own: OwnHost,
+        wake: WakeFn,
+        shutdown: Arc<AtomicBool>,
+        parts: HostParts,
+        timings: WatchTimings,
+        targets: Arc<Mutex<WatchTargets>>,
     ) -> Self {
         let shared = Arc::new(Shared {
             inbox: Arc::new(Mutex::new(RemoteInbox::default())),
@@ -813,13 +485,17 @@ impl MirrorWatcher {
         let exited = Arc::new(AtomicBool::new(false));
         let ctx = WatchCtx {
             peers,
+            parts,
             key,
-            own_instance,
-            hostname,
+            own_instance: own.instance,
+            hostname: own.hostname,
+            listen_port: own.listen_port,
             shared: shared.clone(),
             shutdown,
             stop: stop.clone(),
             exited: exited.clone(),
+            timings,
+            targets,
         };
         if let Err(e) = thread::Builder::new()
             .name("noriba-mirror-watch".into())
@@ -919,3 +595,17 @@ impl Drop for MirrorWatcher {
 #[cfg(test)]
 #[path = "mirror_watch_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mirror_watch_dial_tests.rs"]
+mod dial_tests;
+#[cfg(test)]
+#[path = "mirror_watch_fake.rs"]
+mod fake;
+#[cfg(test)]
+#[path = "mirror_watch_session_tests.rs"]
+mod session_tests;
+
+#[cfg(test)]
+#[path = "mirror_watch_local_tests.rs"]
+mod local_tests;

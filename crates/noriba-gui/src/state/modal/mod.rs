@@ -23,6 +23,7 @@ mod confirm;
 mod notice;
 pub use notice::{NOTICE_LINE_CELLS, NOTICE_MAX_LINES};
 mod open_external;
+mod passcode_field;
 use noriba_gallery::target_wrap::OPEN_TARGET_FIRST_LINE;
 mod project_crud;
 mod settings_builders;
@@ -31,7 +32,8 @@ pub use shell_picker::PICKER_NOTE_GAP_DIP;
 pub mod terminal_settings;
 mod view_build;
 
-use project_crud::name_conflicts;
+use crate::state::project::name_conflicts;
+use project_crud::{NAME_EXISTS, OWN_NAME_COLLIDES};
 use shell_picker::handle_shell_picker_key;
 use view_build::terminal_settings_view;
 
@@ -288,7 +290,14 @@ impl Modal {
         browser::slot_at(&self.form, self.focused_ordinal)
     }
 
+    /// The text field the focus is on. Not a pure getter: it first puts the mask
+    /// back on the passcode field if its text was edited after Generate
+    /// (`remask_passcode_if_edited`), so copy / cut and every edit go through
+    /// that check. The reveal hash lives on the field (`TextField::reveal_hash`)
+    /// because moving it onto the dialog would touch every `NewProject` /
+    /// `RenameProject` pattern and `Modal` literal.
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
+        self.remask_passcode_if_edited();
         let ordinal = self.focused_ordinal;
         match &mut self.form {
             ModalForm::NewProject {
@@ -324,6 +333,9 @@ impl Modal {
         }
     }
 
+    /// Read-only view of the focused field. It cannot re-mask, so for a passcode
+    /// field edited after Generate its `masked` may be stale (false) until the
+    /// next `text_field_mut` or `build_form_view`; nothing reads `masked` here.
     pub fn text_field(&self) -> Option<&TextField> {
         let ordinal = self.focused_ordinal;
         match &self.form {
@@ -389,7 +401,7 @@ impl Modal {
 
     pub fn focusable_count(&self) -> usize {
         match &self.form {
-            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 4,
+            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 5,
             form @ ModalForm::BrowserDialog { .. } => browser::slots(form).len(),
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
@@ -412,6 +424,7 @@ impl Modal {
                     1 => WidgetId::ModalPasscodeField,
                     2 => WidgetId::ModalPrimaryButton,
                     3 => WidgetId::ModalSecondaryButton,
+                    passcode_field::GENERATE_ORDINAL => WidgetId::ModalGeneratePasscode,
                     _ => WidgetId::ModalTextField,
                 }
             }
@@ -488,6 +501,7 @@ impl Modal {
     /// the draw walker and the hit-test walker so their child geometry
     /// never disagrees.
     pub fn build_form_view(&mut self, projects: &[Project], viewport: Rect) -> ModalFormView {
+        self.remask_passcode_if_edited();
         let title = self.title().into_owned();
         let focused_ordinal = self.focused_ordinal;
         let primary_enabled = self.primary_enabled(projects);
@@ -503,17 +517,28 @@ impl Modal {
             ModalForm::NewProject { text_field, .. } => {
                 let name = text_field.text.trim();
                 (!name.is_empty() && name_conflicts(projects, name, None))
-                    .then(|| "A project with that name already exists.".to_string())
+                    .then(|| NAME_EXISTS.to_string())
             }
             ModalForm::RenameProject {
                 pid, text_field, ..
             } => {
                 let name = text_field.text.trim();
-                (!name.is_empty() && name_conflicts(projects, name, Some(*pid)))
-                    .then(|| "A project with that name already exists.".to_string())
+                // The unchanged name of a project that already collides (made by an older version): say what it costs.
+                let own = projects
+                    .iter()
+                    .any(|p| p.id == *pid && p.name.trim() == name);
+                (!name.is_empty() && name_conflicts(projects, name, Some(*pid))).then(|| {
+                    if own {
+                        OWN_NAME_COLLIDES.to_string()
+                    } else {
+                        NAME_EXISTS.to_string()
+                    }
+                })
             }
             _ => None,
         };
+
+        let error_text = name_conflict_error.or_else(|| self.passcode_error_text());
 
         match &mut self.form {
             ModalForm::NewProject {
@@ -534,12 +559,7 @@ impl Modal {
                 );
                 text_field.rect = tf_rect;
 
-                let passcode_rect = Rect::new(
-                    body.x + ModalFrame::BODY_PADDING_DIP,
-                    body.y + ModalFrame::BODY_PADDING_DIP + 40.0,
-                    body.width - ModalFrame::BODY_PADDING_DIP * 2.0,
-                    32.0,
-                );
+                let (passcode_rect, generate_rect) = passcode_field::row_rects(body);
                 passcode_field.rect = passcode_rect;
 
                 // The name-conflict line goes under the last field; the
@@ -579,7 +599,11 @@ impl Modal {
                         masked: passcode_field.masked,
                         scroll_offset_dip: passcode_field.scroll_offset_dip,
                     }),
-                    error_text: name_conflict_error,
+                    generate_button: Box::new(passcode_field::generate_button(
+                        generate_rect,
+                        focused_ordinal,
+                    )),
+                    error_text,
                     error_rect,
                     buttons: [
                         // Right-most = Primary (Create/Save)
@@ -774,13 +798,17 @@ impl Modal {
         match &self.form {
             ModalForm::NewProject { text_field, .. } => {
                 let name = text_field.text.trim();
-                !name.is_empty() && !name_conflicts(projects, name, None)
+                !name.is_empty()
+                    && !name_conflicts(projects, name, None)
+                    && self.passcode_policy_error().is_none()
             }
             ModalForm::RenameProject {
                 pid, text_field, ..
             } => {
                 let name = text_field.text.trim();
-                !name.is_empty() && !name_conflicts(projects, name, Some(*pid))
+                !name.is_empty()
+                    && !name_conflicts(projects, name, Some(*pid))
+                    && self.passcode_policy_error().is_none()
             }
             _ => true,
         }

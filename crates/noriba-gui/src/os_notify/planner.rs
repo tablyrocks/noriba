@@ -8,7 +8,9 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use super::text::{body_for, completion_body, title_for};
-use super::{CommandCompletion, Label, NotificationText, OsNotifyAvailability, OsNotifyCommand};
+use super::{
+    CommandCompletion, Label, NotificationText, NotifyKey, OsNotifyAvailability, OsNotifyCommand,
+};
 use crate::attention::Attention;
 use crate::state::ids::TerminalId;
 use noriba_gallery::widgets::WaitKind;
@@ -121,8 +123,7 @@ impl OsNotifyPlanner {
         new_waits.sort();
         self.seen = now_seen;
 
-        let can_post =
-            input.enabled && !matches!(input.availability, OsNotifyAvailability::Unavailable(_));
+        let can_post = super::can_post(input.enabled, input.availability);
         let eligible = |tid: TerminalId| {
             can_post && (!input.window_active || input.active_terminal != Some(tid))
         };
@@ -180,7 +181,7 @@ impl OsNotifyPlanner {
         if input.startup_crash && can_post && !self.crash_posted {
             self.crash_posted = true;
             out.push(OsNotifyCommand::Post {
-                tid: CRASH_REPORT_TID,
+                key: NotifyKey::Terminal(CRASH_REPORT_TID),
                 title: "noriba: Crash report detected".to_string(),
                 body: "A crash report from a previous session was saved.".to_string(),
                 group: "crash_report".to_string(),
@@ -215,7 +216,7 @@ impl OsNotifyPlanner {
             return false;
         };
         out.push(OsNotifyCommand::Post {
-            tid,
+            key: NotifyKey::Terminal(tid),
             title: title_for(&label.project, &label.terminal),
             body,
             group: label.group,
@@ -336,7 +337,7 @@ mod tests {
 
     fn post(tid: TerminalId, body: &str) -> C {
         C::Post {
-            tid,
+            key: NotifyKey::Terminal(tid),
             title: "demo / claude".into(),
             body: body.into(),
             group: "g".into(),
@@ -536,7 +537,7 @@ mod tests {
         assert_eq!(
             out,
             vec![C::Post {
-                tid: CRASH_REPORT_TID,
+                key: NotifyKey::Terminal(CRASH_REPORT_TID),
                 title: "noriba: Crash report detected".into(),
                 body: "A crash report from a previous session was saved.".into(),
                 group: "crash_report".into(),
@@ -555,7 +556,7 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert!(matches!(
             &out[0],
-            C::Post { tid, .. } if *tid == CRASH_REPORT_TID
+            C::Post { key, .. } if *key == NotifyKey::Terminal(CRASH_REPORT_TID)
         ));
     }
 
@@ -668,7 +669,10 @@ mod tests {
             .frame(&mut p)
             .into_iter()
             .map(|c| match c {
-                C::Post { tid, .. } => tid,
+                C::Post {
+                    key: NotifyKey::Terminal(tid),
+                    ..
+                } => tid,
                 other => panic!("{other:?}"),
             })
             .collect();
