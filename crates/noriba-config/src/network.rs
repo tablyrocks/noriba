@@ -4,7 +4,7 @@
 //! remote terminal view reach without mDNS, for example over a Tailscale
 //! tunnel. `lookup_port` is the UDP port each PC answers project lookups on.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Default UDP port of the project lookup responder.
 pub const DEFAULT_LOOKUP_PORT: u16 = 47100;
@@ -15,15 +15,58 @@ pub const MAX_PEERS: usize = 32;
 const MAX_NAME_LEN: usize = 253;
 /// Longest accepted DNS label, in bytes.
 const MAX_LABEL_LEN: usize = 63;
+/// Most dropped-name lengths one warning carries.
+const MAX_LOGGED_LENGTHS: usize = 32;
 
 /// `[network]` table of settings.toml.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NetworkSettings {
     /// Host names or IPv4 literals of the named peers, in the user's order.
+    #[serde(deserialize_with = "lenient_peers")]
     pub peers: Vec<String>,
     /// UDP port of the lookup responder (1024..=65535).
+    #[serde(deserialize_with = "lenient_port")]
     pub lookup_port: u16,
+}
+
+// Lenient serde: a value of the wrong type falls back to the default with a
+// warning instead of failing the whole file (which would quarantine
+// settings.toml and reset every setting). Peer names never reach the log.
+fn lenient_peers<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Array(items) => {
+            let total = items.len();
+            let kept: Vec<String> = items
+                .into_iter()
+                .filter_map(|v| match v {
+                    serde_json::Value::String(s) => Some(s),
+                    _ => None,
+                })
+                .collect();
+            if kept.len() != total {
+                tracing::warn!(
+                    dropped = total - kept.len(),
+                    "ignored non-string [network] peers entries"
+                );
+            }
+            Ok(kept)
+        }
+        _ => {
+            tracing::warn!("[network] peers is not an array; using an empty list");
+            Ok(Vec::new())
+        }
+    }
+}
+
+fn lenient_port<'de, D: Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
+    let port = serde_json::Value::deserialize(d)?
+        .as_u64()
+        .and_then(|n| u16::try_from(n).ok());
+    Ok(port.unwrap_or_else(|| {
+        tracing::warn!("[network] lookup_port is not a port number; using the default");
+        DEFAULT_LOOKUP_PORT
+    }))
 }
 
 impl Default for NetworkSettings {
@@ -38,19 +81,33 @@ impl Default for NetworkSettings {
 /// Why a peer name was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeerNameError {
+    /// Nothing but whitespace, or nothing at all.
     Empty,
+    /// More than 253 bytes.
     TooLong,
+    /// Not a strict IPv4 literal or LDH labels: bad characters, an empty or
+    /// over-long label, a leading or trailing hyphen, a numeric-only form, or
+    /// an unspecified / broadcast / multicast / loopback IPv4 literal.
     BadLabel,
+    /// Contains `:` or a bracket, so it looks like an IPv6 literal.
     Ipv6,
+    /// Equals a name already kept (ignoring case).
     Duplicate,
+    /// The list already holds `MAX_PEERS` names.
     TooMany,
 }
 
-/// True for a strict IPv4 dotted-decimal literal: four decimal octets with
-/// no leading zeros, exactly what `Ipv4Addr` parses. Other spellings (octal,
+/// Parses a strict IPv4 dotted-decimal literal: four decimal octets with no
+/// leading zeros, exactly what `Ipv4Addr` parses. Other spellings (octal,
 /// hex, short forms) are not literals.
-fn is_ipv4_literal(s: &str) -> bool {
-    s.parse::<std::net::Ipv4Addr>().is_ok()
+fn parse_ipv4_literal(s: &str) -> Option<std::net::Ipv4Addr> {
+    s.parse().ok()
+}
+
+/// True for an address that can never name a peer: unspecified, broadcast,
+/// multicast (224.0.0.0/4) or loopback (127.0.0.0/8).
+fn is_non_unicast(ip: std::net::Ipv4Addr) -> bool {
+    ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast() || ip.is_loopback()
 }
 
 /// True for a label a libc resolver may read as a number: all decimal digits,
@@ -95,7 +152,10 @@ pub fn validate_peer_name(name: &str, existing: &[String]) -> Result<String, Pee
     if name.len() > MAX_NAME_LEN {
         return Err(PeerNameError::TooLong);
     }
-    let normalized = if is_ipv4_literal(name) {
+    let normalized = if let Some(ip) = parse_ipv4_literal(name) {
+        if is_non_unicast(ip) {
+            return Err(PeerNameError::BadLabel);
+        }
         name.to_string()
     } else if name.split('.').all(is_ldh_label) && !name.split('.').all(is_numeric_label) {
         name.to_ascii_lowercase()
@@ -129,7 +189,9 @@ impl NetworkSettings {
                 Ok(name) => kept.push(name),
                 Err(_) => {
                     dropped += 1;
-                    lengths.push(raw.len());
+                    if lengths.len() < MAX_LOGGED_LENGTHS {
+                        lengths.push(raw.len());
+                    }
                 }
             }
         }
@@ -257,13 +319,48 @@ mod tests {
                 "{bad}"
             );
         }
-        for ok in [
-            "0.0.0.0",
-            "100.120.19.84",
-            "pc1.tail1234.ts.net",
-            "1.2.3.example",
-        ] {
+        for ok in ["100.120.19.84", "pc1.tail1234.ts.net", "1.2.3.example"] {
             assert_eq!(validate_peer_name(ok, &[]).as_deref(), Ok(ok), "{ok}");
+        }
+    }
+
+    #[test]
+    fn non_unicast_ipv4_literals_are_refused() {
+        for bad in [
+            "0.0.0.0",
+            "255.255.255.255",
+            "224.0.0.1",
+            "239.1.2.3",
+            "127.0.0.1",
+        ] {
+            assert_eq!(
+                validate_peer_name(bad, &[]),
+                Err(PeerNameError::BadLabel),
+                "{bad}"
+            );
+        }
+        assert!(validate_peer_name("100.64.0.1", &[]).is_ok());
+    }
+
+    #[test]
+    fn wrong_typed_network_values_fall_back_leniently() {
+        for (src, peers, port) in [
+            ("lookup_port = 70000", s(&[]), DEFAULT_LOOKUP_PORT),
+            ("lookup_port = -1", s(&[]), DEFAULT_LOOKUP_PORT),
+            ("lookup_port = \"47100\"", s(&[]), DEFAULT_LOOKUP_PORT),
+            ("peers = \"home-pc\"", s(&[]), DEFAULT_LOOKUP_PORT),
+            (
+                "peers = [\"a\", 1, \"b\"]",
+                s(&["a", "b"]),
+                DEFAULT_LOOKUP_PORT,
+            ),
+        ] {
+            let st: SettingsState = toml::from_str(&format!(
+                "[appearance]\nmode = \"dark\"\n[network]\n{src}\n"
+            ))
+            .unwrap_or_else(|e| panic!("{src}: {e}"));
+            assert_eq!(st.network.peers, peers, "{src}");
+            assert_eq!(st.network.lookup_port, port, "{src}");
         }
     }
 
