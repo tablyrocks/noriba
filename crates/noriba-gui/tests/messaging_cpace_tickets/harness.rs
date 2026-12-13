@@ -1,0 +1,319 @@
+//! Fixtures of `messaging_cpace_tickets.rs`: hosts of one process with a guard, directory and loopback-only
+//! `NetView` of their own, the production send path, a responder that forges (or really gives) the answers of
+//! a peer, a mirror subscriber that holds the tickets a test hands it, and the mirror helpers that wait on
+//! positive signals (a new ticket on both sides) before a test asserts an absence.
+
+use std::io::{Read, Write};
+use std::net::{Shutdown, SocketAddrV4, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+use std::time::Duration;
+
+use crate::messaging_cpace_common::*;
+use crate::mirror::watch;
+use crate::settle::*;
+use noriba_gui::messaging::MessagingHost;
+use noriba_gui::messaging::guard::{ProjectGuard, SystemClock};
+use noriba_messaging::cpace::CI_LAN;
+use noriba_messaging::handshake::{
+    Endpoints, HandshakeFailure, Kind, MAGIC, OfferPlan, PendingTicket, TicketCopy, initiate,
+    respond,
+};
+use noriba_messaging::mirror::{HostOs, MIRROR_VERSION, MirrorFrame};
+use noriba_messaging::ticket::OFFER_EXT_LEN;
+
+// ---- the mirror between two hosts ----
+
+/// A mirror from `a` to `b` (`b`'s terminal `id_b`) and one from `b` to `a`.
+pub fn mirror_pair(a: &MessagingHost, b: &MessagingHost, id_a: &str, id_b: &str) {
+    watch(a, b, id_b);
+    watch(b, a, id_a);
+    wait_mirrors(a, b, &[], &[], 2);
+}
+
+// ---- a peer that forges refusals ----
+
+/// Which connections of a [`Forger`] are answered with a type 0x03 refusal.
+#[derive(Clone, Copy)]
+pub enum Forge {
+    /// The first `n`; every later one is answered as `b` itself would.
+    First(usize),
+    /// Every one (a squatter that never was `b`).
+    All,
+}
+
+/// What `b` itself did with a connection the forger did not forge.
+pub struct Served {
+    /// The handshake carried a ticket.
+    pub ticketed: bool,
+    /// A body frame followed.
+    pub body: bool,
+}
+
+/// A listener of its own that answers the messages of a sender in place of `b`: a connection that `forge`
+/// selects gets `NRB2` + type 0x03 after msg1 (what a peer on the path or a squatter on `b`'s old address can
+/// say; nothing authenticates it), every other one runs `respond` with `b`'s own guard, admission, key and
+/// instance, so a ticket is accepted or refused by `b`'s real tables. Dropping it stops the accept loop, closes
+/// every connection it holds and joins all its threads.
+pub struct Forger {
+    pub port: u16,
+    forged: Arc<AtomicUsize>,
+    seen: Arc<AtomicUsize>,
+    served: mpsc::Receiver<Served>,
+    stop: Arc<AtomicBool>,
+    streams: Arc<Mutex<Vec<TcpStream>>>,
+    threads: Arc<Mutex<Vec<thread::JoinHandle<()>>>>,
+    accept: Option<thread::JoinHandle<()>>,
+}
+
+/// msg1 without a ticket offer: magic 4 + sid 16 + AD length 1 + AD 17 + key share 32 + offer flag 1 (spec 5.2);
+/// with an offer the extension follows.
+const MSG1_BARE: usize = 71;
+const MSG1_TICKETED: usize = MSG1_BARE + OFFER_EXT_LEN;
+
+impl Forger {
+    pub fn start(b: &MessagingHost, forge: Forge) -> Self {
+        let _ = key();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, served) = mpsc::channel();
+        let forged = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let streams = Arc::new(Mutex::new(Vec::new()));
+        let threads = Arc::new(Mutex::new(Vec::new()));
+        let (guard, admission, instance) = (b.guard().clone(), b.admission().clone(), b.instance());
+        let seen_in = seen.clone();
+        let accept = {
+            let (forged, stop, streams, threads) = (
+                forged.clone(),
+                stop.clone(),
+                streams.clone(),
+                threads.clone(),
+            );
+            thread::spawn(move || {
+                loop {
+                    // A transient accept error (a reset of a connection that never completed) is not the end.
+                    let (mut s, peer) = match listener.accept() {
+                        Ok(accepted) => accepted,
+                        Err(_) if !stop.load(Ordering::SeqCst) => continue,
+                        Err(_) => break,
+                    };
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    streams.lock().unwrap().push(s.try_clone().unwrap());
+                    let nth = seen_in.fetch_add(1, Ordering::SeqCst);
+                    let forge_this = match forge {
+                        Forge::First(n) => nth < n,
+                        Forge::All => true,
+                    };
+                    let (tx, forged, guard, admission) =
+                        (tx.clone(), forged.clone(), guard.clone(), admission.clone());
+                    threads.lock().unwrap().push(thread::spawn(move || {
+                        let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
+                        if forge_this {
+                            if refuse(&mut s) {
+                                forged.fetch_add(1, Ordering::SeqCst);
+                            }
+                            return;
+                        }
+                        let ends = Endpoints::of_responder(&s, peer).unwrap();
+                        let ip = match peer {
+                            std::net::SocketAddr::V4(v4) => *v4.ip(),
+                            std::net::SocketAddr::V6(_) => unreachable!("an IPv4 listener"),
+                        };
+                        let Some(mut gate) = admission.admit(ip, &guard) else {
+                            return;
+                        };
+                        let Ok(mut session) = respond(
+                            &mut s,
+                            ends,
+                            &key(),
+                            CI_LAN,
+                            &[Kind::Message],
+                            instance,
+                            &guard,
+                            &mut gate,
+                        ) else {
+                            return;
+                        };
+                        let body = session.recv.read(&mut s).is_ok();
+                        let _ = tx.send(Served {
+                            ticketed: session.ticketed,
+                            body,
+                        });
+                    }));
+                }
+            })
+        };
+        Self {
+            port,
+            forged,
+            seen,
+            served,
+            stop,
+            streams,
+            threads,
+            accept: Some(accept),
+        }
+    }
+
+    pub fn addr(&self) -> SocketAddrV4 {
+        loopback(self.port)
+    }
+
+    /// Connections answered with a forged refusal so far.
+    pub fn forged(&self) -> usize {
+        self.forged.load(Ordering::SeqCst)
+    }
+
+    /// Connections accepted so far, forged or not.
+    pub fn accepted(&self) -> usize {
+        self.seen.load(Ordering::SeqCst)
+    }
+
+    /// The next connection `b` itself served, once its body is in or its end is known.
+    pub fn next_served(&self) -> Served {
+        self.served
+            .recv_timeout(Duration::from_secs(10))
+            .expect("a connection served by b")
+    }
+}
+
+/// Reads one msg1 and answers it with the refusal. `true` when the refusal was written.
+fn refuse(s: &mut TcpStream) -> bool {
+    let mut msg1 = [0u8; MSG1_TICKETED];
+    if s.read_exact(&mut msg1[..MSG1_BARE]).is_err() {
+        return false;
+    }
+    // The byte after sid, AD and the key share tells whether a 56-byte ticket offer follows.
+    if msg1[MSG1_BARE - 1] == 1 && s.read_exact(&mut msg1[MSG1_BARE..]).is_err() {
+        return false;
+    }
+    if s.write_all(&[MAGIC.as_slice(), &[0x03]].concat()).is_err() {
+        return false;
+    }
+    let _ = s.flush();
+    let _ = s.shutdown(Shutdown::Write);
+    // Waits for the sender to close first, so the refusal is never lost to a reset.
+    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut sink = [0u8; 16];
+    while matches!(s.read(&mut sink), Ok(n) if n > 0) {}
+    true
+}
+
+impl Drop for Forger {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // Unblocks `accept`, which then sees the flag and closes the listener.
+        let _ = TcpStream::connect(loopback(self.port));
+        if let Some(t) = self.accept.take() {
+            let _ = t.join();
+        }
+        for s in self.streams.lock().unwrap().iter() {
+            let _ = s.shutdown(Shutdown::Both);
+        }
+        let threads: Vec<_> = self.threads.lock().unwrap().drain(..).collect();
+        for t in threads {
+            let _ = t.join();
+        }
+    }
+}
+
+// ---- a mirror subscriber the test drives ----
+
+/// A subscriber of `instance` that holds the tickets a test hands it: it connects to `b`, says hello and
+/// reads the first list, then lets go of the connection. A ticket it does not keep is one only `b` has.
+pub struct Subscriber {
+    pub instance: [u8; 16],
+    guard: ProjectGuard,
+}
+
+impl Subscriber {
+    pub fn new(instance: [u8; 16]) -> Self {
+        let _ = key();
+        let guard = ProjectGuard::with_budget_cap(Arc::new(SystemClock), 64);
+        guard.set_own_instance(instance);
+        Self { instance, guard }
+    }
+
+    /// One mirror connection to `b` with `plan`: the end of its handshake, and the ticket both sides made
+    /// when it got as far as the first list.
+    pub fn connect(
+        &self,
+        b: &MessagingHost,
+        plan: OfferPlan,
+    ) -> Result<(bool, Option<PendingTicket>), HandshakeFailure> {
+        let mut stream = TcpStream::connect(loopback(b.listener_port())).expect("connect to b");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("read timeout");
+        let ends = Endpoints::of_initiator(&stream).expect("endpoints");
+        let mut session = initiate(
+            &mut stream,
+            ends,
+            &key(),
+            CI_LAN,
+            Kind::Mirror,
+            self.instance,
+            Some(b.instance()),
+            plan,
+            &self.guard,
+        )?;
+        let hello = MirrorFrame::Hello {
+            v: MIRROR_VERSION,
+            instance: self.instance,
+            host: "ghost".into(),
+            os: HostOs::Other,
+            app_version: "test".into(),
+            listen_port: 0,
+        };
+        session
+            .send
+            .write(&mut stream, &hello.encode())
+            .expect("hello");
+        session.recv.read(&mut stream).expect("first list");
+        let made = session.ticket.take();
+        // `b` installs its half once it has registered the subscriber, which can be after the list is read:
+        // the connection stays until it has, so a ticket nobody keeps is still one `b` holds.
+        if let Some(t) = &made {
+            wait_until("b to hold the ticket", Duration::from_secs(10), || {
+                tickets(b).contains(&t.id)
+            });
+        }
+        let _ = stream.shutdown(Shutdown::Both);
+        Ok((session.ticketed, made))
+    }
+
+    /// A bare connection (a fresh guess from this subscriber's own budget).
+    pub fn connect_bare(&self, b: &MessagingHost) -> PendingTicket {
+        let lease = self.guard.try_send_lease().expect("a send lease");
+        let (ticketed, ticket) = self
+            .connect(b, OfferPlan::Bare(lease))
+            .expect("a bare mirror connection");
+        assert!(!ticketed);
+        ticket.expect("a mirror connection makes a ticket")
+    }
+
+    /// A connection offering `ticket` with `counter`.
+    pub fn connect_ticketed(
+        &self,
+        b: &MessagingHost,
+        ticket: &PendingTicket,
+        counter: u64,
+    ) -> Result<(bool, Option<PendingTicket>), HandshakeFailure> {
+        self.connect(
+            b,
+            OfferPlan::Ticketed {
+                ticket: TicketCopy {
+                    id: ticket.id,
+                    secret: ticket.secret.clone(),
+                    peer: ticket.peer,
+                },
+                counter,
+            },
+        )
+    }
+}

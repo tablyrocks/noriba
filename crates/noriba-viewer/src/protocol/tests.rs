@@ -767,3 +767,112 @@ fn a_display_only_list_set_round_trips_and_false_is_not_written() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn a_reply_without_targets_is_the_old_shape_and_decodes_with_none() {
+    // The line an older noriba writes: no `targets` key at all.
+    let old = r#"{"ok":true,"data":"Message delivered to 1 terminal(s)"}"#;
+    let r = decode_response(old).unwrap();
+    assert!(r.ok && r.targets.is_empty());
+    assert_eq!(
+        r.data.as_deref(),
+        Some("Message delivered to 1 terminal(s)")
+    );
+    // A reply that carries none does not write the key, so an older client sees the old line.
+    assert!(!encode_response(&r).contains("targets"));
+}
+
+#[test]
+fn per_target_results_round_trip_and_an_older_reader_ignores_them() {
+    let r = IpcResponse::ok_with_data("Message delivered to 1 terminal(s)").with_targets(vec![
+        TargetOutcome {
+            host: "MAC".into(),
+            state: TargetState::Written,
+            reason: None,
+        },
+        TargetOutcome {
+            host: "DANDY".into(),
+            state: TargetState::NotSent,
+            reason: Some(
+                "address paused after an authentication failure; retrying after 09:30".into(),
+            ),
+        },
+    ]);
+    let line = encode_response(&r);
+    assert!(line.contains(r#""state":"written""#), "{line}");
+    assert!(line.contains(r#""state":"notsent""#), "{line}");
+    assert_eq!(decode_response(line.trim_end()).unwrap(), r);
+    // The reply shape an older `noriba-cli` decodes: the same three fields, the rest ignored.
+    #[derive(serde::Deserialize)]
+    struct OldReply {
+        ok: bool,
+        data: Option<String>,
+    }
+    let old: OldReply = serde_json::from_str(line.trim_end()).unwrap();
+    assert!(old.ok);
+    assert_eq!(
+        old.data.as_deref(),
+        Some("Message delivered to 1 terminal(s)")
+    );
+}
+
+/// #357 spec 5.7 ("IPC / CLI からプロジェクトのパスコードや名前を変える口は作らない"): only the dialog of this PC's
+/// user advances a project's credential epoch, so no request may set or change a project's passcode or name (a local
+/// script could refill the guess budgets at will). The match has no wildcard: adding a variant stops this test from
+/// compiling until its author has decided which side it is on, and a variant that changes a credential must fail it.
+#[test]
+fn no_ipc_request_changes_a_projects_passcode_or_name() {
+    enum Effect {
+        /// Views, lists, joins, sends and terminal management: none of them touches a project's credential.
+        NoCredential,
+        /// A request that sets or changes a project's passcode or name.
+        ChangesCredential,
+    }
+    fn effect(req: &IpcRequest) -> Effect {
+        match req {
+            IpcRequest::Open { .. }
+            | IpcRequest::OpenUrl { .. }
+            | IpcRequest::Close { .. }
+            | IpcRequest::Goto { .. }
+            | IpcRequest::Find { .. }
+            | IpcRequest::FindStep { .. }
+            | IpcRequest::Outline { .. }
+            | IpcRequest::ViewStatus { .. }
+            | IpcRequest::MsgJoin { .. }
+            | IpcRequest::MsgLeave { .. }
+            | IpcRequest::MsgStatus { .. }
+            | IpcRequest::MsgList { .. }
+            | IpcRequest::MsgSend { .. }
+            | IpcRequest::TerminalOpen { .. }
+            | IpcRequest::TerminalClose { .. }
+            | IpcRequest::ListSet { .. }
+            | IpcRequest::ListClear { .. } => Effect::NoCredential,
+        }
+    }
+    let samples = [
+        IpcRequest::MsgStatus {
+            terminal: "t".into(),
+        },
+        IpcRequest::MsgLeave {
+            terminal: "t".into(),
+        },
+    ];
+    for req in &samples {
+        assert!(matches!(effect(req), Effect::NoCredential));
+    }
+    let _ = Effect::ChangesCredential;
+    // Nor does the wire format carry such a field on any request a script can send: the ops are the variants above.
+    for op in [
+        "setpasscode",
+        "passcode",
+        "rename",
+        "renameproject",
+        "setproject",
+    ] {
+        let line = format!(r#"{{"op":"{op}","terminal":"t"}}"#);
+        assert!(
+            serde_json::from_str::<IpcRequest>(&line).is_err(),
+            "{op} must not be a request"
+        );
+    }
+}

@@ -7,6 +7,7 @@ use crate::state::project::ProjectPasscode;
 use noriba_viewer::protocol::{IpcRequest, IpcResponse};
 
 use crate::app::App;
+use crate::messaging::host_cleanup::{CleanupSeams, set_cleanup_seams};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::Project;
 
@@ -34,11 +35,11 @@ impl Fixture {
 fn fixture() -> Fixture {
     let mut app = App::new_test_app().unwrap();
     let alpha = app.state().active_project.expect("seeded project");
-    set_passcode(&mut app, alpha, Some("alpha-pass"));
+    set_passcode(&mut app, alpha, Some("first-project-pass"));
     let alpha_term = app.test_seed_active_terminal();
 
     let beta = app.state_mut().add_project("Beta".into());
-    set_passcode(&mut app, beta, Some("beta-pass"));
+    set_passcode(&mut app, beta, Some("second-project-pass"));
     app.state_mut().set_active_project(beta);
     let beta_term = app.test_seed_active_terminal();
 
@@ -139,7 +140,7 @@ fn join_uses_the_terminals_own_project_not_the_active_one() {
     let hosts = f.app.messaging_hosts();
     let beta_host = hosts.get(&f.beta).expect("a host for Beta");
     assert_eq!(beta_host.project_name(), "Beta");
-    assert_eq!(beta_host.passcode(), "beta-pass");
+    assert_eq!(beta_host.passcode(), "second-project-pass");
     assert!(beta_host.get_info(f.beta_term).is_some());
     assert!(
         !hosts.contains_key(&f.alpha),
@@ -165,11 +166,19 @@ fn switching_the_active_project_keeps_every_join() {
 fn clearing_the_passcode_drops_the_host_in_phase_a() {
     let mut f = fixture();
     assert!(join(&mut f.app, f.beta_term).ok);
+    let registry = f.app.messaging_hosts()[&f.beta].registry().clone();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let stream = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+    let registration = registry.register(&stream).expect("registered");
 
     set_passcode(&mut f.app, f.beta, None);
     f.app.sync_messaging_hosts();
 
     assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+    assert!(
+        !registry.current(registration.mark()),
+        "dropping the host cuts its registry over"
+    );
     let status = f.app.handle_ipc_request(IpcRequest::MsgStatus {
         terminal: f.beta_term.into_uuid().to_string(),
     });
@@ -305,6 +314,94 @@ fn deleting_a_project_drops_its_host() {
     assert!(!f.app.messaging_hosts().contains_key(&f.beta));
 }
 
+/// #357 (spec 5.7): the guard, the admission counts and the directory of a project are made with its first host,
+/// stay when the host is rebuilt (the old host's registry is cut over, the new host has its own), and go with the
+/// project.
+#[test]
+fn a_projects_guard_is_made_with_its_first_host_survives_a_rebuild_and_goes_with_the_project() {
+    let mut f = fixture();
+    assert!(f.app.messaging_nets.is_empty(), "nothing before a host");
+    assert!(join(&mut f.app, f.beta_term).ok);
+    assert!(f.app.messaging_nets.contains_key(&f.beta));
+    assert!(
+        !f.app.messaging_nets.contains_key(&f.alpha),
+        "Alpha has no host yet, so no state"
+    );
+
+    // Something recognisable in the guard, and a transport registered with the first host's epoch.
+    let guard = f.app.messaging_nets[&f.beta].guard.clone();
+    guard.drain_send_budget();
+    assert_eq!(guard.budgets().0, 0);
+    let old_registry = f.app.messaging_hosts()[&f.beta].registry().clone();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let stream = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+    let registration = old_registry.register(&stream).expect("registered");
+    assert!(old_registry.current(registration.mark()));
+
+    f.app
+        .state_mut()
+        .rename_project(f.beta, "Beta2".into())
+        .unwrap();
+    f.app.sync_messaging_hosts();
+
+    let host = &f.app.messaging_hosts()[&f.beta];
+    assert_eq!(host.project_name(), "Beta2");
+    // A rename is a new epoch (spec 5.7): both budgets are full again. The state is still the project's, not the
+    // host's: the new host's guard is the same one, so draining it drains the project's.
+    assert_eq!(
+        host.guard().budgets().0,
+        5,
+        "the epoch's end refilled the budgets"
+    );
+    host.guard().drain_send_budget();
+    assert_eq!(
+        guard.budgets().0,
+        0,
+        "the new host's guard is the project's own"
+    );
+    assert!(
+        !old_registry.current(registration.mark()),
+        "the replaced host's transports are cut over"
+    );
+    assert!(
+        !std::sync::Arc::ptr_eq(host.registry(), &old_registry),
+        "a rebuilt host has a registry of its own"
+    );
+    assert!(
+        host.registry()
+            .current(host.registry().register(&stream).unwrap().mark())
+    );
+
+    f.app.state_mut().delete_project_cascade(f.beta);
+    f.app.sync_messaging_hosts();
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+    assert!(
+        !f.app.messaging_nets.contains_key(&f.beta),
+        "the project's state goes with the project"
+    );
+}
+
+/// #357 review F1: a project whose passcode was cleared has no host, but its guard stays (the project still
+/// exists); deleting it then must still drop that state.
+#[test]
+fn deleting_a_project_with_no_host_drops_its_messaging_state() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+    assert!(f.app.messaging_nets.contains_key(&f.beta));
+
+    set_passcode(&mut f.app, f.beta, None);
+    f.app.sync_messaging_hosts();
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
+    assert!(
+        f.app.messaging_nets.contains_key(&f.beta),
+        "the project still exists: its guard stays"
+    );
+
+    f.app.state_mut().delete_project_cascade(f.beta);
+    f.app.sync_messaging_hosts();
+    assert!(!f.app.messaging_nets.contains_key(&f.beta));
+}
+
 #[test]
 fn closing_a_joined_terminal_leaves_its_host() {
     let mut f = fixture();
@@ -366,9 +463,9 @@ fn creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode
     app.push_modal(Modal::new_project());
     type_into_focused(&mut app, "Lan");
     app.state_mut().modal_stack.last_mut().unwrap().focus_next();
-    type_into_focused(&mut app, "  s3cret  ");
+    type_into_focused(&mut app, "  s3cret-pass-ok  ");
     confirm_and_settle(&mut app);
-    assert_eq!(passcode_of(&app, "Lan").as_deref(), Some("s3cret"));
+    assert_eq!(passcode_of(&app, "Lan").as_deref(), Some("s3cret-pass-ok"));
     let pid = app
         .state()
         .projects
@@ -381,17 +478,17 @@ fn creating_and_renaming_a_project_through_the_modal_writes_the_trimmed_passcode
     app.push_modal(Modal::rename_project(
         pid,
         "Lan",
-        &ProjectPasscode::set_in_store("s3cret"),
+        &ProjectPasscode::set_in_store("s3cret-pass-ok"),
     ));
     type_into_focused(&mut app, "Lan2");
     confirm_and_settle(&mut app);
-    assert_eq!(passcode_of(&app, "Lan2").as_deref(), Some("s3cret"));
+    assert_eq!(passcode_of(&app, "Lan2").as_deref(), Some("s3cret-pass-ok"));
 
     // ... and clearing the field removes it (whitespace counts as empty).
     app.push_modal(Modal::rename_project(
         pid,
         "Lan2",
-        &ProjectPasscode::set_in_store("s3cret"),
+        &ProjectPasscode::set_in_store("s3cret-pass-ok"),
     ));
     app.state_mut().modal_stack.last_mut().unwrap().focus_next();
     type_into_focused(&mut app, "   ");
@@ -430,7 +527,9 @@ fn a_send_names_the_role_the_sending_terminal_joined_with_or_none() {
             sender_role,
             ..
         },
-    ) = f.app.dispatch_ipc_request(send(f.alpha_term))
+    ) = f
+        .app
+        .dispatch_ipc_request(send(f.alpha_term), std::time::Instant::now())
     else {
         panic!("a send is a network job");
     };
@@ -439,8 +538,9 @@ fn a_send_names_the_role_the_sending_terminal_joined_with_or_none() {
     assert_eq!(sender_role, None, "not joined: no role to name");
 
     assert!(join(&mut f.app, f.alpha_term).ok);
-    let IpcStep::Network(_, NetJob::Send { sender_role, .. }) =
-        f.app.dispatch_ipc_request(send(f.alpha_term))
+    let IpcStep::Network(_, NetJob::Send { sender_role, .. }) = f
+        .app
+        .dispatch_ipc_request(send(f.alpha_term), std::time::Instant::now())
     else {
         panic!("a send is a network job");
     };
@@ -505,11 +605,15 @@ fn a_rename_during_startup_keeps_the_joins() {
         .unwrap()
         .name = "Beta2".into();
     f.app.sync_messaging_hosts();
-    // The old host serves until the new one is ready.
-    assert!(f.app.messaging_hosts().contains_key(&f.beta));
+    // The old host does no work while the new one is built (spec 5.7): it left service at the switch.
+    assert!(!f.app.messaging_hosts().contains_key(&f.beta));
     for _ in 0..100 {
         f.app.sync_messaging_hosts();
-        if f.app.messaging_hosts()[&f.beta].project_name() == "Beta2" {
+        if f.app
+            .messaging_hosts()
+            .get(&f.beta)
+            .is_some_and(|h| h.project_name() == "Beta2")
+        {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -562,7 +666,7 @@ fn a_restored_workspace_rejoins_terminals_when_messaging_host_installs() {
     // stand in for the boot load that fills the passcode back in (#332).
     for p in &mut restored_app.state_mut().projects {
         if p.id == f.alpha && p.passcode == ProjectPasscode::Loading {
-            p.passcode = ProjectPasscode::set_in_store("alpha-pass");
+            p.passcode = ProjectPasscode::set_in_store("first-project-pass");
         }
     }
 
@@ -678,4 +782,108 @@ fn terminal_open_with_a_role_reports_the_store_state() {
         Some(noriba_viewer::protocol::MSG_PASSCODE_LOADING)
     );
     assert_eq!(f.project().terminals.len(), count);
+}
+
+/// A connected subscriber of Beta's host that has taken the list every subscriber is sent on registration.
+fn subscriber_with_a_list(
+    f: &mut Fixture,
+) -> crate::messaging::mirror_test_client::TestMirrorClient {
+    use noriba_messaging::mirror::MirrorFrame;
+    assert!(join(&mut f.app, f.beta_term).ok);
+    f.app.sync_mirror_publish(std::time::Instant::now());
+    let host = &f.app.messaging_hosts()[&f.beta];
+    let key =
+        noriba_messaging::crypto::MasterKey::derive(host.project_name(), "second-project-pass");
+    let mut c = crate::messaging::mirror_test_client::TestMirrorClient::connect_with_version(
+        host.listener_port(),
+        &key,
+        [9; 16],
+        "0.5.25",
+    );
+    match c.wait_for(std::time::Duration::from_secs(3), |f| {
+        matches!(f, MirrorFrame::TerminalsV2 { .. })
+    }) {
+        Some(MirrorFrame::TerminalsV2 { .. }) => {}
+        other => panic!("expected the registration list, got {other:?}"),
+    }
+    c
+}
+
+/// The lists a subscriber is sent until its connection ends (or `within` passes), and whether it ended.
+fn lists_until_closed(
+    c: &mut crate::messaging::mirror_test_client::TestMirrorClient,
+    within: std::time::Duration,
+) -> (Vec<usize>, bool) {
+    use noriba_messaging::mirror::MirrorFrame;
+    let (frames, closed) = c.frames_until_closed(within);
+    let lists = frames
+        .into_iter()
+        .filter_map(|f| match f {
+            MirrorFrame::TerminalsV2 { all, .. } => Some(all.len()),
+            _ => None,
+        })
+        .collect();
+    (lists, closed)
+}
+
+/// #357 D11: a deleted project says goodbye (the empty list) to its subscribers before its epoch ends.
+#[test]
+fn deleting_a_project_says_goodbye_to_its_subscribers() {
+    let mut f = fixture();
+    let mut c = subscriber_with_a_list(&mut f);
+    // The farewell has to leave within the flush wait; give the writer far more than the production 500 ms.
+    set_cleanup_seams(CleanupSeams {
+        farewell_flush: Some(std::time::Duration::from_secs(5)),
+        ..CleanupSeams::default()
+    });
+
+    f.app.state_mut().delete_project_cascade(f.beta);
+    f.app.sync_messaging_hosts();
+
+    let (lists, closed) = lists_until_closed(&mut c, std::time::Duration::from_secs(5));
+    set_cleanup_seams(CleanupSeams::default());
+    assert_eq!(lists, vec![0], "the farewell is the empty list: {lists:?}");
+    assert!(closed);
+}
+
+/// #357 D11: a cleared passcode ends the epoch first; its peers may no longer hold the passcode, so no goodbye.
+#[test]
+fn clearing_the_passcode_ends_the_epoch_without_a_goodbye() {
+    let mut f = fixture();
+    let mut c = subscriber_with_a_list(&mut f);
+
+    set_passcode(&mut f.app, f.beta, None);
+    f.app.sync_messaging_hosts();
+
+    let (lists, closed) = lists_until_closed(&mut c, std::time::Duration::from_secs(5));
+    assert!(lists.is_empty(), "nothing after the cutover: {lists:?}");
+    assert!(closed);
+}
+
+/// #357 spec 5.2: the tickets of a project belong to the installed host. A rebuilt host takes the guard over when it
+/// is installed, so the tickets the peers bound to the old instance end then.
+#[test]
+fn installing_a_rebuilt_host_ends_the_tickets_bound_to_the_old_instance() {
+    let mut f = fixture();
+    assert!(join(&mut f.app, f.beta_term).ok);
+    let guard = f.app.messaging_nets[&f.beta].guard.clone();
+    guard.install_ticket(noriba_messaging::handshake::PendingTicket {
+        id: [1; 16],
+        secret: zeroize::Zeroizing::new([2; 32]),
+        peer: [7; 16],
+        epoch: guard.epoch(),
+    });
+    assert!(guard.has_tickets(&[7; 16]));
+
+    f.app
+        .state_mut()
+        .rename_project(f.beta, "Beta2".into())
+        .unwrap();
+    f.app.sync_messaging_hosts();
+
+    assert_eq!(f.app.messaging_hosts()[&f.beta].project_name(), "Beta2");
+    assert!(
+        guard.ticket_ids().is_empty(),
+        "the old instance's tickets ended at the install"
+    );
 }

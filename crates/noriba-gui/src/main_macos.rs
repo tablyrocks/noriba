@@ -71,6 +71,9 @@ pub(crate) fn main() -> anyhow::Result<()> {
 
     // `run_app` never returns (AppKit ends the process), so the guard holds
     // the lock until exit.
+    if let Some(profile) = noriba_config::paths::dev_profile() {
+        tracing::info!(target: "noriba", path = %profile.display(), "dev profile in use (NORIBA_DEV_PROFILE)");
+    }
     let _single_instance_guard = if !bypass {
         match noriba_gui::platform::acquire_single_instance() {
             Ok(noriba_gui::platform::SingleInstanceStatus::Acquired(guard)) => Some(guard),

@@ -178,7 +178,7 @@ fn minimized_window_flashes_and_queues_a_notification_when_a_command_finishes() 
         .window()
         .test_os_notify_commands()
         .into_iter()
-        .filter(|c| matches!(c, noriba_gui::os_notify::OsNotifyCommand::Post { tid: t, .. } if *t == tid))
+        .filter(|c| matches!(c, noriba_gui::os_notify::OsNotifyCommand::Post { key, .. } if *key == noriba_gui::os_notify::NotifyKey::Terminal(tid)))
         .count();
     assert_eq!(posts, 1, "the completion is posted to the OS once");
 }

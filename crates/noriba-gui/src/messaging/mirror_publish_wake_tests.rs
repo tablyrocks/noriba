@@ -32,7 +32,7 @@ fn fixture() -> (
 ) {
     let wakes = Arc::new(AtomicUsize::new(0));
     let counter = wakes.clone();
-    let mut host = MessagingHost::new_with_discovery(
+    let mut host = MessagingHost::new_for_test(
         "wake",
         PASS,
         Arc::new(move || {

@@ -199,16 +199,6 @@ impl Outbox {
         }
     }
 
-    /// Runs `f` only while no connection to `peer` is registered, i.e. no
-    /// session to it said `Hello` and is still going (#249). Same lock rule as
-    /// `if_current`.
-    pub(crate) fn if_none(&self, peer: &PeerKey, f: impl FnOnce()) {
-        let conns = lock(&self.conns);
-        if !conns.contains_key(peer) {
-            f();
-        }
-    }
-
     pub(crate) fn hold_writers(&self, hold: bool) {
         self.hold.store(hold, Ordering::Release);
     }
@@ -288,10 +278,8 @@ mod tests {
         outbox.if_current(&peer, &new, || ran.push("new current"));
         assert_eq!(ran, vec!["new current"]);
         outbox.close(&peer, &old, || ran.push("old closed as current"));
-        outbox.if_none(&peer, || ran.push("none while new is live"));
         outbox.close(&peer, &new, || ran.push("new closed as current"));
-        outbox.if_none(&peer, || ran.push("none"));
-        assert_eq!(ran, vec!["new current", "new closed as current", "none"]);
+        assert_eq!(ran, vec!["new current", "new closed as current"]);
     }
 
     /// #249 review: a shut connection's writer must not spin; `wait` still

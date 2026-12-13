@@ -47,9 +47,9 @@ pub fn hook_dir_from(base: Option<PathBuf>) -> Option<PathBuf> {
 
 /// `<data_local_dir>/noriba/shell-integration` — `%LOCALAPPDATA%` on
 /// Windows (FOLDERID_LocalAppData), `~/Library/Application Support` on
-/// macOS.
+/// macOS, or the dev profile's `local` folder (`noriba_config::paths::data_local_dir`).
 pub fn hook_dir() -> Option<PathBuf> {
-    hook_dir_from(dirs::data_local_dir())
+    hook_dir_from(noriba_config::paths::data_local_dir())
 }
 
 /// Translate a Windows path to its WSL2 `/mnt/<drive>/...` equivalent.

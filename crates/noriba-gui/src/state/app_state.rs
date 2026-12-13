@@ -3,13 +3,16 @@
 //! struct itself carries no `Session`/PTY handles, only the ids and UI
 //! bookkeeping needed to route input and lay out the widget tree.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
+
+use noriba_config::passcode_policy;
 
 use crate::attention::Attention;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalPresentation};
-use crate::state::project::{Project, TerminalSpec};
+use crate::state::project::{Project, TerminalSpec, name_conflicts};
 use crate::state::session_status::ExitInfo;
 use crate::state::tooltip::TooltipState;
 use crate::state::window_state::WindowState;
@@ -468,14 +471,42 @@ impl AppState {
         self.delete_project_cascade(pid);
     }
 
-    /// Check whether `name` (trimmed) conflicts with any existing project
-    /// name (case-insensitive). If `exclude` is `Some(pid)`, that project
-    /// is skipped — allowing rename to a project's current name.
+    /// Check whether `name` conflicts with any existing project name once both are
+    /// compared as `passcode_policy::names_collide` does (trim, NFC, Unicode
+    /// lowercase: the form the messaging key derivation sees). If `exclude` is
+    /// `Some(pid)`, that project is skipped, allowing rename to a project's current name.
     pub fn project_name_conflict(&self, name: &str, exclude: Option<ProjectId>) -> bool {
-        let name = name.trim();
+        name_conflicts(&self.projects, name, exclude)
+    }
+
+    /// Whether project `pid`'s name collides with another project's (same comparison as
+    /// [`Self::project_name_conflict`]). `false` for an unknown project.
+    pub fn project_name_collides(&self, pid: ProjectId) -> bool {
         self.projects
             .iter()
-            .any(|p| Some(p.id) != exclude && p.name.eq_ignore_ascii_case(name))
+            .find(|p| p.id == pid)
+            .is_some_and(|p| self.project_name_conflict(&p.name, Some(pid)))
+    }
+
+    /// Every project whose name collides with another project's (same comparison as
+    /// [`Self::project_name_conflict`]). Older versions only folded ASCII case, so such
+    /// projects can exist already; messaging runs for none of them (#357, spec 5.8),
+    /// so the same passcode on two projects never joins them into one group.
+    pub fn colliding_project_ids(&self) -> HashSet<ProjectId> {
+        let mut seen: HashMap<String, ProjectId> = HashMap::new();
+        let mut colliding = HashSet::new();
+        for p in &self.projects {
+            match seen.entry(passcode_policy::comparison_form(&p.name)) {
+                Entry::Vacant(v) => {
+                    v.insert(p.id);
+                }
+                Entry::Occupied(o) => {
+                    colliding.insert(*o.get());
+                    colliding.insert(p.id);
+                }
+            }
+        }
+        colliding
     }
 
     /// Count the total number of terminals across all projects.
@@ -638,6 +669,34 @@ mod tests {
         state.rename_project(pid, "MyProject".into()).unwrap();
         assert!(state.project_name_conflict("myproject", None));
         assert!(!state.project_name_conflict("myproject", Some(pid)));
+    }
+
+    #[test]
+    fn project_name_conflict_folds_unicode_case_and_normalization_forms() {
+        let (mut state, _seed) = AppState::seeded();
+        let pid = state.add_project("Caf\u{e9}".into());
+        // Non-ASCII case, NFD against NFC, and the surrounding blanks all name the same project.
+        assert!(state.project_name_conflict("CAF\u{c9}", None));
+        assert!(state.project_name_conflict("cafe\u{301}", None));
+        assert!(state.project_name_conflict("  CAFE\u{301}\t", None));
+        assert!(!state.project_name_conflict("CAF\u{c9}", Some(pid)));
+        assert!(!state.project_name_conflict("Caf", None));
+    }
+
+    #[test]
+    fn colliding_project_ids_lists_every_member_of_each_colliding_group() {
+        let (mut state, seed) = AppState::seeded();
+        let a = state.add_project("Caf\u{e9}".into());
+        let b = state.add_project("CAFE\u{301}".into());
+        let c = state.add_project("other".into());
+        let d = state.add_project("OTHER ".into());
+        let e = state.add_project("alone".into());
+        let ids = state.colliding_project_ids();
+        assert_eq!(ids.len(), 4);
+        for pid in [a, b, c, d] {
+            assert!(ids.contains(&pid));
+        }
+        assert!(!ids.contains(&e) && !ids.contains(&seed));
     }
 
     #[test]

@@ -403,6 +403,14 @@ pub struct TextFieldView {
     pub scroll_offset_dip: f32,
 }
 
+/// A view is rebuilt every frame and may hold a passcode, so its text is wiped
+/// when it is dropped rather than left in freed memory (#357 spec §4 item 12).
+impl Drop for TextFieldView {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.text);
+    }
+}
+
 /// #169: the checkbox row of a page dialog burst (spec §4 [dialogs]).
 pub struct StopRowView {
     /// The whole row: the box and its label are one hit target.
@@ -435,10 +443,13 @@ pub enum ModalFormView {
         /// v0.5.4: LAN messaging passcode field (optional).
         passcode_field_view: Box<TextFieldView>,
         buttons: [ButtonView; 2],
+        /// #357: the "Generate" button beside the passcode field.
+        generate_button: Box<ButtonView>,
         /// Inline validation message shown below the text field, e.g.
         /// when the entered name conflicts with an existing project
-        /// (spec change, Manual QA finding B7). `None` when the current
-        /// text has no conflict.
+        /// (spec change, Manual QA finding B7), or the reason the passcode
+        /// is refused by the passcode policy (#357). `None` when the current
+        /// text has neither.
         error_text: Option<String>,
         /// Where `error_text` is drawn: below the passcode field, above the
         /// footer (v0.5.4 Gate 2 re-review H — drawing it under the name

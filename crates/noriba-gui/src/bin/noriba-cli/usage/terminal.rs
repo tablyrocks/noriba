@@ -84,6 +84,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             "noriba-cli terminal open --close-on-exit -- cargo test",
         ],
         exit: "0 opened (ID on stdout), 1 refused or no answer, 2 usage error",
+        hidden: false,
     },
     CommandSpec {
         group: Group::Terminal,
@@ -99,5 +100,6 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         usage_notes: &[],
         examples: &["noriba-cli terminal close 4c5ce1f8"],
         exit: "0 closed, 1 refused or no answer, 2 usage error",
+        hidden: false,
     },
 ];

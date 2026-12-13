@@ -586,12 +586,19 @@ impl App {
         self.viewer_ipc = Some(server);
     }
 
+    /// Test-only: one request as `sync_viewer_requests` serves it (`serve_pending_request`), so its acceptance time
+    /// is the one the request carries; the answer arrives on the receiver of the `PendingRequest`.
+    #[doc(hidden)]
+    pub fn test_phase_a_request(&mut self, p: PendingRequest) {
+        self.serve_pending_request(p);
+    }
+
     /// Test-only: dispatch `req` as the Phase A pump does; the receiver
     /// gets the answer at once, or when the parked request is answered.
     #[doc(hidden)]
     pub fn test_park_request(&mut self, req: IpcRequest) -> std::sync::mpsc::Receiver<IpcResponse> {
         let (p, rx) = PendingRequest::pair(req.clone());
-        let step = self.dispatch_ipc_request(req);
+        let step = self.dispatch_ipc_request(req, p.accepted_at);
         self.settle_ipc_step(step, p);
         rx
     }

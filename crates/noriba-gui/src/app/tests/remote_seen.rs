@@ -16,7 +16,7 @@ use crate::messaging::mirror_test_client::TestMirrorClient;
 use crate::messaging::remote_input::MAX_PENDING_INPUTS;
 use crate::state::ids::TerminalId;
 
-const PASS: &str = "seen-pass";
+const PASS: &str = "seen-test-passcode";
 
 /// A test app with one joined terminal sharing its screen; the window is not
 /// active, so nothing is acknowledged locally by being looked at.
@@ -72,9 +72,11 @@ fn next_list(c: &mut TestMirrorClient) -> Vec<TerminalState> {
     }
 }
 
-/// Connects a subscriber that wants `tid` and has taken the first list.
+/// Connects a subscriber that wants `tid` and has taken the list sent on registration and the first published one.
 fn watch(app: &mut App, tid: TerminalId, instance: u8) -> TestMirrorClient {
     let mut c = connect(app, instance);
+    // The list every subscriber is sent on registration (whatever the publisher held), before Phase A publishes.
+    let _ = next_list(&mut c);
     c.send(&MirrorFrame::Wants {
         terminals: vec![id(tid)],
     });

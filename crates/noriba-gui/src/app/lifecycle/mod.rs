@@ -307,6 +307,9 @@ impl App {
                 noriba_viewer::protocol::PAGE_REPLY_SECS,
             ),
             messaging: std::collections::HashMap::new(),
+            messaging_nets: std::collections::HashMap::new(),
+            messaging_epochs: Default::default(),
+            policy_notified: Default::default(),
             messaging_mdns: true,
             messaging_test_failure: None,
             passcode_store: passcode_worker,
@@ -527,7 +530,7 @@ impl App {
         // the escape hatch for a machine that refuses to run OpenConsole.exe.
         let inbox_requested =
             crate::cli::inbox_conpty_requested(std::env::var_os("NORIBA_INBOX_CONPTY").as_deref());
-        let conpty_dir = dirs::data_local_dir().map(|d| {
+        let conpty_dir = noriba_config::paths::data_local_dir().map(|d| {
             d.join("noriba")
                 .join("conpty")
                 .join(noriba_pty::conpty::HOST_VERSION)

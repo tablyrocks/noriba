@@ -112,9 +112,21 @@ pub struct App {
     page_reply_wait: std::time::Duration,
     /// v0.5.4: one LAN messaging host per project that has a passcode, created
     /// on the first `noriba-cli msg` request from one of its terminals and
-    /// reconciled with the project list in Phase A (`sync_messaging_hosts`).
+    /// reconciled with the project list in Phase A (`sync_messaging_hosts_in`).
     messaging:
         std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::MessagingHost>,
+    /// #357: the state of each project's messaging that outlives a host rebuild (guard, admission, directory),
+    /// created when the project's first host starts and removed with the project (spec 5.7).
+    messaging_nets:
+        std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::ProjectNet>,
+    /// #357: the credential of each project's live messaging epoch (spec 5.7), and the order-probe test seam.
+    messaging_epochs: messaging_epoch::MessagingEpochs,
+    /// #357: the (project, reason) pairs whose "messaging is off" policy notification (`NotifyKey::PasscodePolicy`)
+    /// was already taken this run, so each reason is told about once per project and app run (spec 5.8).
+    policy_notified: std::collections::HashSet<(
+        crate::state::ids::ProjectId,
+        passcode_policy_notice::PolicyNotice,
+    )>,
     /// Whether new hosts announce on mDNS; test apps keep it off so nothing
     /// leaves the machine.
     messaging_mdns: bool,
@@ -132,10 +144,9 @@ pub struct App {
     /// #74: hosts being built off the UI thread, taken in Phase A.
     messaging_starting:
         std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::HostBuilder>,
-    /// Why the last build for a project failed (name, passcode, reason),
-    /// kept until its name or passcode changes: no retry every frame.
-    messaging_failed:
-        std::collections::HashMap<crate::state::ids::ProjectId, (String, String, String)>,
+    /// Why the last build for a project failed, kept until its credential epoch ends (the name or passcode
+    /// changes, spec 5.7): no retry every frame. Only the reason is kept, never a copy of the passcode.
+    messaging_failed: std::collections::HashMap<crate::state::ids::ProjectId, String>,
     /// Test seam: build hosts synchronously (existing tests expect it).
     #[doc(hidden)]
     messaging_sync_start: bool,
@@ -438,6 +449,10 @@ mod links;
 mod list_ipc;
 mod list_ops;
 mod messaging;
+mod messaging_epoch;
+mod messaging_notice;
+mod name_collision;
+mod passcode_policy_notice;
 mod passcodes;
 mod shell_probe;
 mod terminal_ipc;

@@ -14,6 +14,9 @@ pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const REPLY_SECS: u64 = 5;
 /// Reply deadline of a request that waits for the page (find / outline).
 pub const PAGE_REPLY_SECS: u64 = 30;
+/// What the IPC server answers when nothing answered a request in time or the answering side went away. A
+/// `msg send` given this does not know whether its message was delivered.
+pub const NOT_RESPONDING: &str = "noriba is not responding";
 /// What a `msg` request is answered while its project's messaging host is
 /// still starting; `noriba-cli` resends on exactly this error.
 pub const MSG_STARTING: &str = "messaging is starting, retry";
@@ -201,6 +204,34 @@ pub struct IpcResponse {
     /// v0.5.4: optional response payload (JSON string or formatted data).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<String>,
+    /// #357: what a `msg send` came to for each destination it reached for. Added beside `ok` / `error` /
+    /// `data`, which keep their meaning: an older `noriba-cli` ignores the key and prints today's text, and a
+    /// reply from an older noriba has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub targets: Vec<TargetOutcome>,
+}
+
+/// #357: how one destination of a `msg send` ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TargetState {
+    /// The whole frame was written (whether the receiver pasted it is not known).
+    Written,
+    /// The frame may have left and the connection broke: the message may or may not have arrived.
+    Uncertain,
+    /// It ended before any byte of the body left.
+    NotSent,
+}
+
+/// #357: one destination's result in an [`IpcResponse`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TargetOutcome {
+    pub host: String,
+    pub state: TargetState,
+    /// Why a `NotSent` target was not tried, when there is more to say (a paused address: the time it
+    /// resumes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 impl IpcResponse {
@@ -209,6 +240,7 @@ impl IpcResponse {
             ok: true,
             error: None,
             data: None,
+            targets: Vec::new(),
         }
     }
     pub fn ok_with_data(data: impl Into<String>) -> Self {
@@ -216,6 +248,7 @@ impl IpcResponse {
             ok: true,
             error: None,
             data: Some(data.into()),
+            targets: Vec::new(),
         }
     }
     pub fn err(msg: impl Into<String>) -> Self {
@@ -223,7 +256,13 @@ impl IpcResponse {
             ok: false,
             error: Some(msg.into()),
             data: None,
+            targets: Vec::new(),
         }
+    }
+    /// This reply with the per-destination results of a `msg send`.
+    pub fn with_targets(mut self, targets: Vec<TargetOutcome>) -> Self {
+        self.targets = targets;
+        self
     }
 }
 

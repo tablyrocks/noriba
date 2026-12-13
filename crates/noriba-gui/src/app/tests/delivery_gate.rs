@@ -24,7 +24,7 @@ struct G {
     caller: TerminalId,
 }
 
-const PASSCODE: &str = "gate-pass";
+const PASSCODE: &str = "gate-test-passcode";
 /// Past the Enter of every text these tests deliver (`enter_delay` of under 350 characters).
 const ENTER_WAIT: Duration = Duration::from_secs(1);
 

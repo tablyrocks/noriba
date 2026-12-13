@@ -2,15 +2,14 @@
 //! test binary so these CPU-heavy, multi-host tests never run beside the
 //! timing-sensitive `messaging_host` tests (cargo runs binaries one at a time).
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use noriba_gui::messaging::MessagingHost;
+use noriba_gui::messaging::{Destination, HostParts, MessagingHost, SendKit, send_to};
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::DiscoveryService;
-use noriba_messaging::net::send_message;
+use noriba_messaging::net::SendOutcome;
 use noriba_messaging::protocol::MessagePayload;
 use noriba_pty::WakeFn;
 
@@ -23,9 +22,16 @@ fn host() -> (MessagingHost, Arc<AtomicUsize>) {
     let wake: WakeFn = Arc::new(move || {
         c.fetch_add(1, Ordering::SeqCst);
     });
-    let host =
-        MessagingHost::new_with_discovery(PROJECT, PASSCODE, wake, DiscoveryService::disabled())
-            .expect("messaging host");
+    let host = MessagingHost::new_with_discovery(
+        PROJECT,
+        zeroize::Zeroizing::new(PASSCODE.to_string()),
+        wake,
+        DiscoveryService::disabled(),
+        // Several bare sessions at once from one IP: more budget and room than a project starts with
+        // (tickets only arrive with the mirror sessions of Tasks 21b - 23b).
+        HostParts::many_sessions(),
+    )
+    .expect("messaging host");
     (host, count)
 }
 
@@ -98,9 +104,19 @@ fn a_mirror_client_gets_hello_then_terminals_and_counts_as_a_viewer() {
 
     let mut c = TestMirrorClient::connect(host.listener_port(), &key(), [7; 16]);
     match c.recv_timeout(Duration::from_secs(3)) {
-        Some(MirrorFrame::Hello { v, instance, .. }) => {
+        Some(MirrorFrame::Hello {
+            v,
+            instance,
+            listen_port,
+            ..
+        }) => {
             assert_eq!(v, MIRROR_VERSION);
             assert_eq!(instance, host.instance());
+            assert_eq!(
+                listen_port,
+                host.listener_port(),
+                "the publisher announces its own listener port"
+            );
         }
         other => panic!("expected Hello first, got {other:?}"),
     }
@@ -273,26 +289,42 @@ fn a_second_connection_from_the_same_instance_replaces_the_first() {
 }
 
 #[test]
-fn the_ninth_mirror_peer_is_refused_and_message_peers_are_unaffected() {
+fn the_33rd_mirror_peer_is_refused_and_message_peers_are_unaffected() {
     let (host, _) = host();
-    let mut clients: Vec<TestMirrorClient> = (0..8u8)
+    let mut clients: Vec<TestMirrorClient> = (0..32u8)
         .map(|i| TestMirrorClient::connect(host.listener_port(), &key(), [i + 1; 16]))
         .collect();
-    wait_until("eight viewers", Duration::from_secs(5), || {
-        host.viewers() == 8
+    wait_until("32 viewers", Duration::from_secs(15), || {
+        host.viewers() == 32
     });
-    let mut ninth = TestMirrorClient::connect(host.listener_port(), &key(), [99; 16]);
+    let mut extra = TestMirrorClient::connect(host.listener_port(), &key(), [99; 16]);
     assert!(
-        ninth.recv_timeout(Duration::from_secs(2)).is_none(),
-        "the ninth peer is closed before any frame"
+        extra.recv_timeout(Duration::from_secs(2)).is_none(),
+        "the 33rd peer is closed before any frame"
     );
-    assert_eq!(host.viewers(), 8);
+    assert_eq!(host.viewers(), 32);
 
-    let addr: SocketAddr = format!("127.0.0.1:{}", host.listener_port())
+    let addr: std::net::SocketAddrV4 = format!("127.0.0.1:{}", host.listener_port())
         .parse()
         .unwrap();
-    let payload = MessagePayload::new("PEER", Some("term-x".into()), None, "still works");
-    send_message(addr, &key(), &payload, Duration::from_secs(3)).expect("deliver");
+    let payload = MessagePayload::new(
+        "PEER",
+        Some("0b3f2c1a-1111-4aaa-8bbb-000000000001".into()),
+        None,
+        "still works",
+    );
+    let key = key();
+    let kit = SendKit::new();
+    let env = kit.env(&key, [0xAB; 16], 0);
+    assert_eq!(
+        send_to(
+            &Destination::at(addr, host.instance()),
+            &env,
+            &payload,
+            Duration::from_secs(3)
+        ),
+        SendOutcome::Written
+    );
     wait_until("the message", Duration::from_secs(3), || {
         !host.drain_incoming().is_empty()
     });
@@ -306,33 +338,56 @@ fn the_ninth_mirror_peer_is_refused_and_message_peers_are_unaffected() {
 
 #[test]
 fn the_mirror_cap_holds_under_concurrent_accepts() {
+    // 28 instances are served one after the other; then eight new ones connect together for the last four slots.
+    // This shows the cap holding at the edge; it does not by itself catch a split check and insert in `reserve`
+    // (debug-build handshakes spread the reservations apart), which `mirror_publish_slots_tests` pins deterministically.
     let (host, _) = host();
     let port = host.listener_port();
-    let barrier = Arc::new(std::sync::Barrier::new(16));
-    let threads: Vec<_> = (0..16u8)
+    // The key is made once: deriving it costs far more than the race, and doing it after the barrier would spread
+    // the connects out.
+    let key = key();
+    let mut clients: Vec<TestMirrorClient> = (0..28u8)
+        .map(|i| TestMirrorClient::connect(port, &key, [i + 1; 16]))
+        .collect();
+    wait_until("28 viewers", Duration::from_secs(20), || {
+        host.viewers() == 28
+    });
+    let barrier = Arc::new(std::sync::Barrier::new(8));
+    let threads: Vec<_> = (0..8u8)
         .map(|i| {
-            let barrier = barrier.clone();
+            let (barrier, key) = (barrier.clone(), key.clone());
             std::thread::spawn(move || {
                 barrier.wait();
-                TestMirrorClient::connect(port, &key(), [i + 1; 16])
+                TestMirrorClient::connect(port, &key, [100 + i; 16])
             })
         })
         .collect();
-    let mut clients: Vec<TestMirrorClient> =
+    let mut racers: Vec<TestMirrorClient> =
         threads.into_iter().map(|t| t.join().unwrap()).collect();
-    std::thread::sleep(Duration::from_millis(500));
-    assert!(host.viewers() <= 8, "viewers = {}", host.viewers());
-    let mut hellos = 0;
-    for c in &mut clients {
-        if matches!(
-            c.recv_timeout(Duration::from_secs(2)),
-            Some(MirrorFrame::Hello { .. })
-        ) {
-            hellos += 1;
+    let mut served = 0;
+    for c in &mut racers {
+        // Served means the first list arrived: the slot is committed only after the Hello and that list are out.
+        if c.wait_for(Duration::from_secs(3), |f| {
+            matches!(
+                f,
+                MirrorFrame::Terminals { .. } | MirrorFrame::TerminalsV2 { .. }
+            )
+        })
+        .is_some()
+        {
+            served += 1;
         }
     }
-    assert_eq!(hellos, 8, "exactly the cap gets served");
-    assert_eq!(host.viewers(), 8);
+    assert_eq!(served, 4, "exactly the four free slots are served");
+    wait_until("32 viewers", Duration::from_secs(3), || {
+        host.viewers() == 32
+    });
+    wait_until(
+        "the other four to be closed",
+        Duration::from_secs(5),
+        || racers.iter().filter(|c| c.is_closed()).count() == 4,
+    );
+    clients.clear();
 }
 
 #[test]
@@ -686,4 +741,116 @@ fn gone_drops_the_kind_from_the_replayed_list() {
         }
         other => panic!("expected TerminalsV2, got {other:?}"),
     }
+}
+
+/// A subscriber whose `Hello` names another instance than its handshake authenticated is closed before it
+/// is registered.
+#[test]
+fn a_hello_naming_another_instance_than_the_handshake_is_refused() {
+    let (host, _) = host();
+    let mut c = TestMirrorClient::connect_announcing(
+        host.listener_port(),
+        &key(),
+        [7; 16],
+        [8; 16],
+        "test",
+        "test",
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    // `viewers() == 0` is the real assertion. The no-terminal-list check below can hold vacuously (a
+    // publisher answers a Hello only once it is registered), so it is kept as a secondary guard only.
+    assert_eq!(host.viewers(), 0, "the mismatching peer is not registered");
+    assert!(
+        c.wait_for(Duration::from_secs(2), |f| matches!(
+            f,
+            MirrorFrame::Terminals { .. } | MirrorFrame::TerminalsV2 { .. }
+        ))
+        .is_none(),
+        "it is sent no terminal list"
+    );
+}
+
+/// #357 Task 26 (spec 5.7): an input carries the credential epoch of the connection it arrived on.
+#[test]
+fn an_input_is_stamped_with_the_epoch_of_its_connection() {
+    // A host that starts in the project's third epoch: the stamp is not the default value 0, so removing the
+    // stamping (or stamping a constant) fails.
+    let mut parts = HostParts::many_sessions();
+    parts.guard.advance_epoch();
+    parts.guard.advance_epoch();
+    // The cutover hands the new host a handle pinned to the epoch it starts in.
+    parts.guard = parts.guard.for_host();
+    let mut host = MessagingHost::new_with_discovery(
+        PROJECT,
+        zeroize::Zeroizing::new(PASSCODE.to_string()),
+        Arc::new(|| {}),
+        DiscoveryService::disabled(),
+        parts,
+    )
+    .expect("messaging host");
+    assert_eq!(host.guard().epoch(), 2, "the host belongs to epoch 2");
+    let id = join_terminal(&mut host, true);
+    let mut c = wanting_client(&host, id, 7);
+    c.send(&input_frame(1, id));
+    let mut got = Vec::new();
+    wait_until("input queued", Duration::from_secs(3), || {
+        got.extend(host.take_remote_inputs());
+        !got.is_empty()
+    });
+    assert_eq!(got[0].epoch, 2);
+}
+
+/// #357 Task 26 (spec 5.7): a frame that is read after the project's epoch moved on, before the cutover's shutdown
+/// reaches the transport, is not queued for the UI thread: it is refused and counted.
+#[test]
+fn an_input_read_after_the_epoch_moved_on_is_refused_counted_and_never_queued() {
+    let (mut host, _) = host();
+    let id = join_terminal(&mut host, true);
+    let mut c = wanting_client(&host, id, 7);
+    // The epoch ends, but the transport has not been cut over yet (the window the check is for).
+    host.guard().advance_epoch();
+    c.send(&input_frame(1, id));
+    match c.wait_for(Duration::from_secs(3), is_result) {
+        Some(MirrorFrame::InputResult { seq, outcome }) => {
+            assert_eq!((seq, outcome), (1, InputOutcome::Refused));
+        }
+        other => panic!("expected InputResult, got {other:?}"),
+    }
+    assert!(host.take_remote_inputs().is_empty());
+    assert_eq!(host.guard().status().epoch_discards, 1);
+}
+
+/// Spec 5.7 and carry-over 2: a handshake that reads its epoch after the project's epoch moved on still stamps its
+/// session, and the ticket made from it, with the epoch of its own host. The lease was taken before the cutover.
+#[test]
+fn a_handshake_started_after_the_epoch_moved_on_stamps_the_hosts_own_epoch() {
+    use noriba_gui::messaging::guard::{ProjectGuard, SystemClock};
+    let (host, _) = host();
+    let project = ProjectGuard::new(Arc::new(SystemClock));
+    let pinned = project.for_host();
+    let lease = pinned.try_send_lease().expect("a send budget");
+    project.advance_epoch();
+    assert!(pinned.is_stale());
+    let mut c =
+        TestMirrorClient::connect_pinned(host.listener_port(), &key(), [7; 16], lease, &pinned);
+    let ticket = c.take_ticket().expect("a mirror handshake makes a ticket");
+    assert_eq!(ticket.epoch, pinned.epoch(), "the host's own epoch");
+    assert_ne!(ticket.epoch, project.epoch(), "never the live one");
+    // The live guard refuses it. It has an own instance, so the refusal is the epoch's and not a missing owner's.
+    project.set_own_instance([0x0F; 16]);
+    let peer = ticket.peer;
+    let stale = noriba_messaging::handshake::PendingTicket {
+        id: ticket.id,
+        secret: ticket.secret.clone(),
+        peer: ticket.peer,
+        epoch: ticket.epoch,
+    };
+    project.install_ticket(ticket);
+    assert!(!project.has_tickets(&peer));
+    // Control: the same ticket stamped with the live epoch does install.
+    project.install_ticket(noriba_messaging::handshake::PendingTicket {
+        epoch: project.epoch(),
+        ..stale
+    });
+    assert!(project.has_tickets(&peer));
 }

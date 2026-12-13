@@ -16,14 +16,12 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
-#[cfg(windows)]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::{
-    IpcRequest, IpcResponse, MAX_REQUEST_BYTES, REPLY_SECS, decode_request, encode_response,
-    ipc_endpoint_name,
+    IpcRequest, IpcResponse, MAX_REQUEST_BYTES, NOT_RESPONDING, REPLY_SECS, decode_request,
+    encode_response, ipc_endpoint_name,
 };
 
 /// How long a client waits for the GUI's answer to an ordinary request.
@@ -52,14 +50,31 @@ const CONNECTION_DEADLINE: Duration = Duration::from_secs(16);
 /// A request waiting for `App` (Phase A) to answer it.
 pub struct PendingRequest {
     pub request: IpcRequest,
+    /// When the IPC server decoded the request: a job's deadline counts from here, not from when Phase A gets to it.
+    pub accepted_at: Instant,
     reply: SyncSender<IpcResponse>,
 }
 
 impl PendingRequest {
     /// A request and the receiver its answer arrives on.
     pub fn pair(request: IpcRequest) -> (PendingRequest, Receiver<IpcResponse>) {
+        Self::pair_accepted_at(request, Instant::now())
+    }
+
+    /// `pair` with the acceptance time given (tests make an old request).
+    pub fn pair_accepted_at(
+        request: IpcRequest,
+        accepted_at: Instant,
+    ) -> (PendingRequest, Receiver<IpcResponse>) {
         let (reply, rx) = mpsc::sync_channel(1);
-        (PendingRequest { request, reply }, rx)
+        (
+            PendingRequest {
+                request,
+                accepted_at,
+                reply,
+            },
+            rx,
+        )
     }
 
     pub fn reply(self, r: IpcResponse) {
@@ -111,7 +126,7 @@ fn serve<S: Read + Write>(
                         w();
                     }
                     rx.recv_timeout(wait)
-                        .unwrap_or_else(|_| IpcResponse::err("noriba is not responding"))
+                        .unwrap_or_else(|_| IpcResponse::err(NOT_RESPONDING))
                 }
             }
             Err(e) => IpcResponse::err(format!("bad request: {e}")),

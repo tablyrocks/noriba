@@ -42,10 +42,10 @@ use objc2_user_notifications::{
 use super::event_loop::{PendingInput, TerminalView};
 use super::os_state;
 use super::window::{Inner, Window};
-use crate::os_notify::{OsNotifyAvailability, OsNotifyCommand, UnavailableReason};
-use crate::state::ids::TerminalId;
+use crate::os_notify::{NotifyKey, OsNotifyAvailability, OsNotifyCommand, UnavailableReason};
 
-/// `userInfo` key of the terminal id (a UUID string).
+/// `userInfo` key of the notification key identifier (`NotifyKey::identifier`; a bare UUID for a terminal, as it
+/// always was, so a notification shown by an earlier run still routes).
 const INFO_TERMINAL: &str = "terminal";
 /// `userInfo` key of the instance key.
 const INFO_INSTANCE: &str = "instance";
@@ -106,24 +106,23 @@ pub(crate) fn auth_state_for_status(status: UNAuthorizationStatus) -> AuthState 
     }
 }
 
-/// The request identifier of `tid`'s notification: `<instance>:<tid>`.
-pub(crate) fn request_identifier(instance: &str, tid: TerminalId) -> String {
-    format!("{instance}:{}", tid.into_uuid())
+/// The request identifier of `key`'s notification: `<instance>:<identifier>`.
+pub(crate) fn request_identifier(instance: &str, key: NotifyKey) -> String {
+    format!("{instance}:{}", key.identifier())
 }
 
-/// The terminal a clicked notification belongs to, if it was posted by
-/// this instance (`mine`) and carries a valid terminal id.
-pub(crate) fn clicked_terminal(
-    terminal: Option<&str>,
+/// The key a clicked notification belongs to, if it was posted by this instance (`mine`) and carries a valid
+/// identifier. Only the key is decided here: what the click does is `NotifyKey::click_action`, which never
+/// looks a terminal up for a project-scoped key.
+pub(crate) fn clicked_key(
+    identifier: Option<&str>,
     instance: Option<&str>,
     mine: &str,
-) -> Option<TerminalId> {
+) -> Option<NotifyKey> {
     if instance != Some(mine) {
         return None;
     }
-    uuid::Uuid::parse_str(terminal?)
-        .ok()
-        .map(TerminalId::from_uuid)
+    NotifyKey::parse(identifier?)
 }
 
 /// v0.5.2: what a headless window records for OS notifications.
@@ -140,15 +139,15 @@ pub(crate) struct PendingPosts(Vec<OsNotifyCommand>);
 
 impl PendingPosts {
     pub(crate) fn push(&mut self, post: OsNotifyCommand) {
-        if let OsNotifyCommand::Post { tid, .. } = &post {
-            let tid = *tid;
-            self.remove(tid);
+        if let OsNotifyCommand::Post { key, .. } = &post {
+            let key = *key;
+            self.remove(key);
         }
         self.0.push(post);
     }
-    pub(crate) fn remove(&mut self, tid: TerminalId) {
+    pub(crate) fn remove(&mut self, key: NotifyKey) {
         self.0
-            .retain(|c| !matches!(c, OsNotifyCommand::Post { tid: t, .. } if *t == tid));
+            .retain(|c| !matches!(c, OsNotifyCommand::Post { key: k, .. } if *k == key));
     }
     pub(crate) fn clear(&mut self) {
         self.0.clear();
@@ -162,7 +161,7 @@ impl PendingPosts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Shown {
     pub(crate) id: String,
-    pub(crate) terminal: String,
+    pub(crate) identifier: String,
     pub(crate) instance: String,
     pub(crate) title: String,
     pub(crate) body: String,
@@ -188,9 +187,9 @@ pub(crate) struct OsNotifyHost {
     state: AuthState,
     instance: String,
     pending: PendingPosts,
-    /// Terminals whose notification this instance added and has not
+    /// Keys whose notification this instance added and has not
     /// removed: what `RemoveAll` and the terminate cleanup remove.
-    posted: HashSet<TerminalId>,
+    posted: HashSet<NotifyKey>,
     /// Commands declared by `App`, applied on the next main-queue turn.
     queued: Vec<OsNotifyCommand>,
     turn_queued: bool,
@@ -240,7 +239,7 @@ impl OsNotifyHost {
 
     fn shown(&mut self, cmd: OsNotifyCommand) -> Option<Shown> {
         let OsNotifyCommand::Post {
-            tid,
+            key,
             title,
             body,
             group,
@@ -248,10 +247,10 @@ impl OsNotifyHost {
         else {
             return None;
         };
-        self.posted.insert(tid);
+        self.posted.insert(key);
         Some(Shown {
-            id: request_identifier(&self.instance, tid),
-            terminal: tid.into_uuid().to_string(),
+            id: request_identifier(&self.instance, key),
+            identifier: key.identifier(),
             instance: self.instance.clone(),
             title,
             body,
@@ -277,9 +276,10 @@ impl OsNotifyHost {
                 AuthState::Denied | AuthState::NotBundled => Step::Nothing,
             },
             OsNotifyCommand::Remove { tid } => {
-                self.pending.remove(tid);
-                if self.posted.remove(&tid) {
-                    Step::Remove(vec![request_identifier(&self.instance, tid)])
+                let key = NotifyKey::Terminal(tid);
+                self.pending.remove(key);
+                if self.posted.remove(&key) {
+                    Step::Remove(vec![request_identifier(&self.instance, key)])
                 } else {
                     Step::Nothing
                 }
@@ -301,7 +301,7 @@ impl OsNotifyHost {
         let instance = &self.instance;
         self.posted
             .drain()
-            .map(|tid| request_identifier(instance, tid))
+            .map(|key| request_identifier(instance, key))
             .collect()
     }
 
@@ -346,7 +346,7 @@ impl OsNotifyHost {
         let live: HashSet<String> = self
             .posted
             .iter()
-            .map(|tid| request_identifier(&self.instance, *tid))
+            .map(|key| request_identifier(&self.instance, *key))
             .collect();
         ids.into_iter().filter(|id| !live.contains(id)).collect()
     }
@@ -450,7 +450,7 @@ fn add_request(center: &UNUserNotificationCenter, shown: &Shown) {
         NSString::from_str(INFO_INSTANCE),
     ];
     let values = [
-        NSString::from_str(&shown.terminal),
+        NSString::from_str(&shown.identifier),
         NSString::from_str(&shown.instance),
     ];
     let info: Retained<NSDictionary<NSString, NSString>> =
@@ -664,17 +664,19 @@ impl NoribaNotificationDelegate {
 
     fn clicked(&self, response: &UNNotificationResponse) {
         let info = response.notification().request().content().userInfo();
-        let terminal = user_info_string(&info, INFO_TERMINAL);
+        let identifier = user_info_string(&info, INFO_TERMINAL);
         let instance = user_info_string(&info, INFO_INSTANCE);
-        let Some(tid) =
-            clicked_terminal(terminal.as_deref(), instance.as_deref(), &self.ivars().mine)
-        else {
+        let Some(key) = clicked_key(
+            identifier.as_deref(),
+            instance.as_deref(),
+            &self.ivars().mine,
+        ) else {
             return;
         };
         // The ivar borrow ends with this statement.
         let view = self.ivars().view.borrow().as_ref().and_then(Weak::load);
         if let Some(view) = view {
-            view.dispatch(PendingInput::OsNotificationClicked(tid));
+            view.dispatch(PendingInput::OsNotificationClicked(key));
         }
     }
 }
@@ -701,17 +703,33 @@ mod tests {
     #[test]
     fn identifier_and_user_info_carry_the_instance() {
         let t = TerminalId::new();
-        let id = request_identifier("abc", t);
+        let id = request_identifier("abc", NotifyKey::Terminal(t));
         assert_eq!(id, format!("abc:{}", t.into_uuid()));
         let s = t.into_uuid().to_string();
-        assert_eq!(clicked_terminal(Some(&s), Some("abc"), "abc"), Some(t));
+        let key = NotifyKey::Terminal(t);
+        assert_eq!(clicked_key(Some(&s), Some("abc"), "abc"), Some(key));
         assert_eq!(
-            clicked_terminal(Some(&s), Some("other"), "abc"),
+            clicked_key(Some(&s), Some("other"), "abc"),
             None,
             "another noriba's"
         );
-        assert_eq!(clicked_terminal(Some("garbage"), Some("abc"), "abc"), None);
-        assert_eq!(clicked_terminal(None, Some("abc"), "abc"), None);
+        assert_eq!(clicked_key(Some("garbage"), Some("abc"), "abc"), None);
+        assert_eq!(clicked_key(None, Some("abc"), "abc"), None);
+    }
+
+    #[test]
+    fn a_project_key_has_its_own_identifier_and_its_click_only_brings_the_window_forward() {
+        let p = crate::state::ids::ProjectId::new();
+        let key = NotifyKey::PasscodeMismatch(p);
+        let id = request_identifier("abc", key);
+        assert_eq!(id, format!("abc:pm:{}", p.into_uuid()));
+        assert_ne!(id, request_identifier("abc", NotifyKey::PasscodePolicy(p)));
+        let routed = clicked_key(Some(&key.identifier()), Some("abc"), "abc");
+        assert_eq!(routed, Some(key));
+        assert_eq!(
+            routed.map(|k| k.click_action()),
+            Some(crate::os_notify::ClickAction::BringForward)
+        );
     }
 
     #[test]
@@ -745,7 +763,7 @@ mod tests {
         q.push(post(a, "one"));
         q.push(post(a, "two"));
         q.push(post(b, "x"));
-        q.remove(b);
+        q.remove(NotifyKey::Terminal(b));
         assert_eq!(q.drain(), vec![post(a, "two")]);
         q.push(post(a, "y"));
         q.clear();
@@ -802,14 +820,17 @@ mod tests {
         let shown = h.answered(true);
         assert_eq!(h.state, AuthState::Authorized);
         assert_eq!(shown.len(), 1, "only a's latest post: {shown:?}");
-        assert_eq!(shown[0].id, request_identifier("abc", a));
-        assert_eq!(shown[0].terminal, a.into_uuid().to_string());
+        assert_eq!(
+            shown[0].id,
+            request_identifier("abc", NotifyKey::Terminal(a))
+        );
+        assert_eq!(shown[0].identifier, a.into_uuid().to_string());
         assert_eq!(shown[0].instance, "abc");
         assert_eq!(shown[0].body, "two");
         assert_eq!(shown[0].group, "g");
         assert_eq!(
             h.plan(OsNotifyCommand::Remove { tid: a }),
-            Step::Remove(vec![request_identifier("abc", a)]),
+            Step::Remove(vec![request_identifier("abc", NotifyKey::Terminal(a))]),
             "a shown post is removable"
         );
     }
@@ -839,7 +860,10 @@ mod tests {
             panic!("remove all lists the posted ids");
         };
         ids.sort();
-        let mut want = vec![request_identifier("abc", a), request_identifier("abc", b)];
+        let mut want = vec![
+            request_identifier("abc", NotifyKey::Terminal(a)),
+            request_identifier("abc", NotifyKey::Terminal(b)),
+        ];
         want.sort();
         assert_eq!(ids, want);
         assert_eq!(h.plan(OsNotifyCommand::RemoveAll), Step::Nothing, "once");
@@ -874,8 +898,14 @@ mod tests {
         let mut h = OsNotifyHost::with_state(AuthState::Authorized, "abc");
         let (a, old) = (TerminalId::new(), TerminalId::new());
         assert!(matches!(h.plan(post(a, "x")), Step::Show(_)));
-        let left = vec![request_identifier("abc", a), request_identifier("abc", old)];
-        assert_eq!(h.stale_ids(left), vec![request_identifier("abc", old)]);
+        let left = vec![
+            request_identifier("abc", NotifyKey::Terminal(a)),
+            request_identifier("abc", NotifyKey::Terminal(old)),
+        ];
+        assert_eq!(
+            h.stale_ids(left),
+            vec![request_identifier("abc", NotifyKey::Terminal(old))]
+        );
     }
 
     #[test]
@@ -895,7 +925,7 @@ mod tests {
 
     fn post(tid: TerminalId, body: &str) -> OsNotifyCommand {
         OsNotifyCommand::Post {
-            tid,
+            key: NotifyKey::Terminal(tid),
             title: "t".into(),
             body: body.into(),
             group: "g".into(),

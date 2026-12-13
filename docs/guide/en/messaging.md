@@ -33,7 +33,15 @@ Messaging works only in a project that has a passcode.
 2. Enter a passcode in **Passcode (optional)**. The input method (IME) is off while this field has the focus, so type the passcode in direct input; it shows as dots (since v0.13.1).
 3. Use **the same project name and the same passcode** on every machine that should talk.
 
-The encryption key is derived from the passcode and the project name, so machines whose name or passcode differ neither find nor connect to each other. A random passcode of 8 characters or more is recommended (see "9. Security").
+The encryption key is derived from the passcode and the project name, so machines whose name or passcode differ cannot connect to each other. The passcode must meet these requirements, and the dialog does not save one that does not (the reason is shown under the field):
+
+- 10 characters or more (surrounding spaces are dropped, and the text is normalized, so a Japanese passcode typed on a Mac and on Windows is the same);
+- not a commonly used password (a built-in list of 10,000, in any letter case);
+- not the project name, and not containing it when the name has 4 or more characters.
+
+The **Generate** button fills the field with a random passcode (20 characters in groups of 5 with hyphens, for example `abcde-fghjk-mnpqr-stuvw`). It stays readable until you edit the field, so you can copy it for the other machines; type the hyphens too. Two projects whose names are the same after normalization (letter case, composed and decomposed characters) cannot exist together, and messaging stays off in an existing pair until one is renamed.
+
+A passcode stored by an older noriba that does not meet the requirements stays in the credential store but messaging does not start for that project (its saved joins wait). noriba tells you once per run with an OS notification, and the project settings show the reason; change the passcode there and messaging comes back. `msg leave` still works meanwhile.
 
 noriba keeps the passcode in the OS credential store (Windows Credential Manager, macOS login keychain), not in `workspace.toml`. A passcode saved in `workspace.toml` by an older noriba is moved there at the next start.
 
@@ -138,8 +146,9 @@ Description: macOS build machine
 - `Auto-Enter` shows whether the terminal joined with `--auto-enter`; `Sender-Header` shows whether it joined without `--raw` (whether a header is pasted).
 - `Screen` is `shared`, or `off` when the terminal joined with `--no-screen`. `Viewers` is the number of other machines' noriba watching this project's terminals right now.
 - `Description` appears only when `--desc` was given.
+- When the host has something to report, `status` adds more lines: `Incoming-Dropped: N` (messages dropped because the queue was full), `Epoch-Discards: N` (reports dropped after the project's passcode or name changed) and one `Route-Refused: <address> (<reason>)` line for each address whose route was refused. The reason is `route leaves the LAN` (the route goes through a VPN), `network interface list unavailable` or `connection source address changed`.
 
-When not joined, only `Joined: false` and `Role: none` are printed.
+When not joined, `Joined: false` and `Role: none` are printed, followed by the extra lines above when the host has something to report.
 
 ### 4.4 list
 
@@ -147,7 +156,9 @@ When not joined, only `Joined: false` and `Role: none` are printed.
 noriba-cli msg list [--role <role>]
 ```
 
-Lists the joined terminals of the same project on the LAN in an `ID` / `ROLE` / `HOST` / `PORT` table. noriba keeps looking for them all the time, so the answer comes at once (it waits a moment only while it knows no terminal at all, for example right after noriba starts). When nobody is found, only the header lines are printed.
+Lists the joined terminals of the same project in an `ID` / `ROLE` / `HOST` / `PORT` table: the terminals of this noriba, and the terminals of other machines that **proved they know the passcode** by an authenticated connection (since v0.14.0). A machine that merely announces itself on the LAN, or one with another passcode, gets no row. noriba keeps connected to the other machines all the time, so the answer comes at once (it waits a moment only while it knows no machine at all, for example right after noriba starts). When nobody is found, only the header lines are printed.
+
+Below the table, noriba may add one or two footer lines: `N unauthenticated candidate(s) (attempt stop a, budget wait b, connecting c)` counts machines it found but could not authenticate yet (another passcode, a stopped address, a connection in progress), and a `*` before the HOST of a row marks a terminal of another machine that has the same ID as one of this noriba (a footer line under the table says so): it cannot be addressed by ID, so send to it by role. An empty role prints as `?`.
 
 - `--role` keeps only the terminals with that role (case-insensitive).
 - It also works from a terminal that has not joined.
@@ -255,6 +266,28 @@ The main header shows the badge with the role, such as `⚡ worker`.
 - Write a request that stands on its own: what to do, where (repository, branch), and how and where to return the result ("reply to role win"). The agent on the other side then does not have to guess.
 - Delivered text runs automatically, so take extra care when asking for destructive operations (deletions, force pushes and so on). An agent with the skill installed asks its own user before carrying out such a request.
 
+### 6.3 Rehearse the workflow
+
+`noriba-cli demo sdd` rehearses the multi-terminal workflow of the [`noriba-subagent-driven-development`](../../../skills/noriba-subagent-driven-development/SKILL.md) skill without any AI. It opens a controller tab, which opens a fake worker and fake reviewers in their own tabs, sends them requests over messaging, reads their replies, and closes every tab it opened. Nothing leaves this PC's noriba: no AI model and no network, since every send goes to a terminal of the same noriba. The terminal you run it in is never joined to messaging, and its sidebar list and viewer are left alone.
+
+It is a quick way to see that messaging, delivery inside this noriba and tab control work in this project, before you start real agents or after you change noriba. It does not check delivery to other PCs (the handshake, the network or the list of other PCs' terminals).
+
+```sh
+noriba-cli demo sdd                      # demo mode: sidebar list, viewer, pauses between steps
+noriba-cli demo sdd --check              # no pauses, no viewer or list, just the result
+noriba-cli demo sdd --check --json       # the result as JSON on stdout
+noriba-cli demo sdd --timeout 300        # wait up to 300 s for the result
+```
+
+- **Demo mode vs `--check`.** The demo shows the steps in the sidebar list of the controller tab, opens an explanation page in the viewer, and shows what each fake agent receives and sends. At the end the controller tab waits for you: press Enter in it, and it closes. The command you ran waits until that tab is closed. `--check` skips all of that and takes about 15 seconds; its controller tab closes on its own, and the command closes it if it is still there after 5 seconds.
+- **`--json`.** stdout holds only the result JSON. Everything else (the progress lines, warnings) goes to stderr.
+- **`--timeout <secs>`.** The limit up to the result, counted from the start: 10 to 600 seconds, 120 by default. It does not apply to the wait for Enter at the end of the demo. When it runs out, every demo tab is closed and the command exits with 1.
+- **Exit codes.** `0` all steps passed, `1` a step failed, the run timed out, the controller tab ended without a result, or the command itself failed (no run directory, no controller tab, an unreadable result), `2` a usage error or messaging is not usable in this project, `130` interrupted with Ctrl+C.
+- **The passcode.** Messaging must work in this project, so it needs a passcode that meets the requirements (see [Give the project a passcode](#give-the-project-a-passcode)) and a name no other project uses. If it does not work, the command prints noriba's own message, then `noriba-cli: demo sdd needs messaging for this project (fix what the message above names in the project settings)`, exits with 2 and opens no tab.
+- **The run directory.** Each run works in `<temp folder>/noriba-demo-<uuid>`. It is removed when the run passes. It is kept, and its path printed, when a run fails, times out or is interrupted (if the controller tab cannot be opened at all, it is removed, unless Ctrl+C came at that moment: then it is kept and you are told to close a tab that may have opened): `result.json` is the result (there is none after a timeout, Ctrl+C or a controller tab that ended without one), `controller.log` is the controller's log (its start, each step, what it showed and dropped, and the end), and `terminals.txt` lists the tabs that may still be open (close them by hand if one is).
+- **Interrupting.** Ctrl+C in the terminal where you ran it, or closing that terminal's tab, closes every demo tab. If the command is killed outright, the controller notices within seconds, closes the other demo tabs, writes a failed result and closes itself. Once the result is printed, Ctrl+C only closes the controller tab and the exit code stays the result's. After Ctrl+C the sidebar list of the controller tab may stay on its last step; it goes away with that tab.
+- **Same PC only.** The rehearsal talks to the noriba on this PC. It does not touch terminals on other machines.
+
 ## 7. Sending commands to a plain shell
 
 To have an ordinary shell, rather than an agent, run delivered commands as they are, join the receiver with `--raw` and `--auto-enter`:
@@ -316,13 +349,16 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 ### How the connection works (overview)
 
 - A key is derived from the passcode and the project name with Argon2id. The passcode itself never goes over the network.
-- When connecting, each side proves that it holds that key (mutual authentication). A peer with a different passcode cannot connect.
-- The message text is encrypted (ChaCha20-Poly1305) on the wire.
+- Every connection starts with a password-authenticated key exchange (CPace) and then a key confirmation, so each side proves that it knows the passcode (mutual authentication). A peer with a different passcode cannot connect, and what an observer records on the LAN cannot be used to guess the passcode offline.
+- The message text is encrypted (ChaCha20-Poly1305) with keys of that connection, in each direction, and a replayed or reordered frame is refused.
+- Wrong passcode guesses are counted per project (about 150 a day), so guessing over the network is slow. Machines that already proved the passcode to each other connect again without using that count.
+- Every machine of a project must run the same release: this version does not talk to older ones.
 
 ### Things to know
 
-- **Some information is visible to anyone on the LAN.** The mDNS announcement that lets peers find each other carries, in plain text, the role, the machine name, the terminal ID, the description (`--desc`) and a hash derived from the project. Do not put secrets in roles or descriptions.
-- **Use a passcode that is hard to guess.** Someone who records that hash and a connection handshake on the LAN could try to guess the passcode by brute force, offline and at leisure. A random string of 8 characters or more is recommended (the dialog does not enforce a length today).
+- **Some information is visible to anyone on the LAN.** The mDNS announcement that lets peers find each other carries, in plain text, the role, the machine name, the terminal ID, the description (`--desc`) and a hash of the project name. Do not put secrets in roles or descriptions. The hash is made from the project name only, so it cannot be used to guess the passcode, but it lets someone confirm a guessed project name and follow your laptop between networks. `msg list` does not use that announcement: it shows only terminals that were authenticated.
+- **Use a passcode that is hard to guess.** The handshake leaks nothing to guess from offline, so an attacker on the LAN can only try the passcode over the network, about 150 times a day for each project. The dialog still requires 10 characters, refuses common passwords and the project name, and can generate a random passcode: use it.
+- **The first connection of a machine can be delayed.** A machine that has not talked to its peers since noriba started (or for 24 hours) spends one of those guesses on its first connection. Someone who does not know the passcode can use the guesses up and make that first connection wait; noriba then shows an OS notification about failed connections. Connections between machines that are already connected, and messages inside one noriba, are not affected.
 - **Where the passcode is kept.** In the OS credential store: the Credential Manager entry `noriba/passcode/<project UUID>` on Windows, or the login keychain item `noriba` / `project-passcodes` on macOS. `workspace.toml` holds only `passcode_in_store = true`.
 - **What that protects.** Copying or sharing `workspace.toml` no longer leaks the passcode.
 - **What it does not protect.** Other programs running as the same user can read the Windows entry, and on macOS any app the user allowed can read the keychain item.
@@ -344,8 +380,14 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 | `no passcode configured for this project` | The project has no passcode. Set one as described in "2. Before you start" |
 | `waiting for the passcode from the OS credential store (answer the keychain dialog), retry` | noriba is still reading the passcode. Answer the keychain dialog, then retry |
 | `the passcode could not be read from the OS credential store; enter it again in the project settings` | The read was denied or failed. Open the project settings (Rename Project) and enter the passcode again. The passcode field shows a hint as its placeholder. An empty field keeps the unreadable passcode; to turn messaging off, enter any passcode, confirm, then clear it |
+| `the project passcode does not meet the requirements (10+ characters, not a common password, not the project name); change it in the project settings` | The passcode stored for the project fails the passcode rules (for example, an older noriba allowed it). noriba keeps it but runs no messaging for the project, shows one notification per project per run (when OS notifications are on), and `msg leave` still works. Open the project settings (Rename Project) and enter one that meets the rules (the Generate button makes one); the terminals' saved joins come back by themselves |
+| `the project name matches another project's name once case and Unicode forms are ignored; rename one of them in the project settings` | Another project has the same name once letter case and composed / decomposed characters are ignored, so messaging runs for none of the colliding projects. noriba tells you once per run with an OS notification (when OS notifications are on). Rename one of them in the project settings (Rename Project); the terminals' saved joins come back by themselves, and `msg leave` still works |
 | `failed to send message: no matching destination terminals found` | No destination was found: the other side has not joined, the role or ID is wrong, or the ID prefix matches more than one terminal. Check with `msg list`. If the terminal is listed but the message does not arrive, send again with `--wait 3` |
 | `failed to send message: failed to deliver message to target terminals` | A destination was found but did not accept the message: a different passcode, the other noriba quit, or a firewall in the way |
+| `failed to send message: address paused after an authentication failure; retrying after HH:MM` | The destination's address is paused after a failed authentication, usually a different passcode on that machine. Nothing was sent. Check the passcode there; noriba tries again after the time shown |
+| `delivery uncertain: the connection to <host> broke while the message was being sent; it may or may not have arrived` | The connection broke while the message was being written. It may or may not have arrived (exit code 3). `noriba-cli` does not send it again; check on the other side before you resend |
+| `Message delivered to N terminal(s); delivery uncertain for M terminal(s) (<host>, ...)` | With `--all`, N terminals took the message and the listed hosts may or may not have (exit code 3). Check those before you resend |
+| `delivery uncertain: noriba did not answer after the message was sent (...)` | noriba took the request and then did not answer, so whether it went out is unknown (exit code 3). `noriba-cli` does not send it again |
 | `msg send: specify a target <ID>, --role <ROLE> or --all` | No destination was given |
 | `msg send: missing message text (...)` | No message was given. Pass it as an argument or pipe it on stdin |
 | `msg send: the message is empty` | An empty message cannot be sent |
@@ -355,17 +397,17 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 | `messaging is busy, try again` | Too many requests are waiting. Wait a moment and send again |
 | `messaging is starting, retry` | Right after noriba starts, messaging is still being set up. `noriba-cli` retries by itself for up to 5 seconds; if this still shows, run the command again |
 | `unknown terminal` | noriba no longer knows this terminal. Reopen the terminal |
-| `cannot communicate with noriba: ...` / `noriba is not responding` | noriba does not answer. It may have quit or be busy |
+| `cannot communicate with noriba: ...` / `noriba is not responding` | noriba does not answer. It may have quit or be busy. This is for every command except `msg send`: a `msg send` whose request was already written gets the `delivery uncertain: noriba did not answer ...` row above (exit code 3), not this one |
 
-`noriba-cli` exits with 0 on success, 2 on a usage error or when run outside noriba, and 1 when noriba refused or did not answer.
+`noriba-cli` exits with 0 on success, 2 on a usage error or when run outside noriba, and 1 when noriba refused or did not answer (a `msg send` that got no answer after its request was written is the exception: see below). `msg send` exits with 3 when the delivery is uncertain: the message may or may not have arrived, so it is never sent again for you.
 
 ### `msg list` does not show the other terminal
 
 1. Run `noriba-cli msg status` in the other terminal and check that it says `Joined: true`.
-2. Check that the project name and passcode are exactly the same on both sides (including letter case and spaces).
+2. Check that the project name and passcode are exactly the same on both sides (including letter case; surrounding spaces do not matter). A machine with another passcode never gets a row; `msg list` only counts it in the `unauthenticated candidate(s)` line.
 3. Check that both machines are on the same LAN and that mDNS (UDP 5353) gets through. Guest Wi-Fi and settings that isolate devices from each other (AP isolation) prevent discovery.
 4. Check that no firewall blocks incoming connections to noriba. noriba picks a free port every time, so allow the noriba application rather than a port number.
-5. A VPN or a virtual network adapter (WSL, Hyper-V, Docker) taking precedence can prevent connections. noriba tries 192.168.x.x and 10.x.x.x addresses first.
+5. A VPN or a virtual network adapter (WSL, Hyper-V, Docker) taking precedence can prevent connections. noriba connects only to addresses inside a subnet of one of this machine's own network interfaces, and only when the connection would leave through that interface; a connection whose route goes elsewhere (through a VPN tunnel, for example) is refused and shown as a `Route-Refused:` line in `msg status`.
 6. A terminal that just joined can take a few seconds to show up on the other machine. Run `msg list` again after a moment.
 7. On macOS, check that noriba is turned on in System Settings > Privacy & Security > Local Network. While it is off, macOS drops the mDNS traffic silently and `msg list` shows no terminal at all, not even those on the same Mac (`msg status` still says `Joined: true`). Restart noriba after turning it on (#373).
 8. If a terminal was missed (for example while its machine's Wi-Fi reconnected), noriba asks the LAN again every 5 minutes and right after the machine wakes from sleep, so it shows up within 5 minutes without joining again (v0.7.1, #237).

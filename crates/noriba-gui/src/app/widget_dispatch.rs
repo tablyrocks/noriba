@@ -292,6 +292,19 @@ impl App {
                 }
                 None
             }
+            WidgetAction::ModalGeneratePasscode => {
+                // #357: the click lands the focus on the filled field, as typing there would.
+                let filled = self
+                    .state
+                    .modal_stack
+                    .last_mut()
+                    .is_some_and(|m| m.generate_passcode_into_field());
+                if filled {
+                    // The same move as a click on the field, so the #354 IME sync stays in one arm.
+                    self.dispatch(WidgetAction::ModalFocusPasscodeField);
+                }
+                None
+            }
             WidgetAction::ShellPickerConfirm(shell) => {
                 self.confirm_shell_picker(shell);
                 None

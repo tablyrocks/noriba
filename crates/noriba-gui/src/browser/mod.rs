@@ -39,5 +39,5 @@ pub fn browser_data_dir() -> Option<std::path::PathBuf> {
     } else {
         "browser"
     };
-    dirs::data_local_dir().map(|d| d.join("noriba").join(name))
+    noriba_config::paths::data_local_dir().map(|d| d.join("noriba").join(name))
 }

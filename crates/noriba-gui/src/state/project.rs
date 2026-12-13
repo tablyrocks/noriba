@@ -190,6 +190,17 @@ impl Project {
     }
 }
 
+/// Whether `name` is the name of a project other than `exclude`, compared as
+/// `passcode_policy::names_collide` does (trim, NFC, Unicode lowercase: the form the messaging
+/// key derivation sees). The one comparison behind the create / rename check of both
+/// `AppState::project_name_conflict` and the project dialog, so Save, its reason line and the
+/// commit always agree (#357, spec 5.8).
+pub fn name_conflicts(projects: &[Project], name: &str, exclude: Option<ProjectId>) -> bool {
+    projects.iter().any(|p| {
+        Some(p.id) != exclude && noriba_config::passcode_policy::names_collide(&p.name, name)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -42,6 +42,7 @@ Shell-neutral (developers use both Windows and macOS hosts).
 # Run app / gallery
 cargo run -p noriba-gui [-- --shell wsl [-d Ubuntu]]
 cargo run -p noriba-gallery
+NORIBA_DEV_PROFILE=<absolute dir> cargo run -p noriba-gui  # debug build beside an installed noriba: own config / local data / passcode names
 cargo run -p noriba-gui --bin noriba-cli -- open README.md  # CLI bin (open / close / view / msg / terminal / list); needs a running noriba
 
 # Type checking & linting
@@ -79,7 +80,7 @@ noriba-gui          (bin: `noriba`, Windows + macOS; shared App + InputRouter, p
   ├── noriba-render  (Canvas / FontLoader / RenderBackend traits; Direct2D / Metal)
   │     └── noriba-terminal
   ├── noriba-viewer  (pure Rust: viewer IPC protocol, Markdown resolve / quote, web URL parser + link URL gate, sidebar list rows)
-  ├── noriba-messaging (pure Rust: Argon2id master key, HMAC handshake, AEAD frames)
+  ├── noriba-messaging (pure Rust: Argon2id master key, CPace handshake, AEAD frames)
   ├── noriba-pty     (portable-pty: ConPTY on Windows, openpty on macOS; FakePty)
   ├── noriba-input   (pure Rust: key encoding, mouse decoding, shortcuts)
   ├── noriba-terminal (pure Rust: VT parser, screen buffer, selection, cursor clamp)
