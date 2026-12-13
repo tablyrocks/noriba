@@ -3534,7 +3534,7 @@ tests = [
 
 [[item]]
 id = "MSG-153"
-title = "NameBook: a name resolves to its IPs in the resolver's order, at most four after dedup, unspecified / broadcast / multicast results are dropped, an IP literal never calls the resolver, a name that resolves to an own IP or loopback is this PC and stays out of the scope, a failure inside ten minutes on the same interfaces keeps the old IPs without refreshing their time, a failure after ten minutes or after an interface change (or a name that never resolved) is not found, a removed name is forgotten, states keep the order of names and the scope is the union of the resolved names, and the system resolver returns an IPv4 literal without DNS"
+title = "NameBook: a name resolves to its IPs in the resolver's order, at most four after dedup, unspecified / broadcast / multicast results are dropped, an IP literal never calls the resolver, a name that resolves to an own IP or loopback is this PC and stays out of the scope, a failure inside ten minutes on the same interfaces keeps the old IPs without refreshing their time, a failure after ten minutes or after an interface change (or a name that never resolved) is not found, a removed name is forgotten, states keep the order of names and the scope is the union of the resolved names, the system resolver returns an IPv4 literal without DNS, and a scope is empty by default and contains exactly its addresses"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -3555,6 +3555,8 @@ tests = [
   "noriba-messaging[lib]::named::named_tests::states_come_back_in_the_order_of_names",
   "noriba-messaging[lib]::named::named_tests::the_scope_is_the_union_of_every_resolved_name",
   "noriba-messaging[lib]::named::named_tests::the_system_resolver_returns_an_ipv4_literal_without_dns",
+  "noriba-messaging[lib]::named::tests::the_default_scope_is_empty_and_contains_nothing",
+  "noriba-messaging[lib]::named::tests::a_scope_contains_exactly_its_addresses",
 ]
 
 [[item]]
@@ -3600,8 +3602,6 @@ tests = [
   "noriba-messaging[lib]::route::tests::named::a_non_named_ip_inside_the_cgnat_subnet_is_still_lan",
   "noriba-messaging[lib]::route::tests::named::in_cgnat_covers_exactly_100_64_0_0_to_100_127_255_255",
   "noriba-messaging[lib]::route::tests::named::a_named_ip_just_outside_the_cgnat_range_in_an_own_subnet_stays_lan",
-  "noriba-messaging[lib]::route::tests::the_newest_registration_wins_even_when_the_older_is_registered_with_a_higher_port",
-  "noriba-messaging[lib]::route::tests::another_projects_tag_gives_that_projects_port_only",
   "noriba-gui[lib]::messaging::host::net_send::named_tests::a_row_in_the_hubs_scope_is_dialled_as_named_over_a_32_tunnel",
   "noriba-gui[lib]::messaging::host::net_send::named_tests::the_same_row_with_an_empty_scope_is_outside_the_own_subnets",
   "noriba-gui[lib]::messaging::host::net_send::named_tests::a_scope_that_lacks_the_rows_ip_does_not_admit_it",
@@ -3642,7 +3642,7 @@ tests = [
 
 [[item]]
 id = "MSG-157"
-title = "NamedHub, row states and mirror candidates: a disabled hub has an empty scope, answers are kept per tag with a generation, the scope is a snapshot, lost sessions are queued and taken once, proved instances are recorded per name, the UI wakes only when the states changed and with no hub lock held; a peer row is Connected by instance and not by address (one instance in two projects counts in both), Resolving / No answer / Answered with no usable row are told apart and the Answered note is the route refusal of one of the name's IPs in any order; and a lookup answer becomes a mirror candidate with the Named source that an unprotected mDNS candidate cannot evict, merges with the same mDNS address, skips port 0 and disappears with its answer"
+title = "NamedHub, row states and mirror candidates: a disabled hub has an empty scope, answers are kept per tag with a generation, the scope is a snapshot, lost sessions are queued and taken once, proved instances are recorded per name, a proved dial records the instance for the name and a session end queues the address, the UI wakes only when the states changed and with no hub lock held; a peer row is Connected by instance and not by address (one instance in two projects counts in both), Resolving / No answer / Answered with no usable row are told apart and the Answered note is the route refusal of one of the name's IPs in any order; and a lookup answer becomes a mirror candidate with the Named source that an unprotected mDNS candidate cannot evict, merges with the same mDNS address, skips port 0 and disappears with its answer"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -3654,6 +3654,7 @@ tests = [
   "noriba-gui[lib]::messaging::named::hub_tests::set_states_wakes_the_ui_only_when_the_value_changed",
   "noriba-gui[lib]::messaging::named::hub_tests::the_scope_is_a_snapshot_that_set_scope_replaces",
   "noriba-gui[lib]::messaging::named::hub_tests::the_wake_runs_with_no_hub_lock_held",
+  "noriba-gui[lib]::messaging::mirror_watch::dial_tests::a_proved_dial_records_the_instance_for_the_name_and_a_session_end_queues_the_address",
   "noriba-gui[lib]::app::named_status::tests::a_proved_instance_usable_in_two_projects_is_connected_in_2",
   "noriba-gui[lib]::app::named_status::tests::a_refusal_of_an_address_that_is_not_the_names_gives_no_note",
   "noriba-gui[lib]::app::named_status::tests::answered_with_no_usable_row_stays_answered",
@@ -3751,7 +3752,7 @@ tests = [
 
 [[item]]
 id = "MSG-161"
-title = "Network tab drawing and hit testing: each row shows the state text of its live row and Not saved for a new name, a saved name the hub does not know yet is Looking up (one project is singular), the port state line follows the hub, a refused name shows its error under the field, clicks reach the x, Add and the fields, a row body click selects that row and focuses the list while the x still wins, twelve names show eight rows with a scrollbar (none with eight or fewer) whose thumb follows the offset and can be dragged or jumped on the track, the x of a scrolled list maps to the absolute index, a keyboard selection below the window scrolls it into view, Save is drawn disabled with an invalid port, and the focus ring and selection follow the focus"
+title = "Network tab drawing and hit testing: each row shows the state text of its live row with the resolved IPs under the name and Not saved for a new name, a saved name the hub does not know yet is Looking up (one project is singular), the port state line follows the hub, a refused name shows its error under the field, clicks reach the x, Add and the fields, a row body click selects that row and focuses the list while the x still wins, twelve names show eight rows with a scrollbar (none with eight or fewer) whose thumb follows the offset and can be dragged or jumped on the track, the x of a scrolled list maps to the absolute index, a keyboard selection below the window scrolls it into view, Save is drawn disabled with an invalid port, the focus ring and selection follow the focus, and a hub state change repaints only an open Network tab (nothing with no modal or on another tab, not replayed later, the states are not read for a tab that does not draw them)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -3776,6 +3777,9 @@ tests = [
   "noriba-gui[test:modal_terminal_settings_network_view]::the_x_still_wins_over_its_row_body",
   "noriba-gui[lib]::app::tests::named_wake::a_state_change_repaints_the_network_tab",
   "noriba-gui[lib]::app::tests::named_wake::an_unchanged_state_is_not_a_change",
+  "noriba-gui[lib]::app::tests::named_wake::a_state_change_with_no_modal_does_nothing_visible",
+  "noriba-gui[lib]::app::tests::named_wake::a_change_seen_while_on_another_tab_is_not_replayed_later",
+  "noriba-gui[lib]::app::tests::named_wake::the_hubs_states_are_not_read_for_a_tab_that_does_not_draw_them",
   "noriba-gui[lib]::app::tests::named_wake::a_state_change_does_nothing_visible_on_the_other_tabs",
   "noriba-gui[lib]::app::tests::named_wake::the_network_tab_is_drawn_from_the_hubs_states_each_time_it_is_built",
 ]
@@ -3794,12 +3798,16 @@ tests_windows = [
 
 [[item]]
 id = "MSG-163"
-title = "The settings-network, settings-network-scrolled and settings-network-scrolled-dark pixel scenes match the baseline (intended diffs re-blessed after review)"
+title = "The settings-network, settings-network-scrolled and settings-network-scrolled-dark pixel scenes match the baseline (intended diffs re-blessed after review), and the gallery Settings showcase lists the Network section with every peer state, fits the five tab labels at the minimum modal width and shows eight of twelve rows when scrolled"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "gate:pixel-gui",
+  "gate:pixel-gallery",
+  "noriba-gallery[lib]::viewer::modal_sections::tests::section_list_contains_settings_network",
+  "noriba-gallery[lib]::viewer::modal_sections::tests::five_tab_labels_fit_the_minimum_modal_width_without_overlap",
+  "noriba-gallery[lib]::viewer::modal_sections::tests::the_scrolled_network_preview_shows_eight_of_twelve_rows",
 ]
 
 [[item]]
@@ -3933,3 +3941,19 @@ Two PCs A and B on one tailnet (Tailscale up on both), each with a project of th
 2. Note whether macOS shows the Local Network prompt and whether the row reaches Connected with the prompt unanswered, allowed and denied.
 """
 expect = "The outcome is recorded: if the permission is asked for or needed, the guide and Info.plist wording are updated before release; if not, Connected is reached with no prompt."
+
+[[item]]
+id = "MSG-170"
+title = "listener_for_tag: the newest registration of a project tag wins in a host handover (even when the older one has a higher port and after it drops), survives the swap_remove of another entry, a port leaves the set when its registration drops, an unknown tag has no listener, another project's tag gives that project's port only, and each project is listed once during a handover"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::route::tests::a_handover_answers_with_the_newer_port_even_after_the_older_drops",
+  "noriba-messaging[lib]::route::tests::the_newest_registration_wins_even_when_the_older_is_registered_with_a_higher_port",
+  "noriba-messaging[lib]::route::tests::a_swap_remove_of_another_entry_keeps_the_newest_registration",
+  "noriba-messaging[lib]::route::tests::an_unknown_tag_has_no_listener",
+  "noriba-messaging[lib]::route::tests::another_projects_tag_gives_that_projects_port_only",
+  "noriba-messaging[lib]::route::tests::own_listener_tags_lists_each_project_once_during_a_handover",
+  "noriba-messaging[lib]::route::tests::a_port_leaves_the_set_when_its_registration_drops_and_stays_while_one_is_left",
+]
