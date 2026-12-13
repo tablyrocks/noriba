@@ -17,10 +17,11 @@ Issue #375: over Tailscale (or any VPN) mDNS does not cross the tunnel, and the 
 - **The responder answers only IPs resolved from its own names**, and only for a tag of a project this process has. It keeps a token bucket per source IP (burst 32, 8 per second) and the table holds only allowed IPs. With an empty name list no socket is bound. The asker accepts an answer only from the IP and port it asked, with its own nonce and tag.
 - **CPace is unchanged.** `Named` reuses `CI_LAN`: the route check and the endpoint binding in the transcript do the job the LAN rule did, so no new channel id is needed.
 - **Route rule** (`route::named_route`, spec §5.4, version 3). For an IP that came from a name:
-  1. When the OS picks a /32 interface address as the source (a tunnel), the dial is `Named`, whatever the subnets say.
-  2. An IP in 100.64.0.0/10 is tunnel-only even when it lies inside an own subnet; otherwise it is `LeavesTunnel` (no guess, no stop, no notice).
+  1. `NotUnicast`, `OwnPc` and `OwnListener` are decided first, as before. Then, when the OS picks a /32 interface address as the source (a tunnel), the dial is `Named`, whatever the subnets say.
+  2. An IP in 100.64.0.0/10 is tunnel-only even when it lies inside an own subnet: without a tunnel source it is `LeavesTunnel` (no guess, no stop, no notice).
   3. Any other named IP follows the LAN rule (`Lan` inside an own subnet, `LeavesTunnel` outside).
-  4. Addresses that did not come from a name (mDNS, hints, directory rows) keep the old rule.
+  4. A name that resolves to an own interface IP is neither asked nor given the exception (status "This PC").
+  5. Addresses that did not come from a name (mDNS, hints, directory rows) keep the old rule.
 - **Lifecycle.** The resolve thread is the single writer of the scope. An answer ages out after 2 unanswered asks. The asker treats "has an answer" as the connected proxy, because the lookup service reads neither the directory nor the guards; the cost is a slower retry for a peer with a wrong passcode. `Connected` is computed on the UI thread by instance, never by IP (a PC reached on the LAN as well has a row at its LAN IP). The `Answered` note comes from the guards' route refusals.
 
 ## Alternatives considered

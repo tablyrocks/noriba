@@ -182,7 +182,9 @@ pub struct OwnListenerPort(u16, String, u64);
 /// Registers `port`, the listener of `project`, as one of this process's: `resolve_dial` refuses, for a host
 /// of another project of the process, the port of every such listener on the own PC (a forged record could
 /// make it dial one). Hosts of one project are not refused among themselves: a process never has two
-/// (project names are unique), so such a host is a peer like any other.
+/// (project names are unique), so such a host is a peer like any other. The same process-wide set also answers
+/// `listener_for_tag` and `own_listener_tags`, the lookup responder's tag -> port map (the newest registration of
+/// a project wins).
 pub fn register_own_listener(port: u16, project: &str) -> OwnListenerPort {
     let seq = NEXT_LISTENER_SEQ.fetch_add(1, Ordering::Relaxed);
     OWN_LISTENERS
