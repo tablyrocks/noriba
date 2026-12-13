@@ -396,3 +396,59 @@ fn a_named_ip_just_outside_the_cgnat_range_in_an_own_subnet_stays_lan() {
         Some(Ok(DialTarget::Lan(cand)))
     );
 }
+
+/// S1 (#375): a named IP in 100.64.0.0/10 needs a tunnel source that is itself in 100.64.0.0/10.
+#[test]
+fn a_cgnat_named_ip_with_a_non_cgnat_slash_32_source_leaves_the_tunnel() {
+    let cand = sa(100, 120, 19, 84, 51000);
+    let sources = [
+        // Cloudflare WARP-like adapter.
+        ip(172, 16, 0, 2),
+        // A PPP-like adapter holding a public /32.
+        ip(203, 0, 113, 9),
+    ];
+    for src in sources {
+        let t = vec![iface(192, 168, 1, 10, 24), iface_ip(src, 32)];
+        let view = FakeNetView::new(t.clone()).source(PEER, src);
+        assert_eq!(
+            named_route(cand, &t, &view, &named_scope()),
+            Some(Err(RouteError::LeavesTunnel)),
+            "{src}"
+        );
+        assert_eq!(
+            check_route(DialTarget::Named(cand), &t, &view),
+            Err(RouteError::LeavesTunnel),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn a_cgnat_named_ip_with_a_cgnat_slash_32_source_is_named() {
+    let t = tunnel_table();
+    let view = FakeNetView::new(t.clone()).source(PEER, TUNNEL_SRC);
+    let cand = sa(100, 120, 19, 84, 51000);
+    assert_eq!(
+        named_route(cand, &t, &view, &named_scope()),
+        Some(Ok(DialTarget::Named(cand)))
+    );
+}
+
+#[test]
+fn a_non_cgnat_named_ip_keeps_the_any_slash_32_rule() {
+    let peer = ip(10, 99, 0, 7);
+    let src = ip(172, 16, 0, 2);
+    let t = vec![iface(192, 168, 1, 10, 24), iface_ip(src, 32)];
+    let view = FakeNetView::new(t.clone()).source(peer, src);
+    let cand = SocketAddrV4::new(peer, 51000);
+    let scope = NamedScope::new([peer]);
+    assert_eq!(
+        named_route(cand, &t, &view, &scope),
+        Some(Ok(DialTarget::Named(cand)))
+    );
+    assert_eq!(check_route(DialTarget::Named(cand), &t, &view), Ok(src));
+}
+
+fn iface_ip(ip: Ipv4Addr, prefix: u8) -> IfaceV4 {
+    IfaceV4 { ip, prefix }
+}

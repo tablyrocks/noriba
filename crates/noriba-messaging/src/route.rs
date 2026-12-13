@@ -345,7 +345,9 @@ pub enum RouteError {
 /// The source of a `Named` dial: what the OS would use for `dest` must be the address of an own interface with a
 /// `/32` prefix that is neither loopback nor unspecified (a point-to-point tunnel address). Any error, and any
 /// other source (the LAN's, a loopback one, one on no interface, a wide `100.64.0.0/10` Wi-Fi address), is
-/// `LeavesTunnel`.
+/// `LeavesTunnel`. When `dest` is in `100.64.0.0/10` (Tailscale's range), the `/32` source must be in that range
+/// too: with Tailscale down, another `/32` adapter (WARP, PPP, a full-tunnel VPN) would otherwise carry the traffic
+/// to a stranger who holds the same `100.x` there.
 pub fn tunnel_source(
     dest: SocketAddrV4,
     ifaces: &[IfaceV4],
@@ -354,6 +356,9 @@ pub fn tunnel_source(
     let src = view
         .source_for(dest)
         .map_err(|_| RouteError::LeavesTunnel)?;
+    if in_cgnat(*dest.ip()) && !in_cgnat(src) {
+        return Err(RouteError::LeavesTunnel);
+    }
     ifaces
         .iter()
         .any(|i| i.prefix == 32 && i.ip == src && !i.ip.is_loopback() && !i.ip.is_unspecified())
