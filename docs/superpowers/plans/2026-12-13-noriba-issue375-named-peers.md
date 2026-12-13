@@ -583,17 +583,17 @@ impl NetworkTabState {
 - Modify: `widget_tree/draw/terminal_settings.rs` (dispatch), `widget_tree/draw/modal.rs`, `state/modal/view_build.rs`, `widget_id.rs` (`ModalNetworkPeerRemove(u8)`, `ModalNetworkPeerAdd`, …), `widget_tree/node.rs`, `app/widget_dispatch.rs`, `dispatch.rs`
 - Test: `crates/noriba-gui/tests/pixel_snapshots.rs` (Network tab, light and dark), `tests/modal_terminal_settings_network.rs` (clicking ✕ / Add by widget id)
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - clicking the ✕ of row 1 removes it
   - clicking Add adds the field's text
   - each row shows the state text from `named_status_view`, or "Not saved" when the name is not in `saved`
   - pixel snapshots match the gallery look
   - (spec v4) with more than 8 names the list clips to its frame, shows a scrollbar, scrolls by the wheel and by dragging the scrollbar (the Terminal tab's font / scheme list pattern)
-- [ ] **Step 2: Run** → fails.
-- [ ] **Step 3: Implement** to match the Task 12 mockup.
+- [x] **Step 2: Run** → fails.
+- [x] **Step 3: Implement** to match the Task 12 mockup.
   - (user request 2026-12-13) The gallery must show every look of the real tab: add a third Network section with 12 names, scrolled part-way, with the scrollbar visible (spec v4), and keep the gallery mockup in step with any drawing change made here. Render the gallery PNGs (light / dark) for the user before the review.
-- [ ] **Step 4: Run** the tests, `cargo xtask qa run --gates lint,build,test` and the cross-target checks.
-- [ ] **Step 5: Commit, push, post the review**
+- [x] **Step 4: Run** the tests, `cargo xtask qa run --gates lint,build,test` and the cross-target checks.
+- [x] **Step 5: Commit, push, post the review**
   - Commit: `feat(gui): draw the Network settings tab with live peer states (#375)`
 
 ---
