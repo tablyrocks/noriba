@@ -3473,3 +3473,463 @@ tests = [
   "noriba-gui[lib]::app::tests::stored_passcode_policy::the_policy_notice_is_posted_once_per_project_and_app_run_under_its_policy_key",
   "noriba-gui[lib]::app::tests::stored_passcode_policy::the_project_dialog_opened_on_a_stored_weak_passcode_shows_why",
 ]
+
+[[item]]
+id = "MSG-150"
+title = "NRBL lookup wire format: the query and the answer have pinned byte layouts and round trip, a query accepts non-zero padding, a wrong magic / version / kind (and an answer with port 0) and every other length are rejected, and the project tag bytes round trip and refuse bad input"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::lookup::tests::query_layout_is_pinned",
+  "noriba-messaging[lib]::lookup::tests::answer_layout_is_pinned",
+  "noriba-messaging[lib]::lookup::tests::query_round_trips",
+  "noriba-messaging[lib]::lookup::tests::answer_round_trips",
+  "noriba-messaging[lib]::lookup::tests::query_accepts_non_zero_padding",
+  "noriba-messaging[lib]::lookup::tests::query_rejects_wrong_magic_version_and_kind",
+  "noriba-messaging[lib]::lookup::tests::answer_rejects_wrong_magic_version_kind_and_port_zero",
+  "noriba-messaging[lib]::lookup::tests::every_other_length_is_rejected",
+  "noriba-messaging[lib]::lookup::tests::tag_bytes_round_trips_project_tag",
+  "noriba-messaging[lib]::lookup::tests::tag_bytes_rejects_bad_input",
+]
+
+[[item]]
+id = "MSG-151"
+title = "Lookup responder: it answers only a source in the scope and a known tag, with the query's nonce and tag, stays silent for a malformed datagram (which still spends a token), allows 32 queries in one instant then refills 8 per second per source IP with a bucket that never exceeds 32 and keeps the sub-millisecond remainder, shrinks its table on retain and never grows it for an out-of-scope flood"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::lookup::tests::peer::responder_is_silent_for_a_source_outside_the_scope",
+  "noriba-messaging[lib]::lookup::tests::peer::responder_is_silent_for_an_unknown_tag",
+  "noriba-messaging[lib]::lookup::tests::peer::responder_answers_a_known_tag_with_the_same_nonce_and_tag",
+  "noriba-messaging[lib]::lookup::tests::peer::responder_drops_the_33rd_query_in_one_instant_and_refills_8_per_second",
+  "noriba-messaging[lib]::lookup::tests::peer::responder_bucket_never_holds_more_than_32_after_a_long_idle",
+  "noriba-messaging[lib]::lookup::tests::peer::responder_refill_keeps_the_sub_millisecond_remainder",
+  "noriba-messaging[lib]::lookup::tests::peer::responder_buckets_are_per_ip",
+  "noriba-messaging[lib]::lookup::tests::peer::responder_retain_shrinks_the_table",
+  "noriba-messaging[lib]::lookup::tests::peer::responder_malformed_datagram_is_silent_but_spends_a_token",
+  "noriba-messaging[lib]::lookup::tests::peer::responder_out_of_scope_flood_never_grows_the_table",
+]
+
+[[item]]
+id = "MSG-152"
+title = "Lookup asker: the first round asks every address but spaces one name's IPs by 50 ms, the back-off is 2 / 4 / 8 / 16 / 32 / 60 / 60 s, connected targets are asked every 300 s and a formerly connected one backs off from 2 s, a poke resets one IP or all, retain drops pending queries so a late answer is refused, a matching answer is accepted once, a wrong source / nonce / tag or junk and a replaced query's old nonce are refused, and nonces come from the OS random source"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::lookup::tests::peer::asker_first_due_asks_all_but_spaces_one_ip_by_50ms",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_backoff_is_2_4_8_16_32_60_60",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_connected_targets_are_asked_every_300s",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_a_formerly_connected_target_backs_off_from_2s",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_a_target_dropped_by_retain_is_asked_at_once_when_re_added",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_poke_resets_one_ip_or_all",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_retain_drops_pending_so_a_late_answer_is_refused",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_accepts_a_matching_answer_once",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_refuses_wrong_source_nonce_tag_and_junk",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_a_replaced_query_refuses_the_old_nonce",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_due_uses_os_random_nonces",
+]
+
+[[item]]
+id = "MSG-153"
+title = "NameBook: a name resolves to its IPs in the resolver's order, at most four after dedup, unspecified / broadcast / multicast results are dropped, an IP literal never calls the resolver, a name that resolves to an own IP or loopback is this PC and stays out of the scope, a failure inside ten minutes on the same interfaces keeps the old IPs without refreshing their time, a failure after ten minutes or after an interface change (or a name that never resolved) is not found, a removed name is forgotten, states keep the order of names and the scope is the union of the resolved names, and the system resolver returns an IPv4 literal without DNS"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::named::named_tests::a_name_resolves_to_its_ips_in_the_resolvers_order",
+  "noriba-messaging[lib]::named::named_tests::a_name_keeps_at_most_four_ips_after_dedup",
+  "noriba-messaging[lib]::named::named_tests::unspecified_broadcast_and_multicast_results_are_dropped",
+  "noriba-messaging[lib]::named::named_tests::an_ip_literal_never_calls_the_resolver",
+  "noriba-messaging[lib]::named::named_tests::a_name_resolving_to_an_own_ip_is_this_pc_and_stays_out_of_the_scope",
+  "noriba-messaging[lib]::named::named_tests::a_name_resolving_to_loopback_is_this_pc",
+  "noriba-messaging[lib]::named::named_tests::a_failure_inside_ten_minutes_on_the_same_interfaces_keeps_the_old_ips",
+  "noriba-messaging[lib]::named::named_tests::an_empty_result_after_filtering_is_a_failure_that_keeps_the_old_ips",
+  "noriba-messaging[lib]::named::named_tests::a_kept_result_does_not_get_its_time_refreshed",
+  "noriba-messaging[lib]::named::named_tests::a_failure_after_an_interface_set_change_is_not_found_and_drops_the_old_ips",
+  "noriba-messaging[lib]::named::named_tests::a_failure_after_ten_minutes_is_not_found",
+  "noriba-messaging[lib]::named::named_tests::a_name_that_never_resolved_is_not_found",
+  "noriba-messaging[lib]::named::named_tests::a_removed_names_kept_result_is_forgotten",
+  "noriba-messaging[lib]::named::named_tests::states_come_back_in_the_order_of_names",
+  "noriba-messaging[lib]::named::named_tests::the_scope_is_the_union_of_every_resolved_name",
+  "noriba-messaging[lib]::named::named_tests::the_system_resolver_returns_an_ipv4_literal_without_dns",
+]
+
+[[item]]
+id = "MSG-154"
+title = "Wake detection: a wall-clock jump of thirty seconds against five monotonic seconds, or a backwards wall step of forty seconds, is a wake, matching progress or a difference just under thirty seconds is not, and every observation moves the baseline"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::named::named_tests::a_wall_jump_of_thirty_seconds_with_five_mono_seconds_is_a_wake",
+  "noriba-messaging[lib]::named::named_tests::a_backwards_wall_step_of_forty_seconds_is_a_wake",
+  "noriba-messaging[lib]::named::named_tests::matching_wall_and_mono_progress_is_not_a_wake",
+  "noriba-messaging[lib]::named::named_tests::a_difference_just_under_thirty_seconds_is_not_a_wake",
+  "noriba-messaging[lib]::named::named_tests::observe_always_moves_the_baseline",
+]
+
+[[item]]
+id = "MSG-155"
+title = "named_route and the tunnel-only dial: a named IP outside the own subnets routes to Named and is accepted only through a point-to-point /32 tunnel source (a loopback or unspecified /32, no route or no source leaves the tunnel), an IP outside the scope, a non-unicast scope entry and an own-PC entry keep their old rules, a named dial maps to a listener and reports the tunnel source, a stream reporting another source is reset, a route refusal opens no connection, a named IP in an own subnet stays LAN unless the tunnel carries it, 100.64.0.0/10 is tunnel-only (wide or narrow CGNAT Wi-Fi with the tunnel down is refused, up dials named, a non-named IP in the CGNAT subnet is still LAN) and the CGNAT range is exactly 100.64.0.0 to 100.127.255.255"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::route::tests::named::a_named_ip_outside_the_own_subnets_routes_to_named",
+  "noriba-messaging[lib]::route::tests::named::an_ip_outside_the_scope_is_still_refused",
+  "noriba-messaging[lib]::route::tests::named::a_scope_entry_that_is_not_unicast_is_still_refused",
+  "noriba-messaging[lib]::route::tests::named::a_scope_entry_that_is_an_own_ip_keeps_the_own_pc_rules",
+  "noriba-messaging[lib]::route::tests::named::a_named_route_accepts_only_the_tunnel_source",
+  "noriba-messaging[lib]::route::tests::named::a_named_route_that_does_not_use_the_tunnel_leaves_the_tunnel",
+  "noriba-messaging[lib]::route::tests::named::a_loopback_or_unspecified_slash_32_is_no_tunnel",
+  "noriba-messaging[lib]::route::tests::named::a_named_route_with_no_route_or_no_source_leaves_the_tunnel",
+  "noriba-messaging[lib]::route::tests::named::a_named_dial_maps_to_a_listener_and_reports_the_tunnel_source",
+  "noriba-messaging[lib]::route::tests::named::a_named_dial_whose_stream_reports_another_source_is_reset",
+  "noriba-messaging[lib]::route::tests::named::a_named_dial_refused_by_the_route_opens_no_connection",
+  "noriba-messaging[lib]::route::tests::named::dial_lan_via_maps_a_named_ip_to_a_loopback_listener",
+  "noriba-messaging[lib]::route::tests::named::named_route_is_none_for_an_ip_outside_the_scope",
+  "noriba-messaging[lib]::route::tests::named::named_route_leaves_not_unicast_and_own_pc_to_the_generic_path",
+  "noriba-messaging[lib]::route::tests::named::a_wide_cgnat_wifi_with_the_tunnel_up_dials_named",
+  "noriba-messaging[lib]::route::tests::named::a_wide_cgnat_wifi_with_the_tunnel_down_is_refused_without_connecting",
+  "noriba-messaging[lib]::route::tests::named::a_narrow_cgnat_wifi_with_the_tunnel_down_is_refused",
+  "noriba-messaging[lib]::route::tests::named::a_named_home_lan_ip_is_lan_unless_the_tunnel_carries_it",
+  "noriba-messaging[lib]::route::tests::named::a_named_ip_outside_the_subnets_without_a_tunnel_is_refused",
+  "noriba-messaging[lib]::route::tests::named::a_non_named_ip_inside_the_cgnat_subnet_is_still_lan",
+  "noriba-messaging[lib]::route::tests::named::in_cgnat_covers_exactly_100_64_0_0_to_100_127_255_255",
+  "noriba-messaging[lib]::route::tests::named::a_named_ip_just_outside_the_cgnat_range_in_an_own_subnet_stays_lan",
+  "noriba-messaging[lib]::route::tests::the_newest_registration_wins_even_when_the_older_is_registered_with_a_higher_port",
+  "noriba-messaging[lib]::route::tests::another_projects_tag_gives_that_projects_port_only",
+  "noriba-gui[lib]::messaging::host::net_send::named_tests::a_row_in_the_hubs_scope_is_dialled_as_named_over_a_32_tunnel",
+  "noriba-gui[lib]::messaging::host::net_send::named_tests::the_same_row_with_an_empty_scope_is_outside_the_own_subnets",
+  "noriba-gui[lib]::messaging::host::net_send::named_tests::a_scope_that_lacks_the_rows_ip_does_not_admit_it",
+  "noriba-gui[lib]::messaging::host::net_send::named_tests::a_source_that_is_not_a_32_tunnel_leaves_the_tunnel",
+]
+
+[[item]]
+id = "MSG-156"
+title = "Named service: with no peer nothing is bound and the state is off (the lost queue still drains), a taken port shows In use and is retried until it binds, a new port rebinds and an empty list closes the socket and clears everything, two services naming each other exchange answers while a peer that does not name us gets none, a query from outside the scope or of a wrong length gets no answer, an answer from the wrong source port is ignored, an unresolved name shows resolving then not found and is never asked, a name that is this PC is never asked while an own-LAN-subnet address is, a view without a /32 source sends nothing, a scope change or a wake asks again early, a silent peer loses its answer and the ask after it follows the short back-off, removing a name drops its answers, drop returns at once, the real socket binds exclusively, and turning named peers on keeps the scope"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::named::service_tests::empty_peers_bind_nothing_and_the_state_is_off",
+  "noriba-gui[lib]::messaging::named::service_tests::empty_peers_still_drain_the_lost_queue",
+  "noriba-gui[lib]::messaging::named::service_tests::two_services_that_name_each_other_exchange_answers",
+  "noriba-gui[lib]::messaging::named::service_tests::a_peer_that_does_not_name_us_gets_us_no_answer",
+  "noriba-gui[lib]::messaging::named::service_tests::a_view_without_a_32_source_is_no_tunnel_and_nothing_is_sent",
+  "noriba-gui[lib]::messaging::named::service_tests::a_taken_port_shows_in_use_and_is_retried_until_it_binds",
+  "noriba-gui[lib]::messaging::named::service_tests::reconfigure_with_a_new_port_rebinds",
+  "noriba-gui[lib]::messaging::named::service_tests::removing_a_name_drops_its_answers_and_stops_asking_it",
+  "noriba-gui[lib]::messaging::named::service_tests::reconfigure_to_an_empty_list_closes_the_socket_and_clears_everything",
+  "noriba-gui[lib]::messaging::named::service_tests::a_scope_change_moves_the_queries_to_the_new_address",
+  "noriba-gui[lib]::messaging::named::service_tests::a_wake_asks_again_before_the_back_off_would",
+  "noriba-gui[lib]::messaging::named::service_tests::drop_returns_at_once_and_the_threads_let_go",
+  "noriba-gui[lib]::messaging::named::service_tests::a_query_from_outside_the_scope_or_of_a_wrong_length_gets_no_answer",
+  "noriba-gui[lib]::messaging::named::service_tests::an_answer_from_the_wrong_source_port_is_ignored",
+  "noriba-gui[lib]::messaging::named::service_tests::an_unresolved_name_shows_resolving_then_not_found_and_is_never_asked",
+  "noriba-gui[lib]::messaging::named::service_tests::the_real_socket_binds_exclusively_and_receives_on_loopback",
+  "noriba-gui[lib]::messaging::named::service_tests::a_name_that_resolves_to_this_pc_is_never_asked",
+  "noriba-gui[lib]::messaging::named::service_tests::an_address_of_an_own_lan_subnet_is_asked",
+  "noriba-gui[lib]::messaging::named::service_tests::a_scope_change_asks_the_unchanged_addresses_again_early",
+  "noriba-gui[lib]::messaging::named::service_tests::a_peer_that_stops_answering_loses_its_answer",
+  "noriba-gui[lib]::messaging::named::service_tests::turning_named_peers_on_keeps_the_scope",
+  "noriba-gui[lib]::messaging::named::service_tests::the_ask_after_an_answer_aged_out_follows_the_short_back_off",
+  "noriba-gui[lib]::messaging::named::service_tests::a_socket_dropped_after_receive_errors_continues_the_bind_back_off",
+]
+
+[[item]]
+id = "MSG-157"
+title = "NamedHub, row states and mirror candidates: a disabled hub has an empty scope, answers are kept per tag with a generation, the scope is a snapshot, lost sessions are queued and taken once, proved instances are recorded per name, the UI wakes only when the states changed and with no hub lock held; a peer row is Connected by instance and not by address (one instance in two projects counts in both), Resolving / No answer / Answered with no usable row are told apart and the Answered note is the route refusal of one of the name's IPs in any order; and a lookup answer becomes a mirror candidate with the Named source that an unprotected mDNS candidate cannot evict, merges with the same mDNS address, skips port 0 and disappears with its answer"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::named::hub_tests::a_disabled_hub_has_an_empty_scope_and_every_getter_works",
+  "noriba-gui[lib]::messaging::named::hub_tests::answers_are_kept_per_tag_and_the_generation_of_a_tag_increments",
+  "noriba-gui[lib]::messaging::named::hub_tests::lost_sessions_are_queued_once_and_taken_once",
+  "noriba-gui[lib]::messaging::named::hub_tests::proved_instances_are_recorded_per_name_and_read_as_a_copy",
+  "noriba-gui[lib]::messaging::named::hub_tests::set_states_wakes_the_ui_only_when_the_value_changed",
+  "noriba-gui[lib]::messaging::named::hub_tests::the_scope_is_a_snapshot_that_set_scope_replaces",
+  "noriba-gui[lib]::messaging::named::hub_tests::the_wake_runs_with_no_hub_lock_held",
+  "noriba-gui[lib]::app::named_status::tests::a_proved_instance_usable_in_two_projects_is_connected_in_2",
+  "noriba-gui[lib]::app::named_status::tests::a_refusal_of_an_address_that_is_not_the_names_gives_no_note",
+  "noriba-gui[lib]::app::named_status::tests::answered_with_no_usable_row_stays_answered",
+  "noriba-gui[lib]::app::named_status::tests::connected_matches_by_instance_not_by_address",
+  "noriba-gui[lib]::app::named_status::tests::resolved_with_no_answer_is_no_answer",
+  "noriba-gui[lib]::app::named_status::tests::resolved_with_no_query_result_yet_is_resolving",
+  "noriba-gui[lib]::app::named_status::tests::the_answered_note_does_not_depend_on_the_order_of_the_refusals",
+  "noriba-gui[lib]::app::named_status::tests::the_answered_note_is_the_route_refusal_of_one_of_the_names_ips",
+  "noriba-gui[lib]::app::named_status::tests::this_pc_not_found_and_no_tunnel_pass_through",
+  "noriba-gui[lib]::messaging::watch_targets::watch_targets_named::tests::a_named_answer_becomes_a_candidate_with_the_named_bit",
+  "noriba-gui[lib]::messaging::watch_targets::watch_targets_named::tests::the_same_address_from_mdns_carries_both_bits",
+  "noriba-gui[lib]::messaging::watch_targets::watch_targets_named::tests::a_named_candidate_survives_the_cap_while_unprotected_mdns_ones_go",
+  "noriba-gui[lib]::messaging::watch_targets::watch_targets_named::tests::an_answer_that_disappears_leaves_no_candidate_on_the_next_refresh",
+  "noriba-gui[lib]::messaging::watch_targets::watch_targets_named::tests::merge_skips_port_zero_and_names_the_source",
+]
+
+[[item]]
+id = "MSG-158"
+title = "Named peers end to end without mDNS over a /32 tunnel: two PCs that name each other become mirror rows, a wrong passcode is answered but never becomes a row (exactly one bare BadTag), a peer that does not name us stays silent and is never dialled, and a view that leaves the tunnel refuses the redial and says so"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:named_peers_e2e]::two_pcs_that_name_each_other_mirror_without_mdns",
+  "noriba-gui[test:named_peers_e2e]::a_wrong_passcode_is_answered_but_never_becomes_a_row",
+  "noriba-gui[test:named_peers_e2e]::a_peer_that_does_not_name_us_stays_silent_and_is_never_dialled",
+  "noriba-gui[test:named_peers_e2e]::a_view_that_leaves_the_tunnel_refuses_the_redial_and_says_so",
+]
+
+[[item]]
+id = "MSG-159"
+title = "Network settings validation and application: valid names pass (host names lowercased), invalid / numeric-only / non-unicast IPv4 / IPv6 names and duplicates ignoring case are refused with their reasons, the 33rd entry is refused, the lookup port is 1024 to 65535, sanitizing drops bad entries keeping order and caps the list, wrong-typed values load leniently without quarantining the file, and applying network settings saves them sanitized while applying equivalent ones saves nothing"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-config[lib]::network::tests::defaults_are_empty_peers_and_the_default_port",
+  "noriba-config[lib]::network::tests::valid_names_pass_and_host_names_are_lowercased",
+  "noriba-config[lib]::network::tests::invalid_names_fail_with_the_right_error",
+  "noriba-config[lib]::network::tests::numeric_only_names_that_are_not_strict_literals_are_refused",
+  "noriba-config[lib]::network::tests::non_unicast_ipv4_literals_are_refused",
+  "noriba-config[lib]::network::tests::duplicates_are_refused_ignoring_case",
+  "noriba-config[lib]::network::tests::the_33rd_entry_is_refused",
+  "noriba-config[lib]::network::tests::lookup_port_range_is_1024_to_65535",
+  "noriba-config[lib]::network::tests::sanitized_drops_bad_entries_and_keeps_order",
+  "noriba-config[lib]::network::tests::sanitized_caps_the_list_and_keeps_a_good_port",
+  "noriba-config[lib]::network::tests::wrong_typed_network_values_fall_back_leniently",
+  "noriba-config[lib]::settings_io::tests::wrong_typed_network_values_do_not_quarantine_the_file",
+  "noriba-gui[test:settings_persistence]::applied_network_settings_survive_save_and_reload_sanitized",
+  "noriba-gui[test:settings_persistence]::applying_equivalent_network_settings_saves_nothing",
+]
+
+[[item]]
+id = "MSG-160"
+title = "Network tab state and input: it is the fifth tab and wraps both ways and the five labels fit the modal, tab order and focus stops follow the list and the remove button, Enter or the Add button adds a name and clears the field, a bad name / IPv6 / empty / duplicate / 33rd name shows its error and adds nothing, Delete or the x removes the selected row, removing a name is not unsaved while adding one is, the port field takes five digits and a port of 80 or an empty / oversized port disables Save, a valid port saves the edited network, twelve names keep eight visible rows with the scroll offset clamped and kept valid, Save commits the network settings and Cancel does not, a modal built without with_network never resets the stored network settings, an invalid port makes Save do nothing, and Tab leaks no tab character"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_terminal_settings_network]::network_is_the_fifth_tab_and_wraps_both_ways",
+  "noriba-gui[test:modal_terminal_settings_network]::left_and_right_on_the_strip_reach_network_and_wrap",
+  "noriba-gui[test:modal_terminal_settings_network]::the_five_tab_labels_fit_the_540_wide_modal_without_overlap",
+  "noriba-gui[test:modal_terminal_settings_network]::tab_order_on_the_network_tab_and_back",
+  "noriba-gui[test:modal_terminal_settings_network]::an_empty_list_has_no_list_or_remove_stop",
+  "noriba-gui[test:modal_terminal_settings_network]::the_remove_stop_follows_the_selected_row",
+  "noriba-gui[test:modal_terminal_settings_network]::the_focus_stops_map_to_widget_ids",
+  "noriba-gui[test:modal_terminal_settings_network]::enter_in_the_field_adds_the_name_and_clears_it",
+  "noriba-gui[test:modal_terminal_settings_network]::the_add_button_adds_with_enter_or_space",
+  "noriba-gui[test:modal_terminal_settings_network]::a_bad_name_shows_the_error_keeps_the_text_and_adds_nothing",
+  "noriba-gui[test:modal_terminal_settings_network]::an_ipv6_literal_and_an_empty_field_are_refused_with_their_reasons",
+  "noriba-gui[test:modal_terminal_settings_network]::a_duplicate_name_is_refused_with_an_error_ignoring_case",
+  "noriba-gui[test:modal_terminal_settings_network]::the_33rd_name_is_refused",
+  "noriba-gui[test:modal_terminal_settings_network]::delete_on_the_selected_row_removes_it",
+  "noriba-gui[test:modal_terminal_settings_network]::activating_the_x_removes_the_selected_row_and_moves_on_when_none_is_left",
+  "noriba-gui[test:modal_terminal_settings_network]::clicking_the_x_of_a_row_removes_that_row",
+  "noriba-gui[test:modal_terminal_settings_network]::clicking_add_adds_the_fields_text",
+  "noriba-gui[test:modal_terminal_settings_network]::removing_a_name_does_not_make_it_unsaved_but_a_new_one_is",
+  "noriba-gui[test:modal_terminal_settings_network]::the_port_field_starts_with_the_stored_port",
+  "noriba-gui[test:modal_terminal_settings_network]::a_port_of_80_disables_save",
+  "noriba-gui[test:modal_terminal_settings_network]::a_valid_port_lets_save_through_with_the_edited_network",
+  "noriba-gui[test:modal_terminal_settings_network]::the_port_field_takes_only_five_digits",
+  "noriba-gui[test:modal_terminal_settings_network]::an_empty_or_oversized_port_is_invalid",
+  "noriba-gui[test:modal_terminal_settings_network]::with_12_names_the_list_keeps_8_visible_rows",
+  "noriba-gui[test:modal_terminal_settings_network]::selecting_row_10_by_keyboard_scrolls_it_into_view",
+  "noriba-gui[test:modal_terminal_settings_network]::down_stops_at_the_last_row",
+  "noriba-gui[test:modal_terminal_settings_network]::the_scroll_offset_clamps_at_both_ends",
+  "noriba-gui[test:modal_terminal_settings_network]::removing_rows_reclamps_the_scroll_offset",
+  "noriba-gui[test:modal_terminal_settings_network]::adding_a_name_beyond_the_frame_keeps_the_offset_valid",
+  "noriba-gui[test:modal_terminal_settings_network]::save_commits_the_network_settings_and_cancel_leaves_them",
+  "noriba-gui[test:modal_terminal_settings_network]::saving_a_modal_built_without_with_network_leaves_the_network_settings",
+  "noriba-gui[test:modal_terminal_settings_network]::save_with_an_invalid_port_does_nothing",
+  "noriba-gui[test:modal_terminal_settings_network]::the_modal_opens_with_the_stored_network_settings",
+  "noriba-gui[test:modal_terminal_settings_network]::tab_does_not_leak_a_tab_character_into_the_peer_field",
+]
+
+[[item]]
+id = "MSG-161"
+title = "Network tab drawing and hit testing: each row shows the state text of its live row and Not saved for a new name, a saved name the hub does not know yet is Looking up (one project is singular), the port state line follows the hub, a refused name shows its error under the field, clicks reach the x, Add and the fields, a row body click selects that row and focuses the list while the x still wins, twelve names show eight rows with a scrollbar (none with eight or fewer) whose thumb follows the offset and can be dragged or jumped on the track, the x of a scrolled list maps to the absolute index, a keyboard selection below the window scrolls it into view, Save is drawn disabled with an invalid port, and the focus ring and selection follow the focus"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_terminal_settings_network_view]::each_row_shows_the_state_text_of_its_live_row_and_not_saved_when_the_name_is_new",
+  "noriba-gui[test:modal_terminal_settings_network_view]::a_saved_name_the_hub_does_not_know_yet_is_looking_up_and_one_project_is_singular",
+  "noriba-gui[test:modal_terminal_settings_network_view]::the_port_state_line_follows_the_hub",
+  "noriba-gui[test:modal_terminal_settings_network_view]::a_refused_name_shows_its_error_line_under_the_field",
+  "noriba-gui[test:modal_terminal_settings_network_view]::clicking_the_x_of_row_1_removes_it",
+  "noriba-gui[test:modal_terminal_settings_network_view]::clicking_add_adds_the_fields_text",
+  "noriba-gui[test:modal_terminal_settings_network_view]::the_field_and_the_port_field_take_clicks",
+  "noriba-gui[test:modal_terminal_settings_network_view]::with_twelve_names_the_frame_keeps_eight_rows_and_shows_a_scrollbar",
+  "noriba-gui[test:modal_terminal_settings_network_view]::with_eight_names_or_fewer_there_is_no_scrollbar",
+  "noriba-gui[test:modal_terminal_settings_network_view]::the_x_of_a_scrolled_list_maps_to_the_absolute_index_and_removes_the_right_row",
+  "noriba-gui[test:modal_terminal_settings_network_view]::the_thumb_follows_the_scroll_offset_and_stays_inside_the_track",
+  "noriba-gui[test:modal_terminal_settings_network_view]::dragging_the_scrollbar_thumb_scrolls_and_a_press_on_the_track_jumps",
+  "noriba-gui[test:modal_terminal_settings_network_view]::a_keyboard_selection_below_the_window_scrolls_it_into_view_and_the_rows_follow",
+  "noriba-gui[test:modal_terminal_settings_network_view]::save_is_drawn_disabled_with_an_invalid_lookup_port_and_enabled_otherwise",
+  "noriba-gui[test:modal_terminal_settings_network_view]::the_focus_ring_and_selection_follow_the_focus",
+  "noriba-gui[test:modal_terminal_settings_network_view]::clicking_a_row_body_selects_that_row_and_focuses_the_list",
+  "noriba-gui[test:modal_terminal_settings_network_view]::a_row_click_keeps_the_selected_row_visible",
+  "noriba-gui[test:modal_terminal_settings_network_view]::the_x_still_wins_over_its_row_body",
+  "noriba-gui[lib]::app::tests::named_wake::a_state_change_repaints_the_network_tab",
+  "noriba-gui[lib]::app::tests::named_wake::an_unchanged_state_is_not_a_change",
+  "noriba-gui[lib]::app::tests::named_wake::a_state_change_does_nothing_visible_on_the_other_tabs",
+  "noriba-gui[lib]::app::tests::named_wake::the_network_tab_is_drawn_from_the_hubs_states_each_time_it_is_built",
+]
+
+[[item]]
+id = "MSG-162"
+title = "Network tab in the real modal window (Windows): the wheel scrolls the peer list and clamps, its scrollbar can be dragged, and the x of a scrolled row removes that row"
+introduced = "v0.14.0"
+os = ["windows"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:modal_app_integration]::the_wheel_scrolls_the_network_peer_list_and_clamps",
+  "noriba-gui[test:modal_app_integration]::the_network_peer_list_scrollbar_can_be_dragged_in_the_modal_window",
+  "noriba-gui[test:modal_app_integration]::clicking_the_x_of_a_scrolled_network_row_in_the_modal_window_removes_that_row",
+]
+
+[[item]]
+id = "MSG-163"
+title = "The settings-network, settings-network-scrolled and settings-network-scrolled-dark pixel scenes match the baseline (intended diffs re-blessed after review)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "gate:pixel-gui",
+]
+
+[[item]]
+id = "MSG-164"
+title = "Over Tailscale between two real PCs: both Network rows turn Connected and msg list, msg send and role sends work both ways without mDNS"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-messaging/src/lookup*.rs",
+  "crates/noriba-messaging/src/named.rs",
+  "crates/noriba-messaging/src/route.rs",
+  "crates/noriba-gui/src/messaging/**",
+]
+steps = """
+Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
+1. In each noriba open Settings > Network and wait for the peer row.
+2. On A and B run: noriba-cli msg join --role worker (A) and --role manager (B).
+3. Run noriba-cli msg list on each side.
+4. From B run: noriba-cli msg send --role worker 'echo hi from B'; then the reverse from A.
+"""
+expect = "Each row shows Connected; msg list shows both terminals with role and host; each send is delivered and run on the other PC."
+
+[[item]]
+id = "MSG-165"
+title = "Over Tailscale: the remote terminal view of the other PC opens, shows its output and takes no input"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-messaging/src/lookup*.rs",
+  "crates/noriba-messaging/src/named.rs",
+  "crates/noriba-messaging/src/route.rs",
+  "crates/noriba-gui/src/messaging/**",
+]
+steps = """
+Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
+1. Reach Connected as in MSG-164.
+2. On A open the remote terminal of B from the sidebar.
+3. Type something in B and look at A; type in the remote view on A.
+"""
+expect = "B's output is mirrored on A; keys typed in the remote view reach nothing."
+
+[[item]]
+id = "MSG-166"
+title = "Over Tailscale: after one PC sleeps and wakes, the peer is found again without restarting noriba"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-messaging/src/lookup*.rs",
+  "crates/noriba-messaging/src/named.rs",
+  "crates/noriba-messaging/src/route.rs",
+  "crates/noriba-gui/src/messaging/**",
+]
+steps = """
+Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
+1. Reach Connected.
+2. Put B to sleep for over a minute, then wake it.
+3. Watch the Network tab on A.
+"""
+expect = "The row leaves Connected while B sleeps and returns to Connected shortly after the wake, with no restart of noriba on either PC."
+
+[[item]]
+id = "MSG-167"
+title = "Over Tailscale: when one side restarts noriba (new messaging port) the other finds the new port within 60 seconds"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-messaging/src/lookup*.rs",
+  "crates/noriba-messaging/src/named.rs",
+  "crates/noriba-messaging/src/route.rs",
+  "crates/noriba-gui/src/messaging/**",
+]
+steps = """
+Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
+1. Reach Connected.
+2. Quit noriba on B and start it again.
+3. Watch the Network tab on A and time it.
+"""
+expect = "A shows Connected to B again within 60 s, without any action on A."
+
+[[item]]
+id = "MSG-168"
+title = "Tailscale stopped then started: the peer row shows Not through a tunnel, then Connected"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-messaging/src/lookup*.rs",
+  "crates/noriba-messaging/src/named.rs",
+  "crates/noriba-messaging/src/route.rs",
+  "crates/noriba-gui/src/messaging/**",
+]
+steps = """
+Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
+1. Reach Connected.
+2. Stop Tailscale on A and open Settings > Network.
+3. Start Tailscale on A again and wait.
+"""
+expect = "While stopped the row says Not through a tunnel and nothing is dialled outside the tunnel; after the start it becomes Connected again."
+
+[[item]]
+id = "MSG-169"
+title = "macOS: whether the Local Network permission (NSLocalNetworkUsageDescription) is asked for or needed to reach a named peer on the Tailscale utun interface (spec 5.8)"
+introduced = "v0.14.0"
+os = ["macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-messaging/src/lookup*.rs",
+  "crates/noriba-messaging/src/named.rs",
+  "crates/noriba-messaging/src/route.rs",
+  "crates/noriba-gui/src/messaging/**",
+]
+steps = """
+Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
+1. On a Mac with a freshly reset Local Network permission for noriba (tccutil reset or a new build), add B's Tailscale name in Settings > Network.
+2. Note whether macOS shows the Local Network prompt and whether the row reaches Connected with the prompt unanswered, allowed and denied.
+"""
+expect = "The outcome is recorded: if the permission is asked for or needed, the guide and Info.plist wording are updated before release; if not, Connected is reached with no prompt."
