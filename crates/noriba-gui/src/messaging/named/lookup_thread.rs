@@ -1,0 +1,406 @@
+//! The lookup thread of the named-peer service (#375, spec 5.3 / 4): it owns the UDP socket, answers the queries
+//! of named peers, asks them for the listener port of this PC's projects and publishes the answers and the states.
+//!
+//! Security rules kept here: a datagram is only ever a query (handed to the responder) or an answer (handed to the
+//! asker), nothing is forwarded and an answer is never answered; names go to no log; no lock is held across a
+//! socket call; a failed bind is retried on a back-off and never blocks.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use noriba_messaging::lookup::{ANSWER_LEN, Asker, AskerEvent, QUERY_LEN, Query, Responder, Tag};
+use noriba_messaging::named::{NameState, NamedScope};
+use noriba_messaging::route::{DialTarget, named_route};
+
+use super::datagram::Datagram;
+use super::hub::{LookupNameState, NameStatus, PortState};
+use super::service::{Resolved, Shared, lock};
+
+/// The least time between two tails (target / send / publish work) while datagrams keep arriving.
+const BUSY_TAIL_GAP: Duration = Duration::from_millis(10);
+
+/// A query that goes unanswered this many times in a row makes the name's lookup state `NoAnswer`.
+const NO_ANSWER_AFTER: u32 = 2;
+
+type Key = (Ipv4Addr, Tag);
+
+struct Bound {
+    dgram: Arc<dyn Datagram>,
+    port: u16,
+}
+
+struct Lookup {
+    shared: Arc<Shared>,
+    socket: Option<Bound>,
+    asker: Asker,
+    responder: Responder,
+    /// The port each answered (ip, tag) gave. The hub's copy is derived from this.
+    answers: BTreeMap<Key, u16>,
+    /// Queries sent to an (ip, tag) since it last answered.
+    unanswered: HashMap<Key, u32>,
+    /// The (ip, tag) pairs that are asked, and the IPs among them (`NoTunnel` is every other resolved IP).
+    targets: Vec<Key>,
+    routable: HashSet<Ipv4Addr>,
+    resolved: Resolved,
+    seen_config: u64,
+    seen_generation: u64,
+    seen_poke: u64,
+    seen_signal: u64,
+    next_bind: Option<Instant>,
+    bind_failures: usize,
+    last_targets: Option<Instant>,
+    last_tail: Option<Instant>,
+    /// What the hub holds for each tag, so it is only written when it changes.
+    published: HashMap<Tag, Vec<(SocketAddrV4, String)>>,
+    dirty: bool,
+}
+
+pub(super) fn run(shared: Arc<Shared>) {
+    let mut lookup = Lookup::new(shared);
+    while !lookup.shared.shutdown.load(Ordering::Acquire) {
+        lookup.turn();
+    }
+}
+
+impl Lookup {
+    fn new(shared: Arc<Shared>) -> Self {
+        Self {
+            shared,
+            socket: None,
+            asker: Asker::new(),
+            responder: Responder::new(),
+            answers: BTreeMap::new(),
+            unanswered: HashMap::new(),
+            targets: Vec::new(),
+            routable: HashSet::new(),
+            resolved: Resolved::default(),
+            seen_config: 0,
+            seen_generation: 0,
+            seen_poke: 0,
+            seen_signal: 0,
+            next_bind: None,
+            bind_failures: 0,
+            last_targets: None,
+            last_tail: None,
+            published: HashMap::new(),
+            dirty: true,
+        }
+    }
+
+    fn turn(&mut self) {
+        let now = Instant::now();
+        // A session that ended is re-asked at once, whether or not any name is configured (the queue is bounded).
+        for lost in self.shared.hub.take_lost() {
+            self.asker.poke(Some(*lost.ip()));
+        }
+        let (config, config_count) = lock(&self.shared.config).clone();
+        if config.peers.is_empty() {
+            self.stop();
+            self.shared
+                .signal
+                .wait(&mut self.seen_signal, self.shared.intervals.idle_turn);
+            return;
+        }
+        if config_count != self.seen_config {
+            self.seen_config = config_count;
+            self.asker.poke(None);
+            self.dirty = true;
+        }
+        {
+            let out = lock(&self.shared.resolved);
+            if out.generation != self.seen_generation {
+                self.seen_generation = out.generation;
+                self.resolved.names = out.names.clone();
+                self.dirty = true;
+            }
+            if out.poke != self.seen_poke {
+                self.seen_poke = out.poke;
+                self.asker.poke(None);
+                self.dirty = true;
+            }
+        }
+        self.ensure_socket(config.lookup_port, now);
+        let received = self.receive(config.lookup_port, now);
+        let busy = received
+            && self
+                .last_tail
+                .is_some_and(|t| now.saturating_duration_since(t) < BUSY_TAIL_GAP);
+        if !busy {
+            self.tail(&config.peers, config.lookup_port, now);
+        }
+    }
+
+    /// No name is configured: close the socket and forget everything the lookup learned.
+    fn stop(&mut self) {
+        self.socket = None;
+        self.next_bind = None;
+        self.bind_failures = 0;
+        self.asker = Asker::new();
+        self.responder = Responder::new();
+        self.answers.clear();
+        self.unanswered.clear();
+        self.targets.clear();
+        self.routable.clear();
+        self.last_targets = None;
+        self.seen_config = 0;
+        self.dirty = true;
+        if !self.shared.hub.scope().is_empty() {
+            self.shared.hub.set_scope(NamedScope::default());
+        }
+        self.publish_answers(&[]);
+        // The hub ignores a write that equals what it holds, so repeating this every idle turn costs nothing.
+        self.shared.hub.set_states(Vec::new(), PortState::Off);
+    }
+
+    /// Binds the lookup port (rebinding when the port changed); a refusal is retried on the back-off.
+    fn ensure_socket(&mut self, port: u16, now: Instant) {
+        if self.socket.as_ref().is_some_and(|b| b.port != port) {
+            self.socket = None;
+            self.next_bind = None;
+            self.bind_failures = 0;
+            self.asker.poke(None);
+            self.dirty = true;
+        }
+        if self.socket.is_some() || self.next_bind.is_some_and(|t| now < t) {
+            return;
+        }
+        match self.shared.seams.bind.bind(port) {
+            Ok(dgram) => {
+                self.socket = Some(Bound { dgram, port });
+                self.next_bind = None;
+                self.bind_failures = 0;
+                self.asker.poke(None);
+                tracing::info!(port, "named-peer lookup port bound");
+            }
+            Err(e) => {
+                let backoff = &self.shared.intervals.bind_backoff;
+                let wait = backoff[self.bind_failures.min(backoff.len() - 1)];
+                self.bind_failures += 1;
+                self.next_bind = Some(now + wait);
+                tracing::warn!(port, kind = ?e.kind(), "named-peer lookup port bind failed");
+            }
+        }
+        self.dirty = true;
+    }
+
+    /// Waits up to one receive timeout for a datagram and handles it. True when one arrived.
+    fn receive(&mut self, port: u16, now: Instant) -> bool {
+        let timeout = self.shared.intervals.recv_timeout;
+        let Some(dgram) = self.socket.as_ref().map(|b| b.dgram.clone()) else {
+            self.shared.signal.wait(&mut self.seen_signal, timeout);
+            return false;
+        };
+        // One byte more than a query: a longer datagram shows as longer than any valid one and is dropped.
+        let mut buf = [0u8; QUERY_LEN + 1];
+        match dgram.recv_from(&mut buf, timeout) {
+            Ok(Some((n, src))) => {
+                self.handle(&*dgram, &buf[..n], src, port, now);
+                true
+            }
+            Ok(None) => false,
+            Err(_) => {
+                // The socket is unusable for now: wait instead of spinning.
+                self.shared.signal.wait(&mut self.seen_signal, timeout);
+                false
+            }
+        }
+    }
+
+    /// A query goes to the responder, an answer to the asker, anything else is dropped.
+    fn handle(
+        &mut self,
+        dgram: &dyn Datagram,
+        datagram: &[u8],
+        src: SocketAddrV4,
+        port: u16,
+        now: Instant,
+    ) {
+        match datagram.len() {
+            QUERY_LEN => {
+                let scope = self.shared.hub.scope();
+                let port_of = &*self.shared.seams.port_of;
+                if let Some(answer) =
+                    self.responder
+                        .decide(*src.ip(), datagram, &scope, port_of, now)
+                {
+                    // A failed send is nothing to act on: the asker simply does not hear back.
+                    let _ = dgram.send_to(&answer, src);
+                }
+            }
+            ANSWER_LEN => {
+                if let Some(AskerEvent::Answered {
+                    ip,
+                    tag,
+                    port: peer_port,
+                }) = self.asker.accept(src, port, datagram)
+                    && peer_port != 0
+                {
+                    self.answers.insert((ip, tag), peer_port);
+                    self.unanswered.remove(&(ip, tag));
+                    self.dirty = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The work of one turn after the receive: routes, queries and the states the hub shows.
+    fn tail(&mut self, peers: &[String], port: u16, now: Instant) {
+        let refresh = self.shared.intervals.target_refresh;
+        if self.dirty
+            || self
+                .last_targets
+                .is_none_or(|t| now.saturating_duration_since(t) >= refresh)
+        {
+            self.refresh_targets(peers, port);
+            self.last_targets = Some(now);
+            self.dirty = false;
+            self.publish_all(peers);
+        }
+        if let Some(dgram) = self.socket.as_ref().map(|b| b.dgram.clone()) {
+            let answers = &self.answers;
+            let due = self.asker.due(now, &self.targets, &|ip, tag| {
+                answers.contains_key(&(ip, *tag))
+            });
+            for (ip, query) in due {
+                if let Some(q) = Query::decode(&query) {
+                    *self.unanswered.entry((ip, q.tag)).or_default() += 1;
+                }
+                let _ = dgram.send_to(&query, SocketAddrV4::new(ip, port));
+                self.dirty = true;
+            }
+        }
+        self.last_tail = Some(now);
+    }
+
+    /// The IPs of the configured, resolved names that a tunnel (or the own LAN) reaches, times this PC's tags.
+    fn refresh_targets(&mut self, peers: &[String], port: u16) {
+        let scope = self.shared.hub.scope();
+        let net = &*self.shared.seams.net;
+        let ifaces = net.interfaces().unwrap_or_default();
+        let tags = (self.shared.seams.own_tags)();
+        let mut routable = HashSet::new();
+        let mut targets = Vec::new();
+        for ip in self.name_ips(peers) {
+            let route = named_route(SocketAddrV4::new(ip, port), &ifaces, net, &scope);
+            if matches!(route, Some(Ok(DialTarget::Named(_) | DialTarget::Lan(_))))
+                && routable.insert(ip)
+            {
+                targets.extend(tags.iter().map(|t| (ip, *t)));
+            }
+        }
+        let keep: HashSet<Key> = targets.iter().copied().collect();
+        self.asker.retain(&targets);
+        self.responder.retain(&scope);
+        self.answers.retain(|k, _| keep.contains(k));
+        self.unanswered.retain(|k, _| keep.contains(k));
+        self.targets = targets;
+        self.routable = routable;
+    }
+
+    /// The resolved addresses of the names that are still configured, in order and without repeats.
+    fn name_ips(&self, peers: &[String]) -> Vec<Ipv4Addr> {
+        let mut ips = Vec::new();
+        for (name, state) in &self.resolved.names {
+            if let NameState::Resolved(list) = state
+                && peers.contains(name)
+            {
+                for ip in list {
+                    if !ips.contains(ip) {
+                        ips.push(*ip);
+                    }
+                }
+            }
+        }
+        ips
+    }
+
+    fn publish_all(&mut self, peers: &[String]) {
+        let mut rows: Vec<(SocketAddrV4, Tag, String)> = Vec::new();
+        for (&(ip, tag), &peer_port) in &self.answers {
+            if let Some(name) = self.name_of(peers, ip) {
+                rows.push((SocketAddrV4::new(ip, peer_port), tag, name));
+            }
+        }
+        self.publish_answers(&rows);
+        let names = peers
+            .iter()
+            .map(|name| NameStatus {
+                name: name.clone(),
+                state: self
+                    .resolved
+                    .names
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map_or(NameState::Resolving, |(_, s)| s.clone()),
+                lookup: LookupNameState::Pending,
+            })
+            .map(|mut status| {
+                status.lookup = self.lookup_state(&status.state);
+                status
+            })
+            .collect();
+        let port_state = if self.socket.is_some() {
+            PortState::Listening
+        } else {
+            PortState::InUse
+        };
+        self.shared.hub.set_states(names, port_state);
+    }
+
+    /// The first configured name that resolved to `ip`.
+    fn name_of(&self, peers: &[String], ip: Ipv4Addr) -> Option<String> {
+        self.resolved
+            .names
+            .iter()
+            .find_map(|(name, state)| match state {
+                NameState::Resolved(ips) if ips.contains(&ip) && peers.contains(name) => {
+                    Some(name.clone())
+                }
+                _ => None,
+            })
+    }
+
+    fn lookup_state(&self, state: &NameState) -> LookupNameState {
+        let NameState::Resolved(ips) = state else {
+            return LookupNameState::Pending;
+        };
+        if !ips.iter().any(|ip| self.routable.contains(ip)) {
+            return LookupNameState::NoTunnel;
+        }
+        if self.answers.keys().any(|(ip, _)| ips.contains(ip)) {
+            return LookupNameState::Answered;
+        }
+        let silent = self
+            .unanswered
+            .iter()
+            .any(|((ip, _), n)| ips.contains(ip) && *n >= NO_ANSWER_AFTER);
+        if silent {
+            LookupNameState::NoAnswer
+        } else {
+            LookupNameState::Pending
+        }
+    }
+
+    /// Writes the answers of each tag to the hub, only where they changed; a tag that has no answer left is emptied.
+    fn publish_answers(&mut self, rows: &[(SocketAddrV4, Tag, String)]) {
+        let mut next: HashMap<Tag, Vec<(SocketAddrV4, String)>> = HashMap::new();
+        for (addr, tag, name) in rows {
+            next.entry(*tag).or_default().push((*addr, name.clone()));
+        }
+        for (tag, list) in &next {
+            if self.published.get(tag) != Some(list) {
+                self.shared.hub.set_answers(*tag, list.clone());
+            }
+        }
+        for tag in self.published.keys() {
+            if !next.contains_key(tag) {
+                self.shared.hub.set_answers(*tag, Vec::new());
+            }
+        }
+        self.published = next;
+    }
+}

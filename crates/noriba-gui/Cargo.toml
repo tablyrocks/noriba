@@ -35,6 +35,9 @@ taffy = { workspace = true }
 tracing-subscriber = "0.3"
 uuid = { version = "1", features = ["v4", "serde"] }
 dirs = { workspace = true }
+# #375: the named-peer lookup socket (bind without SO_REUSEADDR, exclusive on Windows). Also used by the tests:
+# a test peer that resets its connection (SO_LINGER 0), as `std` has no stable `set_linger`.
+socket2 = "0.6"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { workspace = true, features = [
@@ -76,6 +79,7 @@ windows = { workspace = true, features = [
     "UI_Notifications",
     "Win32_System_Registry",
     "Win32_System_Time",
+    "Win32_Networking_WinSock",
 ] }
 # v0.5.0 plan 2: the viewer WebView2 (visual hosting); built on windows 0.62.
 webview2-com = "0.39.1"
@@ -132,8 +136,6 @@ test-support = ["noriba-messaging/test-support"]
 [dev-dependencies]
 tempfile = "3"
 noriba-gui = { path = ".", features = ["test-support"] }
-# A test peer that resets its connection (SO_LINGER 0): `std` has no stable `set_linger`.
-socket2 = "0.6"
 
 # The `#[implement]` macro of the fake WebView2 args in the browser event
 # tests expands to `::windows_core` paths (same version `windows` already uses).

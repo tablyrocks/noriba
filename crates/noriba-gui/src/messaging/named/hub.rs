@@ -142,6 +142,12 @@ impl NamedHub {
         std::mem::take(&mut *lock(&self.lost))
     }
 
+    /// How many addresses wait in the lost queue, without taking them (the service tests watch it drain).
+    #[cfg(test)]
+    pub(super) fn pending_lost(&self) -> usize {
+        lock(&self.lost).len()
+    }
+
     /// Stores the states of the names and the port; wakes the UI only when they differ from the stored value.
     pub fn set_states(&self, states: Vec<NameStatus>, port: PortState) {
         let changed = {
