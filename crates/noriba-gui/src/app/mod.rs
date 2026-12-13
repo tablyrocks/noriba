@@ -119,6 +119,10 @@ pub struct App {
     /// created when the project's first host starts and removed with the project (spec 5.7).
     messaging_nets:
         std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::ProjectNet>,
+    /// #375: the process-wide state of named peers, handed to every project's `ProjectNet`.
+    named_hub: Arc<crate::messaging::named::NamedHub>,
+    /// #375: the resolve and lookup threads for `settings.network` (dropped with the app; never joined).
+    named_peers: crate::messaging::named::NamedPeers,
     /// #357: the credential of each project's live messaging epoch (spec 5.7), and the order-probe test seam.
     messaging_epochs: messaging_epoch::MessagingEpochs,
     /// #357: the (project, reason) pairs whose "messaging is off" policy notification (`NotifyKey::PasscodePolicy`)
@@ -452,6 +456,7 @@ mod messaging;
 mod messaging_epoch;
 mod messaging_notice;
 mod name_collision;
+mod named_status;
 mod passcode_policy_notice;
 mod passcodes;
 mod shell_probe;

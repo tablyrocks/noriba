@@ -100,6 +100,7 @@ impl App {
             viewer_webview: boot.viewer_webview,
             passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
             shell_probe: Box::new(crate::shell_probe::FakeProbe::available()),
+            named_seams: crate::messaging::named::inert_seams(),
         })?;
         app.messaging_mdns = false;
         app.messaging_sync_start = true;
@@ -237,6 +238,7 @@ impl App {
             viewer_webview: false,
             passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
             shell_probe: Box::new(crate::shell_probe::FakeProbe::available()),
+            named_seams: crate::messaging::named::inert_seams(),
         })
         .map(Self::test_without_mdns)
     }
@@ -278,6 +280,7 @@ impl App {
             viewer_webview: false,
             passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
             shell_probe: Box::new(crate::shell_probe::FakeProbe::available()),
+            named_seams: crate::messaging::named::inert_seams(),
         })
         .map(Self::test_without_mdns)
     }
@@ -311,6 +314,7 @@ impl App {
             viewer_webview: false,
             passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
             shell_probe: Box::new(crate::shell_probe::FakeProbe::available()),
+            named_seams: crate::messaging::named::inert_seams(),
         })
         .map(Self::test_without_mdns)
     }

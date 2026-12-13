@@ -123,7 +123,9 @@ pub fn plan_boot(
     } else {
         cli_shell
     };
-    let settings = settings.unwrap_or_default();
+    let mut settings = settings.unwrap_or_default();
+    // #375 (spec 5.1): invalid names never reach the Network tab or the resolver threads.
+    settings.network = settings.network.sanitized();
     let crash_config = CrashConfig::from_settings(&settings.crash_diagnostics);
     BootPlan {
         workspace,
@@ -356,6 +358,23 @@ mod tests {
         assert!(plan.warnings.is_empty());
         assert!(!paths.workspace.exists(), "loading must not create files");
         assert!(!paths.settings.exists(), "loading must not create files");
+    }
+
+    #[test]
+    fn load_boot_sanitizes_the_network_peers() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let paths = paths_in(dir.path());
+        std::fs::write(
+            &paths.settings,
+            "[network]\npeers = [\"Box.Example\", \"bad name\", \"box.example\", \"100.64.0.9\"]\nlookup_port = 80\n",
+        )
+        .unwrap();
+        let plan = load_boot(&paths, &Cli::parse_from(["noriba"])).expect("load_boot");
+        assert_eq!(plan.settings.network.peers, ["box.example", "100.64.0.9"]);
+        assert_eq!(
+            plan.settings.network.lookup_port,
+            noriba_config::network::DEFAULT_LOOKUP_PORT
+        );
     }
 
     /// Content of the broken TOML written to both files. If either loader
