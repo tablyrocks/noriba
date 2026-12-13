@@ -370,13 +370,13 @@ impl NamedHub {
 }
 ```
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - hub: setting the scope, answers and states; the generation increments; `set_states` with an unchanged value does not call the wake
   - in `net_send_tests.rs` (the fake net): a directory row whose IP is in the hub's scope is dialled as `Named` through a /32 fake view and the Task 4 test connector (mapped to a loopback listener, so no real 100.x connect); the same row with an empty scope gives `OutsideOwnSubnets`; with a non-/32 source it gives `LeavesTunnel`
-- [ ] **Step 2: Run** → fails.
-- [ ] **Step 3: Implement.** `App` still uses `ProjectNet::default()` (a disabled hub) until Task 11.
-- [ ] **Step 4: Run** `cargo test -p noriba-gui messaging` and the cross-target checks.
-- [ ] **Step 5: Commit, push, post the review (security)**
+- [x] **Step 2: Run** → fails.
+- [x] **Step 3: Implement.** `App` still uses `ProjectNet::default()` (a disabled hub) until Task 11.
+- [x] **Step 4: Run** `cargo test -p noriba-gui messaging` and the cross-target checks.
+- [x] **Step 5: Commit, push, post the review (security)**
   - Commit: `feat(gui): share a process-wide NamedHub through HostParts and dial with its scope (#375)`
 
 ### Task 8: Watcher candidates from lookup answers (`Sources::NAMED`)
