@@ -561,7 +561,7 @@ impl NetworkTabState {
 }
 ```
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - the five tab labels fit the 540-wide modal (`state/modal/mod.rs` `(540.0, 600.0)`) without overlap, measured in the GUI layout too, not only in the gallery
   - Tab / Shift+Tab order on the Network tab
   - Left / Right on the strip reaches Network and wraps
@@ -570,10 +570,10 @@ impl NetworkTabState {
   - a port of 80 disables Save
   - Cancel leaves `settings.network` unchanged; Save commits it
   - (spec v4) with 12 names the list keeps 8 visible rows; selecting row 10 by keyboard scrolls it into view; the wheel and the scroll offset clamp at both ends
-- [ ] **Step 2: Run** → fails.
-- [ ] **Step 3: Implement.** Keep `input.rs` and `mod.rs` under 1,000 lines.
-- [ ] **Step 4: Run** the tests and the cross-target checks.
-- [ ] **Step 5: Commit, push, post the review**
+- [x] **Step 2: Run** → fails.
+- [x] **Step 3: Implement.** Keep `input.rs` and `mod.rs` under 1,000 lines.
+- [x] **Step 4: Run** the tests and the cross-target checks.
+- [x] **Step 5: Commit, push, post the review**
   - Commit: `feat(gui): add the Network settings tab state, focus order and input (#375)`
 
 ### Task 14: Network tab drawing, widget ids and live states
