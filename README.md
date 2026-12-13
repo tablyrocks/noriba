@@ -333,6 +333,8 @@ noriba-cli msg leave
 - Joining also lets another machine's noriba of the same project show this terminal's screen and, since v0.5.17, type
   text and keys into it (text plus Enter, arrow keys, Esc, Tab, Ctrl+C) from its GUI; join with `--no-screen` to avoid both.
 - noriba listens on IPv4 only, and the LAN must pass mDNS (multicast) between the machines.
+- On macOS, noriba needs the Local Network permission (System Settings ▸ Privacy & Security ▸
+  Local Network); without it `msg list` stays empty.
 - `noriba-cli demo sdd` rehearses the multi-terminal agent workflow with scripted agents and no AI (`--check` for a quick pass / fail, `--json` for the result); it needs messaging with a passcode and never joins the terminal you run it in. See [Rehearse the workflow](docs/guide/en/messaging.md#63-rehearse-the-workflow).
 - Full guide: [`docs/guide/en/messaging.md`](docs/guide/en/messaging.md)
   (日本語: [`docs/guide/ja/messaging.md`](docs/guide/ja/messaging.md)).
