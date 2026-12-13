@@ -3848,13 +3848,13 @@ paths = [
   "crates/noriba-gui/src/messaging/**",
 ]
 steps = """
-Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save).
+Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
 1. Reach Connected as in MSG-164.
 2. On A open the remote terminal of B from the sidebar.
 3. Run a command in B and look at A; then type in the main area of the remote view on A.
-4. On A open the Type panel, send `echo hi` and press one key button.
+4. On A open the Type panel, send `echo hi` and press the Ctrl+C key button.
 """
-expect = "B's output is mirrored on A; typing in the main area reaches nothing; the reply from the Type panel runs on B."
+expect = "B's output is mirrored on A; typing in the main area reaches nothing; `echo hi` from the Type panel runs on B and Ctrl+C reaches B."
 
 [[item]]
 id = "MSG-166"
