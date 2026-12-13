@@ -532,6 +532,7 @@ impl App {
                 if matches!(
                     hit,
                     WidgetId::ModalNetworkPeerList
+                        | WidgetId::ModalNetworkPeerRow(_)
                         | WidgetId::ModalNetworkPeerRemove(_)
                         | WidgetId::ModalNetworkScrollbar
                 ) {

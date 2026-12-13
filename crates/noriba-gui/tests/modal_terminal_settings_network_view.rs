@@ -300,7 +300,7 @@ fn the_field_and_the_port_field_take_clicks() {
     );
     assert_eq!(
         drawn.hit_at(drawn.network().rows[0].rect),
-        Some(WidgetId::ModalNetworkPeerList)
+        Some(WidgetId::ModalNetworkPeerRow(0))
     );
 }
 
@@ -479,4 +479,59 @@ fn the_focus_ring_and_selection_follow_the_focus() {
     assert!(drawn.network().rows[1].remove_focused);
     assert!(!drawn.network().rows[0].remove_focused);
     let _ = drawn.center_of(&WidgetId::ModalNetworkPeerAdd);
+}
+
+#[test]
+fn clicking_a_row_body_selects_that_row_and_focuses_the_list() {
+    let mut modal = modal_with(12);
+    state_of(&mut modal).network.scroll_by(3);
+    let drawn = draw(&mut modal);
+    let id = drawn
+        .hit_at(drawn.network().rows[2].rect)
+        .expect("the row body is hit");
+    assert_eq!(id, WidgetId::ModalNetworkPeerRow(5), "scroll_top + i");
+    state_of(&mut modal).handle_click(id);
+    let s = state_of(&mut modal);
+    assert_eq!(s.network.selected, Some(5));
+    assert_eq!(s.focused_control, F::PeerList);
+    assert_eq!(s.network.peers.len(), 12, "a body click removes nothing");
+    let drawn = draw(&mut modal);
+    let selected: Vec<_> = drawn
+        .network()
+        .rows
+        .iter()
+        .filter(|r| r.selected)
+        .map(|r| r.name.clone())
+        .collect();
+    assert_eq!(selected, ["pc-5"]);
+}
+
+#[test]
+fn a_row_click_keeps_the_selected_row_visible() {
+    let mut s = {
+        let mut m = modal_with(12);
+        std::mem::replace(
+            state_of(&mut m),
+            TerminalSettingsState::new(&TerminalSettings::default(), false, Arc::new(vec![])),
+        )
+    };
+    s.network.scroll_top = 4; // rows 4..12 shown; a click on row 11 stays inside
+    s.handle_click(WidgetId::ModalNetworkPeerRow(11));
+    assert!(s.network.visible_range().contains(&11));
+    s.network.scroll_top = 0;
+    s.handle_click(WidgetId::ModalNetworkPeerRow(9)); // a stale id of a row below the window
+    assert!(
+        s.network.visible_range().contains(&9),
+        "ensure_visible scrolls it in"
+    );
+}
+
+#[test]
+fn the_x_still_wins_over_its_row_body() {
+    let mut modal = modal_with(3);
+    let drawn = draw(&mut modal);
+    assert_eq!(
+        drawn.hit_at(drawn.network().rows[1].remove_rect),
+        Some(WidgetId::ModalNetworkPeerRemove(1))
+    );
 }

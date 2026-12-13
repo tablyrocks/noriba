@@ -17,13 +17,13 @@ use noriba_config::network::{DEFAULT_LOOKUP_PORT, NetworkSettings};
 use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::Rect;
 use noriba_gui::app::App;
+use noriba_gui::app::{NamedRowState, NamedRowView};
 use noriba_gui::attention::{Attention, AttentionSource};
-use noriba_gui::messaging::named::{LookupNameState, NameStatus, PortState};
+use noriba_gui::messaging::named::PortState;
 use noriba_gui::state::modal::terminal_settings::SettingsTab;
 use noriba_gui::state::modal::{AboutInfo, Modal, ModalAnimation};
 use noriba_gui::state::project::TerminalStatus;
 use noriba_gui::state::session_status::ExitInfo;
-use noriba_messaging::named::NameState;
 use noriba_render::snapshot::{self, Image};
 use noriba_viewer::link::ExternalKind;
 
@@ -124,28 +124,32 @@ fn scene_settings_web_browser(app: &mut App) {
 fn scene_settings_network_with(app: &mut App, n: usize, scroll_top: usize) {
     scene_base(app);
     let ip = |d: u8| Ipv4Addr::new(100, 120, 19, d);
-    let states: Vec<NameStatus> = (0..n.saturating_sub(1))
+    // Every look of the spec's 5.5 in turn: Connected and Answered (with its route note) included.
+    let rows: Vec<NamedRowView> = (0..n.saturating_sub(1))
         .map(|i| {
-            let (state, lookup) = match i % 7 {
-                0 => (NameState::Resolving, LookupNameState::Pending),
-                1 => (NameState::NotFound, LookupNameState::Pending),
-                2 => (NameState::ThisPc, LookupNameState::Pending),
-                3 => (NameState::Resolved(vec![ip(3)]), LookupNameState::NoTunnel),
-                4 => (NameState::Resolved(vec![ip(4)]), LookupNameState::NoAnswer),
+            let (ips, state) = match i % 7 {
+                0 => (vec![], NamedRowState::Resolving),
+                1 => (vec![], NamedRowState::NotFound),
+                2 => (vec![], NamedRowState::ThisPc),
+                3 => (vec![ip(3)], NamedRowState::NoTunnel),
+                4 => (vec![ip(4)], NamedRowState::NoAnswer),
                 5 => (
-                    NameState::Resolved(vec![ip(5), ip(6)]),
-                    LookupNameState::Answered,
+                    vec![ip(5), ip(6)],
+                    NamedRowState::Answered {
+                        note: Some("route leaves the tunnel".into()),
+                    },
                 ),
-                _ => (NameState::Resolved(vec![ip(7)]), LookupNameState::Pending),
+                _ => (vec![ip(7)], NamedRowState::Connected(2)),
             };
-            NameStatus {
+            NamedRowView {
                 name: format!("pc-{i}.tail1a2b.ts.net"),
+                ips,
                 state,
-                lookup,
             }
         })
         .collect();
-    app.test_set_named_states(states, PortState::Listening);
+    app.test_override_named_rows(rows);
+    app.test_set_named_states(Vec::new(), PortState::Listening);
     let saved: Vec<String> = (0..n.saturating_sub(1))
         .map(|i| format!("pc-{i}.tail1a2b.ts.net"))
         .collect();

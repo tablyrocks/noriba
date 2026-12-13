@@ -357,7 +357,17 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                         Radius::Sm.px(net.list_rect.height),
                         WidgetId::ModalNetworkPeerList,
                     );
-                    for row in &net.rows {
+                    for (i, row) in net.rows.iter().enumerate() {
+                        // The row body first, so its ✕ (pushed after) wins where they overlap.
+                        let idx = match row.remove_id {
+                            WidgetId::ModalNetworkPeerRemove(idx) => idx,
+                            _ => i as u8,
+                        };
+                        hits.push(
+                            row.rect,
+                            Radius::Sm.px(row.rect.height),
+                            WidgetId::ModalNetworkPeerRow(idx),
+                        );
                         hits.push(
                             row.remove_rect,
                             Radius::Sm.px(row.remove_rect.height),

@@ -127,6 +127,7 @@ impl TerminalSettingsState {
             }
             // #375: the Network tab's list, ✕, field, Add and port field.
             WidgetId::ModalNetworkPeerList
+            | WidgetId::ModalNetworkPeerRow(_)
             | WidgetId::ModalNetworkPeerRemove(_)
             | WidgetId::ModalNetworkPeerField
             | WidgetId::ModalNetworkPeerAdd

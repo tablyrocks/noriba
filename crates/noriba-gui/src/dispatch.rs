@@ -340,6 +340,7 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsOsNotifications
         | WidgetId::TerminalSettingsHideMessage
         | WidgetId::ModalNetworkPeerList
+        | WidgetId::ModalNetworkPeerRow(_)
         | WidgetId::ModalNetworkPeerRemove(_)
         | WidgetId::ModalNetworkPeerField
         | WidgetId::ModalNetworkPeerAdd

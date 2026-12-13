@@ -1,11 +1,9 @@
 //! View builder for the Terminal Settings modal.
 
 use noriba_config::{OpenLinksIn, ThemeConcept, ThemeMode};
-use noriba_gallery::primitives::{ModalButtonKind, Rect};
+use noriba_gallery::primitives::{ModalButtonKind, Rect, TextField};
 use noriba_gallery::tokens::Palette;
 use noriba_gallery::widgets::ModalFrame;
-
-use noriba_gallery::primitives::TextField;
 
 use super::terminal_settings::{
     self, SettingsTab, TerminalSettingsState, VISIBLE_ROWS, scrollbar_thumb,

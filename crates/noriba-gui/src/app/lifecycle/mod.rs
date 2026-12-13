@@ -314,6 +314,7 @@ impl App {
             named_hub,
             named_peers,
             named_states_seen: 0,
+            named_rows_override: None,
             sessions,
             state,
             backend,

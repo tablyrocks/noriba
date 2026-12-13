@@ -419,6 +419,14 @@ impl TerminalSettingsState {
             WidgetId::ModalNetworkPeerList => {
                 self.focused_control = TerminalSettingsFocus::PeerList;
             }
+            WidgetId::ModalNetworkPeerRow(i) => {
+                let i = usize::from(i);
+                if i < self.network.peers.len() {
+                    self.network.selected = Some(i);
+                    self.network.ensure_visible();
+                }
+                self.focused_control = TerminalSettingsFocus::PeerList;
+            }
             WidgetId::ModalNetworkPeerRemove(i) => {
                 let i = usize::from(i);
                 if i < self.network.peers.len() {

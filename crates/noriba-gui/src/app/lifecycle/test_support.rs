@@ -380,6 +380,13 @@ impl App {
         self.named_hub.set_states(states, port);
     }
 
+    /// Test-only (#375): the Network tab shows these rows instead of the hub's, so a pixel scene can hold a
+    /// `Connected` row and an `Answered` one with a route note (both need live sessions and a route refusal).
+    #[doc(hidden)]
+    pub fn test_override_named_rows(&mut self, rows: Vec<crate::app::NamedRowView>) {
+        self.named_rows_override = Some(rows);
+    }
+
     /// Test-only: lay out an 1600x900 frame and keep it as `last_tree`
     /// (what `render` does), so geometry accessors work without a render.
     #[doc(hidden)]

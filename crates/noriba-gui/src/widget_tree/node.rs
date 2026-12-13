@@ -13,7 +13,7 @@ use noriba_gallery::widgets::{
 };
 
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::state::modal::terminal_settings::{PeerLook, SettingsTab};
+use crate::state::modal::terminal_settings::{PeerLook, PeerTone, SettingsTab};
 use crate::state::tooltip::TooltipTarget;
 use crate::widget_id::WidgetId;
 
@@ -541,10 +541,7 @@ pub struct NetworkTabView {
     pub port_field: TextFieldView,
     /// The lookup port's state line: its rect, text and tone.
     pub port_state_rect: Rect,
-    pub port_state: (
-        &'static str,
-        crate::state::modal::terminal_settings::PeerTone,
-    ),
+    pub port_state: (&'static str, PeerTone),
     pub hint_rect: Rect,
 }
 

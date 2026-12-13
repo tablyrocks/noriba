@@ -109,6 +109,9 @@ fn answered(
 impl App {
     /// The Network tab's rows, for the current hub state and every project's directory.
     pub fn named_status_view(&self) -> Vec<NamedRowView> {
+        if let Some(rows) = &self.named_rows_override {
+            return rows.clone();
+        }
         let (states, _port) = self.named_hub.states();
         let proved = self.named_hub.proved();
         let usable: Vec<HashSet<InstanceId>> = self

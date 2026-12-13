@@ -188,6 +188,8 @@ pub enum WidgetId {
     TerminalSettingsOptionAsMeta,
     /// Network tab (#375): the peer list frame.
     ModalNetworkPeerList,
+    /// Network tab (#375): the body of the peer row at this absolute index (a click selects it).
+    ModalNetworkPeerRow(u8),
     /// Network tab (#375): the remove (✕) button of the peer row at this index.
     ModalNetworkPeerRemove(u8),
     /// Network tab (#375): the host name / IPv4 field.
