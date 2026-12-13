@@ -4,7 +4,7 @@
 **Date:** 2026-12-13
 **Deciders:** Yoichiro
 **Consulted:** Claude Code (design spec, implementation, per-task reviews)
-**Supersedes:** The "longest prefix" route rule and "candidates are limited to our own subnets" of [ADR 0038](0038-cpace-handshake-tickets-and-guess-budgets.md) (in part: for a named peer only; every other address keeps the old rule)
+**Supersedes:** The "longest prefix" route rule and "candidates are limited to our own subnets" of [ADR 0038](0038-cpace-handshake-tickets-and-guess-budgets.md) (in part: for a named peer only; every other address keeps the old rule); the mDNS-only discovery of [ADR 0021](0021-messaging-p2p-inside-gui.md) (narrowed, see "Later changes" there)
 
 ## Context
 

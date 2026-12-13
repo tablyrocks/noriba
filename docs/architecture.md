@@ -119,12 +119,6 @@ noriba-cli msg …  ─→ IPC server (viewer/ipc.rs; app/viewer.rs sync_viewer_
                                 ├─ mirror watcher sessions feed the authenticated Directory (claim, first list, lists, end) that msg list and send read
                                 └─ reply closure → IPC response to the CLI (never the UI thread)
 
-Named peers (#375, ADR 0040): the `App` owns one `NamedPeers` (`noriba-gui::messaging::named`: `service.rs` resolves, `lookup_thread.rs` answers and asks; one per process, not per project; the `NamedScope` type and `named_route` are in `noriba-messaging`) with two threads. The resolve thread
-turns the names of Settings > Network into the `NamedScope` (name -> IPv4s; the single writer, woken every 5 s to see the 5-minute refresh, a sleep jump or an interface change).
-The lookup thread binds one UDP socket on the lookup port (default 47100), answers only source IPs in the scope with the tag's listening port (token bucket per IP),
-and asks each scope IP for each project's tag; an answer goes to the project's watcher as a `NAMED` dial candidate (`watch_targets`), and the state of each name
-wakes the UI through `WakeFn`. Neither thread blocks the UI thread; the Network tab computes `Connected` on the UI thread from the directory.
-
 peer ─→ listener thread (port 0, IPv4; never waits: Admission decides from a table lookup,
         no thread for a refused connection) ─→ short-lived peer thread (one per admitted connection,
                                             DeadlineStream under PEER_DEADLINE)
@@ -135,6 +129,19 @@ peer ─→ listener thread (port 0, IPv4; never waits: Admission decides from a
                                                               (bare text for a --raw join) → enqueue_delivery
                                                            → sync_deliveries (per-terminal TerminalQueue, #288)
                                                               → paste_into, then  as its own write enter_delay(text) later
+```
+
+Named peers (#375, ADR 0040): the `App` owns one `NamedPeers` (one per process, not per project; the code is
+`noriba-gui::messaging::named`, with the `NamedScope` type and `named_route` in `noriba-messaging`) with two threads.
+The resolve thread (`service.rs`) turns the names of Settings > Network into the `NamedScope` (name -> IPv4s); it is the
+single writer and wakes every 5 s to see the 5-minute refresh, a sleep jump or an interface change. The lookup thread
+(`lookup_thread.rs`) binds one UDP socket on the lookup port (default 47100), answers only source IPs in the scope with
+the tag's listening port (token bucket per IP), and asks each scope IP for each project's tag. An answer goes to the
+project's watcher as a `NAMED` dial candidate (`watch_targets`), and the state of each name wakes the UI through
+`WakeFn`. Neither thread blocks the UI thread; the Network tab computes `Connected` on the UI thread from the directory.
+
+```
+resolve thread ─→ NamedScope ─→ lookup thread ─→ watcher (watch_targets NAMED) ─→ CPace dial
 ```
 
 Delivery queue (#288): messages and remote replies go through one `TerminalQueue` per terminal
