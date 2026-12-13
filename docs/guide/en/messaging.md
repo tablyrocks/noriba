@@ -367,7 +367,7 @@ Each saved name shows one state; the addresses it resolved to are shown small un
 
 | Text in the tab | Meaning | What to do |
 |---|---|---|
-| `◌ Looking up…` | The name is still being resolved and no lookup has a result yet | Wait a few seconds. If it stays, check that the project has a passcode: a PC with no passcode project asks nothing, so the row never moves on |
+| `◌ Looking up…` | The name is still being resolved and no lookup has a result yet | Wait a few seconds. If it stays, check that the project has a passcode: a PC where no project has a passcode asks nothing, so the row never moves on |
 | `✕ Name not found` | The name does not resolve to an IPv4 address | Check the spelling, and that Tailscale is running (MagicDNS names resolve only then) |
 | `This PC` | The name resolves to this PC's own address | Nothing; it is skipped on purpose |
 | `✕ Not through a tunnel` | The OS would send to that address outside the Tailscale tunnel (Tailscale is stopped, or has not come up yet), so noriba sends nothing | Start Tailscale; the row changes by itself |

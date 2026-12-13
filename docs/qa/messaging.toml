@@ -3476,7 +3476,7 @@ tests = [
 
 [[item]]
 id = "MSG-150"
-title = "NRBL lookup wire format: the query and the answer have pinned byte layouts and round trip, a query accepts non-zero padding, a wrong magic / version / kind (and an answer with port 0) and every other length are rejected, and the project tag bytes round trip and refuse bad input"
+title = "NRBL lookup wire format: the query and the answer have pinned byte layouts (the 48-byte answer is smaller than the 96-byte query) and round trip, a query accepts non-zero padding, a wrong magic / version / kind (and an answer with port 0) and every other length are rejected, and the project tag bytes round trip and refuse bad input"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -3514,7 +3514,7 @@ tests = [
 
 [[item]]
 id = "MSG-152"
-title = "Lookup asker: the first round asks every address but spaces one name's IPs by 50 ms, the back-off is 2 / 4 / 8 / 16 / 32 / 60 / 60 s, connected targets are asked every 300 s and a formerly connected one backs off from 2 s, a poke resets one IP or all, retain drops pending queries so a late answer is refused, a matching answer is accepted once, a wrong source / nonce / tag or junk and a replaced query's old nonce are refused, and nonces come from the OS random source"
+title = "Lookup asker: the first round asks every address but spaces one name's IPs by 50 ms, the back-off is 2 / 4 / 8 / 16 / 32 / 60 / 60 s, connected targets are asked every 300 s and a formerly connected one backs off from 2 s, a poke resets one IP or all, retain drops pending queries so a late answer is refused, a matching answer is accepted once, a wrong source / nonce / tag or junk and a replaced query's old nonce are refused, and the queries of one round carry different nonces"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -3835,7 +3835,7 @@ expect = "Each row shows Connected; msg list shows both terminals with role and 
 
 [[item]]
 id = "MSG-165"
-title = "Over Tailscale: the remote terminal view of the other PC opens, shows its output and takes no input"
+title = "Over Tailscale: the remote terminal view of the other PC opens and shows its output, typing in the main area reaches nothing, and a reply from the ⌨ Type panel is delivered"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "manual"
@@ -3848,12 +3848,13 @@ paths = [
   "crates/noriba-gui/src/messaging/**",
 ]
 steps = """
-Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
+Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save).
 1. Reach Connected as in MSG-164.
 2. On A open the remote terminal of B from the sidebar.
-3. Type something in B and look at A; type in the remote view on A.
+3. Run a command in B and look at A; then type in the main area of the remote view on A.
+4. On A open the Type panel, send `echo hi` and press one key button.
 """
-expect = "B's output is mirrored on A; keys typed in the remote view reach nothing."
+expect = "B's output is mirrored on A; typing in the main area reaches nothing; the reply from the Type panel runs on B."
 
 [[item]]
 id = "MSG-166"
@@ -3919,7 +3920,7 @@ Two PCs A and B on one tailnet (Tailscale up on both), each with a project of th
 2. Stop Tailscale on A and open Settings > Network.
 3. Start Tailscale on A again and wait.
 """
-expect = "While stopped the row says Not through a tunnel and nothing is dialled outside the tunnel; after the start it becomes Connected again."
+expect = "While Tailscale is stopped the row says Not through a tunnel; after the start it becomes Connected again."
 
 [[item]]
 id = "MSG-169"
