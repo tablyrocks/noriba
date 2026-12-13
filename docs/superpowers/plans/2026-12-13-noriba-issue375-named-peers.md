@@ -506,15 +506,15 @@ Behaviour of the two threads (spec 5.3):
 - Create: `crates/noriba-gui/src/app/named_status.rs`: `fn named_status_view(&self) -> Vec<NamedRowView>`, which combines `hub.states()` with every project's `Directory` `Usable` instances → `Connected (n projects)`
 - Test: `crates/noriba-gui/tests/settings_persistence.rs` (a `[network]` round trip through Save), plus a unit test of `named_status_view` on `AppState`-level data (memory: `App::new` cannot be built in `cargo test`; put the combine logic in a pure function `combine(states, usable_by_project) -> Vec<NamedRowView>` and test that)
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `combine` maps proved instances that are `Usable` in 2 projects to `Connected(2)`
   - `Answered` with no `Usable` row stays `Answered`
   - `ThisPc`, `NotFound` and `NoTunnel` pass through
   - persistence: a saved `[network]` loads back sanitized
-- [ ] **Step 2: Run** → fails.
-- [ ] **Step 3: Implement.** When the Settings modal is open on the Network tab, the hub's wake marks the modal dirty (the same path as other modal redraws).
-- [ ] **Step 4: Run** the tests and the cross-target checks.
-- [ ] **Step 5: Commit, push, post the review**
+- [x] **Step 2: Run** → fails.
+- [x] **Step 3: Implement.** When the Settings modal is open on the Network tab, the hub's wake marks the modal dirty (the same path as other modal redraws).
+- [x] **Step 4: Run** the tests and the cross-target checks.
+- [x] **Step 5: Commit, push, post the review**
   - Commit: `feat(gui): start named peers from settings and reconfigure them on Save (#375)`
 
 ---
