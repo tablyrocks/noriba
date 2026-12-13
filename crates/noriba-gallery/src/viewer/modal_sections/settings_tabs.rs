@@ -3,8 +3,29 @@
 use super::*;
 
 /// Tab labels in the order the real modal cycles them.
-pub(super) const SETTINGS_TABS: [&str; 4] =
-    ["Terminal", "Appearance", "Notifications", "Web Browser"];
+pub(super) const SETTINGS_TABS: [&str; 5] = [
+    "Terminal",
+    "Appearance",
+    "Notifications",
+    "Web Browser",
+    "Network",
+];
+
+/// Width of each tab, DIP, sized to its label with room to spare, and the
+/// gap between tabs. The five tabs take 472 + 4 * 6 = 496 DIP, inside the
+/// 500 DIP body of the modal's minimum 540 DIP width.
+const TAB_WIDTHS_DIP: [f32; SETTINGS_TABS.len()] = [84.0, 96.0, 108.0, 100.0, 84.0];
+const TAB_GAP_DIP: f32 = 6.0;
+
+/// The tab rectangles of the strip whose first tab starts at `x0`.
+pub(super) fn settings_tab_rects(x0: f32, y: f32) -> [Rect; SETTINGS_TABS.len()] {
+    let mut x = x0;
+    TAB_WIDTHS_DIP.map(|w| {
+        let rect = Rect::new(x, y, w, 28.0);
+        x += w + TAB_GAP_DIP;
+        rect
+    })
+}
 
 /// Draws the tab strip at `y` with `selected` (an index into
 /// [`SETTINGS_TABS`]) highlighted.
@@ -16,8 +37,9 @@ pub(super) fn draw_settings_tab_strip(
     y: f32,
     selected: usize,
 ) {
+    let rects = settings_tab_rects(x0, y);
     for (i, tab_label) in SETTINGS_TABS.into_iter().enumerate() {
-        let tab_rect = Rect::new(x0 + i as f32 * 120.0, y, 112.0, 28.0);
+        let tab_rect = rects[i];
         let (fill, stroke, text_color) = if i == selected {
             (
                 palette.surface_subtle,
