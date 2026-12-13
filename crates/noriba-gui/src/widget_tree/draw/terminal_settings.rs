@@ -21,6 +21,8 @@ pub(super) fn draw_terminal_settings(
         SettingsTab::Appearance => draw_appearance_tab(canvas, fonts, palette, view, alpha),
         SettingsTab::Notifications => draw_notifications_tab(canvas, fonts, palette, view, alpha),
         SettingsTab::WebBrowser => draw_web_browser_tab(canvas, fonts, palette, view, alpha),
+        // #375: drawn by Task 14; until then the body is empty.
+        SettingsTab::Network => {}
     }
     draw_modal_button(canvas, fonts, palette, &view.cancel_button);
     draw_modal_button(canvas, fonts, palette, &view.save_button);

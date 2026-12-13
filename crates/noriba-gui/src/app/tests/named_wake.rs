@@ -1,0 +1,93 @@
+//! #375: a change of the named-peer states repaints the Settings modal only while that modal is open on the
+//! Network tab; anywhere else the hub's wake does nothing visible.
+
+use std::sync::Arc;
+
+use noriba_config::settings::TerminalSettings;
+use noriba_messaging::named::NameState;
+
+use crate::app::App;
+use crate::messaging::named::{LookupNameState, NameStatus, PortState};
+use crate::state::modal::Modal;
+use crate::state::modal::terminal_settings::SettingsTab;
+
+fn settings_modal_on(tab: SettingsTab) -> Modal {
+    let mut modal = Modal::terminal_settings(
+        &TerminalSettings::default(),
+        false,
+        Arc::new(vec!["Cascadia Mono".into()]),
+    );
+    if let crate::state::modal::ModalForm::TerminalSettings(state) = &mut modal.form {
+        state.set_tab(tab);
+    }
+    modal
+}
+
+/// Moves the hub's states to something new, as the lookup thread does.
+fn change_states(app: &App, n: usize) {
+    let states = (0..n)
+        .map(|i| NameStatus {
+            name: format!("pc-{i}"),
+            state: NameState::NotFound,
+            lookup: LookupNameState::Pending,
+        })
+        .collect();
+    app.named_hub.set_states(states, PortState::Listening);
+}
+
+#[test]
+fn a_state_change_repaints_the_network_tab() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(settings_modal_on(SettingsTab::Network));
+    change_states(&app, 1);
+    assert!(app.sync_named_status_modal(), "the Network tab repaints");
+    assert!(
+        !app.sync_named_status_modal(),
+        "one repaint per change, not one per frame"
+    );
+}
+
+#[test]
+fn a_state_change_does_nothing_visible_on_the_other_tabs() {
+    for tab in [
+        SettingsTab::Terminal,
+        SettingsTab::Appearance,
+        SettingsTab::Notifications,
+        SettingsTab::WebBrowser,
+    ] {
+        let mut app = App::new_test_app().unwrap();
+        app.push_modal(settings_modal_on(tab));
+        change_states(&app, 1);
+        assert!(!app.sync_named_status_modal(), "{tab:?} stays as it is");
+    }
+}
+
+#[test]
+fn a_state_change_with_no_modal_does_nothing_visible() {
+    let mut app = App::new_test_app().unwrap();
+    change_states(&app, 2);
+    assert!(!app.sync_named_status_modal());
+}
+
+#[test]
+fn a_change_seen_while_on_another_tab_is_not_replayed_later() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(settings_modal_on(SettingsTab::Terminal));
+    change_states(&app, 1);
+    assert!(!app.sync_named_status_modal());
+    app.test_with_top_settings_state(|s| s.set_tab(SettingsTab::Network));
+    // Opening the tab draws the current states anyway; the old change needs no extra frame.
+    assert!(!app.sync_named_status_modal());
+    change_states(&app, 2);
+    assert!(app.sync_named_status_modal(), "a new change repaints");
+}
+
+#[test]
+fn an_unchanged_state_is_not_a_change() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(settings_modal_on(SettingsTab::Network));
+    change_states(&app, 1);
+    assert!(app.sync_named_status_modal());
+    change_states(&app, 1);
+    assert!(!app.sync_named_status_modal());
+}

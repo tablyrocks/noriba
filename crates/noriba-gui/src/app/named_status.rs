@@ -14,6 +14,8 @@ use crate::messaging::named::{LookupNameState, NameStatus};
 use crate::messaging::status_view::route_reason;
 
 use super::App;
+use crate::state::modal::ModalForm;
+use crate::state::modal::terminal_settings::SettingsTab;
 
 /// What one configured name shows in the Network tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +129,25 @@ impl App {
             .flat_map(|net| net.guard.status().route_refusals)
             .collect();
         combine(&states, &proved, &usable, &refusals)
+    }
+
+    /// The hub's wake narrowed to what is visible: a change of the named-peer states repaints the Settings modal
+    /// only while it is open on the Network tab (the one place that draws them). Returns whether it repainted. A
+    /// change seen while the modal shows another tab, or no modal is open, is dropped: the Network tab reads the
+    /// current states when it is drawn.
+    pub(crate) fn sync_named_status_modal(&mut self) -> bool {
+        let version = self.named_hub.states_version();
+        if version == self.named_states_seen {
+            return false;
+        }
+        self.named_states_seen = version;
+        let on_network_tab = self.state.modal_stack.last().is_some_and(
+            |m| matches!(&m.form, ModalForm::TerminalSettings(s) if s.tab == SettingsTab::Network),
+        );
+        if on_network_tab {
+            self.invalidate();
+        }
+        on_network_tab
     }
 
     /// Applies the `[network]` settings the user saved: sanitizes them, and when they differ from the ones in force

@@ -186,6 +186,16 @@ pub enum WidgetId {
     /// Terminal Settings modal (v0.5.0-mac.4): Option-as-Meta selector
     /// button (macOS bottom-left panel).
     TerminalSettingsOptionAsMeta,
+    /// Network tab (#375): the peer list frame.
+    ModalNetworkPeerList,
+    /// Network tab (#375): the remove (✕) button of the peer row at this index.
+    ModalNetworkPeerRemove(u8),
+    /// Network tab (#375): the host name / IPv4 field.
+    ModalNetworkPeerField,
+    /// Network tab (#375): the Add button.
+    ModalNetworkPeerAdd,
+    /// Network tab (#375): the lookup port field.
+    ModalNetworkLookupPort,
     /// Terminal Settings modal (v0.4.0): cancel button.
     TerminalSettingsCancel,
     /// Terminal Settings modal (v0.4.0): save button.

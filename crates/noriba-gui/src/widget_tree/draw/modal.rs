@@ -350,6 +350,8 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                         hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
                     }
                 }
+                // #375: the Network tab's controls are hit-testable once Task 14 builds their rects.
+                SettingsTab::Network => {}
                 SettingsTab::Notifications => {
                     hits.push(
                         view.bell_mode.0,

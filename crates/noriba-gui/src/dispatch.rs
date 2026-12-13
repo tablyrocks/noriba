@@ -332,6 +332,11 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsClearBrowserData
         | WidgetId::TerminalSettingsOsNotifications
         | WidgetId::TerminalSettingsHideMessage
+        | WidgetId::ModalNetworkPeerList
+        | WidgetId::ModalNetworkPeerRemove(_)
+        | WidgetId::ModalNetworkPeerField
+        | WidgetId::ModalNetworkPeerAdd
+        | WidgetId::ModalNetworkLookupPort
         | WidgetId::TerminalSettingsOptionAsMeta => {
             Some(WidgetAction::TerminalSettingsClick(widget))
         }

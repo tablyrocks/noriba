@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddrV4;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use noriba_messaging::handshake::InstanceId;
@@ -52,6 +53,8 @@ pub struct NamedHub {
     scope: Mutex<Arc<NamedScope>>,
     answers: Mutex<HashMap<Tag, Answers>>,
     states: Mutex<(Vec<NameStatus>, PortState)>,
+    /// Bumped on every change of `states`, so the UI thread can tell whether it has drawn the current ones.
+    states_version: AtomicU64,
     proved: Mutex<HashMap<String, HashSet<InstanceId>>>,
     lost: Mutex<Vec<SocketAddrV4>>,
     wake: Option<WakeFn>,
@@ -68,6 +71,7 @@ impl NamedHub {
             scope: Mutex::new(Arc::new(NamedScope::default())),
             answers: Mutex::new(HashMap::new()),
             states: Mutex::new((Vec::new(), PortState::Off)),
+            states_version: AtomicU64::new(0),
             proved: Mutex::new(HashMap::new()),
             lost: Mutex::new(Vec::new()),
             wake,
@@ -157,12 +161,19 @@ impl NamedHub {
                 false
             } else {
                 *stored = next;
+                self.states_version.fetch_add(1, Ordering::Release);
                 true
             }
         };
         if changed && let Some(wake) = &self.wake {
             wake();
         }
+    }
+
+    /// How many times the stored states changed: a reader that remembers it knows whether it has seen the current
+    /// states.
+    pub fn states_version(&self) -> u64 {
+        self.states_version.load(Ordering::Acquire)
     }
 
     /// The stored name states and port state.

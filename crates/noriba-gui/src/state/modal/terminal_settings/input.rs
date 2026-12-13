@@ -125,6 +125,12 @@ impl TerminalSettingsState {
                 self.focused_control = TerminalSettingsFocus::HideMessage;
                 self.sync_focus();
             }
+            // #375: the Network tab's list, ✕, field, Add and port field.
+            WidgetId::ModalNetworkPeerList
+            | WidgetId::ModalNetworkPeerRemove(_)
+            | WidgetId::ModalNetworkPeerField
+            | WidgetId::ModalNetworkPeerAdd
+            | WidgetId::ModalNetworkLookupPort => self.handle_network_click(widget),
             _ => {}
         }
     }
@@ -208,21 +214,28 @@ impl TerminalSettingsState {
                 };
                 ModalKeyAction::Ignore
             }
+            // #375: the Network tab's controls own every key but Escape and Tab.
+            _ if self.is_network_focus() && !matches!(vk, VK_ESCAPE | VK_TAB) => {
+                self.handle_network_key(vk, mods, ch, scheme)
+            }
             VK_ESCAPE => ModalKeyAction::Cancel,
             VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
             VK_TAB => ModalKeyAction::FocusNext,
             VK_RETURN => match self.focused_control {
                 TerminalSettingsFocus::Save
                 | TerminalSettingsFocus::FontFilter
-                | TerminalSettingsFocus::FontSizeField => {
-                    let (settings, wsl) = self.to_settings();
-                    ModalKeyAction::TerminalSettingsConfirm(settings, wsl)
-                }
+                | TerminalSettingsFocus::FontSizeField => self.confirm_action(),
                 TerminalSettingsFocus::Cancel => ModalKeyAction::Cancel,
                 TerminalSettingsFocus::Tabs
                 | TerminalSettingsFocus::OpenLinksIn
                 | TerminalSettingsFocus::ThemeMode
-                | TerminalSettingsFocus::ThemeTiles => ModalKeyAction::Ignore,
+                | TerminalSettingsFocus::ThemeTiles
+                // The Network tab's stops are handled before this match.
+                | TerminalSettingsFocus::PeerList
+                | TerminalSettingsFocus::PeerRemove(_)
+                | TerminalSettingsFocus::PeerField
+                | TerminalSettingsFocus::PeerAdd
+                | TerminalSettingsFocus::LookupPort => ModalKeyAction::Ignore,
                 TerminalSettingsFocus::FontList => {
                     self.confirm_current_font();
                     ModalKeyAction::Ignore
@@ -494,7 +507,7 @@ impl TerminalSettingsState {
         }
     }
 
-    fn apply_text_key(
+    pub(super) fn apply_text_key(
         &self,
         tf: &mut TextField,
         vk: u32,

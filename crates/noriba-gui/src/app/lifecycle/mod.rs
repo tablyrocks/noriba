@@ -313,6 +313,7 @@ impl App {
         let mut app = Self {
             named_hub,
             named_peers,
+            named_states_seen: 0,
             sessions,
             state,
             backend,

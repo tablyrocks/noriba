@@ -419,6 +419,7 @@ impl App {
         self.sync_stored_passcode_notices_in(&colliding);
         self.sync_viewer_requests();
         self.sync_messaging_incoming();
+        self.sync_named_status_modal();
         self.sync_remote_input();
         self.sync_deliveries(Instant::now());
         self.sync_remote_seen();

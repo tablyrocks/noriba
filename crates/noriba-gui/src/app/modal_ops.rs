@@ -314,6 +314,7 @@ impl App {
         )
         .with_open_links_in(self.settings.browser.open_links_in)
         .with_appearance(self.settings.appearance.app_theme())
+        .with_network(self.settings.network.clone())
         .with_os_apps_use_dark(self.os_apps_use_dark());
         self.push_modal(modal);
     }
@@ -356,6 +357,19 @@ impl App {
     /// Commit Terminal Settings: update settings, live appearance, cursor,
     /// persistence to settings.toml, and close the modal dialog with animation.
     pub fn confirm_terminal_settings(&mut self, new_settings: TerminalSettings, wsl_paths: bool) {
+        // #375: Save does nothing while the Network tab's lookup port is invalid (a click can still reach here).
+        if self.state.modal_stack.last().is_some_and(
+            |m| matches!(&m.form, ModalForm::TerminalSettings(s) if !s.network_save_allowed()),
+        ) {
+            return;
+        }
+        // #375: the Network tab's peers and lookup port (read before the modal closes).
+        if let Some(network) = self.state.modal_stack.last().and_then(|m| match &m.form {
+            ModalForm::TerminalSettings(state) => Some(state.network_to_commit()),
+            _ => None,
+        }) {
+            self.apply_network_settings(network);
+        }
         // mac.4 §1-5: the Option-as-Meta selector lives in the modal
         // itself (it has no slot in `ModalKeyAction::TerminalSettingsConfirm`),
         // so read it before the modal closes. `None` on the Windows panel.

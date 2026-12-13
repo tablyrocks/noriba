@@ -123,6 +123,8 @@ pub struct App {
     named_hub: Arc<crate::messaging::named::NamedHub>,
     /// #375: the resolve and lookup threads for `settings.network` (dropped with the app; never joined).
     named_peers: crate::messaging::named::NamedPeers,
+    /// #375: the hub's `states_version` the Network tab was last repainted for.
+    named_states_seen: u64,
     /// #357: the credential of each project's live messaging epoch (spec 5.7), and the order-probe test seam.
     messaging_epochs: messaging_epoch::MessagingEpochs,
     /// #357: the (project, reason) pairs whose "messaging is off" policy notification (`NotifyKey::PasscodePolicy`)

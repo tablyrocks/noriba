@@ -23,11 +23,11 @@ pub(super) fn terminal_settings_view(
     // 0. Tab strip (v0.5.3), below the title.
     let tabs = SettingsTab::ALL
         .into_iter()
-        .enumerate()
-        .map(|(i, tab)| {
+        .map(|tab| {
             let selected = state.tab == tab;
+            let (offset, width) = tab.strip_span();
             (
-                Rect::new(x0 + i as f32 * 120.0, rect.y + 44.0, 112.0, 28.0),
+                Rect::new(x0 + offset, rect.y + 44.0, width, 28.0),
                 tab.label(),
                 selected,
                 selected && state.focused_control == terminal_settings::TerminalSettingsFocus::Tabs,
