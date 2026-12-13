@@ -351,7 +351,7 @@ mDNS does not cross the Internet, so machines on different networks never find e
 ### 9.1 Set it up
 
 1. Install Tailscale on every PC and sign in to the same tailnet.
-2. On **each** PC open **Settings > Network** and add the name of **every** PC, the PC itself included: the full MagicDNS name (`home-pc.<tailnet>.ts.net`) or its `100.x` address (IPv4 only; up to 32 names). Pasting the same list on every PC is fine: a name that resolves to this PC is not queried and shows `This PC`. Press **Save**; the change applies at once, with no restart.
+2. On **each** PC open **Settings > Network** and add the name of **every** PC, the PC itself included: the **full MagicDNS name** (`home-pc.<tailnet>.ts.net`) or its `100.x` address (IPv4 only; up to 32 names). Please do not use a short, single-label name such as `home-pc`: on Windows the system can answer it by other means than Tailscale's DNS (LLMNR or NetBIOS on the local network), so the address you get may not be your PC's. Pasting the same list on every PC is fine: a name that resolves to this PC is not queried and shows `This PC`. Press **Save**; the change applies at once, with no restart.
 3. Use **the same lookup port** on every PC (**Lookup port**, default `47100`, UDP, 1024 or higher). A PC with another port is not found by the others.
 4. Give the project **the same name and passcode** on every PC, as in "2. Before you start".
 5. Open the Network tab again: a PC that is running noriba shows `● Connected (1 project)` within about a minute. Then `msg list` shows its terminals.
@@ -388,7 +388,7 @@ The red line under the name field says why **Add** refused a name: `Enter a host
 
 ### 9.3 What is not supported
 
-- **Subnet routers**, and VPNs that rewrite the source address or end the TCP connection (NAT): the other PC must itself be a Tailscale node. noriba sends to a named address through a point-to-point (`/32`) tunnel interface, which is how Tailscale and plain WireGuard work; the one exception is a non-`100.64.0.0/10` address inside this PC's own subnet, which follows the LAN rule. A VPN that hands out a `/24` works only for addresses inside your own subnet and outside `100.64.0.0/10`, as on a LAN.
+- **Subnet routers**, and VPNs that rewrite the source address or end the TCP connection (NAT): the other PC must itself be a Tailscale node. noriba sends to a named address through a point-to-point (`/32`) tunnel interface, which is how Tailscale and plain WireGuard work; an address in `100.64.0.0/10` goes only through a tunnel address that is itself in `100.64.0.0/10` (Tailscale's own), so another VPN's `/32` adapter never carries it; the one exception is a non-`100.64.0.0/10` address inside this PC's own subnet, which follows the LAN rule. A VPN that hands out a `/24` works only for addresses inside your own subnet and outside `100.64.0.0/10`, as on a LAN.
 - **IPv6** names and addresses.
 - A different lookup port per PC: use one port everywhere.
 - Finding the PCs automatically from Tailscale's own list: you type the names.
@@ -457,6 +457,8 @@ A debug build started with `NORIBA_DEV_PROFILE` has its own settings. If its loo
 ### `Route-Refused: route leaves the tunnel`
 
 This is the reason shown (in the `msg status` line, and as the note under `Found, not connected` in the Network tab) when the route to a peer you named in the Network tab is refused. A named address goes out only when the OS sends to it **from the address of a `/32` point-to-point tunnel interface** (Tailscale, for example). The exception is a named address outside `100.64.0.0/10` that lies inside this PC's own subnet (a home-LAN address typed by name): it follows the LAN rule and needs no tunnel. If Tailscale is stopped or has not come up yet, the OS would use the default route (Wi-Fi, for example), so noriba sends nothing. A `100.64.0.0/10` address never goes out over Wi-Fi: on that side it may belong to someone else (an ISP's carrier-grade NAT). Start Tailscale and noriba connects again by itself. Machines behind a subnet router, and PCs behind a VPN that translates addresses or ends the TCP connection, are not supported ("9.3 What is not supported").
+
+A `100.64.0.0/10` address needs more than any `/32` tunnel: the tunnel address the OS sends from must be in `100.64.0.0/10` too, which Tailscale's is. With Tailscale down, a different `/32` adapter (Cloudflare WARP, a PPP / PPPoE link, a full-tunnel VPN) may hold the default route, and its network could hand the same `100.x` address to a stranger, so noriba shows this reason and sends nothing. Known limit: a cellular (WWAN) adapter that itself holds a `100.x/32` address looks like Tailscale to noriba and is not refused; if you use one, turn it off or keep Tailscale running. What is exposed in that case is only the lookup (a hash of the project name) and a CPace attempt that a stranger cannot complete without the passcode.
 
 ### The Network tab keeps showing `No answer`
 

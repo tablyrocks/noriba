@@ -3575,7 +3575,7 @@ tests = [
 
 [[item]]
 id = "MSG-155"
-title = "named_route and the tunnel-only dial: a named IP outside the own subnets routes to Named and is accepted only through a point-to-point /32 tunnel source (a loopback or unspecified /32, no route or no source leaves the tunnel), an IP outside the scope, a non-unicast scope entry and an own-PC entry keep their old rules, a named dial maps to a listener and reports the tunnel source, a stream reporting another source is reset, a route refusal opens no connection, a named IP in an own subnet stays LAN unless the tunnel carries it, 100.64.0.0/10 is tunnel-only (wide or narrow CGNAT Wi-Fi with the tunnel down is refused, up dials named, a non-named IP in the CGNAT subnet is still LAN) and the CGNAT range is exactly 100.64.0.0 to 100.127.255.255"
+title = "named_route and the tunnel-only dial: a named IP outside the own subnets routes to Named and is accepted only through a point-to-point /32 tunnel source (a loopback or unspecified /32, no route or no source leaves the tunnel), an IP outside the scope, a non-unicast scope entry and an own-PC entry keep their old rules, a named dial maps to a listener and reports the tunnel source, a stream reporting another source is reset, a route refusal opens no connection, a named IP in an own subnet stays LAN unless the tunnel carries it, 100.64.0.0/10 is tunnel-only (wide or narrow CGNAT Wi-Fi with the tunnel down is refused, up dials named, a non-named IP in the CGNAT subnet is still LAN) and the CGNAT range is exactly 100.64.0.0 to 100.127.255.255, a 100.64.0.0/10 named IP needs a 100.64.0.0/10 /32 source (a WARP-like or public /32 is refused by named_route and check_route, a 100.x /32 dials named) while a non-CGNAT named IP keeps any own /32 (S1)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -3606,11 +3606,14 @@ tests = [
   "noriba-gui[lib]::messaging::host::net_send::named_tests::the_same_row_with_an_empty_scope_is_outside_the_own_subnets",
   "noriba-gui[lib]::messaging::host::net_send::named_tests::a_scope_that_lacks_the_rows_ip_does_not_admit_it",
   "noriba-gui[lib]::messaging::host::net_send::named_tests::a_source_that_is_not_a_32_tunnel_leaves_the_tunnel",
+  "noriba-messaging[lib]::route::tests::named::a_cgnat_named_ip_with_a_non_cgnat_slash_32_source_leaves_the_tunnel",
+  "noriba-messaging[lib]::route::tests::named::a_cgnat_named_ip_with_a_cgnat_slash_32_source_is_named",
+  "noriba-messaging[lib]::route::tests::named::a_non_cgnat_named_ip_keeps_the_any_slash_32_rule",
 ]
 
 [[item]]
 id = "MSG-156"
-title = "Named service: with no peer nothing is bound and the state is off (the lost queue still drains), a taken port shows In use and is retried until it binds, a new port rebinds and an empty list closes the socket and clears everything, two services naming each other exchange answers while a peer that does not name us gets none, a query from outside the scope or of a wrong length gets no answer, an answer from the wrong source port is ignored, an unresolved name shows resolving then not found and is never asked, a name that is this PC is never asked while an own-LAN-subnet address is, a view without a /32 source sends nothing, a scope change or a wake asks again early, a silent peer loses its answer and the ask after it follows the short back-off, removing a name drops its answers, drop returns at once, the real socket binds exclusively, and turning named peers on keeps the scope"
+title = "Named service: with no peer nothing is bound and the state is off (the lost queue still drains), a taken port shows In use and is retried until it binds, a new port rebinds and an empty list closes the socket and clears everything, two services naming each other exchange answers while a peer that does not name us gets none, a query from outside the scope or of a wrong length gets no answer, an answer from the wrong source port is ignored, an unresolved name shows resolving then not found and is never asked, a name that is this PC is never asked while an own-LAN-subnet address is, a view without a /32 source sends nothing, a scope change or a wake asks again early, a silent peer loses its answer and the ask after it follows the short back-off, removing a name drops its answers, drop returns at once, the real socket binds exclusively, and turning named peers on keeps the scope, a query is answered only while the route to its source is the tunnel or the LAN (no tunnel or a wide 100.64/10 Wi-Fi interface holding the peer IP: silence; tunnel up: an answer) (agy F1 / A3), every query is judged again right before it is sent so a tunnel that drops between two turns stops it (S2 / A2), a removed name leaves the scope before the remaining names finish resolving (A4) and forgets what was proved under it (A5)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -3638,6 +3641,11 @@ tests = [
   "noriba-gui[lib]::messaging::named::service_tests::turning_named_peers_on_keeps_the_scope",
   "noriba-gui[lib]::messaging::named::service_tests::the_ask_after_an_answer_aged_out_follows_the_short_back_off",
   "noriba-gui[lib]::messaging::named::service_tests::a_socket_dropped_after_receive_errors_continues_the_bind_back_off",
+  "noriba-gui[lib]::messaging::named::service_tests::a_tunnel_that_drops_between_two_turns_stops_the_next_query",
+  "noriba-gui[lib]::messaging::named::service_tests::a_query_gets_no_answer_while_the_route_to_its_source_is_not_the_tunnel",
+  "noriba-gui[lib]::messaging::named::service_tests::a_wide_cgnat_wifi_interface_that_holds_the_peer_ip_gets_no_answer",
+  "noriba-gui[lib]::messaging::named::service_tests::a_removed_name_leaves_the_scope_before_the_others_finish_resolving",
+  "noriba-gui[lib]::messaging::named::service_tests::a_removed_name_forgets_its_proved_instances",
 ]
 
 [[item]]

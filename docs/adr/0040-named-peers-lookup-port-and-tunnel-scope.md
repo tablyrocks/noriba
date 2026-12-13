@@ -16,13 +16,14 @@ Issue #375: over Tailscale (or any VPN) mDNS does not cross the tunnel, and the 
 - **Protocol NRBL v1** (spec §5.2): a 96-byte query and a 48-byte answer, so the responder can never amplify. Datagrams of a wrong shape, length or version are dropped silently; later growth adds a `kind`, not a version (ADR 0025).
 - **The responder answers only IPs resolved from its own names**, and only for a tag of a project this process has. It keeps a token bucket per source IP (burst 32, 8 per second) and the table holds only allowed IPs. With an empty name list no socket is bound. The asker accepts an answer only from the IP and port it asked, with its own nonce and tag.
 - **CPace is unchanged.** `Named` reuses `CI_LAN`: the route check and the endpoint binding in the transcript do the job the LAN rule did, so no new channel id is needed.
-- **Route rule** (`route::named_route`, spec §5.4, version 3). For an IP that came from a name:
-  1. `NotUnicast`, `OwnPc` and `OwnListener` are decided first, as before. Then, when the OS picks a /32 interface address as the source (a tunnel), the dial is `Named`, whatever the subnets say.
+- **Route rule** (`route::named_route`, spec §5.4, version 3; the 100.64.0.0/10 source rule is version 5). For an IP that came from a name:
+  1. `NotUnicast`, `OwnPc` and `OwnListener` are decided first, as before. Then, when the OS picks a /32 interface address as the source (a tunnel), the dial is `Named`, whatever the subnets say. **When the named IP is in 100.64.0.0/10, that /32 source must itself be in 100.64.0.0/10** (Tailscale's range): with Tailscale down, a WARP (172.16.0.2/32), PPP, WWAN or full-tunnel VPN /32 would otherwise carry the query and a bare CPace dial to a stranger who holds the same `100.x` behind it. A named IP outside 100.64.0.0/10 keeps "any own /32" (plain WireGuard).
   2. An IP in 100.64.0.0/10 is tunnel-only even when it lies inside an own subnet: without a tunnel source it is `LeavesTunnel` (no guess, no stop, no notice).
   3. Any other named IP follows the LAN rule (`Lan` inside an own subnet, `LeavesTunnel` outside).
   4. A name that resolves to an own interface IP is neither asked nor given the exception (status "This PC").
   5. Addresses that did not come from a name (mDNS, hints, directory rows) keep the old rule.
-- **Lifecycle.** The resolve thread is the single writer of the scope. An answer ages out after 2 unanswered asks. The asker treats "has an answer" as the connected proxy, because the lookup service reads neither the directory nor the guards; the cost is a slower retry for a peer with a wrong passcode. `Connected` is computed on the UI thread by instance, never by IP (a PC reached on the LAN as well has a row at its LAN IP). The `Answered` note comes from the guards' route refusals.
+- **Every send is judged by the same rule** (`named_send_ok`: `named_route` is `Named`, or `Lan` that also passes `check_route`). The responder checks it for the source IP right before it sends an answer (a PC whose Tailscale is down gives a stranger on the café Wi-Fi who holds the same `100.x` nothing, not even the listener port), and the asker checks it right before each query, with one interface read per turn, not only when the 500 ms target table is rebuilt (the table is older after a tunnel drop or a macOS sleep). An unreadable interface table sends nothing.
+- **Lifecycle.** The resolve thread is the single writer of the scope; on a reconfigure it first publishes the scope of the names that remain (with their current addresses) and forgets what was proved under the removed ones, then resolves (a slow lookup cannot keep a removed name's address in the scope, nor show a stale `Connected` when the name comes back). An answer ages out after 2 unanswered asks. The asker treats "has an answer" as the connected proxy, because the lookup service reads neither the directory nor the guards; the cost is a slower retry for a peer with a wrong passcode. `Connected` is computed on the UI thread by instance, never by IP (a PC reached on the LAN as well has a row at its LAN IP). The `Answered` note comes from the guards' route refusals.
 
 ## Alternatives considered
 
@@ -37,6 +38,8 @@ Issue #375: over Tailscale (or any VPN) mDNS does not cross the tunnel, and the 
 - A name must be written on both PCs, including the PC itself (shown as "This PC"). A `NORIBA_DEV_PROFILE` build on another lookup port is not found by the other PCs.
 - The lookup adds a source of dial candidates (`NAMED`) that is kept like the ticketed and directory candidates.
 - Already authenticated mirror connections are not cut when a name is removed; later dials lose the exception.
+- **Known limit (v5):** a WWAN (cellular) adapter that itself holds a `100.x/32` address passes the 100.64.0.0/10 source rule; interface data cannot tell it from Tailscale. Bounded by CPace and the send budget, and the guide's troubleshooting says so.
+- **Accepted (v5, Claude A6):** a spoofed in-scope source can drain a real peer's token bucket, which only delays the lookup (answers go to the real peer).
 - **Out of scope:** subnet routers and VPNs that terminate TCP (they fail the endpoint binding, as in ADR 0038); NAT traversal and relays (Issue #357). Discovering peers from `tailscale status --json` is a separate Issue.
 
 ## References
