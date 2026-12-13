@@ -20,7 +20,7 @@ For example:
 
 ### Requirements
 
-- The machines are on **the same LAN**.
+- The machines are on **the same LAN**. Machines on different networks work too with Tailscale (or another VPN that gives each PC its own address on a `/32` interface); see "9. Using noriba over Tailscale". Then the mDNS line below does not apply.
 - The LAN passes **mDNS (multicast, UDP 5353)**. Networks that keep devices from talking to each other, such as many guest Wi-Fi networks, do not work.
 - The machines can talk over **IPv4**. noriba listens on IPv4 only.
 - Every machine's noriba uses **a project with the same name**.
@@ -146,7 +146,7 @@ Description: macOS build machine
 - `Auto-Enter` shows whether the terminal joined with `--auto-enter`; `Sender-Header` shows whether it joined without `--raw` (whether a header is pasted).
 - `Screen` is `shared`, or `off` when the terminal joined with `--no-screen`. `Viewers` is the number of other machines' noriba watching this project's terminals right now.
 - `Description` appears only when `--desc` was given.
-- When the host has something to report, `status` adds more lines: `Incoming-Dropped: N` (messages dropped because the queue was full), `Epoch-Discards: N` (reports dropped after the project's passcode or name changed) and one `Route-Refused: <address> (<reason>)` line for each address whose route was refused. The reason is `route leaves the LAN` (the route goes through a VPN), `network interface list unavailable` or `connection source address changed`.
+- When the host has something to report, `status` adds more lines: `Incoming-Dropped: N` (messages dropped because the queue was full), `Epoch-Discards: N` (reports dropped after the project's passcode or name changed) and one `Route-Refused: <address> (<reason>)` line for each address whose route was refused. The reason is `route leaves the LAN` (the route goes through a VPN), `route leaves the tunnel` (a named address that would not go through the tunnel; see "11. Troubleshooting"), `network interface list unavailable` or `connection source address changed`.
 
 When not joined, `Joined: false` and `Role: none` are printed, followed by the extra lines above when the host has something to report.
 
@@ -344,7 +344,60 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 - Replies can be sent only from the GUI, never with `noriba-cli`, so an agent cannot answer another agent's prompt on your behalf.
 - A terminal joined with `--no-screen` has no `⌨ Type` button and takes no replies.
 
-## 9. Security
+## 9. Using noriba over Tailscale
+
+mDNS does not cross the Internet, so machines on different networks never find each other on their own. With **Tailscale** (or another VPN that gives each PC its own address) you tell each noriba the names of the other PCs, and they are found without mDNS. Everything after that is the same as on a LAN: the project passcode is still what lets a PC join (the handshake, `msg list` / `send` / roles and the remote terminal view are unchanged), and a PC you list is not trusted until it proves the passcode.
+
+### 9.1 Set it up
+
+1. Install Tailscale on every PC and sign in to the same tailnet.
+2. On **each** PC open **Settings > Network** and add the name of **every** PC, the PC itself included: the full MagicDNS name (`home-pc.<tailnet>.ts.net`) or its `100.x` address (IPv4 only; up to 32 names). Pasting the same list on every PC is fine: a name that resolves to this PC is not queried and shows `This PC`. Press **Save**; the change applies at once, with no restart.
+3. Use **the same lookup port** on every PC (**Lookup port**, default `47100`, UDP, 1024 or higher). A PC with another port is not found by the others.
+4. Give the project **the same name and passcode** on every PC, as in "2. Before you start".
+5. Open the Network tab again: a PC that is running noriba shows `● Connected (1 project)` within about a minute. Then `msg list` shows its terminals.
+
+noriba binds the lookup port only while the list has a name; with an empty list nothing is opened. A PC answers lookups only from the addresses its own list resolves to, so every PC has to list the others (and the others have to list it).
+
+- **Windows**: the Tailscale network is a Private network. If you answered the firewall prompt for noriba with Public only, allow noriba on Private networks too. No port rule is needed.
+- **macOS**: nothing extra is needed. Security software such as ESET can block an unsigned (self-built) noriba; allow it there.
+
+### 9.2 What the Network tab shows
+
+Each saved name shows one state; the addresses it resolved to are shown small under the name. A name that is not saved yet shows `Not saved`.
+
+| Text in the tab | Meaning | What to do |
+|---|---|---|
+| `◌ Looking up…` | The name is still being resolved and no lookup has a result yet | Wait a few seconds |
+| `✕ Name not found` | The name does not resolve to an IPv4 address | Check the spelling, and that Tailscale is running (MagicDNS names resolve only then) |
+| `This PC` | The name resolves to this PC's own address | Nothing; it is skipped on purpose |
+| `✕ Not through a tunnel` | The OS would send to that address outside the Tailscale tunnel (Tailscale is stopped, or has not come up yet), so noriba sends nothing | Start Tailscale; the row changes by itself |
+| `○ No answer` | No project got a lookup answer | See the "No answer" checklist in "11. Troubleshooting" |
+| `◐ Found, not connected` | The other PC answered, but no authenticated row is usable. A small note can give the reason, such as `route leaves the tunnel` | Check that the project name and passcode are the same on both PCs; see `msg status` (`Route-Refused:` lines) and "11. Troubleshooting" |
+| `● Connected (n project[s])` | In `n` projects an authenticated terminal list of that PC is in use | Nothing |
+| `Not saved` | The name is in the list but not saved yet | Press Save |
+
+The line beside **Lookup port** shows the state of this PC's own lookup port:
+
+| Text | Meaning | What to do |
+|---|---|---|
+| `Listening` | The port is bound and this PC answers lookups | Nothing |
+| `In use by another program` | The port could not be bound; noriba retries after 5, 10, 20 and then every 60 seconds | Free the port or choose another one (the same on every PC) |
+| `Off` | The list is empty, so no port is open | Add a name |
+
+The red line under the name field says why **Add** refused a name: `Enter a host name or IPv4 address`, `That name is too long`, `Not a host name or IPv4 address`, `IPv6 addresses are not supported`, `Already in the list` or `The list is full (32 names)`.
+
+### 9.3 What is not supported
+
+- **Subnet routers**, and VPNs that rewrite the source address or end the TCP connection (NAT): the other PC must itself be a Tailscale node. noriba connects to a named address only when the OS sends to it from the address of a point-to-point (`/32`) tunnel interface, which is how Tailscale and plain WireGuard work. A VPN that hands out a `/24` works only for addresses inside your own subnet, as on a LAN.
+- **IPv6** names and addresses.
+- A different lookup port per PC: use one port everywhere.
+- Finding the PCs automatically from Tailscale's own list: you type the names.
+
+### 9.4 Developer note
+
+A debug build started with `NORIBA_DEV_PROFILE` has its own settings. If its lookup port is not the one the other PCs use, they do not find it (and it does not find them). Give both the same port in the Network tab.
+
+## 10. Security
 
 ### How the connection works (overview)
 
@@ -370,7 +423,7 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 - **`--auto-enter` amounts to running whatever arrives.** Anyone who knows the passcode can type into whatever runs in that terminal (a shell or an agent). Use it only on the terminals that need it.
 - **Since v0.5.17, text and keys can be typed into a joined terminal.** Another machine's noriba of the same project (same passcode) can type text plus Enter, arrows, Esc, Tab and Ctrl+C (the `⌨ Type` button in the header) into any joined terminal that shares its screen, whatever `--auto-enter` is set to. It can do this only from that noriba's GUI, never from `noriba-cli`. Join with `--no-screen` to prevent it.
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 ### By error message
 
@@ -400,6 +453,19 @@ Below the buttons the panel shows how the last reply went: `Delivered`, `Not del
 | `cannot communicate with noriba: ...` / `noriba is not responding` | noriba does not answer. It may have quit or be busy. This is for every command except `msg send`: a `msg send` whose request was already written gets the `delivery uncertain: noriba did not answer ...` row above (exit code 3), not this one |
 
 `noriba-cli` exits with 0 on success, 2 on a usage error or when run outside noriba, and 1 when noriba refused or did not answer (a `msg send` that got no answer after its request was written is the exception: see below). `msg send` exits with 3 when the delivery is uncertain: the message may or may not have arrived, so it is never sent again for you.
+
+### `Route-Refused: route leaves the tunnel`
+
+This is the reason shown when the route to a peer you named in the Network tab is refused. noriba connects to a named peer only when the OS sends to that address **from the address of a `/32` point-to-point tunnel interface** (Tailscale, for example). If Tailscale is stopped or has not come up yet, the OS would use the default route (Wi-Fi, for example), so noriba sends nothing. A `100.64.0.0/10` address never goes out over Wi-Fi: on that side it may belong to someone else (an ISP's carrier-grade NAT). Start Tailscale and noriba connects again by itself. Machines behind a subnet router, and PCs behind a VPN that translates addresses or ends the TCP connection, are not supported ("9.3 What is not supported").
+
+### The Network tab keeps showing `No answer`
+
+1. Check that noriba is running on the other PC.
+2. Check that the other PC's Network tab lists **this PC**. If it does not, it does not answer lookups.
+3. Check that the lookup port (Lookup port) is the same on both PCs.
+4. Check that the firewall on Windows allows noriba on **Private** networks too (the Tailscale network is Private).
+5. Check that the port line on the other PC does not say `In use by another program`.
+6. Check that the project has the same name on the other PC and has a passcode (a project without a passcode has no host to answer).
 
 ### `msg list` does not show the other terminal
 
