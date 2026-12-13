@@ -396,17 +396,17 @@ impl NamedHub {
 pub(super) fn merge(add: &mut dyn FnMut(SocketAddrV4, Sources, Option<(InstanceId, u32)>), named: &[SocketAddrV4]);
 ```
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - a named answer becomes a candidate with the `NAMED` bit
   - the same address coming from mDNS too carries both bits
   - a `NAMED` candidate survives the 256-cap eviction while unprotected mDNS ones go
   - an answer that disappears leaves no new candidate on the next refresh
   - port 0 never arrives (the codec drops it), and a test asserts that `merge` skips port 0 defensively
   - in `mirror_watch_dial_tests.rs`: a proved dial records the instance for the name, and a session end queues the address in `take_lost`
-- [ ] **Step 2: Run** → fails.
-- [ ] **Step 3: Implement.** Keep `watch_targets.rs` under 900 lines (`wc -l`).
-- [ ] **Step 4: Run** `cargo test -p noriba-gui watch_targets mirror_watch` and the cross-target checks.
-- [ ] **Step 5: Commit, push, post the review**
+- [x] **Step 2: Run** → fails.
+- [x] **Step 3: Implement.** Keep `watch_targets.rs` under 900 lines (`wc -l`).
+- [x] **Step 4: Run** `cargo test -p noriba-gui watch_targets mirror_watch` and the cross-target checks.
+- [x] **Step 5: Commit, push, post the review**
   - Commit: `feat(gui): add lookup answers as a fifth mirror watcher candidate source (#375)`
 
 ### Task 9: `NamedPeers` service: resolve thread and UDP thread 🔐
