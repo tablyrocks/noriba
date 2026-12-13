@@ -453,7 +453,7 @@ Behaviour of the two threads (spec 5.3):
   - when the last name is removed: closes the socket (drops the `Datagram`), clears the scope and the answers, and reports `PortState::Off`
 - The `Answered` state carries the latest `Route-Refused` reason of that IP, if any (from the guard's route refusal record), for the row's note (spec 5.5).
 
-- [ ] **Step 1: Write failing tests** using an in-memory `Datagram` pair (a channel-backed fake that maps `100.120.19.84:47100` ↔ the other service), a fake resolver, a fake /32 `NetView` and `FakeClock`-driven `Instant`s where the logic allows (the threads use real time with shrunk intervals behind `test-support`):
+- [x] **Step 1: Write failing tests** using an in-memory `Datagram` pair (a channel-backed fake that maps `100.120.19.84:47100` ↔ the other service), a fake resolver, a fake /32 `NetView` and `FakeClock`-driven `Instant`s where the logic allows (the threads use real time with shrunk intervals behind `test-support`):
   - empty peers → `bind` is never called and the state is `Off`
   - two services that name each other exchange answers, and each hub has `answers_for(tag)` with the other's port
   - a service that does not name the other gets no answer (`NoAnswer`)
@@ -464,10 +464,10 @@ Behaviour of the two threads (spec 5.3):
   - `reconfigure` to an empty list: the socket closes, the scope and answers empty, `PortState::Off`
   - a scope change (the fake resolver returns a new IP) and a wake signal both trigger an immediate query
   - `Drop` returns at once while a thread is mid-sleep
-- [ ] **Step 2: Run** → fails.
-- [ ] **Step 3: Implement.** The `test-support` constructor `NamedPeers::start_with_intervals` shrinks the 5 s / 5 min / backoff timers. The settings never do.
-- [ ] **Step 4: Run** the tests and the cross-target checks (`UdpDatagram` compiles on both OSes; the Windows-only socket option sits under `cfg(windows)`).
-- [ ] **Step 5: Commit, push, post the review (security)**
+- [x] **Step 2: Run** → fails.
+- [x] **Step 3: Implement.** The `test-support` constructor `NamedPeers::start_with_intervals` shrinks the 5 s / 5 min / backoff timers. The settings never do.
+- [x] **Step 4: Run** the tests and the cross-target checks (`UdpDatagram` compiles on both OSes; the Windows-only socket option sits under `cfg(windows)`).
+- [x] **Step 5: Commit, push, post the review (security)**
   - Commit: `feat(gui): run the named-peer resolve and lookup threads behind seams (#375)`
 
 ### Task 10: End-to-end test without mDNS 🔐
