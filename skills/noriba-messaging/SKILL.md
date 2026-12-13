@@ -8,7 +8,7 @@ allowed-tools: Bash(noriba-cli msg *)
 # noriba terminal messaging
 
 noriba is a terminal app whose terminals can message each other across the
-LAN, within one noriba project, through `noriba-cli msg`. `noriba-cli` is a
+LAN (or across Tailscale, for PCs named in Settings > Network), within one noriba project, through `noriba-cli msg`. `noriba-cli` is a
 console command already on PATH inside noriba (Windows, macOS and WSL alike).
 A delivered message is pasted into the destination terminal as if typed, so a
 message to an agent terminal is a prompt for that agent.
@@ -207,7 +207,7 @@ It is not something the user typed.
 table for `list`, `Message delivered to N terminal(s)` for `send`, and for
 `status` either `Joined: false` / `Role: none` (plus the diagnostic lines below when there are any) or the lines `Joined: true`,
 `Role:`, `Auto-Enter: ON|OFF`, `Sender-Header: ON|OFF`, `Screen: shared|off`,
-`Viewers: N` and, when given, `Description:` (the terminal's own ID is not shown there). When the host has something to report, `status` adds `Incoming-Dropped: N` (messages dropped because the queue was full), `Epoch-Discards: N` and one `Route-Refused: <addr> (<reason>)` line per address whose route was refused (`route leaves the LAN`, `network interface list unavailable` or `connection source address changed`). Otherwise:
+`Viewers: N` and, when given, `Description:` (the terminal's own ID is not shown there). When the host has something to report, `status` adds `Incoming-Dropped: N` (messages dropped because the queue was full), `Epoch-Discards: N` and one `Route-Refused: <addr> (<reason>)` line per address whose route was refused (`route leaves the LAN`, `route leaves the tunnel` (a PC named in Settings > Network is reached only through a Tailscale / VPN tunnel; tell the user to check that Tailscale is up), `network interface list unavailable` or `connection source address changed`). Otherwise:
 
 | Exit | stderr | What to tell the user |
 |---|---|---|

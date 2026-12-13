@@ -113,7 +113,8 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   on a LAN — with no server: `noriba-cli msg join --role <role>` makes a terminal
   reachable, `msg send --role <role> "text"` pastes the text into it. Agents can ask each
   other for work (for example a Windows terminal asking a Mac terminal to run a build).
-- Discovery over mDNS; each connection is authenticated with the project's passcode
+- Discovery over mDNS, or over Tailscale (or another VPN that gives each PC a /32 address) by naming the other
+  PCs in Settings > Network; each connection is authenticated with the project's passcode
   (Argon2id-derived key, CPace handshake with key confirmation, ChaCha20-Poly1305 frames). Projects without
   a passcode never join.
 - A delivered message is pasted after a sender line
@@ -332,7 +333,9 @@ noriba-cli msg leave
   which pastes the text without the sender line.
 - Joining also lets another machine's noriba of the same project show this terminal's screen and, since v0.5.17, type
   text and keys into it (text plus Enter, arrow keys, Esc, Tab, Ctrl+C) from its GUI; join with `--no-screen` to avoid both.
-- noriba listens on IPv4 only, and the LAN must pass mDNS (multicast) between the machines.
+- noriba listens on IPv4 only. On a LAN, mDNS (multicast) must pass between the machines; across Tailscale, list every PC's
+  MagicDNS name or `100.x` address in Settings > Network on each PC (same lookup port everywhere). See
+  [Using noriba over Tailscale](docs/guide/en/messaging.md#9-using-noriba-over-tailscale).
 - `noriba-cli demo sdd` rehearses the multi-terminal agent workflow with scripted agents and no AI (`--check` for a quick pass / fail, `--json` for the result); it needs messaging with a passcode and never joins the terminal you run it in. See [Rehearse the workflow](docs/guide/en/messaging.md#63-rehearse-the-workflow).
 - Full guide: [`docs/guide/en/messaging.md`](docs/guide/en/messaging.md)
   (日本語: [`docs/guide/ja/messaging.md`](docs/guide/ja/messaging.md)).
