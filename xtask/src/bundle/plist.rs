@@ -37,7 +37,7 @@ fn xml_escape(s: &str) -> String {
 /// `bundle_version` by the caller).
 pub fn info_plist(version: &str) -> String {
     let v = xml_escape(version);
-    let entries: [(&str, String); 13] = [
+    let entries: [(&str, String); 15] = [
         (
             "CFBundleIdentifier",
             format!("<string>{BUNDLE_ID}</string>"),
@@ -65,6 +65,16 @@ pub fn info_plist(version: &str) -> String {
         (
             "NSHumanReadableCopyright",
             "<string>Copyright © 2026 Yoichiro Tanaka</string>".into(),
+        ),
+        // Without these macOS drops the messaging mDNS multicast silently and gives no clear prompt (#373).
+        (
+            "NSLocalNetworkUsageDescription",
+            "<string>noriba finds and messages terminals of the same project on the local network.</string>"
+                .into(),
+        ),
+        (
+            "NSBonjourServices",
+            "<array>\n        <string>_noriba._tcp</string>\n    </array>".into(),
         ),
     ];
     let mut out = String::from(concat!(
@@ -112,6 +122,14 @@ mod tests {
             (
                 "NSHumanReadableCopyright",
                 "<string>Copyright © 2026 Yoichiro Tanaka</string>",
+            ),
+            (
+                "NSLocalNetworkUsageDescription",
+                "<string>noriba finds and messages terminals of the same project on the local network.</string>",
+            ),
+            (
+                "NSBonjourServices",
+                "<array>\n        <string>_noriba._tcp</string>\n    </array>",
             ),
         ] {
             let needle = format!("<key>{key}</key>\n    {value}");

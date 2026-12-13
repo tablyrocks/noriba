@@ -336,6 +336,8 @@ noriba-cli msg leave
 - noriba listens on IPv4 only. On a LAN, mDNS (multicast) must pass between the machines; across Tailscale, list every PC's
   MagicDNS name or `100.x` address in Settings > Network on each PC (same lookup port everywhere). See
   [Using noriba over Tailscale](docs/guide/en/messaging.md#9-using-noriba-over-tailscale).
+- On macOS, noriba needs the Local Network permission (System Settings ▸ Privacy & Security ▸
+  Local Network); without it `msg list` stays empty.
 - `noriba-cli demo sdd` rehearses the multi-terminal agent workflow with scripted agents and no AI (`--check` for a quick pass / fail, `--json` for the result); it needs messaging with a passcode and never joins the terminal you run it in. See [Rehearse the workflow](docs/guide/en/messaging.md#63-rehearse-the-workflow).
 - Full guide: [`docs/guide/en/messaging.md`](docs/guide/en/messaging.md)
   (日本語: [`docs/guide/ja/messaging.md`](docs/guide/ja/messaging.md)).
