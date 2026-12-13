@@ -352,11 +352,14 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                 }
                 SettingsTab::Network => {
                     let net = &view.network;
-                    hits.push(
-                        net.list_rect,
-                        Radius::Sm.px(net.list_rect.height),
-                        WidgetId::ModalNetworkPeerList,
-                    );
+                    // An empty list has no focus stop, so its frame takes no click.
+                    if !net.rows.is_empty() {
+                        hits.push(
+                            net.list_rect,
+                            Radius::Sm.px(net.list_rect.height),
+                            WidgetId::ModalNetworkPeerList,
+                        );
+                    }
                     for (i, row) in net.rows.iter().enumerate() {
                         // The row body first, so its ✕ (pushed after) wins where they overlap.
                         let idx = match row.remove_id {

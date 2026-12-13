@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use noriba_config::network::{DEFAULT_LOOKUP_PORT, MAX_PEERS, NetworkSettings, PeerNameError};
 use noriba_config::settings::TerminalSettings;
-use noriba_gallery::primitives::{KeyMods, Rect};
+use noriba_gallery::primitives::{CaretMetrics, KeyMods, Rect};
 use noriba_gui::app::App;
+use noriba_gui::shortcut::ShortcutScheme;
 use noriba_gui::state::modal::terminal_settings::{
     NetworkTabState, SettingsTab, TerminalSettingsFocus as F, TerminalSettingsState,
 };
@@ -549,6 +550,172 @@ fn adding_a_name_beyond_the_frame_keeps_the_offset_valid() {
     press(&mut s, VK_RETURN);
     assert_eq!(s.network.peers.len(), 9);
     assert!(s.network.scroll_top <= s.network.max_scroll());
+}
+
+// --- paste, scroll and caret fixes from the whole-branch review ---
+
+const VK_V: u32 = 0x56;
+
+fn ctrl() -> KeyMods {
+    KeyMods {
+        ctrl: true,
+        ..KeyMods::default()
+    }
+}
+
+/// Primary+V on `s` under the Windows scheme.
+fn paste_chord(s: &mut TerminalSettingsState) -> ModalKeyAction {
+    s.handle_key_with(VK_V, ctrl(), None, ShortcutScheme::Windows)
+}
+
+struct Mono;
+
+impl CaretMetrics for Mono {
+    fn char_advance_dip(&self, _ch: char) -> f32 {
+        8.0
+    }
+    fn line_height_dip(&self) -> f32 {
+        16.0
+    }
+}
+
+#[test]
+fn the_paste_chord_in_the_name_and_port_fields_asks_for_a_paste() {
+    let mut s = state_with(vec![]);
+    focus(&mut s, F::PeerField);
+    assert!(matches!(paste_chord(&mut s), ModalKeyAction::TextPaste));
+    focus(&mut s, F::LookupPort);
+    assert!(matches!(paste_chord(&mut s), ModalKeyAction::TextPaste));
+    // The Mac scheme's chord is Cmd+V, and a bare V is a letter, not a paste.
+    let cmd = KeyMods {
+        cmd: true,
+        ..KeyMods::default()
+    };
+    let mac = s.handle_key_with(VK_V, cmd, None, ShortcutScheme::Mac);
+    assert!(matches!(mac, ModalKeyAction::TextPaste));
+    assert!(is_ignore(s.handle_key_with(
+        VK_V,
+        KeyMods::default(),
+        None,
+        ShortcutScheme::Windows
+    )));
+}
+
+#[test]
+fn a_paste_goes_into_the_name_field() {
+    let mut s = state_with(vec![]);
+    focus(&mut s, F::PeerField);
+    s.paste_text("home-pc.tail1234.ts.net");
+    assert_eq!(s.network.field.text, "home-pc.tail1234.ts.net");
+    // The first line only, control characters dropped.
+    s.network.field.text.clear();
+    s.network.field.cursor_pos = 0;
+    s.paste_text("first.example\r\nsecond.example\n");
+    assert_eq!(s.network.field.text, "first.example");
+    s.network.field.text.clear();
+    s.network.field.cursor_pos = 0;
+    s.paste_text("a\u{7}b\tc");
+    assert_eq!(s.network.field.text, "abc");
+}
+
+#[test]
+fn a_paste_into_the_name_field_clears_the_error() {
+    let mut s = state_with(vec![]);
+    focus(&mut s, F::PeerField);
+    type_text(&mut s, "bad name");
+    press(&mut s, VK_RETURN);
+    assert!(s.network.error.is_some());
+    s.paste_text("x");
+    assert!(s.network.error.is_none());
+}
+
+#[test]
+fn a_paste_into_the_port_field_keeps_digits_within_the_limit() {
+    let mut s = state_with(vec![]);
+    focus(&mut s, F::LookupPort);
+    s.network.port_field.select_all();
+    s.paste_text("47a1b2c3d4e5");
+    assert_eq!(s.network.port_field.text, "47123");
+    // Full field: nothing more fits.
+    s.paste_text("99");
+    assert_eq!(s.network.port_field.text, "47123");
+    s.network.port_field.select_all();
+    s.paste_text("48000\nignored");
+    assert_eq!(s.network.port_field.text, "48000");
+}
+
+#[test]
+fn a_paste_with_no_text_field_focused_does_nothing() {
+    let mut s = state_with(names(2));
+    focus(&mut s, F::PeerList);
+    s.paste_text("x");
+    assert_eq!(s.network.field.text, "");
+    assert_eq!(s.network.port_field.text, DEFAULT_LOOKUP_PORT.to_string());
+}
+
+#[test]
+fn tabbing_to_the_remove_stop_shows_the_selected_row_after_a_wheel_scroll() {
+    let mut s = state_with(names(12));
+    focus(&mut s, F::PeerList); // selects row 0
+    assert_eq!(s.network.selected, Some(0));
+    s.network.scroll_by(4); // the wheel moves the frame away from row 0
+    assert!(!s.network.visible_range().contains(&0));
+    focus(&mut s, F::PeerRemove(0));
+    assert!(
+        s.network.visible_range().contains(&0),
+        "the focused row is shown"
+    );
+}
+
+#[test]
+fn tabbing_back_to_the_list_shows_the_selected_row() {
+    let mut s = state_with(names(12));
+    focus(&mut s, F::PeerList);
+    s.network.scroll_by(4);
+    focus(&mut s, F::PeerField);
+    focus(&mut s, F::PeerList);
+    assert!(s.network.visible_range().contains(&0));
+}
+
+#[test]
+fn a_name_added_beyond_the_frame_is_shown() {
+    let mut s = state_with(names(8));
+    assert_eq!(s.network.scroll_top, 0);
+    focus(&mut s, F::PeerField);
+    type_text(&mut s, "ninth");
+    press(&mut s, VK_RETURN);
+    assert_eq!(s.network.peers.len(), 9);
+    assert!(
+        s.network.visible_range().contains(&8),
+        "the 9th row is visible"
+    );
+}
+
+#[test]
+fn a_click_on_the_empty_list_frame_does_not_take_the_focus() {
+    let mut s = state_with(vec![]);
+    focus(&mut s, F::PeerField);
+    let order = s.focus_order();
+    let at = order.iter().position(|f| *f == F::PeerField).unwrap();
+    s.handle_click(WidgetId::ModalNetworkPeerList);
+    assert_eq!(s.focused_control, F::PeerField);
+    s.focus_next();
+    assert_eq!(s.focused_control, order[(at + 1) % order.len()]);
+}
+
+#[test]
+fn a_long_name_keeps_the_caret_in_the_field() {
+    let mut s = state_with(vec![]);
+    s.network.field.rect = Rect::new(0.0, 0.0, 412.0, 32.0);
+    focus(&mut s, F::PeerField);
+    type_text(&mut s, &"a".repeat(60));
+    s.ensure_network_carets_visible(&Mono);
+    // 60 characters of 8 dip are wider than the field: the field scrolled to keep the caret in.
+    assert!(s.network.field.scroll_offset_dip > 0.0);
+    // Home brings the caret (and the scroll) back to the start.
+    press(&mut s, 0x24);
+    s.ensure_network_carets_visible(&Mono);
+    assert_eq!(s.network.field.scroll_offset_dip, 0.0);
 }
 
 // --- the App: commit, cancel, the wake ---

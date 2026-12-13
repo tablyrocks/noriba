@@ -125,6 +125,8 @@ pub struct App {
     named_peers: crate::messaging::named::NamedPeers,
     /// #375: the hub's `states_version` the Network tab was last repainted for.
     named_states_seen: u64,
+    /// #375: the `(row, count)` of the `Connected` rows the open Network tab was last repainted for.
+    named_connected_seen: Vec<(usize, usize)>,
     /// Test-only: rows the Network tab shows instead of the hub's (set by `test_override_named_rows`).
     named_rows_override: Option<Vec<NamedRowView>>,
     /// #357: the credential of each project's live messaging epoch (spec 5.7), and the order-probe test seam.

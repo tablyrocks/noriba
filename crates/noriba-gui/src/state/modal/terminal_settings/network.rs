@@ -8,7 +8,7 @@ use noriba_config::network::{
     DEFAULT_LOOKUP_PORT, MAX_PEERS, NetworkSettings, PeerNameError, validate_lookup_port,
     validate_peer_name,
 };
-use noriba_gallery::primitives::{KeyMods, Rect, TextField};
+use noriba_gallery::primitives::{CaretMetrics, KeyMods, Rect, TextField};
 
 use super::*;
 use crate::app::{NamedRowState, NamedRowView};
@@ -202,7 +202,8 @@ impl NetworkTabState {
                 self.field.cursor_pos = 0;
                 self.field.selection = None;
                 self.error = None;
-                self.clamp_scroll();
+                // The new row is the last one; scroll the least that shows it.
+                self.show_row(self.peers.len() - 1);
                 true
             }
             Err(why) => {
@@ -266,11 +267,18 @@ impl NetworkTabState {
     /// Scrolls the least that shows the selected row (as the font list's `adjust_scroll_top` does).
     pub fn ensure_visible(&mut self) {
         if let Some(sel) = self.selected {
-            if sel < self.scroll_top {
-                self.scroll_top = sel;
-            } else if sel >= self.scroll_top + VISIBLE_ROWS {
-                self.scroll_top = sel + 1 - VISIBLE_ROWS;
-            }
+            self.show_row(sel);
+        } else {
+            self.clamp_scroll();
+        }
+    }
+
+    /// Scrolls the least that shows row `i`.
+    fn show_row(&mut self, i: usize) {
+        if i < self.scroll_top {
+            self.scroll_top = i;
+        } else if i >= self.scroll_top + VISIBLE_ROWS {
+            self.scroll_top = i + 1 - VISIBLE_ROWS;
         }
         self.clamp_scroll();
     }
@@ -405,6 +413,9 @@ impl TerminalSettingsState {
         );
         if on_list && self.network.selected.is_none() && !self.network.peers.is_empty() {
             self.network.selected = Some(0);
+        }
+        if on_list {
+            // The selected row (and so its remove stop) can be scrolled away by the wheel: bring it back.
             self.network.ensure_visible();
         }
         if let TerminalSettingsFocus::PeerRemove(_) = focus {
@@ -417,7 +428,10 @@ impl TerminalSettingsState {
     pub(super) fn handle_network_click(&mut self, widget: WidgetId) {
         match widget {
             WidgetId::ModalNetworkPeerList => {
-                self.focused_control = TerminalSettingsFocus::PeerList;
+                // An empty list has no focus stop: a click on its frame leaves the focus where it is.
+                if !self.network.peers.is_empty() {
+                    self.focused_control = TerminalSettingsFocus::PeerList;
+                }
             }
             WidgetId::ModalNetworkPeerRow(i) => {
                 let i = usize::from(i);
@@ -484,6 +498,12 @@ impl TerminalSettingsState {
                     self.network.add_from_field();
                 }
             }
+            TerminalSettingsFocus::PeerField | TerminalSettingsFocus::LookupPort
+                if vk == VK_V && scheme.primary_held(mods) =>
+            {
+                // The App reads the clipboard and hands the text to `paste_text`.
+                return ModalKeyAction::TextPaste;
+            }
             TerminalSettingsFocus::PeerField => {
                 if vk == VK_RETURN {
                     self.network.add_from_field();
@@ -512,6 +532,47 @@ impl TerminalSettingsState {
             _ => {}
         }
         ModalKeyAction::Ignore
+    }
+
+    /// Pastes clipboard `text` into the focused Network text field: the first line only, control characters
+    /// dropped, and the field's limits applied (the port field's five digits). Does nothing when no such field
+    /// has the focus.
+    pub fn paste_text(&mut self, text: &str) {
+        let line: String = text
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        match self.focused_control {
+            TerminalSettingsFocus::PeerField => {
+                let before = self.network.field.text.clone();
+                self.network.field.paste(&line);
+                if self.network.field.text != before {
+                    self.network.error = None;
+                }
+            }
+            TerminalSettingsFocus::LookupPort => {
+                let field = &mut self.network.port_field;
+                // The selection goes first (as a paste replaces it), then only the digits that still fit.
+                field.paste("");
+                let room = PORT_DIGITS.saturating_sub(field.text.len());
+                let digits: String = line
+                    .chars()
+                    .filter(char::is_ascii_digit)
+                    .take(room)
+                    .collect();
+                field.paste(&digits);
+            }
+            _ => {}
+        }
+    }
+
+    /// Keeps the caret of both Network text fields inside their frames (after any key or paste).
+    pub fn ensure_network_carets_visible(&mut self, font: &dyn CaretMetrics) {
+        self.network.field.ensure_caret_visible(font);
+        self.network.port_field.ensure_caret_visible(font);
     }
 
     /// Removes the selected row, if any, and moves the focus if its stop went away.

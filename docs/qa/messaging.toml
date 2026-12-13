@@ -3640,6 +3640,7 @@ tests = [
   "noriba-gui[lib]::messaging::named::service_tests::a_peer_that_stops_answering_loses_its_answer",
   "noriba-gui[lib]::messaging::named::service_tests::turning_named_peers_on_keeps_the_scope",
   "noriba-gui[lib]::messaging::named::service_tests::the_ask_after_an_answer_aged_out_follows_the_short_back_off",
+  "noriba-gui[lib]::messaging::named::service_restart_tests::a_peer_that_restarts_is_found_on_its_new_port_by_the_short_back_off",
   "noriba-gui[lib]::messaging::named::service_tests::a_socket_dropped_after_receive_errors_continues_the_bind_back_off",
   "noriba-gui[lib]::messaging::named::service_tests::a_tunnel_that_drops_between_two_turns_stops_the_next_query",
   "noriba-gui[lib]::messaging::named::service_tests::a_query_gets_no_answer_while_the_route_to_its_source_is_not_the_tunnel",
@@ -3756,6 +3757,17 @@ tests = [
   "noriba-gui[test:modal_terminal_settings_network]::save_with_an_invalid_port_does_nothing",
   "noriba-gui[test:modal_terminal_settings_network]::the_modal_opens_with_the_stored_network_settings",
   "noriba-gui[test:modal_terminal_settings_network]::tab_does_not_leak_a_tab_character_into_the_peer_field",
+  "noriba-gui[test:modal_terminal_settings_network]::the_paste_chord_in_the_name_and_port_fields_asks_for_a_paste",
+  "noriba-gui[test:modal_terminal_settings_network]::a_paste_goes_into_the_name_field",
+  "noriba-gui[test:modal_terminal_settings_network]::a_paste_into_the_name_field_clears_the_error",
+  "noriba-gui[test:modal_terminal_settings_network]::a_paste_into_the_port_field_keeps_digits_within_the_limit",
+  "noriba-gui[test:modal_terminal_settings_network]::a_paste_with_no_text_field_focused_does_nothing",
+  "noriba-gui[test:modal_terminal_settings_network]::tabbing_to_the_remove_stop_shows_the_selected_row_after_a_wheel_scroll",
+  "noriba-gui[test:modal_terminal_settings_network]::tabbing_back_to_the_list_shows_the_selected_row",
+  "noriba-gui[test:modal_terminal_settings_network]::a_name_added_beyond_the_frame_is_shown",
+  "noriba-gui[test:modal_terminal_settings_network]::a_click_on_the_empty_list_frame_does_not_take_the_focus",
+  "noriba-gui[test:modal_terminal_settings_network]::a_long_name_keeps_the_caret_in_the_field",
+  "noriba-gui[test:modal_terminal_settings_network_view]::an_empty_list_frame_takes_no_click",
 ]
 
 [[item]]
@@ -3790,6 +3802,8 @@ tests = [
   "noriba-gui[lib]::app::tests::named_wake::the_hubs_states_are_not_read_for_a_tab_that_does_not_draw_them",
   "noriba-gui[lib]::app::tests::named_wake::a_state_change_does_nothing_visible_on_the_other_tabs",
   "noriba-gui[lib]::app::tests::named_wake::the_network_tab_is_drawn_from_the_hubs_states_each_time_it_is_built",
+  "noriba-gui[lib]::app::tests::named_wake::a_change_of_the_connected_count_repaints_the_network_tab",
+  "noriba-gui[lib]::app::tests::named_wake::a_connected_count_change_does_nothing_visible_off_the_network_tab",
 ]
 
 [[item]]

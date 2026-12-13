@@ -507,6 +507,32 @@ fn clicking_a_row_body_selects_that_row_and_focuses_the_list() {
 }
 
 #[test]
+fn an_empty_list_frame_takes_no_click() {
+    let mut modal = modal_with(0);
+    let drawn = draw(&mut modal);
+    assert_ne!(
+        drawn.hit_at(drawn.network().list_rect),
+        Some(WidgetId::ModalNetworkPeerList),
+        "an empty list has no focus stop, so its frame is not a list hit"
+    );
+    let mut modal = modal_with(2);
+    let drawn = draw(&mut modal);
+    let list = drawn.network().list_rect;
+    // Below the two rows, in the middle of the frame (the frame is eight rows tall).
+    let hit = drawn.hit_at(Rect::new(
+        list.x,
+        list.y + list.height - 8.0,
+        list.width,
+        0.0,
+    ));
+    assert_eq!(
+        hit,
+        Some(WidgetId::ModalNetworkPeerList),
+        "below its rows, a list with rows still takes clicks"
+    );
+}
+
+#[test]
 fn a_row_click_keeps_the_selected_row_visible() {
     let mut s = {
         let mut m = modal_with(12);

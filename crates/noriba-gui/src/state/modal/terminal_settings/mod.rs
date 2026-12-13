@@ -34,6 +34,7 @@ const VK_END: u32 = 0x23;
 const VK_BACK: u32 = 0x08;
 const VK_DELETE: u32 = 0x2E;
 const VK_A: u32 = 0x41;
+const VK_V: u32 = 0x56;
 const VK_1: u32 = 0x31;
 const VK_2: u32 = 0x32;
 const VK_3: u32 = 0x33;

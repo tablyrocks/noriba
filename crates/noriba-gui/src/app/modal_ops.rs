@@ -85,6 +85,15 @@ impl App {
         let top_modal = self.state.modal_stack.last_mut()?;
         let action = handle_modal_key_with(top_modal, vk, mods, ch, scheme);
         self.route_key_to_modal(action.clone());
+        // #375: a key on the Network tab can move the caret of its name or port field out of the frame.
+        let font_metrics = BodyMdCaretMetrics(&self.fonts);
+        if let Some(Modal {
+            form: ModalForm::TerminalSettings(state),
+            ..
+        }) = self.state.modal_stack.last_mut()
+        {
+            state.ensure_network_carets_visible(&font_metrics);
+        }
         Some(action)
     }
 
@@ -169,11 +178,15 @@ impl App {
                 }
             }
             ModalKeyAction::TextPaste => {
-                if let Some(text) = win.read_clipboard_text()
-                    && let Some(tf) = modal.text_field_mut()
-                {
-                    tf.paste(&text);
-                    tf.ensure_caret_visible(&font_metrics);
+                if let Some(text) = win.read_clipboard_text() {
+                    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+                        // #375: the Network tab's own fields (name, lookup port) apply their limits themselves.
+                        state.paste_text(&text);
+                        state.ensure_network_carets_visible(&font_metrics);
+                    } else if let Some(tf) = modal.text_field_mut() {
+                        tf.paste(&text);
+                        tf.ensure_caret_visible(&font_metrics);
+                    }
                 }
             }
             ModalKeyAction::Ignore => {}

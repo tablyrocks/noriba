@@ -140,17 +140,31 @@ impl App {
     /// current states when it is drawn.
     pub(crate) fn sync_named_status_modal(&mut self) -> bool {
         let version = self.named_hub.states_version();
-        if version == self.named_states_seen {
-            return false;
-        }
+        let states_changed = version != self.named_states_seen;
         self.named_states_seen = version;
         let on_network_tab = self.state.modal_stack.last().is_some_and(
             |m| matches!(&m.form, ModalForm::TerminalSettings(s) if s.tab == SettingsTab::Network),
         );
-        if on_network_tab {
+        if !on_network_tab {
+            return false;
+        }
+        // `Connected (n)` follows the proved instances and the directories, which do not move the states version
+        // (a session coming up or ending does not change what the lookup thread publishes).
+        let connected: Vec<(usize, usize)> = self
+            .named_status_view()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| match row.state {
+                NamedRowState::Connected(n) => Some((i, n)),
+                _ => None,
+            })
+            .collect();
+        let connected_changed = connected != self.named_connected_seen;
+        self.named_connected_seen = connected;
+        if states_changed || connected_changed {
             self.invalidate();
         }
-        on_network_tab
+        states_changed || connected_changed
     }
 
     /// Hands the Network tab the current states of its names and of the lookup port, for the paint that follows.

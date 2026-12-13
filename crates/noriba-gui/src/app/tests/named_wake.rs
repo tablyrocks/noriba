@@ -170,3 +170,44 @@ fn the_hubs_states_are_not_read_for_a_tab_that_does_not_draw_them() {
     app.test_with_top_settings_state(|s| live = Some(s.network.live.len()));
     assert_eq!(live, Some(0), "nothing was fed to a tab that is not shown");
 }
+
+fn connected_rows(counts: &[usize]) -> Vec<crate::app::NamedRowView> {
+    counts
+        .iter()
+        .enumerate()
+        .map(|(i, n)| crate::app::NamedRowView {
+            name: format!("pc-{i}"),
+            ips: Vec::new(),
+            state: if *n == 0 {
+                crate::app::NamedRowState::NoAnswer
+            } else {
+                crate::app::NamedRowState::Connected(*n)
+            },
+        })
+        .collect()
+}
+
+/// `Connected (n)` comes from the proved instances and the directories, neither of which moves the hub's states
+/// version: a change of it must still repaint the open Network tab.
+#[test]
+fn a_change_of_the_connected_count_repaints_the_network_tab() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(settings_modal_on(SettingsTab::Network));
+    assert_silent(&mut app, "nothing connected yet");
+    app.test_override_named_rows(connected_rows(&[1]));
+    assert_repainted(&mut app, "a session came up");
+    assert_silent(&mut app, "one repaint per change");
+    app.test_override_named_rows(connected_rows(&[2]));
+    assert_repainted(&mut app, "a second project connected");
+    app.test_override_named_rows(connected_rows(&[0]));
+    assert_repainted(&mut app, "the session ended");
+    assert_silent(&mut app, "no change");
+}
+
+#[test]
+fn a_connected_count_change_does_nothing_visible_off_the_network_tab() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(settings_modal_on(SettingsTab::Terminal));
+    app.test_override_named_rows(connected_rows(&[1]));
+    assert_silent(&mut app, "another tab");
+}
