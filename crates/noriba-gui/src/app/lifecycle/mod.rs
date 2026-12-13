@@ -305,10 +305,8 @@ impl App {
         );
         let named_peers = crate::messaging::named::NamedPeers::start(
             named_hub.clone(),
-            crate::messaging::named::NamedConfig {
-                peers: settings.network.peers.clone(),
-                lookup_port: settings.network.lookup_port,
-            },
+            // Production sanitized it at load (`plan_boot`); the headless constructors did not.
+            (&settings.network.clone().sanitized()).into(),
             named_seams,
         );
 

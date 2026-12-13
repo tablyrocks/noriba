@@ -10,7 +10,7 @@ use noriba_messaging::route::RouteError;
 
 use noriba_config::network::NetworkSettings;
 
-use crate::messaging::named::{LookupNameState, NameStatus, NamedConfig};
+use crate::messaging::named::{LookupNameState, NameStatus};
 use crate::messaging::status_view::route_reason;
 
 use super::App;
@@ -30,7 +30,7 @@ pub enum NamedRowState {
     ThisPc,
     NoTunnel,
     NoAnswer,
-    /// A peer answered but no session is up; `note` is the latest route refusal of one of its addresses.
+    /// A peer answered but no session is up; `note` is a route refusal of one of its addresses (the lowest address wins).
     Answered {
         note: Option<String>,
     },
@@ -77,7 +77,7 @@ pub fn combine(
 }
 
 /// `Connected(n)` when `n >= 1` projects hold a `Usable` row of an instance proved for `name`, else `Answered`
-/// with the latest route refusal of one of the name's addresses as its note.
+/// with a route refusal of one of the name's addresses (the lowest address, then the lowest reason) as its note.
 fn answered(
     name: &str,
     ips: &[Ipv4Addr],
@@ -94,10 +94,13 @@ fn answered(
             return NamedRowState::Connected(n);
         }
     }
+    // Deterministic whatever the project order: the refusal with the lowest address, then the lowest reason text.
     let note = route_refusals
         .iter()
-        .find(|(addr, _)| ips.contains(addr.ip()))
-        .map(|(_, why)| route_reason(*why).to_string());
+        .filter(|(addr, _)| ips.contains(addr.ip()))
+        .map(|(addr, why)| (*addr, route_reason(*why)))
+        .min()
+        .map(|(_, reason)| reason.to_string());
     NamedRowState::Answered { note }
 }
 
@@ -133,10 +136,7 @@ impl App {
         if new == self.settings.network {
             return;
         }
-        self.named_peers.reconfigure(NamedConfig {
-            peers: new.peers.clone(),
-            lookup_port: new.lookup_port,
-        });
+        self.named_peers.reconfigure((&new).into());
         self.settings.network = new;
         self.mark_settings_dirty();
     }
@@ -292,5 +292,27 @@ mod tests {
             &[(elsewhere, RouteError::LeavesLan)],
         );
         assert_eq!(rows[0].state, NamedRowState::Answered { note: None });
+    }
+
+    #[test]
+    fn the_answered_note_does_not_depend_on_the_order_of_the_refusals() {
+        let lan = SocketAddrV4::new(ip(84), 7000);
+        let tun = SocketAddrV4::new(ip(84), 7001);
+        let states = [resolved("box", &[ip(84)], LookupNameState::Answered)];
+        let a = [
+            (tun, RouteError::LeavesTunnel),
+            (lan, RouteError::SourceChanged),
+        ];
+        let b = [a[1], a[0]];
+        let note = |r: &[(SocketAddrV4, RouteError)]| {
+            combine(&states, &HashMap::new(), &[], r)[0].state.clone()
+        };
+        assert_eq!(note(&a), note(&b));
+        assert_eq!(
+            note(&a),
+            NamedRowState::Answered {
+                note: Some("connection source address changed".into())
+            }
+        );
     }
 }

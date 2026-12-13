@@ -25,6 +25,15 @@ pub struct NamedConfig {
     pub lookup_port: u16,
 }
 
+impl From<&noriba_config::network::NetworkSettings> for NamedConfig {
+    fn from(n: &noriba_config::network::NetworkSettings) -> Self {
+        Self {
+            peers: n.peers.clone(),
+            lookup_port: n.lookup_port,
+        }
+    }
+}
+
 /// The tags this process asks named peers about.
 pub type OwnTags = Arc<dyn Fn() -> Vec<Tag> + Send + Sync>;
 

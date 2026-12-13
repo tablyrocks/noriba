@@ -199,11 +199,28 @@ fn applied_network_settings_survive_save_and_reload_sanitized() {
     assert_eq!(restarted.settings.network.peers, ["100.64.0.9"]);
 }
 
-/// #375: applying the settings that are already in force changes nothing and saves nothing new.
+/// #375: applying the settings already in force, or an unsanitized spelling of them, changes nothing and queues
+/// no save: a flush with no pending snapshot writes no file.
 #[test]
-fn applying_the_same_network_settings_is_a_no_op() {
+fn applying_equivalent_network_settings_saves_nothing() {
+    use noriba_config::network::NetworkSettings;
+
     let mut app = App::new_test_app().expect("test app");
-    let current = app.settings.network.clone();
-    app.apply_network_settings(current.clone());
-    assert_eq!(app.settings.network, current);
+    app.settings.network = NetworkSettings {
+        peers: vec!["100.64.0.9".into()],
+        lookup_port: 47200,
+    };
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("settings.toml");
+    app.settings_save = Some(SaveHandle::<SettingsState>::spawn(path.clone()));
+
+    app.apply_network_settings(app.settings.network.clone());
+    app.apply_network_settings(NetworkSettings {
+        peers: vec!["100.64.0.9".into(), "100.64.0.9".into(), "bad name".into()],
+        lookup_port: 47200,
+    });
+    app.settings_save.take().unwrap().flush_and_join();
+
+    assert!(!path.exists(), "an unchanged network setting is not saved");
+    assert_eq!(app.settings.network.peers, ["100.64.0.9"]);
 }

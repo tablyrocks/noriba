@@ -32,13 +32,23 @@ impl Bind for InertSeam {
     }
 }
 
-/// Seams for the headless test apps (see [`InertSeam`]); the interface table is only ever read.
+impl noriba_messaging::route::NetView for InertSeam {
+    fn interfaces(&self) -> std::io::Result<Vec<noriba_messaging::route::IfaceV4>> {
+        Ok(Vec::new())
+    }
+
+    fn source_for(&self, _dest: std::net::SocketAddrV4) -> std::io::Result<std::net::Ipv4Addr> {
+        Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+    }
+}
+
+/// Seams for the headless test apps (see [`InertSeam`]): nothing real is read, resolved or bound.
 pub fn inert_seams() -> NamedSeams {
     use std::sync::Arc;
 
     NamedSeams {
         resolver: Arc::new(InertSeam),
-        net: Arc::new(noriba_messaging::route::SystemNetView),
+        net: Arc::new(InertSeam),
         bind: Arc::new(InertSeam),
         own_tags: Arc::new(Vec::new),
         port_of: Arc::new(|_| None),
