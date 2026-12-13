@@ -591,6 +591,7 @@ impl NetworkTabState {
   - (spec v4) with more than 8 names the list clips to its frame, shows a scrollbar, scrolls by the wheel and by dragging the scrollbar (the Terminal tab's font / scheme list pattern)
 - [ ] **Step 2: Run** → fails.
 - [ ] **Step 3: Implement** to match the Task 12 mockup.
+  - (user request 2026-12-13) The gallery must show every look of the real tab: add a third Network section with 12 names, scrolled part-way, with the scrollbar visible (spec v4), and keep the gallery mockup in step with any drawing change made here. Render the gallery PNGs (light / dark) for the user before the review.
 - [ ] **Step 4: Run** the tests, `cargo xtask qa run --gates lint,build,test` and the cross-target checks.
 - [ ] **Step 5: Commit, push, post the review**
   - Commit: `feat(gui): draw the Network settings tab with live peer states (#375)`
