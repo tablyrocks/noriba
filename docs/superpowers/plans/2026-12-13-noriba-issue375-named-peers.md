@@ -527,16 +527,16 @@ Behaviour of the two threads (spec 5.3):
 - Create: `crates/noriba-gallery/src/viewer/modal_sections/terminal_settings_network.rs`
 - Modify: `modal_sections/mod.rs`, `settings_tabs.rs` (a 5th tab label), `modal_sections/tests.rs`
 
-- [ ] **Step 1: Write a failing test**: the gallery section list contains "Settings — Network", and the tab strip draws 5 labels without overlap at the modal's minimum width.
-- [ ] **Step 2: Run** → fails.
-- [ ] **Step 3: Implement the mockup** (spec 5.6):
+- [x] **Step 1: Write a failing test**: the gallery section list contains "Settings — Network", and the tab strip draws 5 labels without overlap at the modal's minimum width.
+- [x] **Step 2: Run** → fails.
+- [x] **Step 3: Implement the mockup** (spec 5.6):
   - a list with one row per state: Looking up / Name not found / This PC / Not through a tunnel / No answer / Found, not connected / Connected (2 projects), each with its resolved IPs in small text and a ✕ button
   - an unsaved row ("Not saved")
   - the field + Add, with a validation error shown under it
   - the Lookup port field with `Listening` / `In use`
   - Cancel / Save
-- [ ] **Step 4: Run** `cargo run -p noriba-gallery` and look at both themes (Light / Dark). Run `cargo xtask qa bless` only for the new baselines (memory: `qa bless --help` blesses; check hashes outside the repo).
-- [ ] **Step 5: Commit, push, post the review.** Ask 洋一郎さん to look at the mockup screenshot in the PR before Task 13.
+- [x] **Step 4: Run** `cargo run -p noriba-gallery` and look at both themes (Light / Dark). Run `cargo xtask qa bless` only for the new baselines (memory: `qa bless --help` blesses; check hashes outside the repo).
+- [x] **Step 5: Commit, push, post the review.** Ask 洋一郎さん to look at the mockup screenshot in the PR before Task 13.
   - Commit: `feat(gallery): add the Network settings tab mockup with every peer state (#375)`
 
 ### Task 13: Network tab state and input
