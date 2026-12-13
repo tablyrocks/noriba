@@ -611,9 +611,9 @@ impl NetworkTabState {
   - `docs/architecture.md` (threads: the resolve and lookup threads)
   - the `CLAUDE.md` invariant count, if it changes
 
-- [ ] **Step 1:** Write the ADR. Cover the decision, the rejected options A / C, the `CI_LAN` reuse, and the /32 tunnel rule with the CGNAT reasoning.
-- [ ] **Step 2:** Update the other docs.
-- [ ] **Step 3:** Commit and push.
+- [x] **Step 1:** Write the ADR. Cover the decision, the rejected options A / C, the `CI_LAN` reuse, and the /32 tunnel rule with the CGNAT reasoning.
+- [x] **Step 2:** Update the other docs.
+- [x] **Step 3:** Commit and push.
   - Commit: `docs: add ADR 0040 for named peers and amend invariants (#375)`
 
 ### Task 16: User guide (en / ja)
