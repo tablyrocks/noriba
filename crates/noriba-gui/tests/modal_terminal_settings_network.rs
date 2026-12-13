@@ -429,10 +429,10 @@ fn a_valid_port_lets_save_through_with_the_edited_network() {
     ));
     assert_eq!(
         s.network_to_commit(),
-        NetworkSettings {
+        Some(NetworkSettings {
             peers: vec!["box".into()],
             lookup_port: 47123,
-        }
+        })
     );
 }
 
@@ -592,6 +592,22 @@ fn save_commits_the_network_settings_and_cancel_leaves_them() {
     app.confirm_terminal_settings(settings, wsl);
     assert_eq!(app.settings().network.peers, ["box.example"]);
     assert_eq!(app.settings().network.lookup_port, DEFAULT_LOOKUP_PORT);
+}
+
+#[test]
+fn saving_a_modal_built_without_with_network_leaves_the_network_settings() {
+    let mut app = App::new_test_app().expect("test app");
+    app.apply_network_settings(NetworkSettings {
+        peers: vec!["home-pc".into()],
+        lookup_port: 47300,
+    });
+    let before = app.settings().network.clone();
+    let modal = Modal::terminal_settings(&app.settings().terminal.clone(), false, sample_fonts());
+    app.push_modal(modal);
+    let (settings, wsl) = app.test_top_settings_to_settings();
+    app.confirm_terminal_settings(settings, wsl);
+    assert_eq!(app.settings().network, before);
+    assert_eq!(app.settings().network.peers, ["home-pc"]);
 }
 
 #[test]

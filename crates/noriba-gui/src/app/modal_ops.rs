@@ -365,7 +365,7 @@ impl App {
         }
         // #375: the Network tab's peers and lookup port (read before the modal closes).
         if let Some(network) = self.state.modal_stack.last().and_then(|m| match &m.form {
-            ModalForm::TerminalSettings(state) => Some(state.network_to_commit()),
+            ModalForm::TerminalSettings(state) => state.network_to_commit(),
             _ => None,
         }) {
             self.apply_network_settings(network);

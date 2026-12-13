@@ -144,6 +144,8 @@ pub struct TerminalSettingsState {
     pub scrollbar_drag_offset: Option<f32>,
     /// #375: the Network tab (applied on Save only).
     pub network: NetworkTabState,
+    /// #375: whether `with_network` seeded the tab; only then does Save commit `[network]`.
+    pub(super) network_loaded: bool,
 }
 
 impl TerminalSettingsState {
@@ -222,6 +224,7 @@ impl TerminalSettingsState {
             scroll_track_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
             scrollbar_drag_offset: None,
             network: NetworkTabState::new(&NetworkSettings::default()),
+            network_loaded: false,
         }
     }
 

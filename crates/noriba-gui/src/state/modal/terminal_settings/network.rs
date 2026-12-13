@@ -157,6 +157,7 @@ impl Modal {
     pub fn with_network(mut self, network: NetworkSettings) -> Self {
         if let ModalForm::TerminalSettings(state) = &mut self.form {
             state.network = NetworkTabState::new(&network);
+            state.network_loaded = true;
         }
         self
     }
@@ -166,12 +167,14 @@ impl TerminalSettingsState {
     /// Start the Network tab from the stored `[network]` settings (#375).
     pub fn with_network(mut self, network: NetworkSettings) -> Self {
         self.network = NetworkTabState::new(&network);
+        self.network_loaded = true;
         self
     }
 
-    /// The `[network]` values to persist on Save (#375).
-    pub fn network_to_commit(&self) -> NetworkSettings {
-        self.network.to_commit()
+    /// The `[network]` values to persist on Save (#375), or `None` when the modal was not seeded with the stored
+    /// ones (`with_network` not called): Save then leaves `[network]` alone instead of resetting it.
+    pub fn network_to_commit(&self) -> Option<NetworkSettings> {
+        self.network_loaded.then(|| self.network.to_commit())
     }
 
     /// False while the lookup port field holds no valid port: Save does nothing then, from every tab.

@@ -35,16 +35,50 @@ fn change_states(app: &App, n: usize) {
     app.named_hub.set_states(states, PortState::Listening);
 }
 
+/// Full-window invalidations recorded so far (Windows test windows count them); `None` elsewhere.
+fn invalidations(app: &App) -> Option<u32> {
+    #[cfg(target_os = "windows")]
+    {
+        Some(app.window().test_invalidation_counts().0)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        None
+    }
+}
+
+/// Runs the sync; returns what it reported and how many invalidations it caused (`None` off Windows).
+fn sync(app: &mut App) -> (bool, Option<u32>) {
+    let before = invalidations(app);
+    let reported = app.sync_named_status_modal();
+    let caused = before.zip(invalidations(app)).map(|(b, a)| a - b);
+    (reported, caused)
+}
+
+fn assert_repainted(app: &mut App, why: &str) {
+    let (reported, caused) = sync(app);
+    assert!(reported, "{why}");
+    if let Some(n) = caused {
+        assert!(n > 0, "{why}: the window was not invalidated");
+    }
+}
+
+fn assert_silent(app: &mut App, why: &str) {
+    let (reported, caused) = sync(app);
+    assert!(!reported, "{why}");
+    if let Some(n) = caused {
+        assert_eq!(n, 0, "{why}: the window was invalidated");
+    }
+}
+
 #[test]
 fn a_state_change_repaints_the_network_tab() {
     let mut app = App::new_test_app().unwrap();
     app.push_modal(settings_modal_on(SettingsTab::Network));
     change_states(&app, 1);
-    assert!(app.sync_named_status_modal(), "the Network tab repaints");
-    assert!(
-        !app.sync_named_status_modal(),
-        "one repaint per change, not one per frame"
-    );
+    assert_repainted(&mut app, "the Network tab repaints");
+    assert_silent(&mut app, "one repaint per change, not one per frame");
 }
 
 #[test]
@@ -58,7 +92,7 @@ fn a_state_change_does_nothing_visible_on_the_other_tabs() {
         let mut app = App::new_test_app().unwrap();
         app.push_modal(settings_modal_on(tab));
         change_states(&app, 1);
-        assert!(!app.sync_named_status_modal(), "{tab:?} stays as it is");
+        assert_silent(&mut app, &format!("{tab:?} stays as it is"));
     }
 }
 
@@ -66,7 +100,7 @@ fn a_state_change_does_nothing_visible_on_the_other_tabs() {
 fn a_state_change_with_no_modal_does_nothing_visible() {
     let mut app = App::new_test_app().unwrap();
     change_states(&app, 2);
-    assert!(!app.sync_named_status_modal());
+    assert_silent(&mut app, "no modal");
 }
 
 #[test]
@@ -74,12 +108,12 @@ fn a_change_seen_while_on_another_tab_is_not_replayed_later() {
     let mut app = App::new_test_app().unwrap();
     app.push_modal(settings_modal_on(SettingsTab::Terminal));
     change_states(&app, 1);
-    assert!(!app.sync_named_status_modal());
+    assert_silent(&mut app, "another tab");
     app.test_with_top_settings_state(|s| s.set_tab(SettingsTab::Network));
     // Opening the tab draws the current states anyway; the old change needs no extra frame.
-    assert!(!app.sync_named_status_modal());
+    assert_silent(&mut app, "the old change needs no extra frame");
     change_states(&app, 2);
-    assert!(app.sync_named_status_modal(), "a new change repaints");
+    assert_repainted(&mut app, "a new change repaints");
 }
 
 #[test]
@@ -87,7 +121,7 @@ fn an_unchanged_state_is_not_a_change() {
     let mut app = App::new_test_app().unwrap();
     app.push_modal(settings_modal_on(SettingsTab::Network));
     change_states(&app, 1);
-    assert!(app.sync_named_status_modal());
+    assert_repainted(&mut app, "first change");
     change_states(&app, 1);
-    assert!(!app.sync_named_status_modal());
+    assert_silent(&mut app, "same states");
 }
