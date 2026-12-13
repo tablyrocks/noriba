@@ -367,7 +367,7 @@ Each saved name shows one state; the addresses it resolved to are shown small un
 
 | Text in the tab | Meaning | What to do |
 |---|---|---|
-| `◌ Looking up…` | The name is still being resolved and no lookup has a result yet | Wait a few seconds |
+| `◌ Looking up…` | The name is still being resolved and no lookup has a result yet | Wait a few seconds. If it stays, check that the project has a passcode: a PC with no passcode project asks nothing, so the row never moves on |
 | `✕ Name not found` | The name does not resolve to an IPv4 address | Check the spelling, and that Tailscale is running (MagicDNS names resolve only then) |
 | `This PC` | The name resolves to this PC's own address | Nothing; it is skipped on purpose |
 | `✕ Not through a tunnel` | The OS would send to that address outside the Tailscale tunnel (Tailscale is stopped, or has not come up yet), so noriba sends nothing | Start Tailscale; the row changes by itself |
@@ -388,7 +388,7 @@ The red line under the name field says why **Add** refused a name: `Enter a host
 
 ### 9.3 What is not supported
 
-- **Subnet routers**, and VPNs that rewrite the source address or end the TCP connection (NAT): the other PC must itself be a Tailscale node. noriba sends to a named address through a point-to-point (`/32`) tunnel interface, which is how Tailscale and plain WireGuard work; the one exception is a non-`100.64.0.0/10` address inside this PC's own subnet, which follows the LAN rule. A VPN that hands out a `/24` works only for addresses inside your own subnet, as on a LAN.
+- **Subnet routers**, and VPNs that rewrite the source address or end the TCP connection (NAT): the other PC must itself be a Tailscale node. noriba sends to a named address through a point-to-point (`/32`) tunnel interface, which is how Tailscale and plain WireGuard work; the one exception is a non-`100.64.0.0/10` address inside this PC's own subnet, which follows the LAN rule. A VPN that hands out a `/24` works only for addresses inside your own subnet and outside `100.64.0.0/10`, as on a LAN.
 - **IPv6** names and addresses.
 - A different lookup port per PC: use one port everywhere.
 - Finding the PCs automatically from Tailscale's own list: you type the names.
