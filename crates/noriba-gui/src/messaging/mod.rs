@@ -15,6 +15,7 @@ pub mod mirror_publish;
 #[cfg(any(test, feature = "test-support"))]
 pub mod mirror_test_client;
 pub mod mirror_watch;
+pub mod named;
 pub mod registry;
 pub mod remote_input;
 pub mod sanitize;

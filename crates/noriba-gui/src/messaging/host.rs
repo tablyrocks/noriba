@@ -272,6 +272,9 @@ impl MessagingHost {
                 shutdown: shutdown.clone(),
                 guard: parts.guard.clone(),
                 net: parts.net.clone(),
+                named: parts.named.clone(),
+                #[cfg(feature = "test-support")]
+                connector: parts.connector.clone(),
                 directory: parts.directory.clone(),
                 registry: parts.registry.clone(),
                 wake: wake.clone(),

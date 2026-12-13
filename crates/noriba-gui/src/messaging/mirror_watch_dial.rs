@@ -16,7 +16,6 @@ use std::net::SocketAddrV4;
 use std::time::Instant;
 
 use noriba_messaging::handshake::{HandshakeError, HandshakeFailure, Kind, OfferPlan, SendLease};
-use noriba_messaging::named::NamedScope;
 
 use super::mirror_watch_client::{Connected, run_session};
 use super::{ClientCtx, lock};
@@ -88,6 +87,8 @@ fn attempt(
     deadline: Instant,
     step: Step,
 ) -> Attempt {
+    // The scope snapshot lives as long as the dial; a later change of the scope applies to the next one.
+    let named = ctx.parts.named.scope();
     let env = DialEnv {
         guard: &ctx.parts.guard,
         registry: &ctx.parts.registry,
@@ -96,7 +97,7 @@ fn attempt(
         own_instance: ctx.own_instance,
         listen_port: ctx.listen_port,
         kind: Kind::Mirror,
-        named: &NamedScope::default(),
+        named: &named,
         #[cfg(feature = "test-support")]
         connector: ctx.parts.connector.clone(),
     };

@@ -15,6 +15,7 @@ use noriba_messaging::route::{NetView, SystemNetView};
 use super::admission::{Admission, AdmissionLimits};
 use super::directory::Directory;
 use super::guard::{Clock, ProjectGuard, SystemClock};
+use super::named::NamedHub;
 use super::registry::Registry;
 
 /// Per-project state that survives host rebuilds. Clone = the same state.
@@ -24,6 +25,8 @@ pub struct ProjectNet {
     pub admission: Arc<Admission>,
     pub directory: Arc<Directory>,
     pub net: Arc<dyn NetView>,
+    /// The named peers of the process, shared by every project: a disabled hub until `with_named` gives one.
+    pub named: Arc<NamedHub>,
     /// A test's connect step (maps a tunnel address to a loopback listener); `None` connects for real.
     #[cfg(feature = "test-support")]
     pub connector: Option<Arc<Connector>>,
@@ -42,9 +45,17 @@ impl ProjectNet {
             admission: Admission::new(AdmissionLimits::default()),
             directory: Arc::new(Directory::new(clock)),
             net: Arc::new(SystemNetView),
+            named: NamedHub::disabled(),
             #[cfg(feature = "test-support")]
             connector: None,
         }
+    }
+
+    /// This project state with the process-wide named-peers hub: its scope is what every dial of the project
+    /// (the watcher's and `msg send`'s) admits besides the own subnets.
+    pub fn with_named(mut self, hub: Arc<NamedHub>) -> Self {
+        self.named = hub;
+        self
     }
 
     /// The parts of a host for a new credential epoch: this project's state and a registry nobody has used.
@@ -54,6 +65,7 @@ impl ProjectNet {
             admission: self.admission.clone(),
             directory: self.directory.clone(),
             net: self.net.clone(),
+            named: self.named.clone(),
             registry: Arc::new(Registry::new()),
             #[cfg(feature = "test-support")]
             connector: self.connector.clone(),
@@ -69,6 +81,7 @@ impl ProjectNet {
             admission: Admission::new(limits),
             directory: Arc::new(Directory::new(Arc::new(SystemClock))),
             net: Arc::new(SystemNetView),
+            named: NamedHub::disabled(),
             #[cfg(feature = "test-support")]
             connector: None,
         }
@@ -90,6 +103,8 @@ pub struct HostParts {
     pub directory: Arc<Directory>,
     /// The interface table the route check reads before a dial.
     pub net: Arc<dyn NetView>,
+    /// The named peers: its scope is read at every dial.
+    pub named: Arc<NamedHub>,
     /// The registry of this host's credential epoch: every transport of the host registers with it.
     pub registry: Arc<Registry>,
     /// A test's connect step; see `ProjectNet::connector`.

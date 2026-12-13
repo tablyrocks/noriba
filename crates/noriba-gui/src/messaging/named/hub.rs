@@ -1,0 +1,164 @@
+//! The hub of named peers (#375, spec 5.3 / 5.4): one per process, shared through `ProjectNet` / `HostParts`.
+//!
+//! The resolver and the lookup thread (a later task) write into it; the watchers, `msg send` and the Network tab
+//! read from it. It holds no host reference and never reads a directory (the UI thread combines `proved` with
+//! the directories). Locks: no two hub mutexes are ever held at once, and the wake never runs under a lock.
+
+use std::collections::{HashMap, HashSet};
+use std::net::SocketAddrV4;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use noriba_messaging::handshake::InstanceId;
+use noriba_messaging::lookup::Tag;
+use noriba_messaging::named::{NameState, NamedScope};
+use noriba_pty::WakeFn;
+
+/// What the lookup of one name has done (shown next to its resolution).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LookupNameState {
+    /// No query has been answered or given up yet.
+    Pending,
+    /// No usable tunnel route to the name's addresses, so no query was sent.
+    NoTunnel,
+    /// Queries went out and nothing answered.
+    NoAnswer,
+    /// A peer of this project answered.
+    Answered,
+}
+
+/// Whether the lookup port is bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortState {
+    /// No socket is bound (an empty peer list, or the feature is off).
+    Off,
+    Listening,
+    /// Another process holds the port; the bind is retried.
+    InUse,
+}
+
+/// One configured name as the UI shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameStatus {
+    pub name: String,
+    pub state: NameState,
+    pub lookup: LookupNameState,
+}
+
+/// The answers of one tag with a generation number that a watcher compares to know whether it has seen them.
+type Answers = (u64, Vec<(SocketAddrV4, String)>);
+
+/// Process-wide state of named peers. Every getter works on a [`NamedHub::disabled`] one.
+pub struct NamedHub {
+    scope: Mutex<Arc<NamedScope>>,
+    answers: Mutex<HashMap<Tag, Answers>>,
+    states: Mutex<(Vec<NameStatus>, PortState)>,
+    proved: Mutex<HashMap<String, HashSet<InstanceId>>>,
+    lost: Mutex<Vec<SocketAddrV4>>,
+    wake: Option<WakeFn>,
+}
+
+/// A lock that a panicking holder cannot poison for everyone else.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl NamedHub {
+    fn build(wake: Option<WakeFn>) -> Arc<Self> {
+        Arc::new(Self {
+            scope: Mutex::new(Arc::new(NamedScope::default())),
+            answers: Mutex::new(HashMap::new()),
+            states: Mutex::new((Vec::new(), PortState::Off)),
+            proved: Mutex::new(HashMap::new()),
+            lost: Mutex::new(Vec::new()),
+            wake,
+        })
+    }
+
+    /// A hub with an empty scope and no wake: what a project has until named peers are switched on.
+    pub fn disabled() -> Arc<Self> {
+        Self::build(None)
+    }
+
+    /// A hub that calls `wake` (the UI thread's wake) when its states change.
+    pub fn new(wake: WakeFn) -> Arc<Self> {
+        Self::build(Some(wake))
+    }
+
+    /// The current scope: a cheap clone of a snapshot, which later `set_scope` calls do not change.
+    pub fn scope(&self) -> Arc<NamedScope> {
+        lock(&self.scope).clone()
+    }
+
+    pub fn set_scope(&self, scope: NamedScope) {
+        *lock(&self.scope) = Arc::new(scope);
+    }
+
+    /// Replaces the answers of `tag` and bumps that tag's generation.
+    pub fn set_answers(&self, tag: Tag, answers: Vec<(SocketAddrV4, String)>) {
+        let mut all = lock(&self.answers);
+        let generation = all.get(&tag).map_or(0, |(g, _)| *g) + 1;
+        all.insert(tag, (generation, answers));
+    }
+
+    /// The generation and the answers of `tag` (`(0, [])` before the first).
+    pub fn answers_for(&self, tag: &Tag) -> (u64, Vec<(SocketAddrV4, String)>) {
+        lock(&self.answers).get(tag).cloned().unwrap_or_default()
+    }
+
+    /// The name that answered for `addr` under `tag`.
+    pub fn name_for(&self, addr: SocketAddrV4, tag: &Tag) -> Option<String> {
+        lock(&self.answers)
+            .get(tag)?
+            .1
+            .iter()
+            .find(|(a, _)| *a == addr)
+            .map(|(_, name)| name.clone())
+    }
+
+    /// `instance` proved itself (a full handshake) at an address that came from `name`'s answers.
+    pub fn record_proved(&self, name: &str, instance: InstanceId) {
+        lock(&self.proved)
+            .entry(name.to_owned())
+            .or_default()
+            .insert(instance);
+    }
+
+    /// The instances proved per name, as a copy: the UI thread combines it with the directories.
+    pub fn proved(&self) -> HashMap<String, HashSet<InstanceId>> {
+        lock(&self.proved).clone()
+    }
+
+    /// A session to `addr` ended: queued for the lookup thread to re-ask that address.
+    pub fn session_lost(&self, addr: SocketAddrV4) {
+        let mut lost = lock(&self.lost);
+        if !lost.contains(&addr) {
+            lost.push(addr);
+        }
+    }
+
+    /// The addresses queued by `session_lost`, emptying the queue.
+    pub fn take_lost(&self) -> Vec<SocketAddrV4> {
+        std::mem::take(&mut *lock(&self.lost))
+    }
+
+    /// Stores the states of the names and the port; wakes the UI only when they differ from the stored value.
+    pub fn set_states(&self, states: Vec<NameStatus>, port: PortState) {
+        let changed = {
+            let mut stored = lock(&self.states);
+            let next = (states, port);
+            if *stored == next {
+                false
+            } else {
+                *stored = next;
+                true
+            }
+        };
+        if changed && let Some(wake) = &self.wake {
+            wake();
+        }
+    }
+
+    pub fn states(&self) -> (Vec<NameStatus>, PortState) {
+        lock(&self.states).clone()
+    }
+}
