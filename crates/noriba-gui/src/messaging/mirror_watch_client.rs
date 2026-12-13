@@ -89,6 +89,8 @@ impl Drop for Roster<'_> {
     fn drop(&mut self) {
         let ctx = self.ctx;
         ctx.parts.directory.end(self.peer, self.session);
+        // Queues the address for the lookup thread to re-ask; cheap and non-blocking (#375).
+        ctx.parts.named.session_lost(self.addr);
         if self.alive {
             ctx.parts
                 .guard

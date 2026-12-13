@@ -301,6 +301,7 @@ impl MessagingHost {
                 instance,
                 hostname: gethostname(),
                 listen_port: listener_port,
+                tag: noriba_messaging::lookup::tag_bytes(&project_tag).unwrap_or_default(),
             },
             watch_wake,
             shutdown.clone(),

@@ -114,7 +114,7 @@ fn the_four_sources_merge_by_socket_addr() {
     hint(&g, 1, x);
     hint(&g, 1, a(5, 4001));
     let mut t = WatchTargets::new();
-    t.refresh(&[row(1, x)], &g, &[mdns("192.168.1.5", 4000)]);
+    t.refresh(&[row(1, x)], &g, &[mdns("192.168.1.5", 4000)], &[]);
     assert_eq!(t.candidate_count(), 2, "x merged, the other port apart");
     let s = t.sources_of(x).unwrap();
     assert!(s.contains(Sources::DIRECTORY));
@@ -139,7 +139,7 @@ fn mdns_records_that_can_never_be_a_peer_are_not_candidates() {
         mdns("192.168.1.8", 4000),
     ];
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &recs);
+    t.refresh(&[], &g, &recs, &[]);
     assert_eq!(t.candidate_count(), 1);
     assert!(t.sources_of(a(8, 4000)).is_some());
 }
@@ -148,7 +148,7 @@ fn mdns_records_that_can_never_be_a_peer_are_not_candidates() {
 fn a_loopback_mdns_record_stays_a_candidate_for_dial_lan_to_judge() {
     let (g, _clock) = guard();
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[mdns("127.0.0.1", 4000)]);
+    t.refresh(&[], &g, &[mdns("127.0.0.1", 4000)], &[]);
     assert_eq!(t.candidate_count(), 1);
 }
 
@@ -156,9 +156,9 @@ fn a_loopback_mdns_record_stays_a_candidate_for_dial_lan_to_judge() {
 fn a_source_that_went_away_drops_its_candidate() {
     let (g, _clock) = guard();
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[mdns("192.168.1.8", 4000)]);
+    t.refresh(&[], &g, &[mdns("192.168.1.8", 4000)], &[]);
     assert_eq!(t.candidate_count(), 1);
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     assert_eq!(t.candidate_count(), 0);
 }
 
@@ -170,7 +170,7 @@ fn a_ticketed_dial_names_its_instance_and_takes_no_lease() {
     ticket(&g, 1);
     verified(&g, 1, a(5, 4000));
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     let dials = dial_now(&mut t, &g, &clock, 0);
     assert_eq!(dials.len(), 1);
     assert_eq!(dials[0].instance, Some(inst(1)));
@@ -183,7 +183,7 @@ fn a_ticketed_dial_names_its_instance_and_takes_no_lease() {
 fn a_bare_dial_expects_no_instance_and_holds_one_send_lease() {
     let (g, clock) = guard();
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[mdns("192.168.1.8", 4000)]);
+    t.refresh(&[], &g, &[mdns("192.168.1.8", 4000)], &[]);
     let dials = dial_now(&mut t, &g, &clock, 0);
     assert_eq!(dials.len(), 1);
     assert_eq!(dials[0].instance, None);
@@ -197,7 +197,7 @@ fn a_bare_dial_expects_no_instance_and_holds_one_send_lease() {
 fn a_directory_row_without_a_ticket_is_dialled_bare() {
     let (g, clock) = guard();
     let mut t = WatchTargets::new();
-    t.refresh(&[row(1, a(5, 4000))], &g, &[]);
+    t.refresh(&[row(1, a(5, 4000))], &g, &[], &[]);
     let dials = dial_now(&mut t, &g, &clock, 0);
     assert_eq!(dials[0].instance, None);
     assert!(dials[0].lease.is_some());
@@ -214,7 +214,12 @@ fn never_two_dials_to_one_socket_addr() {
     verified(&g, 1, x);
     let mut t = WatchTargets::new();
     // Two instances claim the one address (a new instance answering at an old one).
-    t.refresh(&[row(1, x), row(2, x)], &g, &[mdns("192.168.1.5", 4000)]);
+    t.refresh(
+        &[row(1, x), row(2, x)],
+        &g,
+        &[mdns("192.168.1.5", 4000)],
+        &[],
+    );
     assert_eq!(t.candidate_count(), 1);
     let first = dial_now(&mut t, &g, &clock, 0);
     assert_eq!(addrs(&first), vec![x]);
@@ -233,7 +238,7 @@ fn a_ticketed_instance_gets_one_dial_newest_verified_address_first() {
     verified(&g, 1, a(5, 4000)); // older
     verified(&g, 1, a(6, 4000)); // newer
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     let first = dial_now(&mut t, &g, &clock, 0);
     assert_eq!(addrs(&first), vec![a(6, 4000)]);
     assert!(dial_now(&mut t, &g, &clock, 0).is_empty());
@@ -252,6 +257,7 @@ fn one_dial_per_ip_and_one_more_for_a_ticketed_candidate() {
         &[],
         &g,
         &[mdns("192.168.1.5", 4000), mdns("192.168.1.5", 4001)],
+        &[],
     );
     assert_eq!(dial_now(&mut t, &g, &clock, 0).len(), 1, "two bare, one IP");
 
@@ -262,6 +268,7 @@ fn one_dial_per_ip_and_one_more_for_a_ticketed_candidate() {
         &[],
         &g,
         &[mdns("192.168.1.5", 4000), mdns("192.168.1.5", 4001)],
+        &[],
     );
     let both = dial_now(&mut t, &g, &clock, 0);
     assert_eq!(both.len(), 2);
@@ -277,7 +284,7 @@ fn two_ticketed_dials_on_one_ip_are_allowed_but_not_a_third_dial() {
         verified(&g, n, a(5, 4000 + u16::from(n)));
     }
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[mdns("192.168.1.5", 4900)]);
+    t.refresh(&[], &g, &[mdns("192.168.1.5", 4900)], &[]);
     let dials = dial_now(&mut t, &g, &clock, 0);
     assert_eq!(dials.len(), 2, "the general slot plus the ticketed one");
     assert!(dials.iter().all(|d| d.instance.is_some()));
@@ -298,7 +305,7 @@ fn at_most_sixteen_connecting_and_a_dropped_dial_frees_its_slot() {
     let (g, clock) = guard();
     ticketed_peers(&g, 20);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     let mut held = dial_now(&mut t, &g, &clock, 0);
     assert_eq!(held.len(), MAX_CONNECTING);
     assert!(dial_now(&mut t, &g, &clock, 0).is_empty());
@@ -341,13 +348,13 @@ fn a_candidate_with_no_send_budget_is_skipped_and_takes_no_slot() {
     let recs: Vec<_> = (0..6)
         .map(|k| mdns(&format!("192.168.1.{}", 20 + k), 4000))
         .collect();
-    t.refresh(&[], &g, &recs);
+    t.refresh(&[], &g, &recs, &[]);
     assert!(dial_now(&mut t, &g, &clock, 0).is_empty());
     assert_eq!(t.connecting(), 0, "NoBudget took no slot");
     // A ticketed candidate still goes.
     ticket(&g, 1);
     verified(&g, 1, a(5, 4000));
-    t.refresh(&[], &g, &recs);
+    t.refresh(&[], &g, &recs, &[]);
     let dials = dial_now(&mut t, &g, &clock, 0);
     assert_eq!(dials.len(), 1);
     assert!(dials[0].instance.is_some());
@@ -359,7 +366,7 @@ fn live_sessions_stop_the_dials() {
     let (g, clock) = guard();
     ticketed_peers(&g, 20);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     assert!(dial_now(&mut t, &g, &clock, MAX_SESSIONS).is_empty());
     assert!(dial_now(&mut t, &g, &clock, MAX_SESSIONS + 5).is_empty());
     let last = dial_now(&mut t, &g, &clock, MAX_SESSIONS - 1);
@@ -371,7 +378,7 @@ fn ips_are_served_round_robin_across_calls() {
     let (g, clock) = guard();
     ticketed_peers(&g, 20);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     let first = dial_now(&mut t, &g, &clock, 0);
     let first_ips: Vec<_> = first.iter().map(|d| *d.addr.ip()).collect();
     assert_eq!(first_ips.len(), MAX_CONNECTING);
@@ -394,7 +401,7 @@ fn a_silent_address_waits_five_seconds_then_doubles_to_ten_minutes() {
     let x = a(5, 4000);
     verified(&g, 1, x);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     let mut wait = 5u64;
     for _ in 0..10 {
         t.on_silent(x, clock.now());
@@ -414,7 +421,7 @@ fn a_proved_address_forgets_its_silence() {
     let x = a(5, 4000);
     verified(&g, 1, x);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     t.on_silent(x, clock.now());
     t.on_silent(x, clock.now());
     t.on_proved(x);
@@ -429,7 +436,7 @@ fn silent_addresses_do_not_fill_the_connecting_slots() {
     let (g, clock) = guard();
     ticketed_peers(&g, 24);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     let silent: Vec<_> = (0..8).map(|k| a(10 + k, 4000)).collect();
     for s in &silent {
         t.on_silent(*s, clock.now());
@@ -444,11 +451,11 @@ fn the_silence_record_outlives_the_candidate() {
     let (g, clock) = guard();
     let mut t = WatchTargets::new();
     let rec = [mdns("192.168.1.8", 4000)];
-    t.refresh(&[], &g, &rec);
+    t.refresh(&[], &g, &rec, &[]);
     t.on_silent(a(8, 4000), clock.now());
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     assert_eq!(t.candidate_count(), 0);
-    t.refresh(&[], &g, &rec);
+    t.refresh(&[], &g, &rec, &[]);
     assert!(
         dial_now(&mut t, &g, &clock, 0).is_empty(),
         "evicted and re-inserted, still silent"
@@ -467,7 +474,7 @@ fn the_ticketed_address_backoff_skips_both_kinds_until_it_ends() {
     verified(&g, 1, x);
     let y = a(6, 4000);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[mdns("192.168.1.6", 4000)]);
+    t.refresh(&[], &g, &[mdns("192.168.1.6", 4000)], &[]);
     bare_fail(&g, x, HandshakeError::BadTag, true);
     bare_fail(&g, y, HandshakeError::BadTag, true);
     assert!(dial_now(&mut t, &g, &clock, 0).is_empty());
@@ -485,7 +492,7 @@ fn a_stopped_address_is_not_dialled_bare_without_the_hourly_right() {
     let (g, clock) = guard();
     let x = a(8, 4000);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[mdns("192.168.1.8", 4000)]);
+    t.refresh(&[], &g, &[mdns("192.168.1.8", 4000)], &[]);
     bare_fail(&g, x, HandshakeError::BadTag, false);
     assert!(g.address_paused(x).is_some());
     assert!(dial_now(&mut t, &g, &clock, 0).is_empty());
@@ -510,7 +517,7 @@ fn the_hourly_right_is_taken_at_connect_not_at_selection() {
     let (g, clock) = guard();
     let x = a(8, 4000);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[mdns("192.168.1.8", 4000)]);
+    t.refresh(&[], &g, &[mdns("192.168.1.8", 4000)], &[]);
     bare_fail(&g, x, HandshakeError::BadTag, false);
     clock.advance(HOUR + SEC);
     let mut dials = dial_now(&mut t, &g, &clock, 0);
@@ -540,7 +547,7 @@ fn a_stopped_address_is_still_dialled_with_a_ticket() {
     bare_fail(&g, y, HandshakeError::BadTag, false);
     assert!(g.address_paused(y).is_some());
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     let dials = dial_now(&mut t, &g, &clock, 0);
     assert_eq!(addrs(&dials), vec![y]);
     assert_eq!(dials[0].instance, Some(inst(1)));
@@ -555,13 +562,13 @@ fn the_table_keeps_256_and_spares_ticketed_and_directory_addresses() {
     let (g, _clock) = guard();
     let recs = many_mdns(MAX_CANDIDATES);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &recs);
+    t.refresh(&[], &g, &recs, &[]);
     assert_eq!(t.candidate_count(), MAX_CANDIDATES);
     // Two protected newcomers: they are newer than every mDNS candidate.
     ticket(&g, 1);
     verified(&g, 1, a(5, 4000));
     let rows = [row(2, a(6, 4000))];
-    t.refresh(&rows, &g, &recs);
+    t.refresh(&rows, &g, &recs, &[]);
     assert_eq!(t.candidate_count(), MAX_CANDIDATES);
     assert!(t.sources_of(a(5, 4000)).is_some(), "the ticketed one stays");
     assert!(
@@ -582,8 +589,8 @@ fn a_flood_of_mdns_records_never_pushes_out_a_ticketed_candidate() {
     ticket(&g, 1);
     verified(&g, 1, a(5, 4000));
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
-    t.refresh(&[row(2, a(6, 4000))], &g, &many_mdns(1000));
+    t.refresh(&[], &g, &[], &[]);
+    t.refresh(&[row(2, a(6, 4000))], &g, &many_mdns(1000), &[]);
     assert_eq!(t.candidate_count(), MAX_CANDIDATES);
     assert!(t.sources_of(a(5, 4000)).is_some());
     assert!(t.sources_of(a(6, 4000)).is_some());
@@ -598,7 +605,7 @@ fn a_live_instance_is_not_dialled_at_its_roster_verified_or_hint_address() {
     verified(&g, 1, a(5, 4000));
     hint(&g, 1, a(6, 4000));
     let mut t = WatchTargets::new();
-    t.refresh(&[row(1, a(7, 4000))], &g, &[]);
+    t.refresh(&[row(1, a(7, 4000))], &g, &[], &[]);
     assert_eq!(t.candidate_count(), 3);
     t.set_live(inst(1), true);
     assert!(dial_now(&mut t, &g, &clock, 0).is_empty());
@@ -614,7 +621,7 @@ fn a_live_instance_is_not_dialled_at_its_roster_verified_or_hint_address() {
 fn a_live_instance_without_a_ticket_is_not_dialled_bare_and_costs_no_budget() {
     let (g, clock) = guard();
     let mut t = WatchTargets::new();
-    t.refresh(&[row(9, a(8, 4000))], &g, &[]);
+    t.refresh(&[row(9, a(8, 4000))], &g, &[], &[]);
     t.set_live(inst(9), true);
     assert!(dial_now(&mut t, &g, &clock, 0).is_empty());
     assert_eq!(g.budgets().0, 5);
@@ -629,7 +636,7 @@ fn a_live_instance_does_not_take_the_per_instance_pick_of_another_address() {
     verified(&g, 1, a(5, 4000));
     verified(&g, 2, a(6, 4000));
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     t.set_live(inst(1), true);
     let dials = dial_now(&mut t, &g, &clock, 0);
     assert_eq!(addrs(&dials), vec![a(6, 4000)]);
@@ -643,7 +650,7 @@ fn a_remembered_other_address_is_left_alone_while_its_instance_lives() {
     verified(&g, 1, first);
     hint(&g, 1, second);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     t.set_live(inst(1), true);
     t.remember_other_address(second, inst(1));
     assert!(dial_now(&mut t, &g, &clock, 0).is_empty());
@@ -659,7 +666,7 @@ fn a_remembered_address_of_a_peer_that_is_not_live_is_not_kept() {
     ticket(&g, 1);
     verified(&g, 1, a(5, 4000));
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     t.remember_other_address(a(5, 4000), inst(1));
     assert_eq!(dial_now(&mut t, &g, &clock, 0).len(), 1);
 }
@@ -671,7 +678,7 @@ fn an_unreachable_address_follows_the_connection_backoff_ladder() {
     let x = a(5, 4000);
     verified(&g, 1, x);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     for wait in [5u64, 10, 20, 60, 60, 60] {
         t.on_unreachable(x, clock.now());
         clock.advance(Duration::from_secs(wait) - SEC);
@@ -690,7 +697,7 @@ fn an_unreachable_address_spends_neither_the_hourly_right_nor_the_lease() {
     let (g, clock) = guard();
     let x = a(8, 4000);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[mdns("192.168.1.8", 4000)]);
+    t.refresh(&[], &g, &[mdns("192.168.1.8", 4000)], &[]);
     bare_fail(&g, x, HandshakeError::BadTag, false);
     clock.advance(HOUR + SEC);
     t.on_unreachable(x, clock.now());
@@ -709,7 +716,7 @@ fn a_remembered_mdns_only_address_is_left_alone_while_its_instance_lives() {
     verified(&g, 1, a(5, 4000));
     let other = a(6, 4000);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[mdns("192.168.1.6", 4000)]);
+    t.refresh(&[], &g, &[mdns("192.168.1.6", 4000)], &[]);
     t.set_live(inst(1), true);
     t.remember_other_address(other, inst(1));
     assert!(dial_now(&mut t, &g, &clock, 0).is_empty());
@@ -733,7 +740,7 @@ fn on_one_ip_the_freshest_claims_go_first_not_the_first_seen_candidates() {
     for n in [3u8, 2, 1] {
         ticket(&g, n);
         verified(&g, n, a(5, 4000 + u16::from(n)));
-        t.refresh(&[], &g, &[]);
+        t.refresh(&[], &g, &[], &[]);
     }
     let dials = dial_now(&mut t, &g, &clock, 0);
     assert_eq!(
@@ -748,7 +755,7 @@ fn live_is_counted_per_instance_so_one_end_does_not_unmark_another_session() {
     let (g, clock) = guard();
     ticket(&g, 1);
     let mut t = WatchTargets::new();
-    t.refresh(&[row(1, a(7, 4000))], &g, &[]);
+    t.refresh(&[row(1, a(7, 4000))], &g, &[], &[]);
     t.set_live(inst(1), true);
     t.set_live(inst(1), true);
     assert!(t.remember_other_address(a(9, 4000), inst(1)));

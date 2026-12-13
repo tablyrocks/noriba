@@ -31,6 +31,7 @@ fn watcher_on(listen_port: u16) -> (Arc<PeerTable>, MirrorWatcher) {
             instance: OWN,
             hostname: "me".into(),
             listen_port,
+            tag: [0; 32],
         },
         Arc::new(|| {}),
         Arc::new(AtomicBool::new(false)),

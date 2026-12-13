@@ -15,6 +15,8 @@ use std::net::Shutdown;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, TcpListener};
 use zeroize::Zeroizing;
 
+/// The lookup tag of the test rig's project.
+pub(super) const TEST_TAG: noriba_messaging::lookup::Tag = [0x7A; 32];
 pub(super) const OWN: [u8; 16] = [0xA0; 16];
 pub(super) const PEER: [u8; 16] = [0xB1; 16];
 
@@ -331,6 +333,7 @@ pub(super) fn rig_with(parts: HostParts, timings: WatchTimings) -> Rig {
             instance: OWN,
             hostname: "me".into(),
             listen_port: 1,
+            tag: TEST_TAG,
         },
         Arc::new(|| {}),
         Arc::new(AtomicBool::new(false)),

@@ -108,6 +108,10 @@ fn attempt(
             reg,
         }) => {
             lock(&ctx.targets).on_proved(addr);
+            // An address a lookup answer named proves its name's instance (#375, spec 5.5).
+            if let Some(name) = ctx.parts.named.name_for(addr, &ctx.tag) {
+                ctx.parts.named.record_proved(&name, session.peer_instance);
+            }
             let mark = reg.mark();
             Attempt::Connected(
                 Box::new(Connected {

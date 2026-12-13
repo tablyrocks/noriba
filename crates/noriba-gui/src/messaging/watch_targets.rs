@@ -1,7 +1,7 @@
 //! Where the mirror watcher dials (spec 5.4 "`MirrorWatcher` のつなぎ方", 5.7 "送る側" and "枠").
 //!
-//! `WatchTargets` merges four sources of candidate addresses by `SocketAddrV4` (the roster's `addr`, the guard's
-//! verified listeners, the guard's dial hints, mDNS IPv4 records) and hands out `Dial`s within the connecting
+//! `WatchTargets` merges five sources of candidate addresses by `SocketAddrV4` (the roster's `addr`, the guard's
+//! verified listeners, the guard's dial hints, mDNS IPv4 records, lookup answers of named peers) and hands out `Dial`s within the connecting
 //! slots. It does no I/O and takes no guard counter that a dial does not own: the route / scope check is
 //! `dial_lan`'s job at connect time, and the offer plan of a ticketed dial is built by the dial task right
 //! before connecting (`ProjectGuard::offer_plan` consumes counters, so it is not called here).
@@ -10,9 +10,9 @@
 //!   listener and dial hint give one; an mDNS record does not) and its first-seen order. A candidate is
 //!   *ticketed* while the guard holds a ticket of one of its claimants (`ProjectGuard::has_tickets`).
 //!   `refresh` rebuilds the sources and claims every time; an address no source names any more is dropped.
-//! - **Table cap.** 256 candidates. Over the cap the oldest candidate that is neither ticketed nor a roster
-//!   address goes; only when none is left the newest ones go. Silent-address records live in a separate map and
-//!   survive eviction and re-insertion; the attempt stops and address backoff live in the guard.
+//! - **Table cap.** 256 candidates. Over the cap the oldest candidate that is neither ticketed, nor a roster
+//!   address, nor a named one goes; only when none is left the newest ones go. Silent-address records live in a
+//!   separate map and survive eviction and re-insertion; the attempt stops and address backoff live in the guard.
 //! - **Slots.** A `Dial` carries a `SlotToken`: while the `Dial` (or the token taken out of it) lives it holds a
 //!   connecting slot, a per-IP slot, the address and, for a ticketed dial, its instance. At most
 //!   `MAX_CONNECTING` connecting, of which `TICKETED_RESERVE` only for ticketed candidates; one per IP plus one
@@ -73,6 +73,8 @@ impl Sources {
     pub const VERIFIED: Sources = Sources(2);
     pub const HINT: Sources = Sources(4);
     pub const MDNS: Sources = Sources(8);
+    /// An address a lookup answer named (#375).
+    pub const NAMED: Sources = Sources(16);
 
     pub fn contains(self, other: Sources) -> bool {
         self.0 & other.0 == other.0
@@ -430,9 +432,10 @@ impl WatchTargets {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Rebuilds the candidates from the four sources: the roster's `addr`, the guard's verified listeners
-    /// (24 h with tickets), its dial hints and the IPv4 addresses of the mDNS records (without a port 0,
-    /// unspecified, multicast and broadcast ones). The scope check is made at dial time.
+    /// Rebuilds the candidates from the five sources: the roster's `addr`, the guard's verified listeners
+    /// (24 h with tickets), its dial hints, the IPv4 addresses of the mDNS records (without a port 0,
+    /// unspecified, multicast and broadcast ones) and the addresses `named` lookup answers gave (`NAMED`, never
+    /// evicted by the cap like a roster address). The scope check is made at dial time.
     ///
     /// An mDNS record that names this PC (its TXT host is ours, or any address of it, IPv4 or IPv6, is loopback or
     /// one of our interface addresses, see `set_local`): this PC's addresses of the record fold into one
@@ -449,6 +452,7 @@ impl WatchTargets {
         directory: &[DirectoryRow],
         guard: &ProjectGuard,
         mdns: &[DiscoveredPeer],
+        named: &[SocketAddrV4],
     ) {
         let mut wanted: Vec<(SocketAddrV4, Sources, Vec<Claim>)> = Vec::new();
         let mut index: HashMap<SocketAddrV4, usize> = HashMap::new();
@@ -523,6 +527,7 @@ impl WatchTargets {
                 }
             }
         }
+        watch_targets_named::merge(&mut add, named);
 
         let keep: HashSet<SocketAddrV4> = wanted.iter().map(|w| w.0).collect();
         self.candidates.retain(|addr, _| keep.contains(addr));
@@ -550,7 +555,7 @@ impl WatchTargets {
         self.enforce_cap(guard);
     }
 
-    /// Drops the oldest unprotected candidates (neither ticketed nor a roster address) down to the cap; if only
+    /// Drops the oldest unprotected candidates (neither ticketed, nor a roster address, nor a named one) down to the cap; if only
     /// protected ones are left over the cap, the newest of them go.
     fn enforce_cap(&mut self, guard: &ProjectGuard) {
         if self.candidates.len() <= MAX_CANDIDATES {
@@ -567,7 +572,9 @@ impl WatchTargets {
         let mut unprotected: Vec<(u64, SocketAddrV4)> = Vec::new();
         let mut protected: Vec<(u64, SocketAddrV4)> = Vec::new();
         for c in self.candidates.values() {
-            let keep = c.sources.contains(Sources::DIRECTORY) || ticketed(c);
+            let keep = c.sources.contains(Sources::DIRECTORY)
+                || c.sources.contains(Sources::NAMED)
+                || ticketed(c);
             if keep {
                 protected.push((c.order, c.addr));
             } else {
@@ -848,6 +855,9 @@ pub struct CandidateSummary {
     /// Of them: a dial is in flight.
     pub connecting: usize,
 }
+
+#[path = "watch_targets_named.rs"]
+mod watch_targets_named;
 
 #[cfg(test)]
 #[path = "watch_targets_tests.rs"]

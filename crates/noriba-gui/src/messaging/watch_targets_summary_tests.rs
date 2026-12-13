@@ -54,7 +54,7 @@ fn candidates_are_counted_once_each_in_the_bucket_that_explains_them() {
     let (g, clock) = guard();
     let mut t = WatchTargets::new();
     let recs: Vec<_> = (1..=4).map(|h| mdns(h, 4000)).collect();
-    t.refresh(&[], &g, &recs);
+    t.refresh(&[], &g, &recs, &[]);
     assert_eq!(
         t.unauthenticated_summary(&g, &none),
         CandidateSummary {
@@ -91,7 +91,7 @@ fn an_empty_send_budget_puts_the_untried_candidates_in_budget_wait() {
     let (g, _clock) = guard();
     g.drain_send_budget();
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[mdns(1, 4000), mdns(2, 4000)]);
+    t.refresh(&[], &g, &[mdns(1, 4000), mdns(2, 4000)], &[]);
     stop(&g, a(2, 4000));
     let s = t.unauthenticated_summary(&g, &none);
     assert_eq!(
@@ -109,7 +109,7 @@ fn an_empty_send_budget_puts_the_untried_candidates_in_budget_wait() {
 fn the_summary_takes_no_lease_no_slot_and_no_hourly_right() {
     let (g, clock) = guard();
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[mdns(1, 4000), mdns(2, 4000)]);
+    t.refresh(&[], &g, &[mdns(1, 4000), mdns(2, 4000)], &[]);
     stop(&g, a(1, 4000));
     let before = g.budgets().0;
     for _ in 0..10 {
@@ -147,6 +147,7 @@ fn proven_and_skipped_candidates_are_not_unauthenticated() {
         &[row],
         &g,
         &[mdns(5, 4000), mdns(6, 4000), mdns(7, 4000), mdns(8, 4000)],
+        &[],
     );
     let own = a(8, 4000);
     let s = t.unauthenticated_summary(&g, &|addr| addr == own);
@@ -167,7 +168,7 @@ fn the_total_counts_every_candidate_so_the_caller_can_cap_it() {
             p
         })
         .collect();
-    t.refresh(&[], &g, &recs);
+    t.refresh(&[], &g, &recs, &[]);
     assert_eq!(t.unauthenticated_summary(&g, &none).total, 150);
 }
 
@@ -184,7 +185,7 @@ fn every_dial_in_flight_counts_for_the_wait_whoever_claims_its_address() {
     let verified = a(5, 4000);
     g.record_verified_listener(g.epoch(), [1; 16], verified);
     let mut t = WatchTargets::new();
-    t.refresh(&[], &g, &[]);
+    t.refresh(&[], &g, &[], &[]);
     let dials = t.next_dials(clock.now(), &g, 0);
     assert_eq!(dials.len(), 1);
     assert_eq!(t.unauthenticated_summary(&g, &none).connecting, 0);

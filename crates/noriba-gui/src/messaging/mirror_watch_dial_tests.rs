@@ -164,7 +164,7 @@ fn a_dial_hint_does_not_lift_the_attempt_stop() {
         "an unverified claim never lifts the stop"
     );
     let mut targets = WatchTargets::new();
-    targets.refresh(&[], &g, &[]);
+    targets.refresh(&[], &g, &[], &[]);
     let dials = targets.next_dials(Instant::now(), &g, 0);
     assert!(dials.is_empty(), "no bare dial at a stopped address");
     assert!(g.address_paused(addr).is_some());
@@ -323,4 +323,30 @@ fn a_dial_that_ends_after_the_epoch_moved_on_records_nothing_in_the_new_epoch() 
         !g.mirror_alive_ip(std::net::Ipv4Addr::LOCALHOST),
         "a session of the old epoch is not alive in the new one"
     );
+}
+
+// ---- #375: lookup answers ----
+
+#[test]
+fn a_proved_dial_records_the_instance_for_the_name_and_a_session_end_queues_the_address() {
+    let f = fake(PEER);
+    let parts = HostParts::many_sessions();
+    parts
+        .named
+        .set_answers(TEST_TAG, vec![(f.addr(), "pc.example.ts.net".to_owned())]);
+    let hub = parts.named.clone();
+    let r = rig_with(parts, WatchTimings::default());
+    wait_until("the proved instance", Duration::from_secs(8), || {
+        hub.proved()
+            .get("pc.example.ts.net")
+            .is_some_and(|set| set.contains(&PEER))
+    });
+    assert!(hub.take_lost().is_empty(), "the session is still up");
+    // Dropping the rig stops the watcher; the session ends and its roster queues the address.
+    drop(r);
+    let lost = std::cell::RefCell::new(Vec::new());
+    wait_until("the lost address", Duration::from_secs(5), || {
+        lost.borrow_mut().extend(hub.take_lost());
+        lost.borrow().contains(&f.addr())
+    });
 }

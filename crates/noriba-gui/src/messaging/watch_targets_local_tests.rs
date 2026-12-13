@@ -39,7 +39,7 @@ fn record(host: &str, port: u16, addrs: &[&str]) -> DiscoveredPeer {
 fn candidates_of(local: LocalPc, rec: DiscoveredPeer) -> Vec<SocketAddrV4> {
     let mut t = WatchTargets::new();
     t.set_local(local);
-    t.refresh(&[], &guard(), &[rec]);
+    t.refresh(&[], &guard(), &[rec], &[]);
     let mut v: Vec<_> = t.candidates.keys().copied().collect();
     v.sort();
     v
@@ -164,7 +164,7 @@ fn synthesized_loopback_candidates_are_capped() {
         .map(|i| record("my-pc", 6000 + i, &["fe80::1"]))
         .collect();
     recs.push(record("elsewhere", 7000, &["192.168.0.77"]));
-    t.refresh(&[], &guard(), &recs);
+    t.refresh(&[], &guard(), &recs, &[]);
     let loop_n = t.candidates.keys().filter(|a| a.ip().is_loopback()).count();
     assert_eq!(loop_n, MAX_SYNTHESIZED_LOOPBACK, "capped, and not fewer");
     assert!(
