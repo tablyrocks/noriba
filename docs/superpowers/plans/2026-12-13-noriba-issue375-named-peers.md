@@ -621,15 +621,15 @@ impl NetworkTabState {
 **Files:**
 - Modify: `docs/guide/en/messaging.md`, `docs/guide/ja/messaging.md`
 
-- [ ] **Step 1:** Add a section "Using noriba over Tailscale" covering:
+- [x] **Step 1:** Add a section "Using noriba over Tailscale" covering:
   - install Tailscale on both PCs
   - put the full MagicDNS names (`home-pc.<tailnet>.ts.net`) or the `100.x` addresses in Settings > Network on each PC, including the PC itself (it shows "This PC")
   - use the same lookup port everywhere
   - Windows: the Tailscale network is Private; if noriba was allowed only on Public, allow it on Private too
   - macOS: nothing extra; security software such as ESET can block an unsigned build
   - what each status means
-- [ ] **Step 2:** Extend §2 Requirements and §10 Troubleshooting (`Route-Refused: route leaves the tunnel`, `NoAnswer` checklist, subnet routers not supported). Add a developer note: a `NORIBA_DEV_PROFILE` build on another lookup port is not found by the other PCs.
-- [ ] **Step 3:** Commit and push.
+- [x] **Step 2:** Extend §2 Requirements and §10 Troubleshooting (`Route-Refused: route leaves the tunnel`, `NoAnswer` checklist, subnet routers not supported). Add a developer note: a `NORIBA_DEV_PROFILE` build on another lookup port is not found by the other PCs.
+- [x] **Step 3:** Commit and push.
   - Commit: `docs: add a guide section on using messaging over Tailscale (#375)`
 
 ### Task 17: QA manifest items
