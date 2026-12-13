@@ -58,7 +58,7 @@ pub struct NamedHub {
 }
 
 /// A lock that a panicking holder cannot poison for everyone else.
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

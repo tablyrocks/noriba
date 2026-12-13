@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -16,7 +16,7 @@ use noriba_messaging::named::{NameBook, NameState, NamedScope, Resolver, WakeDet
 use noriba_messaging::route::NetView;
 
 use super::datagram::Bind;
-use super::hub::NamedHub;
+use super::hub::{NamedHub, lock};
 
 /// What the settings say about named peers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,11 +73,6 @@ impl Intervals {
         idle_turn: Duration::from_millis(500),
         target_refresh: Duration::from_millis(500),
     };
-}
-
-/// A lock that a panicking holder cannot poison for everyone else.
-pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// A counter with a condition variable: a sleeping thread wakes at once when it moves, and a bump that happens
@@ -249,6 +244,7 @@ fn resolve_loop(shared: Arc<Shared>) {
             let (scope, states) =
                 book.refresh(&config.peers, &*shared.seams.resolver, &own_ips, now);
             let scope_changed = scope != last_scope;
+            // The resolve thread is the only writer of the hub's scope (an empty list gives an empty scope).
             // The scope first, so a lookup thread that sees the new names also sees the scope they belong to.
             shared.hub.set_scope(scope.clone());
             {

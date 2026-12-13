@@ -12,15 +12,18 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use noriba_messaging::lookup::{ANSWER_LEN, Asker, AskerEvent, QUERY_LEN, Query, Responder, Tag};
-use noriba_messaging::named::{NameState, NamedScope};
+use noriba_messaging::named::NameState;
 use noriba_messaging::route::{DialTarget, named_route};
 
 use super::datagram::Datagram;
-use super::hub::{LookupNameState, NameStatus, PortState};
-use super::service::{Resolved, Shared, lock};
+use super::hub::{LookupNameState, NameStatus, PortState, lock};
+use super::service::Shared;
 
 /// The least time between two tails (target / send / publish work) while datagrams keep arriving.
 const BUSY_TAIL_GAP: Duration = Duration::from_millis(10);
+
+/// Receive errors in a row after which the socket is dropped and bound again.
+const MAX_RECV_ERRORS: u32 = 5;
 
 /// A query that goes unanswered this many times in a row makes the name's lookup state `NoAnswer`.
 const NO_ANSWER_AFTER: u32 = 2;
@@ -44,7 +47,10 @@ struct Lookup {
     /// The (ip, tag) pairs that are asked, and the IPs among them (`NoTunnel` is every other resolved IP).
     targets: Vec<Key>,
     routable: HashSet<Ipv4Addr>,
-    resolved: Resolved,
+    /// The names the resolve thread last published.
+    names: Vec<(String, NameState)>,
+    /// Consecutive failed receives; a socket that keeps failing is dropped so the bind back-off takes over.
+    recv_errors: u32,
     seen_config: u64,
     seen_generation: u64,
     seen_poke: u64,
@@ -76,7 +82,8 @@ impl Lookup {
             unanswered: HashMap::new(),
             targets: Vec::new(),
             routable: HashSet::new(),
-            resolved: Resolved::default(),
+            names: Vec::new(),
+            recv_errors: 0,
             seen_config: 0,
             seen_generation: 0,
             seen_poke: 0,
@@ -113,7 +120,7 @@ impl Lookup {
             let out = lock(&self.shared.resolved);
             if out.generation != self.seen_generation {
                 self.seen_generation = out.generation;
-                self.resolved.names = out.names.clone();
+                self.names = out.names.clone();
                 self.dirty = true;
             }
             if out.poke != self.seen_poke {
@@ -147,9 +154,6 @@ impl Lookup {
         self.last_targets = None;
         self.seen_config = 0;
         self.dirty = true;
-        if !self.shared.hub.scope().is_empty() {
-            self.shared.hub.set_scope(NamedScope::default());
-        }
         self.publish_answers(&[]);
         // The hub ignores a write that equals what it holds, so repeating this every idle turn costs nothing.
         self.shared.hub.set_states(Vec::new(), PortState::Off);
@@ -197,12 +201,29 @@ impl Lookup {
         let mut buf = [0u8; QUERY_LEN + 1];
         match dgram.recv_from(&mut buf, timeout) {
             Ok(Some((n, src))) => {
+                self.recv_errors = 0;
                 self.handle(&*dgram, &buf[..n], src, port, now);
                 true
             }
-            Ok(None) => false,
+            Ok(None) => {
+                self.recv_errors = 0;
+                false
+            }
             Err(_) => {
-                // The socket is unusable for now: wait instead of spinning.
+                // The socket is unusable for now: wait instead of spinning, and after a few failures in a row
+                // drop it so that the bind back-off takes over.
+                self.recv_errors += 1;
+                if self.recv_errors >= MAX_RECV_ERRORS {
+                    self.socket = None;
+                    self.recv_errors = 0;
+                    self.bind_failures = 0;
+                    self.next_bind = Some(now + self.shared.intervals.bind_backoff[0]);
+                    self.dirty = true;
+                    tracing::warn!(
+                        port,
+                        "named-peer lookup socket dropped after receive errors"
+                    );
+                }
                 self.shared.signal.wait(&mut self.seen_signal, timeout);
                 false
             }
@@ -267,7 +288,14 @@ impl Lookup {
             });
             for (ip, query) in due {
                 if let Some(q) = Query::decode(&query) {
-                    *self.unanswered.entry((ip, q.tag)).or_default() += 1;
+                    let key = (ip, q.tag);
+                    let missed = self.unanswered.entry(key).or_default();
+                    *missed += 1;
+                    // A peer that stopped answering loses its answer (so the watchers stop dialling a stale port)
+                    // and, no longer "connected", falls back to the short back-off.
+                    if *missed >= NO_ANSWER_AFTER {
+                        self.answers.remove(&key);
+                    }
                 }
                 let _ = dgram.send_to(&query, SocketAddrV4::new(ip, port));
                 self.dirty = true;
@@ -304,7 +332,7 @@ impl Lookup {
     /// The resolved addresses of the names that are still configured, in order and without repeats.
     fn name_ips(&self, peers: &[String]) -> Vec<Ipv4Addr> {
         let mut ips = Vec::new();
-        for (name, state) in &self.resolved.names {
+        for (name, state) in &self.names {
             if let NameState::Resolved(list) = state
                 && peers.contains(name)
             {
@@ -328,19 +356,18 @@ impl Lookup {
         self.publish_answers(&rows);
         let names = peers
             .iter()
-            .map(|name| NameStatus {
-                name: name.clone(),
-                state: self
-                    .resolved
+            .map(|name| {
+                let state = self
                     .names
                     .iter()
                     .find(|(n, _)| n == name)
-                    .map_or(NameState::Resolving, |(_, s)| s.clone()),
-                lookup: LookupNameState::Pending,
-            })
-            .map(|mut status| {
-                status.lookup = self.lookup_state(&status.state);
-                status
+                    .map_or(NameState::Resolving, |(_, s)| s.clone());
+                let lookup = self.lookup_state(&state);
+                NameStatus {
+                    name: name.clone(),
+                    state,
+                    lookup,
+                }
             })
             .collect();
         let port_state = if self.socket.is_some() {
@@ -353,15 +380,12 @@ impl Lookup {
 
     /// The first configured name that resolved to `ip`.
     fn name_of(&self, peers: &[String], ip: Ipv4Addr) -> Option<String> {
-        self.resolved
-            .names
-            .iter()
-            .find_map(|(name, state)| match state {
-                NameState::Resolved(ips) if ips.contains(&ip) && peers.contains(name) => {
-                    Some(name.clone())
-                }
-                _ => None,
-            })
+        self.names.iter().find_map(|(name, state)| match state {
+            NameState::Resolved(ips) if ips.contains(&ip) && peers.contains(name) => {
+                Some(name.clone())
+            }
+            _ => None,
+        })
     }
 
     fn lookup_state(&self, state: &NameState) -> LookupNameState {

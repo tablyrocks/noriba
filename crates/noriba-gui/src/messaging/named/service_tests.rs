@@ -177,7 +177,11 @@ impl FakeResolver {
     }
 
     fn set(&self, name: &str, ip: Ipv4Addr) {
-        lock(&self.0).insert(name.to_owned(), vec![ip]);
+        self.set_all(name, &[ip]);
+    }
+
+    fn set_all(&self, name: &str, ips: &[Ipv4Addr]) {
+        lock(&self.0).insert(name.to_owned(), ips.to_vec());
     }
 }
 
@@ -693,4 +697,114 @@ fn the_real_socket_binds_exclusively_and_receives_on_loopback() {
     assert_eq!((&buf[..n], from), (&b"ping"[..], to));
     // No SO_REUSEADDR anywhere, and exclusive on Windows: a second socket cannot take the same port.
     assert!(UdpDatagram::bind_to(to).is_err());
+}
+
+#[test]
+fn a_name_that_resolves_to_this_pc_is_never_asked() {
+    let net = Net::new();
+    let a = side(
+        &net,
+        A_IP,
+        A_LISTENER,
+        &["me.example"],
+        FakeResolver::with(&[("me.example", A_IP)]),
+    );
+    wait_for("ThisPc", || {
+        a.hub.states().0.first().map(|n| n.state.clone()) == Some(NameState::ThisPc)
+    });
+    assert_eq!(lookup_of(&a), Some(LookupNameState::Pending));
+    holds_for(200, "nothing is sent", || lock(&net.queries).is_empty());
+}
+
+#[test]
+fn an_address_of_an_own_lan_subnet_is_asked() {
+    let net = Net::new();
+    let lan_peer = Ipv4Addr::new(192, 168, 1, 9);
+    let e = endpoint(&net, sa(lan_peer, PORT));
+    let _a = side_with(
+        &net,
+        Spec {
+            own: Ipv4Addr::new(192, 168, 1, 5),
+            prefix: 24,
+            listener: A_LISTENER,
+            cfg: config(&["lan.example"], PORT),
+            resolver: FakeResolver::with(&[("lan.example", lan_peer)]),
+            failures: 0,
+            intervals: fast(),
+        },
+    );
+    assert!(
+        recv_query(&e).is_some(),
+        "a Lan route is asked like a tunnel one"
+    );
+}
+
+#[test]
+fn a_scope_change_asks_the_unchanged_addresses_again_early() {
+    let net = Net::new();
+    let ip1 = Ipv4Addr::new(100, 77, 0, 1);
+    let ip2 = Ipv4Addr::new(100, 77, 0, 2);
+    let e1 = endpoint(&net, sa(ip1, PORT));
+    let a = side(
+        &net,
+        A_IP,
+        A_LISTENER,
+        &["b.example"],
+        FakeResolver::with(&[("b.example", ip1)]),
+    );
+    assert!(recv_query(&e1).is_some());
+    let t0 = Instant::now();
+    // ip1 stays, ip2 joins: only the scope poke can make ip1 be asked before its 2 s back-off ends.
+    a.resolver.set_all("b.example", &[ip1, ip2]);
+    assert!(recv_query(&e1).is_some(), "ip1 is asked again");
+    assert!(
+        t0.elapsed() < Duration::from_millis(1800),
+        "not by the back-off"
+    );
+}
+
+#[test]
+fn a_peer_that_stops_answering_loses_its_answer() {
+    let net = Net::new();
+    let e = endpoint(&net, sa(B_IP, PORT));
+    let a = side(
+        &net,
+        A_IP,
+        A_LISTENER,
+        &["b.example"],
+        FakeResolver::with(&[("b.example", B_IP)]),
+    );
+    let (asked, _) = recv_query(&e).expect("the first query");
+    let answer = Answer {
+        nonce: asked.nonce,
+        tag: asked.tag,
+        port: 5555,
+    }
+    .encode();
+    net.deliver(sa(B_IP, PORT), sa(A_IP, PORT), &answer);
+    wait_for("answered", || {
+        lookup_of(&a) == Some(LookupNameState::Answered)
+    });
+    // Two asks that nobody answers (each reconfigure asks at once).
+    for _ in 0..2 {
+        a.peers.reconfigure(config(&["b.example"], PORT));
+        assert!(recv_query(&e).is_some());
+    }
+    wait_for("the stale answer is dropped", || {
+        a.hub.answers_for(&TAG).1.is_empty()
+    });
+    wait_for("NoAnswer", || {
+        lookup_of(&a) == Some(LookupNameState::NoAnswer)
+    });
+}
+
+#[test]
+fn turning_named_peers_on_keeps_the_scope() {
+    let net = Net::new();
+    let a = side(&net, A_IP, A_LISTENER, &[], FakeResolver::with(&[]));
+    std::thread::sleep(Duration::from_millis(60));
+    a.peers.reconfigure(config(&["100.120.19.84"], PORT));
+    wait_for("scope set", || a.hub.scope().contains(B_IP));
+    // The lookup thread, still idle a moment ago, must not wipe what the resolve thread published.
+    holds_for(300, "the scope stays", || a.hub.scope().contains(B_IP));
 }

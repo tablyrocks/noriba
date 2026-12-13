@@ -75,7 +75,7 @@ fn set_exclusive_addr_use(socket: &Socket) -> io::Result<()> {
 fn is_dropped_datagram(e: &io::Error) -> bool {
     // WSAEMSGSIZE: Windows reports a datagram longer than the buffer as an error instead of truncating it.
     #[cfg(windows)]
-    if e.raw_os_error() == Some(10040) {
+    if e.raw_os_error() == Some(windows::Win32::Networking::WinSock::WSAEMSGSIZE.0) {
         return true;
     }
     // ConnectionReset: Windows reports an ICMP port-unreachable for an earlier send as a failed receive.
