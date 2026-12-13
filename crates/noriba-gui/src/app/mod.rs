@@ -459,6 +459,7 @@ mod messaging_epoch;
 mod messaging_notice;
 mod name_collision;
 mod named_status;
+pub use named_status::{NamedRowState, NamedRowView};
 mod passcode_policy_notice;
 mod passcodes;
 mod shell_probe;

@@ -21,8 +21,8 @@ fn calculate_total_height_includes_terminal_settings() {
             + (22.0 + spoof_height() + 32.0)
             + (22.0 + 200.0 + 32.0) * 2.0
             + (22.0 + 260.0 + 32.0)
-            // #375: the Network tab, port Listening and port In use.
-            + (22.0 + 600.0 + 32.0) * 2.0
+            // #375: the Network tab, port Listening, port In use and 12 names scrolled.
+            + (22.0 + 600.0 + 32.0) * 3.0
     );
 }
 
@@ -71,7 +71,7 @@ fn section_list_contains_settings_network() {
     use super::terminal_settings_network::NETWORK_SECTION_LABELS;
     let texts = drawn_page_texts();
     let drawn = |t: &str| texts.iter().any(|x| x == t);
-    assert_eq!(NETWORK_SECTION_LABELS.len(), 2);
+    assert_eq!(NETWORK_SECTION_LABELS.len(), 3);
     for label in NETWORK_SECTION_LABELS {
         assert!(label.starts_with("Settings — Network"), "{label}");
         assert!(drawn(label), "section label not drawn: {label}");
@@ -91,6 +91,9 @@ fn section_list_contains_settings_network() {
         "Not a host name or IPv4 address",
         "Listening",
         "In use by another program",
+        // The scrolled preview (spec 5.6, v4): rows only it shows.
+        "● Connected (1 project)",
+        "nas.tail1a2b.ts.net",
     ] {
         assert!(drawn(expected), "not drawn on the modals page: {expected}");
     }
@@ -115,4 +118,29 @@ fn five_tab_labels_fit_the_minimum_modal_width_without_overlap() {
             assert!(r.right() <= next.x, "tab {i} overlaps tab {}", i + 1);
         }
     }
+}
+
+#[test]
+fn the_scrolled_network_preview_shows_eight_of_twelve_rows() {
+    // The two plain previews list the same 8 names. The third holds 12 and shows rows 2..10 (scrolled 2 of at
+    // most 4), so the rows above and below its window are drawn by no preview but the first two, or not at all.
+    let texts = drawn_page_texts();
+    let count = |name: &str| texts.iter().filter(|t| *t == name).count();
+    assert_eq!(
+        count("new-pc.tail1a2b.ts.net"),
+        2,
+        "row 0 is above the window"
+    );
+    assert_eq!(
+        count("draft-pc.tail1a2b.ts.net"),
+        2,
+        "the unsaved row is below it"
+    );
+    assert_eq!(count("old-pc.tail1a2b.ts.net"), 0, "row 10 is below it");
+    assert_eq!(count("work-pc.tail1a2b.ts.net"), 3, "row 4 is inside it");
+    assert_eq!(
+        count("nas.tail1a2b.ts.net"),
+        1,
+        "row 9 is its last visible row"
+    );
 }

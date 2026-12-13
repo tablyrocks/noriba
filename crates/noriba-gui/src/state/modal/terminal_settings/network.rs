@@ -5,17 +5,58 @@
 use std::ops::Range;
 
 use noriba_config::network::{
-    DEFAULT_LOOKUP_PORT, NetworkSettings, PeerNameError, validate_lookup_port, validate_peer_name,
+    DEFAULT_LOOKUP_PORT, MAX_PEERS, NetworkSettings, PeerNameError, validate_lookup_port,
+    validate_peer_name,
 };
 use noriba_gallery::primitives::{KeyMods, Rect, TextField};
 
 use super::*;
+use crate::app::{NamedRowState, NamedRowView};
+use crate::messaging::named::PortState;
 use crate::state::modal::{Modal, ModalForm};
 
 /// Rows the peer list shows before it scrolls.
 pub const VISIBLE_ROWS: usize = 8;
 /// Most digits the lookup port field takes (a port is at most 65535).
 const PORT_DIGITS: usize = 5;
+
+/// How a state line of the Network tab is coloured; the draw code maps each to a palette colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerTone {
+    /// A state with no verdict (looking up, this PC).
+    Normal,
+    /// A name that is not saved yet.
+    Dim,
+    Error,
+    Warning,
+    Success,
+}
+
+/// What one row of the peer list shows besides its name (spec 5.5, 5.6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerLook {
+    /// The state text, glyph included.
+    pub state: String,
+    pub tone: PeerTone,
+    /// The resolved IPv4 addresses, shown small under the name; empty for none.
+    pub ips: String,
+    /// The small dim line under the state (a route refusal), if any.
+    pub note: Option<String>,
+}
+
+/// The height and the top offset, within a scrollbar track of `track_height`, of the thumb for a list of `total`
+/// rows scrolled to `scroll_top` (the Terminal tab's font and scheme list thumbs use the same rule).
+pub fn scrollbar_thumb(track_height: f32, total: usize, scroll_top: usize) -> (f32, f32) {
+    if total <= VISIBLE_ROWS {
+        return (track_height, 0.0);
+    }
+    let h = (track_height * VISIBLE_ROWS as f32 / total as f32).clamp(16.0, track_height);
+    let max_scroll = (total - VISIBLE_ROWS) as f32;
+    (
+        h,
+        (track_height - h) * (scroll_top.min(total - VISIBLE_ROWS) as f32 / max_scroll),
+    )
+}
 
 /// The Network tab's edits. `saved` is what was in `settings.network` when the modal opened: a name that is not in
 /// it has no live state yet and shows "Not saved".
@@ -29,6 +70,14 @@ pub struct NetworkTabState {
     pub selected: Option<usize>,
     /// The first visible row of the list.
     pub scroll_top: usize,
+    /// The states of the saved names and of the lookup port, as the App last read them; the view builder shows
+    /// them. Empty until the App feeds them (a modal built without an App shows every saved name as looking up).
+    pub live: Vec<NamedRowView>,
+    pub port_state: PortState,
+    /// The scrollbar track, set by the view builder; the thumb drag reads it.
+    pub scroll_track_rect: Rect,
+    /// While the thumb is dragged: where on the thumb it was grabbed.
+    pub scrollbar_drag_offset: Option<f32>,
 }
 
 impl NetworkTabState {
@@ -47,7 +96,100 @@ impl NetworkTabState {
             error: None,
             selected: None,
             scroll_top: 0,
+            live: Vec::new(),
+            port_state: PortState::Off,
+            scroll_track_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+            scrollbar_drag_offset: None,
         }
+    }
+
+    /// Takes the live states (the App reads them from the hub before each paint of the tab).
+    pub fn set_live(&mut self, rows: Vec<NamedRowView>, port: PortState) {
+        self.live = rows;
+        self.port_state = port;
+    }
+
+    /// What row `name` shows: "Not saved" (dim) while the name is not in `saved`, else its live state.
+    pub fn look(&self, name: &str) -> PeerLook {
+        if !self.is_saved(name) {
+            return PeerLook {
+                state: "Not saved".into(),
+                tone: PeerTone::Dim,
+                ips: String::new(),
+                note: None,
+            };
+        }
+        let Some(row) = self.live.iter().find(|r| r.name.eq_ignore_ascii_case(name)) else {
+            return Self::looking_up();
+        };
+        let ips = row
+            .ips
+            .iter()
+            .map(|ip| ip.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let (state, tone, note) = match &row.state {
+            NamedRowState::Resolving => return Self::looking_up(),
+            NamedRowState::NotFound => {
+                ("\u{2715} Name not found".to_string(), PeerTone::Error, None)
+            }
+            NamedRowState::ThisPc => ("This PC".to_string(), PeerTone::Normal, None),
+            NamedRowState::NoTunnel => (
+                "\u{2715} Not through a tunnel".to_string(),
+                PeerTone::Error,
+                None,
+            ),
+            NamedRowState::NoAnswer => ("\u{25CB} No answer".to_string(), PeerTone::Warning, None),
+            NamedRowState::Answered { note } => (
+                "\u{25D0} Found, not connected".to_string(),
+                PeerTone::Warning,
+                note.clone(),
+            ),
+            NamedRowState::Connected(n) => (
+                format!(
+                    "\u{25CF} Connected ({n} project{})",
+                    if *n == 1 { "" } else { "s" }
+                ),
+                PeerTone::Success,
+                None,
+            ),
+        };
+        PeerLook {
+            state,
+            tone,
+            ips,
+            note,
+        }
+    }
+
+    fn looking_up() -> PeerLook {
+        PeerLook {
+            state: "\u{25CC} Looking up\u{2026}".into(),
+            tone: PeerTone::Normal,
+            ips: String::new(),
+            note: None,
+        }
+    }
+
+    /// The text and tone of the lookup port's state line.
+    pub fn port_look(&self) -> (&'static str, PeerTone) {
+        match self.port_state {
+            PortState::Listening => ("Listening", PeerTone::Success),
+            PortState::InUse => ("In use by another program", PeerTone::Error),
+            PortState::Off => ("Off", PeerTone::Dim),
+        }
+    }
+
+    /// The red line under the name field: why the last Add was refused.
+    pub fn error_text(&self) -> Option<String> {
+        Some(match self.error? {
+            PeerNameError::Empty => "Enter a host name or IPv4 address".to_string(),
+            PeerNameError::TooLong => "That name is too long".to_string(),
+            PeerNameError::BadLabel => "Not a host name or IPv4 address".to_string(),
+            PeerNameError::Ipv6 => "IPv6 addresses are not supported".to_string(),
+            PeerNameError::Duplicate => "Already in the list".to_string(),
+            PeerNameError::TooMany => format!("The list is full ({MAX_PEERS} names)"),
+        })
     }
 
     /// Adds the field's text as a peer name. A refused name keeps the text and sets `error`; an accepted one
@@ -131,6 +273,55 @@ impl NetworkTabState {
             }
         }
         self.clamp_scroll();
+    }
+
+    pub fn is_scrollbar_dragging(&self) -> bool {
+        self.scrollbar_drag_offset.is_some()
+    }
+
+    pub fn end_scrollbar_drag(&mut self) {
+        self.scrollbar_drag_offset = None;
+    }
+
+    /// Begins dragging the scrollbar thumb. A press on the thumb keeps where it was grabbed; a press on the track
+    /// outside the thumb centres the thumb on the pointer (as the font list's scrollbar does).
+    pub fn start_scrollbar_drag(&mut self, at_y: f32) {
+        let total = self.peers.len();
+        let track = self.scroll_track_rect;
+        if total <= VISIBLE_ROWS || track.height <= 0.0 {
+            return;
+        }
+        let (thumb_h, offset) = scrollbar_thumb(track.height, total, self.scroll_top);
+        let thumb_y = track.y + offset;
+        let grab = if at_y >= thumb_y && at_y <= thumb_y + thumb_h {
+            at_y - thumb_y
+        } else {
+            self.scroll_to_thumb_top(at_y - thumb_h / 2.0);
+            thumb_h / 2.0
+        };
+        self.scrollbar_drag_offset = Some(grab);
+    }
+
+    /// Moves the list while the thumb is dragged.
+    pub fn drag_scrollbar_to(&mut self, current_y: f32) {
+        if let Some(grab) = self.scrollbar_drag_offset {
+            self.scroll_to_thumb_top(current_y - grab);
+        }
+    }
+
+    /// Scrolls so the thumb's top is at `thumb_y` (clamped to the track).
+    fn scroll_to_thumb_top(&mut self, thumb_y: f32) {
+        let total = self.peers.len();
+        let track = self.scroll_track_rect;
+        if total <= VISIBLE_ROWS || track.height <= 0.0 {
+            return;
+        }
+        let (thumb_h, _) = scrollbar_thumb(track.height, total, 0);
+        let usable = track.height - thumb_h;
+        if usable > 0.0 {
+            let ratio = ((thumb_y - track.y) / usable).clamp(0.0, 1.0);
+            self.scroll_top = (ratio * self.max_scroll() as f32).round() as usize;
+        }
     }
 
     fn clamp_scroll(&mut self) {

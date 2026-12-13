@@ -113,6 +113,22 @@ impl Fixture {
             .push_modal(Modal::terminal_settings(&terminal, false, Arc::new(fonts)));
         self.paint_modal();
     }
+    /// #375: a Settings modal on its Network tab holding `n` saved names.
+    fn open_network_tab(&mut self, n: usize) {
+        let terminal = self.app().settings().terminal.clone();
+        let fonts = Arc::new(vec!["Font 00".to_string()]);
+        let modal = Modal::terminal_settings(&terminal, false, fonts).with_network(
+            noriba_config::network::NetworkSettings {
+                peers: (0..n).map(|i| format!("pc-{i}")).collect(),
+                lookup_port: noriba_config::network::DEFAULT_LOOKUP_PORT,
+            },
+        );
+        self.app_mut().push_modal(modal);
+        self.app_mut().test_with_top_settings_state(|s| {
+            s.set_tab(noriba_gui::state::modal::terminal_settings::SettingsTab::Network)
+        });
+        self.paint_modal();
+    }
     fn settings_state(
         &self,
     ) -> &noriba_gui::state::modal::terminal_settings::TerminalSettingsState {
@@ -413,4 +429,67 @@ fn a_failed_modal_window_falls_back_to_drawing_inline() {
     assert_eq!(f.app().modal_stack().len(), 1);
     f.h.text("x");
     assert_eq!(f.text_field(), "x");
+}
+
+#[test]
+fn the_wheel_scrolls_the_network_peer_list_and_clamps() {
+    let mut f = fixture();
+    f.open_network_tab(12);
+    let modal = f.modal();
+    let (x, y) = f.center_of(&WidgetId::ModalNetworkPeerList);
+    assert_eq!(f.settings_state().network.scroll_top, 0);
+    f.h.wheel_to(modal, -120, x, y, 0);
+    assert_eq!(
+        f.settings_state().network.scroll_top,
+        1,
+        "one notch down scrolls one row"
+    );
+    for _ in 0..10 {
+        f.h.wheel_to(modal, -120, x, y, 0);
+    }
+    assert_eq!(
+        f.settings_state().network.scroll_top,
+        4,
+        "12 names, 8 shown: clamps at 4"
+    );
+    for _ in 0..10 {
+        f.h.wheel_to(modal, 120, x, y, 0);
+    }
+    assert_eq!(f.settings_state().network.scroll_top, 0, "and at the top");
+}
+
+#[test]
+fn the_network_peer_list_scrollbar_can_be_dragged_in_the_modal_window() {
+    let mut f = fixture();
+    f.open_network_tab(12);
+    let modal = f.modal();
+    let (x, y) = f.center_of(&WidgetId::ModalNetworkScrollbar);
+    f.h.mouse_to(modal, WM_LBUTTONDOWN, x, y, LBTN);
+    assert!(f.app().is_network_scrollbar_dragging());
+    f.h.mouse_to(modal, WM_MOUSEMOVE, x, y + 300, LBTN);
+    assert_eq!(
+        f.settings_state().network.scroll_top,
+        4,
+        "dragged to the end"
+    );
+    f.h.mouse_to(modal, WM_LBUTTONUP, x, y + 300, 0);
+    assert!(!f.app().is_network_scrollbar_dragging());
+}
+
+#[test]
+fn clicking_the_x_of_a_scrolled_network_row_in_the_modal_window_removes_that_row() {
+    let mut f = fixture();
+    f.open_network_tab(12);
+    let modal = f.modal();
+    let (x, y) = f.center_of(&WidgetId::ModalNetworkPeerList);
+    f.h.wheel_to(modal, -120, x, y, 0);
+    f.h.wheel_to(modal, -120, x, y, 0);
+    f.paint_modal();
+    // Scrolled by 2: the third visible row is absolute index 4.
+    let at = f.center_of(&WidgetId::ModalNetworkPeerRemove(4));
+    f.click_modal(at);
+    let peers = f.settings_state().network.peers.clone();
+    assert_eq!(peers.len(), 11);
+    assert!(!peers.contains(&"pc-4".to_string()));
+    assert!(peers.contains(&"pc-3".to_string()) && peers.contains(&"pc-5".to_string()));
 }

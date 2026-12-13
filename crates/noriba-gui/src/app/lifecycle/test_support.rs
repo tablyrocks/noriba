@@ -370,12 +370,23 @@ impl App {
         self.sessions.len()
     }
 
+    /// Test-only (#375): sets what the named-peer hub reports for the Network tab, as the lookup thread would.
+    #[doc(hidden)]
+    pub fn test_set_named_states(
+        &self,
+        states: Vec<crate::messaging::named::NameStatus>,
+        port: crate::messaging::named::PortState,
+    ) {
+        self.named_hub.set_states(states, port);
+    }
+
     /// Test-only: lay out an 1600x900 frame and keep it as `last_tree`
     /// (what `render` does), so geometry accessors work without a render.
     #[doc(hidden)]
     pub fn test_layout_frame(&mut self) {
         let viewport = viewport_rect_for((1600, 900), 1.0);
         self.refresh_modal_presentation();
+        self.feed_network_live();
         let tree = build_widget_tree_at(
             &mut self.state,
             viewport,
@@ -410,6 +421,7 @@ impl App {
         let viewport = viewport_rect_for((800, 600), 1.0);
         self.refresh_modal_presentation();
         self.sync_previews_hidden();
+        self.feed_network_live();
         let mut tree = build_widget_tree_at(
             &mut self.state,
             viewport,
@@ -449,6 +461,7 @@ impl App {
         self.painter.set_dpi(scale);
         let viewport = viewport_rect_for((width_px, height_px), scale);
         self.refresh_modal_presentation();
+        self.feed_network_live();
         let mut tree = build_widget_tree_at(
             &mut self.state,
             viewport,
@@ -490,6 +503,7 @@ impl App {
         &mut self,
         scale: f32,
     ) -> Result<ModalWindowSnapshot, AppError> {
+        self.feed_network_live();
         let modal = self
             .state
             .modal_stack

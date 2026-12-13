@@ -46,7 +46,9 @@ use showcase::{
 use terminal_settings::draw_terminal_settings_mockup;
 use terminal_settings_appearance::draw_terminal_settings_appearance_mockup;
 use terminal_settings_browser::draw_terminal_settings_browser_mockup;
-use terminal_settings_network::{NETWORK_SECTION_LABELS, draw_terminal_settings_network_mockup};
+use terminal_settings_network::{
+    NETWORK_SECTION_LABELS, NetworkPreview, draw_terminal_settings_network_mockup,
+};
 
 const MODAL_GAP_X: f32 = 40.0;
 const LABEL_HEIGHT: f32 = 22.0;
@@ -121,6 +123,7 @@ pub fn calculate_total_height() -> f32 {
         + row(200.0)
         + row(200.0)
         + row(200.0)
+        + row(600.0)
         + row(600.0)
         + row(600.0)
         + row(600.0)
@@ -618,8 +621,8 @@ pub fn draw_modals_page(
     );
     y += 600.0 + ROW_GAP;
 
-    // ── Rows 9-10: Settings Modal Network Tab (#375), port Listening then In use ──
-    for (port_in_use, label) in [false, true].into_iter().zip(NETWORK_SECTION_LABELS) {
+    // ── Rows 9-11: Settings Modal Network Tab (#375): port Listening, port In use, 12 names scrolled ──
+    for (section, label) in NETWORK_SECTION_LABELS.into_iter().enumerate() {
         y += LABEL_HEIGHT;
         draw_terminal_settings_network_mockup(
             canvas,
@@ -628,7 +631,7 @@ pub fn draw_modals_page(
             shadow,
             Rect::new(col0, y, 540.0, 600.0),
             label,
-            port_in_use,
+            &NetworkPreview::section(section),
         );
         y += 600.0 + ROW_GAP;
     }

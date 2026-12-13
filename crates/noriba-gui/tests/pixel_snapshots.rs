@@ -11,14 +11,19 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
+use std::net::Ipv4Addr;
+
+use noriba_config::network::{DEFAULT_LOOKUP_PORT, NetworkSettings};
 use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::Rect;
 use noriba_gui::app::App;
 use noriba_gui::attention::{Attention, AttentionSource};
+use noriba_gui::messaging::named::{LookupNameState, NameStatus, PortState};
 use noriba_gui::state::modal::terminal_settings::SettingsTab;
 use noriba_gui::state::modal::{AboutInfo, Modal, ModalAnimation};
 use noriba_gui::state::project::TerminalStatus;
 use noriba_gui::state::session_status::ExitInfo;
+use noriba_messaging::named::NameState;
 use noriba_render::snapshot::{self, Image};
 use noriba_viewer::link::ExternalKind;
 
@@ -113,6 +118,65 @@ fn scene_settings_notifications(app: &mut App) {
 }
 fn scene_settings_web_browser(app: &mut App) {
     scene_settings_tab(app, SettingsTab::WebBrowser)
+}
+/// #375: the Network tab with `n` names (all saved but the last, which is added in the modal and shows "Not saved"),
+/// one live state each in the order of the spec's 5.5, the list scrolled `scroll_top` rows, the lookup port listening.
+fn scene_settings_network_with(app: &mut App, n: usize, scroll_top: usize) {
+    scene_base(app);
+    let ip = |d: u8| Ipv4Addr::new(100, 120, 19, d);
+    let states: Vec<NameStatus> = (0..n.saturating_sub(1))
+        .map(|i| {
+            let (state, lookup) = match i % 7 {
+                0 => (NameState::Resolving, LookupNameState::Pending),
+                1 => (NameState::NotFound, LookupNameState::Pending),
+                2 => (NameState::ThisPc, LookupNameState::Pending),
+                3 => (NameState::Resolved(vec![ip(3)]), LookupNameState::NoTunnel),
+                4 => (NameState::Resolved(vec![ip(4)]), LookupNameState::NoAnswer),
+                5 => (
+                    NameState::Resolved(vec![ip(5), ip(6)]),
+                    LookupNameState::Answered,
+                ),
+                _ => (NameState::Resolved(vec![ip(7)]), LookupNameState::Pending),
+            };
+            NameStatus {
+                name: format!("pc-{i}.tail1a2b.ts.net"),
+                state,
+                lookup,
+            }
+        })
+        .collect();
+    app.test_set_named_states(states, PortState::Listening);
+    let saved: Vec<String> = (0..n.saturating_sub(1))
+        .map(|i| format!("pc-{i}.tail1a2b.ts.net"))
+        .collect();
+    let terminal = app.settings().terminal.clone();
+    let fonts = std::sync::Arc::new(SETTINGS_FONTS.map(String::from).to_vec());
+    let modal = Modal::terminal_settings(&terminal, false, fonts).with_network(NetworkSettings {
+        peers: saved,
+        lookup_port: DEFAULT_LOOKUP_PORT,
+    });
+    app.test_state_mut().modal_stack.push(modal);
+    settle_modal(app);
+    app.test_with_top_settings_state(|s| {
+        s.set_tab(SettingsTab::Network);
+        s.network.field.text = "draft-pc.tail1a2b.ts.net".into();
+        s.network.add_from_field();
+        s.network.scroll_top = scroll_top;
+        s.network.selected = Some(scroll_top + 1);
+    });
+}
+fn scene_settings_network(app: &mut App) {
+    scene_settings_network_with(app, 8, 0)
+}
+fn scene_settings_network_scrolled(app: &mut App) {
+    scene_settings_network_with(app, 12, 2)
+}
+fn scene_settings_network_scrolled_dark(app: &mut App) {
+    scene_settings_network_scrolled(app);
+    app.apply_theme_for_test(AppTheme {
+        concept: ThemeConcept::Sky,
+        mode: ThemeMode::Dark,
+    });
 }
 fn scene_badges(app: &mut App) {
     scene_base(app);
@@ -350,6 +414,17 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("settings-appearance", scene_settings_appearance, None),
     ("settings-notifications", scene_settings_notifications, None),
     ("settings-web-browser", scene_settings_web_browser, None),
+    ("settings-network", scene_settings_network, None),
+    (
+        "settings-network-scrolled",
+        scene_settings_network_scrolled,
+        None,
+    ),
+    (
+        "settings-network-scrolled-dark",
+        scene_settings_network_scrolled_dark,
+        None,
+    ),
     ("modal-about", scene_about, None),
     ("modal-open-external", scene_open_external, None),
     ("badges", scene_badges, None),

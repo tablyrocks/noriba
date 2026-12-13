@@ -13,7 +13,7 @@ use noriba_gallery::widgets::{
 };
 
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::state::modal::terminal_settings::SettingsTab;
+use crate::state::modal::terminal_settings::{PeerLook, SettingsTab};
 use crate::state::tooltip::TooltipTarget;
 use crate::widget_id::WidgetId;
 
@@ -508,6 +508,46 @@ pub struct ThemeTileView {
     pub widget_id: WidgetId,
 }
 
+/// One visible row of the Network tab's peer list (#375).
+pub struct NetworkRowView {
+    /// The row's band (the selection highlight), inside the list frame.
+    pub rect: Rect,
+    pub name: String,
+    pub look: PeerLook,
+    pub selected: bool,
+    pub remove_rect: Rect,
+    pub remove_focused: bool,
+    /// `ModalNetworkPeerRemove` of the row's absolute index (the scroll offset included).
+    pub remove_id: WidgetId,
+}
+
+/// Snapshot of the Settings modal's Network tab (#375, spec 5.6).
+pub struct NetworkTabView {
+    pub heading_rect: Rect,
+    pub list_rect: Rect,
+    pub list_focused: bool,
+    /// The rows inside the frame: at most `VISIBLE_ROWS`, from the scroll offset.
+    pub rows: Vec<NetworkRowView>,
+    /// Whether the list has more rows than the frame shows: the scrollbar is drawn then and the rows make room.
+    pub scrollable: bool,
+    pub scroll_track_rect: Rect,
+    pub scroll_thumb_rect: Rect,
+    pub field: TextFieldView,
+    pub add_button: ButtonView,
+    /// Where the validation error goes, and its text when the last Add was refused.
+    pub error_rect: Rect,
+    pub error: Option<String>,
+    pub port_label_rect: Rect,
+    pub port_field: TextFieldView,
+    /// The lookup port's state line: its rect, text and tone.
+    pub port_state_rect: Rect,
+    pub port_state: (
+        &'static str,
+        crate::state::modal::terminal_settings::PeerTone,
+    ),
+    pub hint_rect: Rect,
+}
+
 /// Snapshot of the Terminal Settings modal dialog (v0.4.0, spec §3.3).
 pub struct TerminalSettingsView {
     pub title: String,
@@ -567,6 +607,8 @@ pub struct TerminalSettingsView {
     pub hide_message_enabled: bool,
     /// v0.5.2: one-line reason OS notifications cannot be shown.
     pub os_notify_hint: Option<(Rect, String)>,
+    /// #375: the Network tab.
+    pub network: NetworkTabView,
     pub cancel_button: ButtonView,
     pub save_button: ButtonView,
 }

@@ -5,11 +5,141 @@ use noriba_gallery::primitives::{ModalButtonKind, Rect};
 use noriba_gallery::tokens::Palette;
 use noriba_gallery::widgets::ModalFrame;
 
-use super::terminal_settings::{self, SettingsTab, TerminalSettingsState};
+use noriba_gallery::primitives::TextField;
+
+use super::terminal_settings::{
+    self, SettingsTab, TerminalSettingsState, VISIBLE_ROWS, scrollbar_thumb,
+};
 use crate::widget_id::WidgetId;
 use crate::widget_tree::node::{
-    ButtonView, ModalFormView, TerminalSettingsView, TextFieldView, ThemeTileView,
+    ButtonView, ModalFormView, NetworkRowView, NetworkTabView, TerminalSettingsView, TextFieldView,
+    ThemeTileView,
 };
+
+/// Height of one row of the Network tab's peer list, DIP (the gallery mockup's number).
+const PEER_ROW_HEIGHT_DIP: f32 = 36.0;
+
+/// A text field's view: its rect, text, caret and the state's focus.
+fn field_view(field: &TextField, rect: Rect, focused: bool, widget_id: WidgetId) -> TextFieldView {
+    TextFieldView {
+        rect,
+        text: field.text.clone(),
+        cursor_pos: field.cursor_pos,
+        selection: field.selection.clone(),
+        focused,
+        placeholder: field.placeholder.clone(),
+        ime: field.ime.clone(),
+        widget_id,
+        masked: false,
+        scroll_offset_dip: field.scroll_offset_dip,
+    }
+}
+
+/// The Network tab (#375, spec 5.6). Positions match the gallery mockup
+/// (`terminal_settings_network.rs`): the port block is laid out from the footer upwards.
+fn network_tab_view(state: &mut TerminalSettingsState, rect: Rect) -> NetworkTabView {
+    use terminal_settings::TerminalSettingsFocus as F;
+    let x0 = rect.x + ModalFrame::BODY_PADDING_DIP;
+    let body_w = rect.width - ModalFrame::BODY_PADDING_DIP * 2.0;
+    let focus = state.focused_control;
+
+    let list_rect = Rect::new(
+        x0,
+        rect.y + 104.0,
+        body_w,
+        VISIBLE_ROWS as f32 * PEER_ROW_HEIGHT_DIP + 8.0,
+    );
+    let total = state.network.peers.len();
+    let scrollable = total > VISIBLE_ROWS;
+    // The scrollbar takes the right edge; the rows and their ✕ make room for it.
+    let gutter = if scrollable { 10.0 } else { 0.0 };
+    let first = state.network.visible_range().start;
+    let rows = state
+        .network
+        .visible_range()
+        .enumerate()
+        .map(|(i, idx)| {
+            let top = list_rect.y + 4.0 + i as f32 * PEER_ROW_HEIGHT_DIP;
+            let name = state.network.peers[idx].clone();
+            NetworkRowView {
+                rect: Rect::new(
+                    list_rect.x + 3.0,
+                    top,
+                    list_rect.width - 6.0 - gutter,
+                    PEER_ROW_HEIGHT_DIP,
+                ),
+                look: state.network.look(&name),
+                name,
+                selected: state.network.selected == Some(idx),
+                remove_rect: Rect::new(
+                    list_rect.right() - 8.0 - gutter - 24.0,
+                    top + 6.0,
+                    24.0,
+                    24.0,
+                ),
+                remove_focused: focus == F::PeerRemove(idx as u8),
+                remove_id: WidgetId::ModalNetworkPeerRemove(idx as u8),
+            }
+        })
+        .collect();
+    let track = Rect::new(
+        list_rect.right() - 8.0,
+        list_rect.y + 4.0,
+        4.0,
+        list_rect.height - 8.0,
+    );
+    state.network.scroll_track_rect = track;
+    let (thumb_h, thumb_off) = scrollbar_thumb(track.height, total, first);
+    let thumb = Rect::new(track.x, track.y + thumb_off, track.width, thumb_h);
+
+    let field_y = list_rect.bottom() + 10.0;
+    let add_w = 80.0;
+    let field_rect = Rect::new(x0, field_y, body_w - add_w - 8.0, 28.0);
+    state.network.field.rect = field_rect;
+    let add_button = ButtonView {
+        rect: Rect::new(x0 + body_w - add_w, field_y, add_w, 28.0),
+        label: "Add".into(),
+        kind: ModalButtonKind::Secondary,
+        enabled: true,
+        focused: focus == F::PeerAdd,
+        widget_id: WidgetId::ModalNetworkPeerAdd,
+    };
+
+    let footer_top = rect.bottom() - ModalFrame::FOOTER_HEIGHT_DIP;
+    let hint_y = footer_top - 8.0 - 16.0;
+    let port_field_y = hint_y - 6.0 - 28.0;
+    let port_field_rect = Rect::new(x0, port_field_y, 90.0, 28.0);
+    state.network.port_field.rect = port_field_rect;
+
+    NetworkTabView {
+        heading_rect: Rect::new(x0, rect.y + 82.0, body_w, 16.0),
+        list_rect,
+        list_focused: focus == F::PeerList,
+        rows,
+        scrollable,
+        scroll_track_rect: track,
+        scroll_thumb_rect: thumb,
+        field: field_view(
+            &state.network.field,
+            field_rect,
+            focus == F::PeerField,
+            WidgetId::ModalNetworkPeerField,
+        ),
+        add_button,
+        error_rect: Rect::new(x0, field_y + 32.0, body_w, 16.0),
+        error: state.network.error_text(),
+        port_label_rect: Rect::new(x0, port_field_y - 20.0, body_w, 16.0),
+        port_field: field_view(
+            &state.network.port_field,
+            port_field_rect,
+            focus == F::LookupPort,
+            WidgetId::ModalNetworkLookupPort,
+        ),
+        port_state_rect: Rect::new(x0 + 102.0, port_field_y + 6.0, body_w - 102.0, 16.0),
+        port_state: state.network.port_look(),
+        hint_rect: Rect::new(x0, hint_y, body_w, 16.0),
+    }
+}
 
 /// Build the `ModalFormView` of the Settings modal. `rect` is the modal
 /// frame rect. Every tab's rects are built; draw and hit test use only the
@@ -384,6 +514,9 @@ pub(super) fn terminal_settings_view(
         .os_notify_hint
         .map(|h| (Rect::new(x0, os_y + 34.0, 480.0, 16.0), h.to_string()));
 
+    // Network tab (#375)
+    let network = network_tab_view(state, rect);
+
     // 5. Footer buttons
     let footer_y = rect.y + rect.height - ModalFrame::FOOTER_HEIGHT_DIP
         + (ModalFrame::FOOTER_HEIGHT_DIP - 32.0) / 2.0;
@@ -401,7 +534,8 @@ pub(super) fn terminal_settings_view(
         rect: save_rect,
         label: "Save".into(),
         kind: ModalButtonKind::Primary,
-        enabled: true,
+        // An invalid lookup port disables Save, from every tab (#375).
+        enabled: state.network_save_allowed(),
         focused: state.focused_control == terminal_settings::TerminalSettingsFocus::Save,
         widget_id: WidgetId::TerminalSettingsSave,
     };
@@ -471,6 +605,7 @@ pub(super) fn terminal_settings_view(
         hide_message,
         hide_message_enabled: state.os_notifications,
         os_notify_hint,
+        network,
         cancel_button,
         save_button,
     }))

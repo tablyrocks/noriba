@@ -359,6 +359,15 @@ impl App {
                 }
                 None
             }
+            WidgetAction::TerminalSettingsNetworkScrollbarDown { at_y } => {
+                if let Some(modal) = self.state.modal_stack.last_mut()
+                    && let ModalForm::TerminalSettings(state) = &mut modal.form
+                {
+                    state.network.start_scrollbar_drag(at_y);
+                    self.invalidate();
+                }
+                None
+            }
             WidgetAction::TerminalReconnect(tid) if self.terminal_is_dead(tid) => {
                 if let Err(err) = self.reconnect_terminal(tid) {
                     tracing::warn!(?err, ?tid, "failed to reconnect terminal");

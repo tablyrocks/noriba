@@ -196,6 +196,8 @@ pub enum WidgetId {
     ModalNetworkPeerAdd,
     /// Network tab (#375): the lookup port field.
     ModalNetworkLookupPort,
+    /// Network tab (#375): the peer list's scrollbar track and thumb (shown when the list scrolls).
+    ModalNetworkScrollbar,
     /// Terminal Settings modal (v0.4.0): cancel button.
     TerminalSettingsCancel,
     /// Terminal Settings modal (v0.4.0): save button.

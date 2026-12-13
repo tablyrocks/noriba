@@ -152,6 +152,10 @@ pub enum WidgetAction {
     TerminalSettingsSchemeScrollbarDown {
         at_y: f32,
     },
+    /// Terminal Settings modal: mouse press on the Network tab's peer list scrollbar track/thumb (#375).
+    TerminalSettingsNetworkScrollbarDown {
+        at_y: f32,
+    },
     /// v0.5.17: a click on the header's reply button or inside its panel.
     RemoteInput(RemoteInputAction),
 }
@@ -312,6 +316,9 @@ pub fn widget_id_to_action(
         }
         WidgetId::TerminalSettingsColorSchemeScrollbar => {
             Some(WidgetAction::TerminalSettingsSchemeScrollbarDown { at_y: hit_y })
+        }
+        WidgetId::ModalNetworkScrollbar => {
+            Some(WidgetAction::TerminalSettingsNetworkScrollbarDown { at_y: hit_y })
         }
         WidgetId::TerminalSettingsTab(_)
         | WidgetId::TerminalSettingsThemeMode(_)

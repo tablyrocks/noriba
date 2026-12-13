@@ -125,3 +125,48 @@ fn an_unchanged_state_is_not_a_change() {
     change_states(&app, 1);
     assert_silent(&mut app, "same states");
 }
+
+/// What the Network tab's first row would show after the widget tree `render` draws is built (a modal in a native
+/// window adds no node, so the state the next paint reads is looked at instead).
+fn first_row_state_after_build(app: &mut App) -> String {
+    let _ = app.test_build_widget_tree();
+    let mut state = String::new();
+    app.test_with_top_settings_state(|s| state = s.network.look("pc-0").state);
+    state
+}
+
+#[test]
+fn the_network_tab_is_drawn_from_the_hubs_states_each_time_it_is_built() {
+    let mut app = App::new_test_app().unwrap();
+    let modal = settings_modal_on(SettingsTab::Network).with_network(
+        noriba_config::network::NetworkSettings {
+            peers: vec!["pc-0".into()],
+            lookup_port: noriba_config::network::DEFAULT_LOOKUP_PORT,
+        },
+    );
+    app.push_modal(modal);
+    assert_eq!(
+        first_row_state_after_build(&mut app),
+        "\u{25CC} Looking up\u{2026}",
+        "no state yet: still looking up"
+    );
+    change_states(&app, 1); // pc-0 is NotFound, the port Listening
+    assert_eq!(
+        first_row_state_after_build(&mut app),
+        "\u{2715} Name not found"
+    );
+    let mut port = None;
+    app.test_with_top_settings_state(|s| port = Some(s.network.port_state));
+    assert_eq!(port, Some(PortState::Listening));
+}
+
+#[test]
+fn the_hubs_states_are_not_read_for_a_tab_that_does_not_draw_them() {
+    let mut app = App::new_test_app().unwrap();
+    app.push_modal(settings_modal_on(SettingsTab::Terminal));
+    change_states(&app, 3);
+    app.feed_network_live();
+    let mut live = None;
+    app.test_with_top_settings_state(|s| live = Some(s.network.live.len()));
+    assert_eq!(live, Some(0), "nothing was fed to a tab that is not shown");
+}

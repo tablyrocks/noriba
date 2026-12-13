@@ -482,6 +482,7 @@ impl App {
         let cell_metrics = self.painter.cell_size();
         self.refresh_modal_presentation();
         self.sync_previews_hidden();
+        self.feed_network_live();
         let mut tree = build_widget_tree_at(
             &mut self.state,
             viewport,

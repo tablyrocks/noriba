@@ -150,6 +150,26 @@ impl App {
         on_network_tab
     }
 
+    /// Hands the Network tab the current states of its names and of the lookup port, for the paint that follows.
+    /// Does nothing unless a Settings modal is open on that tab (the only place the states are drawn).
+    pub(crate) fn feed_network_live(&mut self) {
+        let showing = self.state.modal_stack.iter().any(
+            |m| matches!(&m.form, ModalForm::TerminalSettings(s) if s.tab == SettingsTab::Network),
+        );
+        if !showing {
+            return;
+        }
+        let rows = self.named_status_view();
+        let (_, port) = self.named_hub.states();
+        for modal in &mut self.state.modal_stack {
+            if let ModalForm::TerminalSettings(s) = &mut modal.form
+                && s.tab == SettingsTab::Network
+            {
+                s.network.set_live(rows.clone(), port);
+            }
+        }
+    }
+
     /// Applies the `[network]` settings the user saved: sanitizes them, and when they differ from the ones in force
     /// stores them, tells the named-peer service and queues a settings save. The same settings change nothing.
     pub fn apply_network_settings(&mut self, new: NetworkSettings) {

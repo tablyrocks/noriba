@@ -1,17 +1,59 @@
 //! Settings modal Network tab preview (#375): the named peers, one row per
 //! state of the spec's 5.5, the name field with its validation error, and
-//! the lookup port with its state.
+//! the lookup port with its state. A third preview shows 12 names scrolled
+//! part-way, with the scrollbar (spec 5.6, v4). The real tab
+//! (`noriba-gui` `settings_network.rs`) draws the same positions and colours.
 
 use super::settings_tabs::draw_settings_tab_strip;
 use super::showcase::{ShowcaseButton, draw_showcase_button};
 use super::*;
 use crate::primitives::{Icon, IconName};
 
-/// The two previews: the lookup port listening, then taken by another program.
-pub(super) const NETWORK_SECTION_LABELS: [&str; 2] = [
+/// The three previews: the lookup port listening, then taken by another
+/// program, then 12 names scrolled part-way.
+pub(super) const NETWORK_SECTION_LABELS: [&str; 3] = [
     "Settings — Network (Modal Tab, #375, port Listening)",
     "Settings — Network (Modal Tab, #375, port In use)",
+    "Settings — Network (Modal Tab, #375, 12 names, scrolled)",
 ];
+
+/// Rows the list frame shows before it scrolls (the real tab's `VISIBLE_ROWS`).
+const VISIBLE_ROWS: usize = 8;
+
+/// What one preview shows: its rows, how far the list is scrolled, the
+/// selected row (an index into `rows`) and the lookup port's state.
+pub(super) struct NetworkPreview {
+    rows: Vec<&'static PeerRow>,
+    scroll_top: usize,
+    selected: Option<usize>,
+    port_in_use: bool,
+}
+
+impl NetworkPreview {
+    /// The preview of `NETWORK_SECTION_LABELS[section]`.
+    pub(super) fn section(section: usize) -> Self {
+        match section {
+            0 | 1 => Self {
+                rows: PEER_ROWS.iter().collect(),
+                scroll_top: 0,
+                selected: None,
+                port_in_use: section == 1,
+            },
+            _ => {
+                // 12 names: the seven states, four more saved names, and the unsaved one last (a name added in
+                // the modal is appended). Scrolled 2 of at most 4, with one row selected.
+                let mut rows: Vec<&PeerRow> = PEER_ROWS[..7].iter().chain(&MORE_ROWS).collect();
+                rows.push(&PEER_ROWS[7]);
+                Self {
+                    rows,
+                    scroll_top: 2,
+                    selected: Some(5),
+                    port_in_use: false,
+                }
+            }
+        }
+    }
+}
 
 /// How a state line is coloured; every colour comes from the palette.
 #[derive(Clone, Copy)]
@@ -97,6 +139,38 @@ const PEER_ROWS: [PeerRow; 8] = [
     },
 ];
 
+/// Four more saved names, for the preview with a scrolling list.
+const MORE_ROWS: [PeerRow; 4] = [
+    PeerRow {
+        name: "backup-pc.tail1a2b.ts.net",
+        state: "● Connected (1 project)",
+        tone: Tone::Success,
+        ips: "100.90.1.7",
+        note: "",
+    },
+    PeerRow {
+        name: "100.64.0.12",
+        state: "○ No answer",
+        tone: Tone::Warning,
+        ips: "100.64.0.12",
+        note: "",
+    },
+    PeerRow {
+        name: "nas.tail1a2b.ts.net",
+        state: "◌ Looking up…",
+        tone: Tone::Normal,
+        ips: "",
+        note: "",
+    },
+    PeerRow {
+        name: "old-pc.tail1a2b.ts.net",
+        state: "✕ Name not found",
+        tone: Tone::Error,
+        ips: "",
+        note: "",
+    },
+];
+
 const ROW_HEIGHT: f32 = 36.0;
 
 /// The text colour and alpha of a tone.
@@ -111,8 +185,8 @@ fn tone_color(palette: &Palette, tone: Tone) -> (Rgb, f32) {
 }
 
 /// Draws a visual showcase of the Settings modal on its Network tab
-/// (540x600 DIP). `port_in_use` shows the lookup port taken by another
-/// program instead of listening.
+/// (540x600 DIP): the `preview`'s rows from its scroll offset, in a frame
+/// that holds `VISIBLE_ROWS`.
 pub(super) fn draw_terminal_settings_network_mockup(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
@@ -120,8 +194,9 @@ pub(super) fn draw_terminal_settings_network_mockup(
     shadow: &ElevationShadow,
     rect: Rect,
     label: &str,
-    port_in_use: bool,
+    preview: &NetworkPreview,
 ) {
+    let port_in_use = preview.port_in_use;
     Text::new(
         Rect::new(rect.x, rect.y - LABEL_HEIGHT, rect.width, LABEL_HEIGHT),
         label,
@@ -179,7 +254,7 @@ pub(super) fn draw_terminal_settings_network_mockup(
         x0,
         rect.y + 104.0,
         body_w,
-        PEER_ROWS.len() as f32 * ROW_HEIGHT + 8.0,
+        VISIBLE_ROWS as f32 * ROW_HEIGHT + 8.0,
     );
     RoundedRect {
         rect: list_rect,
@@ -193,11 +268,34 @@ pub(super) fn draw_terminal_settings_network_mockup(
     }
     .draw(canvas);
 
+    // More rows than the frame holds: the scrollbar takes the right edge
+    // and the rows (and their ✕) make room for it.
+    let total = preview.rows.len();
+    let scrollable = total > VISIBLE_ROWS;
+    let gutter = if scrollable { 10.0 } else { 0.0 };
     let remove_size = 24.0;
-    let remove_x = list_rect.right() - 8.0 - remove_size;
+    let remove_x = list_rect.right() - 8.0 - gutter - remove_size;
     let state_w = 190.0;
-    for (i, row) in PEER_ROWS.iter().enumerate() {
+    let first = preview.scroll_top.min(total.saturating_sub(VISIBLE_ROWS));
+    for (i, row) in preview.rows[first..(first + VISIBLE_ROWS).min(total)]
+        .iter()
+        .enumerate()
+    {
         let top = list_rect.y + 4.0 + i as f32 * ROW_HEIGHT;
+        if preview.selected == Some(first + i) {
+            RoundedRect {
+                rect: Rect::new(
+                    list_rect.x + 3.0,
+                    top,
+                    list_rect.width - 6.0 - gutter,
+                    ROW_HEIGHT,
+                ),
+                radius: Radius::Sm,
+                fill: Some((palette.surface_subtle, 1.0)),
+                stroke: None,
+            }
+            .draw(canvas);
+        }
         Text::new(
             Rect::new(x0 + 10.0, top + 3.0, 240.0, 18.0),
             row.name,
@@ -256,6 +354,32 @@ pub(super) fn draw_terminal_settings_network_mockup(
             palette.on_surface_variant,
         )
         .draw(canvas, fonts);
+    }
+
+    if scrollable {
+        let track = Rect::new(
+            list_rect.right() - 8.0,
+            list_rect.y + 4.0,
+            4.0,
+            list_rect.height - 8.0,
+        );
+        RoundedRect {
+            rect: track,
+            radius: Radius::Full,
+            fill: Some((palette.canvas, 1.0)),
+            stroke: None,
+        }
+        .draw(canvas);
+        let thumb_h = (track.height * VISIBLE_ROWS as f32 / total as f32).clamp(16.0, track.height);
+        let thumb_y =
+            track.y + (track.height - thumb_h) * (first as f32 / (total - VISIBLE_ROWS) as f32);
+        RoundedRect {
+            rect: Rect::new(track.x, thumb_y, track.width, thumb_h),
+            radius: Radius::Full,
+            fill: Some((palette.on_surface_variant, 0.6)),
+            stroke: None,
+        }
+        .draw(canvas);
     }
 
     // ── 2. The name field + Add, with the validation error under it ──

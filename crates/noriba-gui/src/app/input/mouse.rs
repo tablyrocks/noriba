@@ -203,6 +203,66 @@ impl App {
         }
     }
 
+    /// Whether any of the Settings modal's list scrollbars (font, color scheme, Network peers) is being dragged.
+    pub fn is_settings_scrollbar_dragging(&self) -> bool {
+        self.is_font_scrollbar_dragging()
+            || self.is_scheme_scrollbar_dragging()
+            || self.is_network_scrollbar_dragging()
+    }
+
+    /// Moves the list whose scrollbar thumb is being dragged (only one drag is ever in flight).
+    pub fn drag_settings_scrollbar_to(&mut self, at_y: f32) {
+        if self.is_font_scrollbar_dragging() {
+            self.drag_font_scrollbar_to(at_y);
+        } else if self.is_scheme_scrollbar_dragging() {
+            self.drag_scheme_scrollbar_to(at_y);
+        } else if self.is_network_scrollbar_dragging() {
+            self.drag_network_scrollbar_to(at_y);
+        }
+    }
+
+    /// Ends whichever list scrollbar drag is in flight.
+    pub fn end_settings_scrollbar_drag(&mut self) {
+        if self.is_font_scrollbar_dragging() {
+            self.end_font_scrollbar_drag();
+        } else if self.is_scheme_scrollbar_dragging() {
+            self.end_scheme_scrollbar_drag();
+        } else if self.is_network_scrollbar_dragging() {
+            self.end_network_scrollbar_drag();
+        }
+    }
+
+    /// Whether the Settings modal's Network tab peer list scrollbar is being dragged (#375).
+    pub fn is_network_scrollbar_dragging(&self) -> bool {
+        if let Some(modal) = self.state.modal_stack.last()
+            && let ModalForm::TerminalSettings(state) = &modal.form
+        {
+            state.network.is_scrollbar_dragging()
+        } else {
+            false
+        }
+    }
+
+    /// Update the peer list scroll position while its scrollbar thumb is dragged (#375).
+    pub fn drag_network_scrollbar_to(&mut self, at_y: f32) {
+        if let Some(modal) = self.state.modal_stack.last_mut()
+            && let ModalForm::TerminalSettings(state) = &mut modal.form
+        {
+            state.network.drag_scrollbar_to(at_y);
+            self.invalidate();
+        }
+    }
+
+    /// Clear the peer list scrollbar drag state (#375).
+    pub fn end_network_scrollbar_drag(&mut self) {
+        if let Some(modal) = self.state.modal_stack.last_mut()
+            && let ModalForm::TerminalSettings(state) = &mut modal.form
+        {
+            state.network.end_scrollbar_drag();
+            self.invalidate();
+        }
+    }
+
     /// Clear the color scheme list scrollbar drag state.
     pub fn end_scheme_scrollbar_drag(&mut self) {
         if let Some(modal) = self.state.modal_stack.last_mut()
@@ -467,6 +527,15 @@ impl App {
                         | WidgetId::TerminalSettingsColorSchemeScrollbar
                 ) {
                     state.scroll_scheme_list(-notches);
+                    return WheelOutcome::LocalScrolled;
+                }
+                if matches!(
+                    hit,
+                    WidgetId::ModalNetworkPeerList
+                        | WidgetId::ModalNetworkPeerRemove(_)
+                        | WidgetId::ModalNetworkScrollbar
+                ) {
+                    state.network.scroll_by(-notches);
                     return WheelOutcome::LocalScrolled;
                 }
             }

@@ -350,8 +350,37 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                         hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
                     }
                 }
-                // #375: the Network tab's controls are hit-testable once Task 14 builds their rects.
-                SettingsTab::Network => {}
+                SettingsTab::Network => {
+                    let net = &view.network;
+                    hits.push(
+                        net.list_rect,
+                        Radius::Sm.px(net.list_rect.height),
+                        WidgetId::ModalNetworkPeerList,
+                    );
+                    for row in &net.rows {
+                        hits.push(
+                            row.remove_rect,
+                            Radius::Sm.px(row.remove_rect.height),
+                            row.remove_id.clone(),
+                        );
+                    }
+                    if net.scrollable {
+                        // Wider than the thumb (as the font list's), and pushed after the rows so it wins.
+                        hits.push(
+                            Rect::new(
+                                net.list_rect.right() - 16.0,
+                                net.list_rect.y,
+                                16.0,
+                                net.list_rect.height,
+                            ),
+                            0.0,
+                            WidgetId::ModalNetworkScrollbar,
+                        );
+                    }
+                    hits.push(net.field.rect, 0.0, net.field.widget_id.clone());
+                    button(hits, &net.add_button);
+                    hits.push(net.port_field.rect, 0.0, net.port_field.widget_id.clone());
+                }
                 SettingsTab::Notifications => {
                     hits.push(
                         view.bell_mode.0,
