@@ -388,7 +388,7 @@ The red line under the name field says why **Add** refused a name: `Enter a host
 
 ### 9.3 What is not supported
 
-- **Subnet routers**, and VPNs that rewrite the source address or end the TCP connection (NAT): the other PC must itself be a Tailscale node. noriba connects to a named address only when the OS sends to it from the address of a point-to-point (`/32`) tunnel interface, which is how Tailscale and plain WireGuard work. A VPN that hands out a `/24` works only for addresses inside your own subnet, as on a LAN.
+- **Subnet routers**, and VPNs that rewrite the source address or end the TCP connection (NAT): the other PC must itself be a Tailscale node. noriba sends to a named address through a point-to-point (`/32`) tunnel interface, which is how Tailscale and plain WireGuard work; the one exception is a non-`100.64.0.0/10` address inside this PC's own subnet, which follows the LAN rule. A VPN that hands out a `/24` works only for addresses inside your own subnet, as on a LAN.
 - **IPv6** names and addresses.
 - A different lookup port per PC: use one port everywhere.
 - Finding the PCs automatically from Tailscale's own list: you type the names.
@@ -456,7 +456,7 @@ A debug build started with `NORIBA_DEV_PROFILE` has its own settings. If its loo
 
 ### `Route-Refused: route leaves the tunnel`
 
-This is the reason shown when the route to a peer you named in the Network tab is refused. noriba connects to a named peer only when the OS sends to that address **from the address of a `/32` point-to-point tunnel interface** (Tailscale, for example). If Tailscale is stopped or has not come up yet, the OS would use the default route (Wi-Fi, for example), so noriba sends nothing. A `100.64.0.0/10` address never goes out over Wi-Fi: on that side it may belong to someone else (an ISP's carrier-grade NAT). Start Tailscale and noriba connects again by itself. Machines behind a subnet router, and PCs behind a VPN that translates addresses or ends the TCP connection, are not supported ("9.3 What is not supported").
+This is the reason shown (in the `msg status` line, and as the note under `Found, not connected` in the Network tab) when the route to a peer you named in the Network tab is refused. A named address goes out only when the OS sends to it **from the address of a `/32` point-to-point tunnel interface** (Tailscale, for example). The exception is a named address outside `100.64.0.0/10` that lies inside this PC's own subnet (a home-LAN address typed by name): it follows the LAN rule and needs no tunnel. If Tailscale is stopped or has not come up yet, the OS would use the default route (Wi-Fi, for example), so noriba sends nothing. A `100.64.0.0/10` address never goes out over Wi-Fi: on that side it may belong to someone else (an ISP's carrier-grade NAT). Start Tailscale and noriba connects again by itself. Machines behind a subnet router, and PCs behind a VPN that translates addresses or ends the TCP connection, are not supported ("9.3 What is not supported").
 
 ### The Network tab keeps showing `No answer`
 
@@ -466,6 +466,7 @@ This is the reason shown when the route to a peer you named in the Network tab i
 4. Check that the firewall on Windows allows noriba on **Private** networks too (the Tailscale network is Private).
 5. Check that the port line on the other PC does not say `In use by another program`.
 6. Check that the project has the same name on the other PC and has a passcode (a project without a passcode has no host to answer).
+7. On macOS, security software such as ESET may block a self-built (unsigned) noriba; see "9.1 Set it up".
 
 ### `msg list` does not show the other terminal
 
