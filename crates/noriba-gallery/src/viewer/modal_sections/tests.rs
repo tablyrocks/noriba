@@ -26,15 +26,74 @@ fn calculate_total_height_includes_terminal_settings() {
     );
 }
 
+/// Hands out sequential shadow ids so the page can draw without a backend.
+struct FakeShadows(u32);
+
+impl noriba_render::ShadowFactory for FakeShadows {
+    fn create_shadow(
+        &mut self,
+        _spec: &noriba_render::ShadowSpec,
+    ) -> Result<noriba_render::ShadowId, noriba_render::RenderError> {
+        self.0 += 1;
+        Ok(noriba_render::ShadowId(self.0))
+    }
+}
+
+/// Every string the modals page draws, through fake fonts and a recording canvas.
+fn drawn_page_texts() -> Vec<String> {
+    use crate::tokens::Elevation;
+    use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+    let palette = Palette::for_theme(noriba_config::AppTheme::default());
+    let fonts = UiFonts::new(std::rc::Rc::new(FakeFontLoader::new())).expect("ui fonts");
+    let mut factory = FakeShadows(0);
+    let shadows: Vec<ElevationShadow> = [
+        Elevation::Level1,
+        Elevation::Level2,
+        Elevation::TerminalGlow,
+    ]
+    .into_iter()
+    .map(|l| ElevationShadow::new_baked(&mut factory, l, 20.0, &palette).expect("bake"))
+    .collect();
+    let mut canvas = RecordingCanvas::new(1.0);
+    draw_modals_page(&mut canvas, &fonts, &palette, &shadows, 1280.0, 0.0);
+    canvas
+        .cmds
+        .into_iter()
+        .filter_map(|c| match c {
+            DrawCmd::Text { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn section_list_contains_settings_network() {
     use super::terminal_settings_network::NETWORK_SECTION_LABELS;
+    let texts = drawn_page_texts();
+    let drawn = |t: &str| texts.iter().any(|x| x == t);
     assert_eq!(NETWORK_SECTION_LABELS.len(), 2);
-    assert!(
-        NETWORK_SECTION_LABELS
-            .iter()
-            .all(|l| l.starts_with("Settings — Network"))
-    );
+    for label in NETWORK_SECTION_LABELS {
+        assert!(label.starts_with("Settings — Network"), "{label}");
+        assert!(drawn(label), "section label not drawn: {label}");
+    }
+    for expected in [
+        // The seven states of spec 5.5.
+        "◌ Looking up…",
+        "✕ Name not found",
+        "This PC",
+        "✕ Not through a tunnel",
+        "○ No answer",
+        "◐ Found, not connected",
+        "● Connected (2 projects)",
+        // The note under "Found, not connected", the unsaved row, the field error and the port.
+        "route leaves the tunnel",
+        "Not saved",
+        "Not a host name or IPv4 address",
+        "Listening",
+        "In use by another program",
+    ] {
+        assert!(drawn(expected), "not drawn on the modals page: {expected}");
+    }
 }
 
 #[test]

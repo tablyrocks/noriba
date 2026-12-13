@@ -38,8 +38,7 @@ pub(super) fn draw_settings_tab_strip(
     selected: usize,
 ) {
     let rects = settings_tab_rects(x0, y);
-    for (i, tab_label) in SETTINGS_TABS.into_iter().enumerate() {
-        let tab_rect = rects[i];
+    for (i, (tab_label, tab_rect)) in SETTINGS_TABS.into_iter().zip(rects).enumerate() {
         let (fill, stroke, text_color) = if i == selected {
             (
                 palette.surface_subtle,

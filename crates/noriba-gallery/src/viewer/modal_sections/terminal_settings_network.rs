@@ -9,18 +9,20 @@ use crate::primitives::{Icon, IconName};
 
 /// The two previews: the lookup port listening, then taken by another program.
 pub(super) const NETWORK_SECTION_LABELS: [&str; 2] = [
-    "Settings — Network Tab (#375, port Listening)",
-    "Settings — Network Tab (#375, port In use)",
+    "Settings — Network (Modal Tab, #375, port Listening)",
+    "Settings — Network (Modal Tab, #375, port In use)",
 ];
 
 /// How a state line is coloured; every colour comes from the palette.
 #[derive(Clone, Copy)]
 enum Tone {
-    Neutral,
+    /// A state with no verdict (looking up, this PC).
+    Normal,
+    /// A name that is not saved yet: the dim grey of spec 5.6.
+    Dim,
     Error,
     Warning,
     Success,
-    Muted,
 }
 
 /// One peer row: name, its state text (glyph included) and tone, and the
@@ -30,6 +32,9 @@ struct PeerRow {
     state: &'static str,
     tone: Tone,
     ips: &'static str,
+    /// A second small dim line in the state column (the `Route-Refused:`
+    /// reason of spec 5.5), empty for none.
+    note: &'static str,
 }
 
 /// Every state of the spec's 5.5 once, then a name that is not saved yet.
@@ -37,61 +42,71 @@ const PEER_ROWS: [PeerRow; 8] = [
     PeerRow {
         name: "new-pc.tail1a2b.ts.net",
         state: "◌ Looking up…",
-        tone: Tone::Neutral,
+        tone: Tone::Normal,
         ips: "",
+        note: "",
     },
     PeerRow {
         name: "typo-pc.tail1a2b.ts.net",
         state: "✕ Name not found",
         tone: Tone::Error,
         ips: "",
+        note: "",
     },
     PeerRow {
         name: "home-pc.tail1a2b.ts.net",
         state: "This PC",
-        tone: Tone::Muted,
+        tone: Tone::Normal,
         ips: "100.120.19.84",
+        note: "",
     },
     PeerRow {
         name: "laptop.tail1a2b.ts.net",
         state: "✕ Not through a tunnel",
         tone: Tone::Error,
         ips: "100.101.2.3",
+        note: "",
     },
     PeerRow {
         name: "100.64.7.9",
         state: "○ No answer",
         tone: Tone::Warning,
         ips: "100.64.7.9",
+        note: "",
     },
     PeerRow {
         name: "build-pc.tail1a2b.ts.net",
         state: "◐ Found, not connected",
         tone: Tone::Warning,
         ips: "100.88.4.20",
+        note: "route leaves the tunnel",
     },
     PeerRow {
         name: "work-pc.tail1a2b.ts.net",
         state: "● Connected (2 projects)",
         tone: Tone::Success,
         ips: "100.77.5.1, 100.77.5.2",
+        note: "",
     },
     PeerRow {
         name: "draft-pc.tail1a2b.ts.net",
         state: "Not saved",
-        tone: Tone::Muted,
+        tone: Tone::Dim,
         ips: "",
+        note: "",
     },
 ];
 
 const ROW_HEIGHT: f32 = 36.0;
 
-fn tone_color(palette: &Palette, tone: Tone) -> Rgb {
+/// The text colour and alpha of a tone.
+fn tone_color(palette: &Palette, tone: Tone) -> (Rgb, f32) {
     match tone {
-        Tone::Neutral | Tone::Muted => palette.on_surface_variant,
-        Tone::Error => palette.error,
-        Tone::Warning => palette.attention,
-        Tone::Success => palette.status_success,
+        Tone::Normal => (palette.on_surface_variant, 1.0),
+        Tone::Dim => (palette.on_surface_variant, 0.6),
+        Tone::Error => (palette.error, 1.0),
+        Tone::Warning => (palette.attention, 1.0),
+        Tone::Success => (palette.status_success, 1.0),
     }
 }
 
@@ -199,16 +214,30 @@ pub(super) fn draw_terminal_settings_network_mockup(
             )
             .draw(canvas, fonts);
         }
+        // The state text and the ✕ button share one vertical centre (row top + 18).
+        let (state_color, state_alpha) = tone_color(palette, row.tone);
         Text::new(
-            Rect::new(remove_x - 8.0 - state_w, top + 3.0, state_w, 18.0),
+            Rect::new(remove_x - 8.0 - state_w, top + 9.0, state_w, 18.0),
             row.state,
             TextStyle::LabelMd,
-            tone_color(palette, row.tone),
+            state_color,
         )
+        .with_alpha(state_alpha)
         .with_align(TextAlign::Trailing)
         .draw(canvas, fonts);
+        if !row.note.is_empty() {
+            Text::new(
+                Rect::new(remove_x - 8.0 - state_w, top + 22.0, state_w, 14.0),
+                row.note,
+                TextStyle::BodySm,
+                palette.on_surface_variant,
+            )
+            .with_alpha(0.6)
+            .with_align(TextAlign::Trailing)
+            .draw(canvas, fonts);
+        }
         // The ✕ button: a small outlined square with the close icon.
-        let remove_rect = Rect::new(remove_x, top + 5.0, remove_size, remove_size);
+        let remove_rect = Rect::new(remove_x, top + 6.0, remove_size, remove_size);
         RoundedRect {
             rect: remove_rect,
             radius: Radius::Sm,
@@ -259,7 +288,16 @@ pub(super) fn draw_terminal_settings_network_mockup(
     .draw(canvas, fonts);
 
     // ── 3. The lookup port and its state ──
-    let port_label_y = field_y + 62.0;
+    // Laid out from the footer upwards so a longer list cannot push the
+    // hint onto the footer; the assert keeps the gap under the error line.
+    let footer_top = rect.bottom() - ModalFrame::FOOTER_HEIGHT_DIP;
+    let hint_y = footer_top - 8.0 - 16.0;
+    let port_field_y = hint_y - 6.0 - 28.0;
+    let port_label_y = port_field_y - 20.0;
+    debug_assert!(
+        port_label_y >= field_y + 32.0 + 16.0 + 4.0,
+        "the port block collides with the name field's error line"
+    );
     Text::new(
         Rect::new(x0, port_label_y, body_w, 16.0),
         "Lookup port",
@@ -267,22 +305,24 @@ pub(super) fn draw_terminal_settings_network_mockup(
         palette.on_surface_variant,
     )
     .draw(canvas, fonts);
-    let port_field = TextField::new(Rect::new(x0, port_label_y + 20.0, 90.0, 28.0), "47100");
+    let port_field = TextField::new(Rect::new(x0, port_field_y, 90.0, 28.0), "47100");
     port_field.draw(canvas, fonts, palette, &BodyMdCaretMetrics(fonts));
     let (port_state, port_tone) = if port_in_use {
         ("In use by another program", Tone::Error)
     } else {
         ("Listening", Tone::Success)
     };
+    let (port_color, port_alpha) = tone_color(palette, port_tone);
     Text::new(
-        Rect::new(x0 + 102.0, port_label_y + 26.0, body_w - 102.0, 16.0),
+        Rect::new(x0 + 102.0, port_field_y + 6.0, body_w - 102.0, 16.0),
         port_state,
         TextStyle::LabelMd,
-        tone_color(palette, port_tone),
+        port_color,
     )
+    .with_alpha(port_alpha)
     .draw(canvas, fonts);
     Text::new(
-        Rect::new(x0, port_label_y + 54.0, body_w, 16.0),
+        Rect::new(x0, hint_y, body_w, 16.0),
         "Use the same port on every PC.",
         TextStyle::BodySm,
         palette.on_surface_variant,
