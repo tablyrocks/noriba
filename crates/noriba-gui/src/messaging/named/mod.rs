@@ -9,6 +9,8 @@ mod lookup_thread;
 mod service;
 #[cfg(test)]
 mod service_tests;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_net;
 
 pub use datagram::{Bind, Datagram, UdpBind, UdpDatagram};
 pub use hub::{LookupNameState, NameStatus, NamedHub, PortState};

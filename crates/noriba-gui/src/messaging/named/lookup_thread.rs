@@ -216,8 +216,12 @@ impl Lookup {
                 if self.recv_errors >= MAX_RECV_ERRORS {
                     self.socket = None;
                     self.recv_errors = 0;
-                    self.bind_failures = 0;
-                    self.next_bind = Some(now + self.shared.intervals.bind_backoff[0]);
+                    // The bind back-off sequence goes on from where it was: a socket that keeps failing right
+                    // after a successful bind must not restart it at the shortest wait.
+                    let backoff = &self.shared.intervals.bind_backoff;
+                    let wait = backoff[self.bind_failures.min(backoff.len() - 1)];
+                    self.bind_failures += 1;
+                    self.next_bind = Some(now + wait);
                     self.dirty = true;
                     tracing::warn!(
                         port,
@@ -282,9 +286,12 @@ impl Lookup {
             self.publish_all(peers);
         }
         if let Some(dgram) = self.socket.as_ref().map(|b| b.dgram.clone()) {
-            let answers = &self.answers;
+            let (answers, unanswered) = (&self.answers, &self.unanswered);
+            // The ask that will age an answer out (it is the NO_ANSWER_AFTER-th unanswered one) is scheduled as
+            // not connected, so once the answer drops the next ask already follows the short back-off.
             let due = self.asker.due(now, &self.targets, &|ip, tag| {
-                answers.contains_key(&(ip, *tag))
+                let missed = unanswered.get(&(ip, *tag)).copied().unwrap_or(0);
+                answers.contains_key(&(ip, *tag)) && missed + 1 < NO_ANSWER_AFTER
             });
             for (ip, query) in due {
                 if let Some(q) = Query::decode(&query) {

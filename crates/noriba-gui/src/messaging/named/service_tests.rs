@@ -2,18 +2,17 @@
 //! network, a fake resolver and a fake `/32` interface table), with shrunk timers. No real port is bound except in
 //! the one `UdpDatagram` smoke test, which uses an ephemeral loopback port. Every wait has a deadline.
 
-use std::collections::HashMap;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use noriba_messaging::lookup::{Answer, QUERY_LEN, Query, Tag};
-use noriba_messaging::named::{NameState, Resolver};
+use noriba_messaging::named::NameState;
 use noriba_messaging::route::{IfaceV4, NetView};
 
+use super::test_net::{FakeBind, FakeResolver, Net, Packet};
 use super::{
     Bind, Datagram, Intervals, LookupNameState, NamedConfig, NamedHub, NamedPeers, NamedSeams,
     PortState, UdpDatagram,
@@ -56,141 +55,6 @@ fn holds_for(ms: u64, what: &str, mut f: impl FnMut() -> bool) {
     while Instant::now() < until {
         assert!(f(), "did not hold: {what}");
         std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-type Packet = (Vec<u8>, SocketAddrV4);
-
-/// An in-memory datagram network: whoever is registered at an address receives what is sent to it.
-#[derive(Default)]
-struct Net {
-    routes: Mutex<HashMap<SocketAddrV4, Sender<Packet>>>,
-    queries: Mutex<Vec<Ipv4Addr>>,
-}
-
-impl Net {
-    fn new() -> Arc<Self> {
-        Arc::new(Self::default())
-    }
-
-    fn register(&self, addr: SocketAddrV4) -> Receiver<Packet> {
-        let (tx, rx) = channel();
-        lock(&self.routes).insert(addr, tx);
-        rx
-    }
-
-    fn deliver(&self, from: SocketAddrV4, to: SocketAddrV4, buf: &[u8]) {
-        if buf.len() == QUERY_LEN {
-            lock(&self.queries).push(*to.ip());
-        }
-        if let Some(tx) = lock(&self.routes).get(&to) {
-            let _ = tx.send((buf.to_vec(), from));
-        }
-    }
-
-    fn is_bound(&self, addr: SocketAddrV4) -> bool {
-        lock(&self.routes).contains_key(&addr)
-    }
-
-    /// How many query-sized datagrams were sent to `ip`.
-    fn queries_to(&self, ip: Ipv4Addr) -> usize {
-        lock(&self.queries).iter().filter(|i| **i == ip).count()
-    }
-}
-
-struct FakeSocket {
-    net: Arc<Net>,
-    local: SocketAddrV4,
-    rx: Mutex<Receiver<Packet>>,
-}
-
-impl Datagram for FakeSocket {
-    fn send_to(&self, buf: &[u8], to: SocketAddrV4) -> io::Result<()> {
-        self.net.deliver(self.local, to, buf);
-        Ok(())
-    }
-
-    fn recv_from(
-        &self,
-        buf: &mut [u8],
-        timeout: Duration,
-    ) -> io::Result<Option<(usize, SocketAddrV4)>> {
-        let Ok((data, from)) = lock(&self.rx).recv_timeout(timeout) else {
-            return Ok(None);
-        };
-        // Like a real socket: a datagram longer than the buffer is cut to it.
-        let n = data.len().min(buf.len());
-        buf[..n].copy_from_slice(&data[..n]);
-        Ok(Some((n, from)))
-    }
-}
-
-impl Drop for FakeSocket {
-    fn drop(&mut self) {
-        lock(&self.net.routes).remove(&self.local);
-    }
-}
-
-struct FakeBind {
-    net: Arc<Net>,
-    ip: Ipv4Addr,
-    failures_left: AtomicUsize,
-    ports: Mutex<Vec<u16>>,
-}
-
-impl FakeBind {
-    fn calls(&self) -> usize {
-        lock(&self.ports).len()
-    }
-}
-
-impl Bind for FakeBind {
-    fn bind(&self, port: u16) -> io::Result<Arc<dyn Datagram>> {
-        lock(&self.ports).push(port);
-        if self
-            .failures_left
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .is_ok()
-        {
-            return Err(io::Error::from(io::ErrorKind::AddrInUse));
-        }
-        let local = SocketAddrV4::new(self.ip, port);
-        let rx = self.net.register(local);
-        Ok(Arc::new(FakeSocket {
-            net: self.net.clone(),
-            local,
-            rx: Mutex::new(rx),
-        }))
-    }
-}
-
-#[derive(Default)]
-struct FakeResolver(Mutex<HashMap<String, Vec<Ipv4Addr>>>);
-
-impl FakeResolver {
-    fn with(entries: &[(&str, Ipv4Addr)]) -> Arc<Self> {
-        let r = Self::default();
-        for (name, ip) in entries {
-            r.set(name, *ip);
-        }
-        Arc::new(r)
-    }
-
-    fn set(&self, name: &str, ip: Ipv4Addr) {
-        self.set_all(name, &[ip]);
-    }
-
-    fn set_all(&self, name: &str, ips: &[Ipv4Addr]) {
-        lock(&self.0).insert(name.to_owned(), ips.to_vec());
-    }
-}
-
-impl Resolver for FakeResolver {
-    fn resolve_v4(&self, name: &str) -> io::Result<Vec<Ipv4Addr>> {
-        lock(&self.0)
-            .get(name)
-            .cloned()
-            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
     }
 }
 
@@ -239,12 +103,7 @@ fn seams_for(
     resolver: &Arc<FakeResolver>,
     failures: usize,
 ) -> (NamedSeams, Arc<FakeBind>) {
-    let bind = Arc::new(FakeBind {
-        net: net.clone(),
-        ip: own,
-        failures_left: AtomicUsize::new(failures),
-        ports: Mutex::new(Vec::new()),
-    });
+    let bind = Arc::new(FakeBind::new(net, own, failures));
     let seams = NamedSeams {
         resolver: resolver.clone(),
         net: Arc::new(FakeView { own, prefix }),
@@ -807,4 +666,121 @@ fn turning_named_peers_on_keeps_the_scope() {
     wait_for("scope set", || a.hub.scope().contains(B_IP));
     // The lookup thread, still idle a moment ago, must not wipe what the resolve thread published.
     holds_for(300, "the scope stays", || a.hub.scope().contains(B_IP));
+}
+
+#[test]
+fn the_ask_after_an_answer_aged_out_follows_the_short_back_off() {
+    let net = Net::new();
+    let e = endpoint(&net, sa(B_IP, PORT));
+    let a = side(
+        &net,
+        A_IP,
+        A_LISTENER,
+        &["b.example"],
+        FakeResolver::with(&[("b.example", B_IP)]),
+    );
+    let (asked, _) = recv_query(&e).expect("the first query");
+    let answer = Answer {
+        nonce: asked.nonce,
+        tag: asked.tag,
+        port: 5555,
+    }
+    .encode();
+    net.deliver(sa(B_IP, PORT), sa(A_IP, PORT), &answer);
+    wait_for("answered", || {
+        lookup_of(&a) == Some(LookupNameState::Answered)
+    });
+    // Two asks that nobody answers; the second one ages the answer out.
+    for _ in 0..2 {
+        a.peers.reconfigure(config(&["b.example"], PORT));
+        assert!(recv_query(&e).is_some());
+    }
+    wait_for("the stale answer is dropped", || {
+        a.hub.answers_for(&TAG).1.is_empty()
+    });
+    // No more nudges: the next ask is on the 2 s step of the short back-off, not the 300 s of a connected peer.
+    let t0 = Instant::now();
+    assert!(recv_query(&e).is_some(), "the next ask comes by itself");
+    assert!(
+        t0.elapsed() < Duration::from_millis(3500),
+        "the ask that aged the answer out must not be scheduled as connected"
+    );
+}
+
+/// A bind whose first socket fails every receive and whose later binds are refused, with the time of each call.
+struct FailingRecvBind {
+    calls: Mutex<Vec<Instant>>,
+}
+
+struct BrokenSocket;
+
+impl Datagram for BrokenSocket {
+    fn send_to(&self, _buf: &[u8], _to: SocketAddrV4) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn recv_from(
+        &self,
+        _buf: &mut [u8],
+        _timeout: Duration,
+    ) -> io::Result<Option<(usize, SocketAddrV4)>> {
+        Err(io::Error::other("broken"))
+    }
+}
+
+impl Bind for FailingRecvBind {
+    fn bind(&self, _port: u16) -> io::Result<Arc<dyn Datagram>> {
+        let mut calls = lock(&self.calls);
+        calls.push(Instant::now());
+        if calls.len() == 1 {
+            Ok(Arc::new(BrokenSocket))
+        } else {
+            Err(io::Error::from(io::ErrorKind::AddrInUse))
+        }
+    }
+}
+
+#[test]
+fn a_socket_dropped_after_receive_errors_continues_the_bind_back_off() {
+    let bind = Arc::new(FailingRecvBind {
+        calls: Mutex::new(Vec::new()),
+    });
+    let seams = NamedSeams {
+        resolver: FakeResolver::with(&[("b.example", B_IP)]),
+        net: Arc::new(FakeView {
+            own: A_IP,
+            prefix: 32,
+        }),
+        bind: bind.clone(),
+        own_tags: Arc::new(|| vec![TAG]),
+        port_of: Arc::new(|_| None),
+    };
+    let intervals = Intervals {
+        bind_backoff: [
+            Duration::from_millis(100),
+            Duration::from_millis(600),
+            Duration::from_millis(600),
+            Duration::from_millis(600),
+        ],
+        ..fast()
+    };
+    let hub = NamedHub::disabled();
+    let _peers = NamedPeers::start_with_intervals(
+        hub.clone(),
+        config(&["b.example"], PORT),
+        seams,
+        intervals,
+    );
+    // The socket that fails MAX_RECV_ERRORS receives is dropped, then one bind is refused.
+    wait_for("three bind calls", || lock(&bind.calls).len() >= 3);
+    let calls = lock(&bind.calls).clone();
+    assert!(
+        calls[1] - calls[0] >= Duration::from_millis(100),
+        "the rebind waits the first step"
+    );
+    assert!(
+        calls[2] - calls[1] >= Duration::from_millis(550),
+        "the refused rebind goes on to the second step instead of the first again"
+    );
+    assert_eq!(hub.states().1, PortState::InUse);
 }
