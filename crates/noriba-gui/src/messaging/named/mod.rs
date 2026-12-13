@@ -8,6 +8,8 @@ mod hub_tests;
 mod lookup_thread;
 mod service;
 #[cfg(test)]
+mod service_restart_tests;
+#[cfg(test)]
 mod service_tests;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_net;

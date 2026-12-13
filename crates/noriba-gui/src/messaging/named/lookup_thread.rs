@@ -119,7 +119,19 @@ impl Lookup {
         let now = Instant::now();
         // A session that ended is re-asked at once, whether or not any name is configured (the queue is bounded).
         for lost in self.shared.hub.take_lost() {
-            self.asker.poke(Some(*lost.ip()));
+            let ip = *lost.ip();
+            // The peer may be restarting, so the poked ask is likely to go unanswered. Its answers no longer
+            // count as "connected": the ask is scheduled on the short back-off (not the 300 s of a connected
+            // peer) and an answer that stays unanswered ages out.
+            for key in self
+                .answers
+                .keys()
+                .filter(|(answer_ip, _)| *answer_ip == ip)
+            {
+                let missed = self.unanswered.entry(*key).or_default();
+                *missed = (*missed).max(NO_ANSWER_AFTER - 1);
+            }
+            self.asker.poke(Some(ip));
         }
         let (config, config_count) = lock(&self.shared.config).clone();
         if config.peers.is_empty() {

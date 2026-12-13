@@ -19,11 +19,11 @@ use super::{
     PortState, UdpDatagram,
 };
 
-const TAG: Tag = [7u8; 32];
-const PORT: u16 = 47100;
-const A_IP: Ipv4Addr = Ipv4Addr::new(100, 68, 250, 16);
-const B_IP: Ipv4Addr = Ipv4Addr::new(100, 120, 19, 84);
-const A_LISTENER: u16 = 41000;
+pub(super) const TAG: Tag = [7u8; 32];
+pub(super) const PORT: u16 = 47100;
+pub(super) const A_IP: Ipv4Addr = Ipv4Addr::new(100, 68, 250, 16);
+pub(super) const B_IP: Ipv4Addr = Ipv4Addr::new(100, 120, 19, 84);
+pub(super) const A_LISTENER: u16 = 41000;
 const B_LISTENER: u16 = 42000;
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -42,7 +42,7 @@ fn fast() -> Intervals {
 }
 
 /// Polls `f` until it holds, for at most 5 s.
-fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
+pub(super) fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !f() {
         assert!(Instant::now() < deadline, "timed out waiting for: {what}");
@@ -82,8 +82,8 @@ impl NetView for FakeView {
 }
 
 /// One side of a test: a service with its hub, its fake bind and its fake resolver.
-struct Side {
-    hub: Arc<NamedHub>,
+pub(super) struct Side {
+    pub(super) hub: Arc<NamedHub>,
     bind: Arc<FakeBind>,
     resolver: Arc<FakeResolver>,
     peers: NamedPeers,
@@ -145,7 +145,7 @@ fn side_with(net: &Arc<Net>, spec: Spec) -> Side {
     }
 }
 
-fn side(
+pub(super) fn side(
     net: &Arc<Net>,
     own: Ipv4Addr,
     listener: u16,
@@ -166,20 +166,20 @@ fn side(
     )
 }
 
-fn sa(ip: Ipv4Addr, port: u16) -> SocketAddrV4 {
+pub(super) fn sa(ip: Ipv4Addr, port: u16) -> SocketAddrV4 {
     SocketAddrV4::new(ip, port)
 }
 
-fn lookup_of(s: &Side) -> Option<LookupNameState> {
+pub(super) fn lookup_of(s: &Side) -> Option<LookupNameState> {
     s.hub.states().0.first().map(|n| n.lookup.clone())
 }
 
 /// A hand-driven peer at `addr`, with no service behind it.
-fn endpoint(net: &Arc<Net>, addr: SocketAddrV4) -> Receiver<Packet> {
+pub(super) fn endpoint(net: &Arc<Net>, addr: SocketAddrV4) -> Receiver<Packet> {
     net.register(addr)
 }
 
-fn recv_query(rx: &Receiver<Packet>) -> Option<(Query, SocketAddrV4)> {
+pub(super) fn recv_query(rx: &Receiver<Packet>) -> Option<(Query, SocketAddrV4)> {
     let (data, from) = rx.recv_timeout(Duration::from_secs(5)).ok()?;
     Some((Query::decode(&data)?, from))
 }
