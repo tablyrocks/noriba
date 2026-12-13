@@ -637,16 +637,16 @@ impl NetworkTabState {
 **Files:**
 - Modify: `docs/qa/messaging.toml` (MSG-150 onward), `docs/qa/persistence.toml` (the `[network]` round trip)
 
-- [ ] **Step 1:** Use the `noriba-qa-manifest` skill. Each claim of spec §4 and §5 gets an item whose proof is a test from Tasks 1–14.
-- [ ] **Step 2:** Add manual items for two real PCs over Tailscale:
+- [x] **Step 1:** Use the `noriba-qa-manifest` skill. Each claim of spec §4 and §5 gets an item whose proof is a test from Tasks 1–14.
+- [x] **Step 2:** Add manual items for two real PCs over Tailscale:
   - `msg list` / `send` / roles
   - the remote terminal view
   - sleep and wake
   - one side restarting (a new port is found within 60 s)
   - Tailscale stopped → "Not through a tunnel", then started → "Connected"
   - macOS: whether the Local Network permission (`NSLocalNetworkUsageDescription`) is asked for or needed on utun (spec 5.8)
-- [ ] **Step 3:** Run `cargo xtask qa lint` → passes.
-- [ ] **Step 4:** Commit and push.
+- [x] **Step 3:** Run `cargo xtask qa lint` → passes.
+- [x] **Step 4:** Commit and push.
   - Commit: `docs(qa): register named peer claims (#375)`
 
 ### Task 18: Whole-branch verification
