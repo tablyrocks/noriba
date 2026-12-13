@@ -122,7 +122,7 @@ impl Lookup {
             let ip = *lost.ip();
             // The peer may be restarting, so the poked ask is likely to go unanswered. Its answers no longer
             // count as "connected": the ask is scheduled on the short back-off (not the 300 s of a connected
-            // peer) and an answer that stays unanswered ages out.
+            // peer). The answer goes when that ask is sent and comes back if the peer answers it.
             for key in self
                 .answers
                 .keys()

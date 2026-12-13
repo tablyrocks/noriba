@@ -31,6 +31,7 @@ mod messaging_status;
 mod mirror_publish;
 mod mouse_route;
 mod name_collision;
+mod named_input;
 mod named_wake;
 mod open_external;
 mod passcode_dialog;
