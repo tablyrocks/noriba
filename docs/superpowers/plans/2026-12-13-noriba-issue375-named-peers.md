@@ -475,7 +475,7 @@ Behaviour of the two threads (spec 5.3):
 **Files:**
 - Create: `crates/noriba-gui/tests/named_peers_e2e.rs`
 
-- [ ] **Step 1: Write the failing test.** Two `MessagingHost`s in one process:
+- [x] **Step 1: Write the failing test.** Two `MessagingHost`s in one process:
   - built with `DiscoveryService::disabled()`, the same project name, and `ProjectNet::with_named(hub_a / hub_b)`
   - the `NetView` gives A `100.68.250.16/32` and B `100.120.19.84/32`; `source_for` returns the own /32 IP for the other's 100.x and `Err` for 127.x (so no `OwnPc` dial through a loopback hint)
   - the `HostParts.connector` (Task 4) maps `100.120.19.84:p` → `127.0.0.1:p` and reports `100.68.250.16` as the local IP (and the mirror image for B); it counts its dials
@@ -488,10 +488,10 @@ Behaviour of the two threads (spec 5.3):
   - a wrong passcode on B → A stays `Answered` with no row, and A's guard records exactly one bare `BadTag` as the initiator at `100.120.19.84:p` (B's responder-side count is not asserted)
   - B never names A → B stays silent, and A ends `NoAnswer` (a name removed after a session is up does not cut the session, spec 5.4, so this variant starts without the name)
   - A gets its answers first, then A's view switches to a non-/32 source and the session is dropped → no new dial; `Route-Refused: route leaves the tunnel` is in `msg status`
-- [ ] **Step 2: Run** `cargo test -p noriba-gui --test named_peers_e2e` → fails.
-- [ ] **Step 3: Implement** any missing wiring found by the test.
-- [ ] **Step 4: Run** the test 5 times in a row (catches flakes) and the full `cargo test -p noriba-gui`.
-- [ ] **Step 5: Commit, push, post the review (security)**
+- [x] **Step 2: Run** `cargo test -p noriba-gui --test named_peers_e2e` → fails.
+- [x] **Step 3: Implement** any missing wiring found by the test.
+- [x] **Step 4: Run** the test 5 times in a row (catches flakes) and the full `cargo test -p noriba-gui`.
+- [x] **Step 5: Commit, push, post the review (security)**
   - Commit: `test(gui): named peers reach each other end to end without mDNS through a /32 tunnel (#375)`
 
 ### Task 11: `App` owns `NamedPeers`; boot and Save apply `settings.network`
