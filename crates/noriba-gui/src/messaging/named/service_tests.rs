@@ -4,6 +4,7 @@
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -783,4 +784,202 @@ fn a_socket_dropped_after_receive_errors_continues_the_bind_back_off() {
         "the refused rebind goes on to the second step instead of the first again"
     );
     assert_eq!(hub.states().1, PortState::InUse);
+}
+
+/// A host with a `/32` tunnel interface and a Wi-Fi one whose default route flips: `up` sends through the
+/// tunnel, otherwise through the Wi-Fi. The interface set never changes, so nothing but the route decision does.
+struct FlipView {
+    up: AtomicBool,
+}
+
+const WIFI: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 5);
+
+impl NetView for FlipView {
+    fn interfaces(&self) -> io::Result<Vec<IfaceV4>> {
+        Ok(vec![
+            IfaceV4 {
+                ip: A_IP,
+                prefix: 32,
+            },
+            IfaceV4 {
+                ip: WIFI,
+                prefix: 24,
+            },
+        ])
+    }
+
+    fn source_for(&self, _dest: SocketAddrV4) -> io::Result<Ipv4Addr> {
+        Ok(if self.up.load(Ordering::SeqCst) {
+            A_IP
+        } else {
+            WIFI
+        })
+    }
+}
+
+/// A side whose route view is `view`; `slow_refresh` keeps the target table and the re-resolve out of the way, so
+/// only the per-send route check can stop a datagram.
+fn side_flip(net: &Arc<Net>, view: &Arc<FlipView>, resolver: Arc<FakeResolver>) -> Side {
+    let hub = NamedHub::disabled();
+    let bind = Arc::new(FakeBind::new(net, A_IP, 0));
+    let seams = NamedSeams {
+        resolver: resolver.clone(),
+        net: view.clone(),
+        bind: bind.clone(),
+        own_tags: Arc::new(|| vec![TAG]),
+        port_of: Arc::new(|t| (*t == TAG).then_some(A_LISTENER)),
+    };
+    let slow = Intervals {
+        re_resolve: Duration::from_secs(60),
+        target_refresh: Duration::from_secs(10),
+        ..fast()
+    };
+    let peers =
+        NamedPeers::start_with_intervals(hub.clone(), config(&["b.example"], PORT), seams, slow);
+    Side {
+        hub,
+        bind,
+        resolver,
+        peers,
+    }
+}
+
+/// S2 / A2 (#375): the route is judged again right before each query is sent, not only when the target table is
+/// rebuilt (which happens every `target_refresh`).
+#[test]
+fn a_tunnel_that_drops_between_two_turns_stops_the_next_query() {
+    let net = Net::new();
+    let e = endpoint(&net, sa(B_IP, PORT));
+    let view = Arc::new(FlipView {
+        up: AtomicBool::new(true),
+    });
+    let a = side_flip(&net, &view, FakeResolver::with(&[("b.example", B_IP)]));
+    assert!(
+        recv_query(&e).is_some(),
+        "the first query goes through the tunnel"
+    );
+    // Let the turn that follows a send rebuild the targets, so none is pending when the tunnel drops.
+    std::thread::sleep(Duration::from_millis(200));
+    while e.try_recv().is_ok() {}
+    view.up.store(false, Ordering::SeqCst);
+    // The ask is due again at once, long before the 10 s target refresh would notice the change.
+    a.hub.session_lost(sa(B_IP, 5000));
+    wait_for("the lost queue is drained", || a.hub.pending_lost() == 0);
+    holds_for(300, "no query leaves once the tunnel is gone", || {
+        e.try_recv().is_err()
+    });
+}
+
+/// agy F1 / A3 (#375): the answer to a query is sent only when the route to its source is a tunnel or the LAN.
+#[test]
+fn a_query_gets_no_answer_while_the_route_to_its_source_is_not_the_tunnel() {
+    let net = Net::new();
+    let b_end = endpoint(&net, sa(B_IP, PORT));
+    let view = Arc::new(FlipView {
+        up: AtomicBool::new(false),
+    });
+    let a = side_flip(&net, &view, FakeResolver::with(&[("b.example", B_IP)]));
+    wait_for("bound and in scope", || {
+        net.is_bound(sa(A_IP, PORT)) && a.hub.scope().contains(B_IP)
+    });
+    net.deliver(sa(B_IP, PORT), sa(A_IP, PORT), &query(1));
+    assert!(
+        b_end.recv_timeout(Duration::from_millis(300)).is_err(),
+        "no tunnel: silence"
+    );
+    view.up.store(true, Ordering::SeqCst);
+    net.deliver(sa(B_IP, PORT), sa(A_IP, PORT), &query(2));
+    let (data, _) = b_end
+        .recv_timeout(Duration::from_secs(5))
+        .expect("an answer");
+    assert_eq!(Answer::decode(&data).expect("an answer").nonce, [2; 8]);
+}
+
+#[test]
+fn a_wide_cgnat_wifi_interface_that_holds_the_peer_ip_gets_no_answer() {
+    let net = Net::new();
+    let b_end = endpoint(&net, sa(B_IP, PORT));
+    let own = Ipv4Addr::new(100, 120, 19, 5);
+    let a = side_with(
+        &net,
+        Spec {
+            own,
+            prefix: 24,
+            listener: A_LISTENER,
+            cfg: config(&["b.example"], PORT),
+            resolver: FakeResolver::with(&[("b.example", B_IP)]),
+            failures: 0,
+            intervals: fast(),
+        },
+    );
+    wait_for("bound and in scope", || {
+        net.is_bound(sa(own, PORT)) && a.hub.scope().contains(B_IP)
+    });
+    net.deliver(sa(B_IP, PORT), sa(own, PORT), &query(1));
+    assert!(
+        b_end.recv_timeout(Duration::from_millis(300)).is_err(),
+        "a 100.64/10 address on a non-/32 interface is no tunnel"
+    );
+}
+
+/// A4 (#375): removing a name drops its addresses from the scope before the remaining names are resolved.
+#[test]
+fn a_removed_name_leaves_the_scope_before_the_others_finish_resolving() {
+    let net = Net::new();
+    let c_ip = Ipv4Addr::new(100, 77, 0, 1);
+    let resolver = FakeResolver::with(&[("b.example", B_IP), ("c.example", c_ip)]);
+    let a = side(
+        &net,
+        A_IP,
+        A_LISTENER,
+        &["b.example", "c.example"],
+        resolver.clone(),
+    );
+    wait_for("both in scope", || {
+        a.hub.scope().contains(B_IP) && a.hub.scope().contains(c_ip)
+    });
+    resolver.hold("c.example");
+    a.peers.reconfigure(config(&["c.example"], PORT));
+    wait_for("c is being resolved", || resolver.waiting() == 1);
+    wait_for("b is out while c is still being resolved", || {
+        !a.hub.scope().contains(B_IP)
+    });
+    assert_eq!(resolver.waiting(), 1, "c is still being resolved");
+    assert!(
+        a.hub.scope().contains(c_ip),
+        "c keeps its address meanwhile"
+    );
+    resolver.release("c.example");
+}
+
+/// A5 (#375): a name that is removed forgets the instances proved under it.
+#[test]
+fn a_removed_name_forgets_its_proved_instances() {
+    let net = Net::new();
+    let a = side(
+        &net,
+        A_IP,
+        A_LISTENER,
+        &["b.example", "c.example"],
+        FakeResolver::with(&[
+            ("b.example", B_IP),
+            ("c.example", Ipv4Addr::new(100, 77, 0, 1)),
+        ]),
+    );
+    wait_for("both in scope", || a.hub.scope().contains(B_IP));
+    a.hub.record_proved("b.example", [1; 16]);
+    a.hub.record_proved("c.example", [2; 16]);
+    a.peers.reconfigure(config(&["c.example"], PORT));
+    wait_for("b is forgotten", || {
+        !a.hub.proved().contains_key("b.example")
+    });
+    a.peers
+        .reconfigure(config(&["b.example", "c.example"], PORT));
+    wait_for("b is back in scope", || a.hub.scope().contains(B_IP));
+    let proved = a.hub.proved();
+    assert!(!proved.contains_key("b.example"), "no stale Connected");
+    assert!(
+        proved.contains_key("c.example"),
+        "a kept name keeps its proof"
+    );
 }

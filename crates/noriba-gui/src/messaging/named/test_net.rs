@@ -2,13 +2,13 @@
 //! by the service's unit tests and the end-to-end test (`tests/named_peers_e2e.rs`); built only for tests and
 //! with the `test-support` feature, never in the shipped binary.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use noriba_messaging::lookup::QUERY_LEN;
 use noriba_messaging::named::Resolver;
@@ -135,7 +135,16 @@ impl Bind for FakeBind {
 }
 
 #[derive(Default)]
-pub struct FakeResolver(Mutex<HashMap<String, Vec<Ipv4Addr>>>);
+pub struct FakeResolver {
+    entries: Mutex<HashMap<String, Vec<Ipv4Addr>>>,
+    /// Names whose lookup blocks (for at most `HOLD_LIMIT`) until `release`d.
+    held: Mutex<HashSet<String>>,
+    /// How many lookups are blocked right now.
+    waiting: AtomicUsize,
+}
+
+/// The longest a held lookup blocks, so a failed test never leaves a thread blocked for long.
+const HOLD_LIMIT: Duration = Duration::from_secs(10);
 
 impl FakeResolver {
     pub fn with(entries: &[(&str, Ipv4Addr)]) -> Arc<Self> {
@@ -151,13 +160,35 @@ impl FakeResolver {
     }
 
     pub fn set_all(&self, name: &str, ips: &[Ipv4Addr]) {
-        lock(&self.0).insert(name.to_owned(), ips.to_vec());
+        lock(&self.entries).insert(name.to_owned(), ips.to_vec());
+    }
+
+    /// Makes the next lookups of `name` block until `release`.
+    pub fn hold(&self, name: &str) {
+        lock(&self.held).insert(name.to_owned());
+    }
+
+    pub fn release(&self, name: &str) {
+        lock(&self.held).remove(name);
+    }
+
+    /// How many lookups are blocked by `hold` right now.
+    pub fn waiting(&self) -> usize {
+        self.waiting.load(Ordering::SeqCst)
     }
 }
 
 impl Resolver for FakeResolver {
     fn resolve_v4(&self, name: &str) -> io::Result<Vec<Ipv4Addr>> {
-        lock(&self.0)
+        if lock(&self.held).contains(name) {
+            self.waiting.fetch_add(1, Ordering::SeqCst);
+            let until = Instant::now() + HOLD_LIMIT;
+            while lock(&self.held).contains(name) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            self.waiting.fetch_sub(1, Ordering::SeqCst);
+        }
+        lock(&self.entries)
             .get(name)
             .cloned()
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))

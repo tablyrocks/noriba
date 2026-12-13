@@ -128,6 +128,12 @@ impl NamedHub {
             .insert(instance);
     }
 
+    /// Forgets the instances proved under names that are no longer in `names`, so a name that is removed and added
+    /// again does not show a stale connection.
+    pub fn retain_proved(&self, names: &[String]) {
+        lock(&self.proved).retain(|name, _| names.contains(name));
+    }
+
     /// The instances proved per name, as a copy: the UI thread combines it with the directories.
     pub fn proved(&self) -> HashMap<String, HashSet<InstanceId>> {
         lock(&self.proved).clone()

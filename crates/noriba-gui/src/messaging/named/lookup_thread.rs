@@ -12,8 +12,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use noriba_messaging::lookup::{ANSWER_LEN, Asker, AskerEvent, QUERY_LEN, Query, Responder, Tag};
-use noriba_messaging::named::NameState;
-use noriba_messaging::route::{DialTarget, named_route};
+use noriba_messaging::named::{NameState, NamedScope};
+use noriba_messaging::route::{DialTarget, IfaceV4, NetView, check_route, named_route};
 
 use super::datagram::Datagram;
 use super::hub::{LookupNameState, NameStatus, PortState, lock};
@@ -29,6 +29,24 @@ const MAX_RECV_ERRORS: u32 = 5;
 const NO_ANSWER_AFTER: u32 = 2;
 
 type Key = (Ipv4Addr, Tag);
+
+/// Whether a datagram to `ip:port` may leave now (spec 5.3, v5): the route to a named address is the tunnel (or,
+/// for an address of an own subnet, the LAN by the same longest-prefix rule a dial uses). One rule for the
+/// queries this PC sends and the answers it gives, so neither goes out of a network where a stranger may hold the
+/// same `100.x` address.
+fn named_send_ok(
+    ip: Ipv4Addr,
+    port: u16,
+    ifaces: &[IfaceV4],
+    net: &dyn NetView,
+    scope: &NamedScope,
+) -> bool {
+    match named_route(SocketAddrV4::new(ip, port), ifaces, net, scope) {
+        Some(Ok(DialTarget::Named(_))) => true,
+        Some(Ok(lan @ DialTarget::Lan(_))) => check_route(lan, ifaces, net).is_ok(),
+        _ => false,
+    }
+}
 
 struct Bound {
     dgram: Arc<dyn Datagram>,
@@ -251,8 +269,15 @@ impl Lookup {
                     self.responder
                         .decide(*src.ip(), datagram, &scope, port_of, now)
                 {
-                    // A failed send is nothing to act on: the asker simply does not hear back.
-                    let _ = dgram.send_to(&answer, src);
+                    // Only where a query of ours would go too, judged now; an unreadable interface table is no
+                    // route (fail closed). A failed send is nothing to act on: the asker simply does not hear back.
+                    let net = &*self.shared.seams.net;
+                    if net
+                        .interfaces()
+                        .is_ok_and(|ifaces| named_send_ok(*src.ip(), port, &ifaces, net, &scope))
+                    {
+                        let _ = dgram.send_to(&answer, src);
+                    }
                 }
             }
             ANSWER_LEN => {
@@ -293,7 +318,24 @@ impl Lookup {
                 let missed = unanswered.get(&(ip, *tag)).copied().unwrap_or(0);
                 answers.contains_key(&(ip, *tag)) && missed + 1 < NO_ANSWER_AFTER
             });
+            // The route is judged again right before each send: the target table below can be 500 ms old, and
+            // older after a sleep. One read of the interfaces serves the whole tail; unreadable means no send.
+            let scope = self.shared.hub.scope();
+            let net = &*self.shared.seams.net;
+            let ifaces = if due.is_empty() {
+                None
+            } else {
+                net.interfaces().ok()
+            };
             for (ip, query) in due {
+                if !ifaces
+                    .as_ref()
+                    .is_some_and(|i| named_send_ok(ip, port, i, net, &scope))
+                {
+                    // Not sent and not counted as unanswered; the next turn rebuilds the targets.
+                    self.dirty = true;
+                    continue;
+                }
                 if let Some(q) = Query::decode(&query) {
                     let key = (ip, q.tag);
                     let missed = self.unanswered.entry(key).or_default();
@@ -320,10 +362,7 @@ impl Lookup {
         let mut routable = HashSet::new();
         let mut targets = Vec::new();
         for ip in self.name_ips(peers) {
-            let route = named_route(SocketAddrV4::new(ip, port), &ifaces, net, &scope);
-            if matches!(route, Some(Ok(DialTarget::Named(_) | DialTarget::Lan(_))))
-                && routable.insert(ip)
-            {
+            if named_send_ok(ip, port, &ifaces, net, &scope) && routable.insert(ip) {
                 targets.extend(tags.iter().map(|t| (ip, *t)));
             }
         }

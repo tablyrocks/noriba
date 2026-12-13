@@ -231,6 +231,7 @@ fn resolve_loop(shared: Arc<Shared>) {
     let mut last_resolve: Option<Instant> = None;
     let mut last_own_ips: Option<BTreeSet<Ipv4Addr>> = None;
     let mut last_scope = NamedScope::default();
+    let mut last_states: Vec<(String, NameState)> = Vec::new();
     while !shared.shutdown.load(Ordering::Acquire) {
         let now = Instant::now();
         let woke = wake.observe(SystemTime::now(), now)
@@ -249,6 +250,19 @@ fn resolve_loop(shared: Arc<Shared>) {
             || last_resolve
                 .is_none_or(|t| now.saturating_duration_since(t) >= shared.intervals.re_resolve);
         if due {
+            if reconfigured {
+                // The names are resolved one after the other and a lookup can block, so a name that was just
+                // removed must not keep its addresses in the scope meanwhile: publish the scope of the names
+                // that remain (with the addresses they have now), forget what was proved under the others, and
+                // only then resolve.
+                let kept =
+                    NamedScope::new(last_states.iter().flat_map(|(name, state)| match state {
+                        NameState::Resolved(ips) if config.peers.contains(name) => ips.clone(),
+                        _ => Vec::new(),
+                    }));
+                shared.hub.set_scope(kept);
+                shared.hub.retain_proved(&config.peers);
+            }
             // No lock is held here: the resolver may block.
             let (scope, states) =
                 book.refresh(&config.peers, &*shared.seams.resolver, &own_ips, now);
@@ -258,13 +272,14 @@ fn resolve_loop(shared: Arc<Shared>) {
             shared.hub.set_scope(scope.clone());
             {
                 let mut out = lock(&shared.resolved);
-                out.names = states;
+                out.names = states.clone();
                 out.generation += 1;
                 if scope_changed || woke || reconfigured {
                     out.poke += 1;
                 }
             }
             last_scope = scope;
+            last_states = states;
             seen_config = config_count;
             last_resolve = Some(now);
             last_own_ips = Some(own_ips);
