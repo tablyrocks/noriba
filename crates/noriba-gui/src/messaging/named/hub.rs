@@ -89,6 +89,7 @@ impl NamedHub {
         lock(&self.scope).clone()
     }
 
+    /// Replaces the scope; snapshots already handed out by `scope` keep the old one.
     pub fn set_scope(&self, scope: NamedScope) {
         *lock(&self.scope) = Arc::new(scope);
     }
@@ -158,6 +159,7 @@ impl NamedHub {
         }
     }
 
+    /// The stored name states and port state.
     pub fn states(&self) -> (Vec<NameStatus>, PortState) {
         lock(&self.states).clone()
     }

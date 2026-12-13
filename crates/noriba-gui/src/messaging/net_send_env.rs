@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 
 #[cfg(any(test, feature = "test-support"))]
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::handshake::{InstanceId, Kind};
+#[cfg(any(test, feature = "test-support"))]
+use noriba_messaging::handshake::InstanceId;
+use noriba_messaging::handshake::Kind;
 use noriba_messaging::named::NamedScope;
 #[cfg(feature = "test-support")]
 use noriba_messaging::route::Connector;
@@ -21,6 +23,7 @@ use crate::messaging::dial_step::DialEnv;
 use crate::messaging::directory::Directory;
 #[cfg(any(test, feature = "test-support"))]
 use crate::messaging::guard::ProjectGuard;
+#[cfg(any(test, feature = "test-support"))]
 use crate::messaging::named::NamedHub;
 #[cfg(any(test, feature = "test-support"))]
 use crate::messaging::registry::Registry;

@@ -137,16 +137,19 @@ fn set_states_wakes_the_ui_only_when_the_value_changed() {
 #[test]
 fn the_wake_runs_with_no_hub_lock_held() {
     // The wake reads the hub back; a lock held across it would deadlock this test.
-    let hub = NamedHub::disabled();
     let slot: Arc<std::sync::Mutex<Option<Arc<NamedHub>>>> = Arc::default();
-    let reader = slot.clone();
+    let (reader, ran) = (slot.clone(), Arc::new(AtomicUsize::new(0)));
+    let flag = ran.clone();
     let probe = NamedHub::new(Arc::new(move || {
         if let Some(h) = reader.lock().unwrap().as_ref() {
             let _ = h.states();
             let _ = h.scope();
         }
+        flag.fetch_add(1, Ordering::SeqCst);
     }));
     *slot.lock().unwrap() = Some(probe.clone());
     probe.set_states(vec![status("a")], PortState::Listening);
-    drop(hub);
+    assert_eq!(ran.load(Ordering::SeqCst), 1, "the wake ran");
+    // Break the hub -> wake -> slot -> hub cycle.
+    slot.lock().unwrap().take();
 }

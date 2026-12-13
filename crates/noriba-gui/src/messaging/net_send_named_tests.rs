@@ -100,6 +100,7 @@ fn a_scope_that_lacks_the_rows_ip_does_not_admit_it() {
         send(&k, &named_dest(&peer)),
         SendOutcome::NotSent(NotSentReason::Scope(ScopeRefusal::OutsideOwnSubnets))
     );
+    assert!(peer.conns().is_empty(), "no connection was opened");
 }
 
 #[test]
