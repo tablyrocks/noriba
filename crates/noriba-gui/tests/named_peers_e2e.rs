@@ -290,15 +290,18 @@ fn a_wrong_passcode_is_answered_but_never_becomes_a_row() {
                 .iter()
                 .any(|(p, _)| *p == b_addr)
     });
-    assert!(a.host.directory().snapshot().is_empty(), "no row");
+    let dials = a.dials.load(Ordering::SeqCst);
+    // The notice is taken only after the window, so its count covers the whole window (taking it first would hold
+    // `has_notice` false for 30 minutes and hide a second guess). The window stays well under B's own 2 s re-ask
+    // (the real back-off step, not covered by `Intervals`), so B's responder-side end cannot land in it.
+    holds_for(700, "no row and no further dial", || {
+        a.host.directory().snapshot().is_empty() && a.dials.load(Ordering::SeqCst) == dials
+    });
     assert_eq!(
         a.host.guard().take_notice(),
         Some(MismatchNotice::Verified { ip: B_IP, count: 1 }),
         "exactly one bare BadTag, as the initiator, at B's named address"
     );
-    holds_for(500, "no second guess, no row", || {
-        a.host.directory().snapshot().is_empty() && !a.host.guard().has_notice()
-    });
     assert_eq!(lookup_state(&a), Some(LookupNameState::Answered));
     assert!(a.hub.proved().is_empty());
 }
