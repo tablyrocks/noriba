@@ -569,6 +569,7 @@ impl NetworkTabState {
   - Delete on a selected row, or activating ✕, removes the row
   - a port of 80 disables Save
   - Cancel leaves `settings.network` unchanged; Save commits it
+  - (spec v4) with 12 names the list keeps 8 visible rows; selecting row 10 by keyboard scrolls it into view; the wheel and the scroll offset clamp at both ends
 - [ ] **Step 2: Run** → fails.
 - [ ] **Step 3: Implement.** Keep `input.rs` and `mod.rs` under 1,000 lines.
 - [ ] **Step 4: Run** the tests and the cross-target checks.
@@ -587,6 +588,7 @@ impl NetworkTabState {
   - clicking Add adds the field's text
   - each row shows the state text from `named_status_view`, or "Not saved" when the name is not in `saved`
   - pixel snapshots match the gallery look
+  - (spec v4) with more than 8 names the list clips to its frame, shows a scrollbar, scrolls by the wheel and by dragging the scrollbar (the Terminal tab's font / scheme list pattern)
 - [ ] **Step 2: Run** → fails.
 - [ ] **Step 3: Implement** to match the Task 12 mockup.
 - [ ] **Step 4: Run** the tests, `cargo xtask qa run --gates lint,build,test` and the cross-target checks.
