@@ -1,0 +1,46 @@
+# ADR 0040: A PC mDNS cannot find is found by a name in Settings and one UDP lookup port per PC, and only the IPs of those names get a tunnel-only exception to the subnet rule
+
+**Status:** Accepted
+**Date:** 2026-12-13
+**Deciders:** Yoichiro
+**Consulted:** Claude Code (design spec, implementation, per-task reviews)
+**Supersedes:** The "longest prefix" route rule and "candidates are limited to our own subnets" of [ADR 0038](0038-cpace-handshake-tickets-and-guess-budgets.md) (in part: for a named peer only; every other address keeps the old rule)
+
+## Context
+
+Issue #375: over Tailscale (or any VPN) mDNS does not cross the tunnel, and the tunnel interface is a /32, so a peer's `100.x` address is outside every own subnet. Messaging could not reach such a PC at all: discovery found nothing, and the route check ([ADR 0038](0038-cpace-handshake-tickets-and-guess-budgets.md)) refuses an address outside the subnets (design spec §1).
+
+## Decision
+
+- **One UDP lookup port per PC** (default 47100, set in Settings > Network). A name written there is resolved to IPv4 addresses off the UI thread; an asker sends each of its projects' tags to those addresses and gets the project's TCP listening port back. The answer only says where to connect, the same role mDNS has in [ADR 0039](0039-authenticated-peer-directory-and-in-process-delivery.md); the directory still comes from authenticated mirror connections.
+- **Protocol NRBL v1** (spec §5.2): a 96-byte query and a 48-byte answer, so the responder can never amplify. Datagrams of a wrong shape, length or version are dropped silently; later growth adds a `kind`, not a version (ADR 0025).
+- **The responder answers only IPs resolved from its own names**, and only for a tag of a project this process has. It keeps a token bucket per source IP (burst 32, 8 per second) and the table holds only allowed IPs. With an empty name list no socket is bound. The asker accepts an answer only from the IP and port it asked, with its own nonce and tag.
+- **CPace is unchanged.** `Named` reuses `CI_LAN`: the route check and the endpoint binding in the transcript do the job the LAN rule did, so no new channel id is needed.
+- **Route rule** (`route::named_route`, spec §5.4, version 3). For an IP that came from a name:
+  1. When the OS picks a /32 interface address as the source (a tunnel), the dial is `Named`, whatever the subnets say.
+  2. An IP in 100.64.0.0/10 is tunnel-only even when it lies inside an own subnet; otherwise it is `LeavesTunnel` (no guess, no stop, no notice).
+  3. Any other named IP follows the LAN rule (`Lan` inside an own subnet, `LeavesTunnel` outside).
+  4. Addresses that did not come from a name (mDNS, hints, directory rows) keep the old rule.
+- **Lifecycle.** The resolve thread is the single writer of the scope. An answer ages out after 2 unanswered asks. The asker treats "has an answer" as the connected proxy, because the lookup service reads neither the directory nor the guards; the cost is a slower retry for a peer with a wrong passcode. `Connected` is computed on the UI thread by instance, never by IP (a PC reached on the LAN as well has a row at its LAN IP). The `Answered` note comes from the guards' route refusals.
+
+## Alternatives considered
+
+- **A. A fixed port per project** (spec §3): rejected. Ports would be managed by hand per project and per PC, they collide, and every new project needs an edit on every PC.
+- **C. One listener shared by all projects** (spec §3): rejected. It means rebuilding the handshake and admission control (a change to ADR 0038), the heaviest option.
+- **Names in `config.toml`** (spec §3): rejected for Settings > Network, which applies a change at once and shows a state per name (not found / no answer / found but not connected / connected), which separates the causes of a failure.
+- **TCP for the lookup** (spec §3): rejected. One round trip needs no connection state, and TCP would need a second set of limits and timeouts beside `admission.rs`.
+- **Plain longest-prefix rule for named IPs** (found in review, spec §9): rejected. With Tailscale down, a Wi-Fi network that is itself in 100.64.0.0/10 (carrier-grade NAT) would be dialled at a stranger; with Tailscale up, the tunnel would be refused as `LeavesLan`. The /32 source test and the tunnel-only 100.64.0.0/10 rule close both.
+
+## Consequences
+
+- A name must be written on both PCs, including the PC itself (shown as "This PC"). A `NORIBA_DEV_PROFILE` build on another lookup port is not found by the other PCs.
+- The lookup adds a source of dial candidates (`NAMED`) that is kept like the ticketed and directory candidates.
+- Already authenticated mirror connections are not cut when a name is removed; later dials lose the exception.
+- **Out of scope:** subnet routers and VPNs that terminate TCP (they fail the endpoint binding, as in ADR 0038); NAT traversal and relays (Issue #357). Discovering peers from `tailscale status --json` is a separate Issue.
+
+## References
+
+- Issue #375, PR #378
+- Design spec [`2026-12-13-noriba-issue375-named-peers-design.md`](../superpowers/specs/2026-12-13-noriba-issue375-named-peers-design.md) (§3, §4, §5.2-§5.5, §7, §9)
+- Plan [`2026-12-13-noriba-issue375-named-peers.md`](../superpowers/plans/2026-12-13-noriba-issue375-named-peers.md)
+- [ADR 0021](0021-messaging-p2p-inside-gui.md), [ADR 0025](0025-protocols-grow-additively.md), [ADR 0038](0038-cpace-handshake-tickets-and-guess-budgets.md), [ADR 0039](0039-authenticated-peer-directory-and-in-process-delivery.md)

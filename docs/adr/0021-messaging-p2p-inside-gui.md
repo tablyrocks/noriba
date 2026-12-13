@@ -1,6 +1,6 @@
 # ADR 0021: Messaging runs P2P (mDNS / DNS-SD + TCP) inside each GUI process, `noriba-cli` is a thin IPC client, and local and remote go through the same path
 
-**Status:** Accepted (partly narrowed by [ADR 0039](0039-authenticated-peer-directory-and-in-process-delivery.md): a destination in the same noriba no longer takes the TCP path)
+**Status:** Accepted (partly narrowed by [ADR 0039](0039-authenticated-peer-directory-and-in-process-delivery.md): a destination in the same noriba no longer takes the TCP path; and by [ADR 0040](0040-named-peers-lookup-port-and-tunnel-scope.md): discovery is not mDNS only)
 **Date:** 2026-10-11
 **Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
 **Deciders:** Yoichiro
@@ -46,6 +46,10 @@ It had to be decided whether terminals on the same machine and terminals across 
 
 - **A destination in the same noriba no longer takes the same path.** "Local and remote go through the same path" held for the TCP route. A destination in the same noriba, that is, a terminal that joined the host of the sender's own project, is now put straight into that project's incoming queue, with no TCP and no encryption, because a loopback exception to the guess budgets would let other processes on the PC guess without limit ([ADR 0039](0039-authenticated-peer-directory-and-in-process-delivery.md)). Another noriba process on the same PC (another port) is still a normal peer, reached at `127.0.0.1`.
 - **The list of other PCs' terminals comes from authenticated mirror connections, not from mDNS TXT records** ([ADR 0039](0039-authenticated-peer-directory-and-in-process-delivery.md)). The TXT record only says where to connect.
+
+## Later changes (added 2026-12-13, Issue #375)
+
+- **Discovery is no longer mDNS only.** A PC written by name in Settings > Network is found through a UDP lookup port, which only says where to connect; the connection, the handshake and the directory are unchanged ([ADR 0040](0040-named-peers-lookup-port-and-tunnel-scope.md)).
 
 ## References
 

@@ -1,6 +1,6 @@
 # ADR 0038: Messaging authenticates with our own CPace plus key confirmation, tickets take known peers out of the guess budget, and the passcode has a policy
 
-**Status:** Accepted
+**Status:** Accepted (partly narrowed by [ADR 0040](0040-named-peers-lookup-port-and-tunnel-scope.md): the route rule for a named peer; see "Later changes")
 **Date:** 2026-12-09
 **Deciders:** Yoichiro
 **Consulted:** Claude Code (design spec, security reviews, implementation), Antigravity and Codex (ten rounds of security review of the design spec)
@@ -50,6 +50,11 @@ The relay waits until these are fixed (decision of 2026-12-09). Item 2 of the Is
 - **Later notes from the implementation (Task 28f)**: (1) A directory record that names this PC (the TXT host is ours, or an address of any family is one of our interface addresses) is dialled at `127.0.0.1:port`, as before this work, so a second noriba process on the same PC (another port) is reached; loopback addresses are not folded into the record, and our own listening port is never dialled. (2) `PeerTable` keeps an admitted IPv4 address when a record already holds four addresses by replacing a stored IPv6 one (after the per-IP cap of 16 records); a dual-stack peer with four or more IPv6 addresses was otherwise undialable. The two-PC case of (2) has no integration test and is covered by a QA note.
 - **Out of scope here** (left to the relay spec): NAT and port forwarding; products that terminate TCP and reconnect (traffic-inspecting security software, transparent proxies), which fail the endpoint binding; VPN prefixes equal to or more specific than the LAN prefix, which route traffic out of the LAN. A ticket secret stolen with the process memory gives a slot until it expires, but the same memory holds the `MasterKey`.
 - **Remaining risks** (spec §4 item 13): a PC with no ticket waits for its first connection while someone without the passcode keeps the budget empty (the failed attempts raise OS notifications, `msg list` shows the unauthenticated candidates); TXT `project` lets an observer confirm a guessed project name and follow a laptop across networks; instance ids and ticket ids travel in clear.
+
+## Later changes (added 2026-12-13, Issue #375)
+
+- **The route rule differs for a named peer.** For an IP that came from a name in Settings > Network, the "longest prefix" check and "candidates are limited to our own subnets" give way to: a /32 tunnel source makes the dial `Named`, an address in 100.64.0.0/10 is tunnel-only, and other named IPs follow the LAN rule. Every other address keeps the rule above ([ADR 0040](0040-named-peers-lookup-port-and-tunnel-scope.md)).
+- **Out of scope for named peers too:** subnet routers and VPNs that terminate TCP and reconnect, which fail the endpoint binding.
 
 ## References
 

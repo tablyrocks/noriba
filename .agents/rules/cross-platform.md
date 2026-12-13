@@ -34,6 +34,7 @@ Every pull request and commit must maintain cross-platform compilability. Neithe
   - Cargo alias defined in `.cargo/config.toml` that runs Clippy against the pinned `x86_64-pc-windows-msvc` target with `-D warnings`.
   - Ensures clean compilation and strict lint adherence for Windows platform code.
   - *Note*: While `cargo check-win` validates types and lints from any host, Windows *runtime* behavior (input event handling, IME composition, Direct2D rendering) requires verification on a Windows host prior to merge.
+- **Shipped-build lint**: `cargo check-win` / `cargo check-mac` use `--all-targets`, which turns on `noriba-gui`'s self dev-dependency feature `test-support` and hides warnings of the shipped build (dead code behind the feature). Also run `cargo clippy -p noriba-gui --lib -- -D warnings` and `cargo clippy -p noriba-gui --lib --target aarch64-apple-darwin -- -D warnings` (found in #375, Task 7).
 
 ---
 
