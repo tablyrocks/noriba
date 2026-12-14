@@ -74,6 +74,9 @@ pub struct LinkOutcome {
     pub verdict: Option<OutcomeKind>,
     /// When it ended.
     pub at: Instant,
+    /// When `verdict` was set: only by a real result (`record`), never by a denial. Meaningful when `verdict` is
+    /// `Some`; one stale verdict is told from a fresh one by this time, not by `at`.
+    pub verdict_at: Instant,
     /// Failed reconnects since the last `Proved` (0 after a success), for "2 in a row": one per finished dial
     /// (its final outcome), however many connections or ticket offers it made.
     pub failures_in_a_row: u32,
@@ -149,6 +152,11 @@ impl LinkOutcomes {
         } else {
             before.map_or(0, |o| o.failures_in_a_row).saturating_add(1)
         };
+        let verdict_at = if verdict {
+            now
+        } else {
+            before.map_or(now, |o| o.verdict_at)
+        };
         let verdict = if verdict {
             Some(kind)
         } else {
@@ -176,6 +184,7 @@ impl LinkOutcomes {
                 kind,
                 verdict,
                 at: now,
+                verdict_at,
                 failures_in_a_row,
             },
         );
@@ -412,6 +421,16 @@ mod tests {
         assert_eq!(o.verdict, Some(OutcomeKind::Proved));
         assert_eq!(o.kind, OutcomeKind::Proved);
         assert_eq!(o.failures_in_a_row, 0);
+    }
+
+    #[test]
+    fn a_denial_keeps_the_time_of_the_verdict() {
+        let t = LinkOutcomes::new();
+        let t0 = Instant::now();
+        t.record(0, addr(1), OutcomeKind::BadTag, t0);
+        t.record_denial(0, addr(1), OutcomeKind::Paused, t0 + Duration::from_secs(5));
+        let o = t.snapshot()[0].1;
+        assert_eq!((o.at, o.verdict_at), (t0 + Duration::from_secs(5), t0));
     }
 
     #[test]

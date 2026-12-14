@@ -32,6 +32,7 @@ fn outcome(kind: OutcomeKind, verdict: Option<OutcomeKind>, failures: u32) -> Li
         kind,
         verdict,
         at: Instant::now(),
+        verdict_at: Instant::now(),
         failures_in_a_row: failures,
     }
 }
@@ -330,33 +331,35 @@ fn a_not_there_tag_without_a_live_proved_instance_still_says_so() {
     assert_eq!(w.only().state, PeerLink::NotThere);
 }
 
-/// Review round 3, N1: a passcode failure at one address does not outlive a newer proof at another of the same PC.
+/// Review round 3, N1 / R1: a passcode failure at one address does not outlive a newer proof at another address of
+/// the same PC, however many bare denials come after (the verdict's time counts, not the last event's).
 #[test]
 fn a_bad_tag_older_than_a_proof_at_another_address_is_not_a_mismatch() {
-    let now = Instant::now();
-    let mk = |kind, verdict, secs: u64| LinkOutcome {
-        kind,
-        verdict,
-        at: now + std::time::Duration::from_secs(secs),
-        failures_in_a_row: 1,
-    };
-    let bad = mk(OutcomeKind::BadTag, Some(OutcomeKind::BadTag), 0);
-    let proved = mk(OutcomeKind::Proved, Some(OutcomeKind::Proved), 5);
-    let world = |bad_at: LinkOutcome, proof: LinkOutcome| World {
+    use crate::messaging::link_outcomes::LinkOutcomes;
+    let t0 = Instant::now();
+    let at = |s: u64| t0 + std::time::Duration::from_secs(s);
+    let table = LinkOutcomes::new();
+    table.record(0, addr(1), OutcomeKind::BadTag, at(0));
+    table.record(0, addr(2), OutcomeKind::Proved, at(1));
+    table.record_denial(0, addr(1), OutcomeKind::Paused, at(2));
+    let world = |table: &LinkOutcomes| World {
         named: vec![reachable("home", TagLookup::Answered)],
         answers: vec![(addr(1), "home".into()), (addr(2), "home".into())],
-        outcomes: vec![(addr(1), bad_at), (addr(2), proof)],
+        outcomes: table.snapshot(),
         ..World::default()
     };
-    let rows = world(bad, proved).rows();
+    // The denial at A is the newest event, yet the verdict there is older than the proof at B.
+    let rows = world(&table).rows();
+    assert_ne!(rows[0].state, PeerLink::PasscodeMismatch);
+    assert!(!needs_attention(&rows));
+    // A later denial at B changes neither verdict.
+    table.record_denial(0, addr(2), OutcomeKind::NoBudget, at(3));
+    let rows = world(&table).rows();
     assert_ne!(rows[0].state, PeerLink::PasscodeMismatch);
     assert!(!needs_attention(&rows));
     // A BadTag newer than the proof still is a mismatch.
-    let newer_bad = mk(OutcomeKind::BadTag, Some(OutcomeKind::BadTag), 9);
-    assert_eq!(
-        world(newer_bad, proved).rows()[0].state,
-        PeerLink::PasscodeMismatch
-    );
+    table.record(0, addr(1), OutcomeKind::BadTag, at(4));
+    assert_eq!(world(&table).rows()[0].state, PeerLink::PasscodeMismatch);
 }
 
 #[test]
@@ -366,12 +369,14 @@ fn a_newer_proof_at_one_address_outranks_an_older_failure_at_another() {
         kind: OutcomeKind::Silent,
         verdict: Some(OutcomeKind::Silent),
         at: now,
+        verdict_at: now,
         failures_in_a_row: 2,
     };
     let newer = LinkOutcome {
         kind: OutcomeKind::Proved,
         verdict: Some(OutcomeKind::Proved),
         at: now + std::time::Duration::from_secs(5),
+        verdict_at: now + std::time::Duration::from_secs(5),
         failures_in_a_row: 0,
     };
     let w = World {

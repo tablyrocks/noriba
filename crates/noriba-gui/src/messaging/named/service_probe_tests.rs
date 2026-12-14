@@ -340,10 +340,11 @@ fn a_pc_that_comes_back_is_not_there_for_no_tag_and_is_asked_again_at_once() {
     wait_for("NoAnswer", || {
         pc_state(&a) == Some(LookupNameState::NoAnswer)
     });
-    // It comes back: the next probe is answered, the queries still are not.
+    // It comes back. The round's probe and its query (paced 50 ms later) both go unanswered first, so the query
+    // is counted as a miss; then the probe is answered late.
     a.peers.reconfigure(config(&["b.example"], PORT));
     let (probe, from) = recv_probe(&e).expect("a probe");
-    while e.try_recv().is_ok() {}
+    recv_query(&e).expect("a query, paced after the probe");
     net.deliver(
         sa(B_IP, PORT),
         from,
@@ -357,8 +358,15 @@ fn a_pc_that_comes_back_is_not_there_for_no_tag_and_is_asked_again_at_once() {
         Some(TagLookup::Pending),
         "misses from before the PC answered do not count"
     );
-    let (q, _) = recv_query(&e).expect("the tag is asked again at once");
-    assert_eq!(q.tag, TAG);
+    // The poke asks again at once: after a plain miss the next ask would wait out the 2 s back-off.
+    let until = Instant::now() + Duration::from_secs(1);
+    let mut asked = false;
+    while Instant::now() < until && !asked {
+        if let Ok((data, _)) = e.recv_timeout(Duration::from_millis(10)) {
+            asked = Query::decode(&data).is_some_and(|q| q.tag == TAG);
+        }
+    }
+    assert!(asked, "the tag is asked again within 1 s of the answer");
     holds_for(100, "never NotThere after one fresh miss", || {
         tag_state(&a, &TAG) != Some(TagLookup::NotThere)
     });

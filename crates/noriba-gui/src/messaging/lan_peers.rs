@@ -231,6 +231,7 @@ mod tests {
             kind: verdict.unwrap_or(OutcomeKind::Silent),
             verdict,
             at: std::time::Instant::now(),
+            verdict_at: std::time::Instant::now(),
             failures_in_a_row: 1,
         }
     }
