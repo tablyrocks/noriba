@@ -353,7 +353,7 @@ tests = [
   "noriba-gui[test:modal_terminal_settings_browser]::clicking_a_choice_selects_it_and_focuses_the_switch",
   "noriba-gui[test:modal_terminal_settings_browser]::clicking_the_clear_button_focuses_it_and_changes_nothing_else",
   "noriba-gui[test:modal_terminal_settings_browser]::the_modal_is_600_tall_again",
-  "noriba-gui[test:modal_terminal_settings_browser]::four_tabs_cycle_in_order_ending_with_web_browser",
+  "noriba-gui[test:modal_terminal_settings_browser]::five_tabs_cycle_in_order_ending_with_network",
   "noriba-gui[test:settings_persistence]::a_hand_edited_open_links_in_survives_a_settings_save",
   "noriba-config[lib]::browser::tests::browser_section_defaults_to_noriba_and_round_trips",
   "noriba-config[lib]::browser::tests::unknown_open_links_in_falls_back_to_noriba_without_failing_the_file",

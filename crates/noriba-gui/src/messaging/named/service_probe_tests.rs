@@ -307,11 +307,11 @@ fn a_pc_that_does_not_answer_probes_is_never_not_there() {
     let a = pc(&net, &[TAG, OTHER_TAG]);
     for _ in 0..2 {
         a.peers.reconfigure(config(&["b.example"], PORT));
-        // Answers TAG, ignores OTHER_TAG and every probe, for as long as it takes to see two probes pass.
-        let mut probes = 0;
+        // Answers TAG, ignores OTHER_TAG and every probe, for 30 polls of 10 ms, long enough for two probes to pass.
+        let mut polls = 0;
         serve_until(&net, &e, false, &[TAG], || {
-            probes += 1;
-            probes > 30
+            polls += 1;
+            polls > 30
         });
     }
     wait_for("NoAnswer", || {

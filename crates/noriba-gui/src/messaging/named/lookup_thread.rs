@@ -3,8 +3,8 @@
 //! publishes the answers and the states (the PC layer from the probes, the per-tag layer from the queries).
 //!
 //! Security rules kept here: a datagram is only ever a query or probe (handed to the responder) or an answer or
-//! probe answer (handed to the asker), nothing is forwarded and an answer is never answered; names go to no log; no lock is held across a
-//! socket call; a failed bind is retried on a back-off and never blocks.
+//! probe answer (handed to the asker), nothing is forwarded and an answer is never answered; names go to no log;
+//! no lock is held across a socket call; a failed bind is retried on a back-off and never blocks.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddrV4};
