@@ -128,8 +128,7 @@ peer ─→ listener thread (port 0, IPv4; never waits: Admission decides from a
                                                            → exact terminal id → format_sender_header + LF + text
                                                               (bare text for a --raw join) → enqueue_delivery
                                                            → sync_deliveries (per-terminal TerminalQueue, #288)
-                                                              → paste_into, then 
- as its own write enter_delay(text) later
+                                                              → paste_into, then \r as its own write enter_delay(text) later
 ```
 
 Named peers (#375, ADR 0040): the `App` owns one `NamedPeers` (one per process, not per project; the code is

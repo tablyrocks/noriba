@@ -105,7 +105,7 @@ tests = [
 
 [[item]]
 id = "MSG-007"
-title = "Project modal passcode input: NewProject has 5 focusables (name, passcode, Create, Cancel and the Generate button) and the Edit project dialog has the same five plus the Other PCs list, Tab cycles and wraps, the passcode field is drawn as bullets (measured as bullets, raw text kept for editing) and the name field is not, the passcode is never handed to the clipboard by copy / cut except that a value shown by Generate can be read and copied until the field is edited (typing then re-masks it), Create / Rename write the trimmed passcode to Project.passcode (a blank field clears it), and the name-conflict error is laid out below the passcode field and above the footer"
+title = "Project modal passcode input: NewProject has 5 focusables (name, passcode, Create, Cancel and the Generate button) and the Edit project dialog has the same five plus the Other PCs list, Tab cycles and wraps, the passcode field is drawn as bullets (measured as bullets, raw text kept for editing) and the name field is not, the passcode is never handed to the clipboard by copy / cut except that a value shown by Generate can be read and copied until the field is edited (typing then re-masks it), Create / Save write the trimmed passcode to Project.passcode (a blank field clears it), and in New project the name-conflict error is laid out below the passcode field and above the footer (in Edit project the reason line shares the Other PCs heading row, see MSG-175)"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4082,7 +4082,7 @@ tests = [
 
 [[item]]
 id = "MSG-175"
-title = "Edit project modal and its Other PCs list (v7): the title is Edit project and the frame is wider than New project, New project has no list, rows show how the PC was found (via name, on this LAN) and the state (Connected, Passcode doesn't match?, Can't connect with its reason, Connecting, Not on that PC), a PC-layer state is dimmed and points to Settings > Network, an empty list says so on three lines and has no focus stop, a focused list that empties hands the focus to the next stop, the focus order is name, passcode, list, Cancel, Save (New project is unchanged), more than four rows scroll inside the frame by the wheel, the scrollbar thumb or the arrow keys, new rows keep the scroll and selection valid, a click on a row selects it and focuses the list, hit regions and the scrollbar edge are right, the list sits between the passcode field and the footer, and through the App the open modal is fed the project's rows before each paint, a change of the list (or an outcome recorded for the project's PC) repaints the open modal once, nothing is fed without an Edit modal, and a project with no messaging state shows an empty list"
+title = "Edit project modal and its Other PCs list (v7): the title is Edit project and the frame is wider than New project, New project has no list, rows show how the PC was found (via name, on this LAN) and the state (Connected, Passcode doesn't match?, Can't connect with its reason, Connecting, Not on that PC), a PC-layer state is dimmed and points to Settings > Network, an empty list says so on three lines and has no focus stop, a focused list that empties hands the focus to the next stop, the focus order is name, passcode, list, Cancel, Save (New project is unchanged), more than four rows scroll inside the frame by the wheel, the scrollbar thumb or the arrow keys, new rows keep the scroll and selection valid, a click on a row selects it and focuses the list, hit regions and the scrollbar edge are right, the list sits between the passcode field and the footer and the reason line sits on the Other PCs heading row, never on the list, and through the App the open modal is fed the project's rows before each paint, a change of the list (or an outcome recorded for the project's PC) repaints the open modal once, nothing is fed without an Edit modal, and a project with no messaging state shows an empty list"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4114,7 +4114,7 @@ tests = [
 
 [[item]]
 id = "MSG-176"
-title = "Sidebar warning mark (v7): the mark shows on the tile and on the active project's panel heading when a PC cannot connect (a passcode mismatch, or a cannot-connect twice in a row) and not otherwise, it follows the current value at each paint, the tile tooltip keeps the project name first and adds how many PCs cannot connect (a project with nothing to report keeps its plain tooltip), the collapsed sidebar still shows the tile mark and its tooltip, and clicking the heading mark opens Edit project for that project"
+title = "Sidebar warning mark (v7): the mark shows on the tile and on the active project's panel heading when a PC cannot connect (a passcode mismatch, or a cannot-connect twice in a row) and not otherwise, it follows the current value at each paint, the tile tooltip keeps the project name first and adds how many PCs cannot connect (a project with nothing to report keeps its plain tooltip), the collapsed sidebar still shows the tile mark and its tooltip, clicking the heading mark opens Edit project for that project, the tile mark never overlaps a status mark in any combination and is drawn only when flagged, the heading mark follows the name inside the band (a long heading is cut with an ellipsis before it, one with no mark keeps the whole band) and is drawn only when flagged, and the gallery lists the Edit project Other PCs previews, the scrolled one holding a fifth row below its four"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4127,6 +4127,15 @@ tests = [
   "noriba-gui[lib]::app::tests::sidebar_attention::the_tile_tooltip_keeps_the_name_first_and_counts_the_pcs",
   "noriba-gui[lib]::app::tests::sidebar_attention::a_project_with_nothing_to_report_keeps_its_plain_tooltip",
   "noriba-gui[lib]::app::tests::sidebar_attention::the_collapsed_sidebar_still_shows_the_tile_mark_and_its_tooltip",
+  "noriba-gallery[lib]::widgets::project_rail::tests::the_attention_mark_overlaps_no_status_mark_for_every_combination",
+  "noriba-gallery[lib]::widgets::project_rail::tests::a_tile_draws_the_warning_glyph_only_when_it_needs_attention",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::a_heading_without_the_mark_keeps_the_whole_band",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::the_heading_mark_follows_a_short_heading_inside_the_band",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::a_long_heading_is_cut_with_an_ellipsis_before_the_mark",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::heading_mark_rect_is_the_rect_draw_uses_and_absent_without_the_flag",
+  "noriba-gallery[lib]::widgets::sidebar_panel::tests::a_panel_draws_the_warning_glyph_after_its_heading_only_when_flagged",
+  "noriba-gallery[lib]::viewer::modal_sections::tests::section_list_contains_edit_project_other_pcs",
+  "noriba-gallery[lib]::viewer::modal_sections::tests::the_scrolled_edit_project_preview_holds_a_fifth_row_below_its_four",
 ]
 
 [[item]]
