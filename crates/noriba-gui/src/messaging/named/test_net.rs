@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use noriba_messaging::lookup::QUERY_LEN;
+use noriba_messaging::lookup::{Kind, QUERY_LEN, kind_of};
 use noriba_messaging::named::Resolver;
 
 use super::{Bind, Datagram};
@@ -26,6 +26,8 @@ pub type Packet = (Vec<u8>, SocketAddrV4);
 pub struct Net {
     routes: Mutex<HashMap<SocketAddrV4, Sender<Packet>>>,
     pub(super) queries: Mutex<Vec<Ipv4Addr>>,
+    tag_queries: Mutex<Vec<Ipv4Addr>>,
+    probes: Mutex<Vec<Ipv4Addr>>,
 }
 
 impl Net {
@@ -43,6 +45,11 @@ impl Net {
         if buf.len() == QUERY_LEN {
             lock(&self.queries).push(*to.ip());
         }
+        match kind_of(buf) {
+            Some(Kind::Query) => lock(&self.tag_queries).push(*to.ip()),
+            Some(Kind::Probe) => lock(&self.probes).push(*to.ip()),
+            _ => {}
+        }
         if let Some(tx) = lock(&self.routes).get(&to) {
             let _ = tx.send((buf.to_vec(), from));
         }
@@ -52,7 +59,17 @@ impl Net {
         lock(&self.routes).contains_key(&addr)
     }
 
-    /// How many query-sized datagrams were sent to `ip`.
+    /// How many tag queries (by the datagram's kind) were sent to `ip`.
+    pub fn tag_queries_to(&self, ip: Ipv4Addr) -> usize {
+        lock(&self.tag_queries).iter().filter(|i| **i == ip).count()
+    }
+
+    /// How many probes (by the datagram's kind) were sent to `ip`.
+    pub fn probes_to(&self, ip: Ipv4Addr) -> usize {
+        lock(&self.probes).iter().filter(|i| **i == ip).count()
+    }
+
+    /// How many query-sized datagrams (a probe is one too) were sent to `ip`.
     pub fn queries_to(&self, ip: Ipv4Addr) -> usize {
         lock(&self.queries).iter().filter(|i| **i == ip).count()
     }

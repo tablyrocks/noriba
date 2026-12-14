@@ -454,9 +454,7 @@ fn a_pc_with_no_project_passcode_is_still_reachable_and_asks_no_tag() {
             lookup_view: None,
         },
     );
-    // A runs no project of its own that the lookup could ask about. (A probe and a tag query are the same size on
-    // the wire, so the fake network's query count cannot tell them apart: the proof that nothing is asked with a
-    // tag is the empty project layer below.)
+    // A runs no project of its own that the lookup could ask about.
     let a = pc(
         &net,
         PcSpec {
@@ -474,8 +472,14 @@ fn a_pc_with_no_project_passcode_is_still_reachable_and_asks_no_tag() {
     });
     holds_for(300, "Reachable stays and no tag is ever asked", || {
         lookup_state(&a) == Some(LookupNameState::Reachable)
+            && net.tag_queries_to(B_IP) == 0
             && a.hub.states().0.iter().all(|n| n.tags.is_empty())
     });
+    assert!(
+        net.probes_to(B_IP) >= 1,
+        "the probe is what made it Reachable"
+    );
+    assert_eq!(net.tag_queries_to(B_IP), 0, "nothing asked with a tag");
     assert!(a.hub.answers_for(&tag()).1.is_empty());
     assert_eq!(a.dials.load(Ordering::SeqCst), 0, "nothing to dial");
     drop(b);
