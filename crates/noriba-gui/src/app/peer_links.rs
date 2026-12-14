@@ -95,8 +95,8 @@ fn reason_of(kind: OutcomeKind) -> &'static str {
 }
 
 /// The link the outcomes at `addrs` stand for, with the failure count that decided it: a `BadTag` verdict (even
-/// while the address waits or is paused) is a passcode mismatch, unless a proof at another address of the PC is
-/// newer than that verdict; otherwise the latest outcome decides: a failure is
+/// while the address waits or is paused) is a passcode mismatch, unless it is older than the newest proof at any
+/// address of the PC (it is then set aside); otherwise the latest outcome decides: a failure is
 /// `CannotConnect`, a proof (the directory has not caught up) or no outcome at all is `Connecting`.
 fn link_at(addrs: &[SocketAddrV4], outcomes: &[(SocketAddrV4, LinkOutcome)]) -> (PeerLink, u32) {
     let seen: Vec<&LinkOutcome> = outcomes
@@ -104,30 +104,22 @@ fn link_at(addrs: &[SocketAddrV4], outcomes: &[(SocketAddrV4, LinkOutcome)]) -> 
         .filter(|(a, _)| addrs.contains(a))
         .map(|(_, o)| o)
         .collect();
-    // A verdict older than a proof at any address of the PC is stale: the passcode has worked since. The times
-    // compared are those of the verdicts, so a later bare denial at either address changes neither.
-    let proved_at = seen
-        .iter()
-        .filter(|o| o.verdict == Some(OutcomeKind::Proved))
-        .map(|o| o.verdict_at)
-        .max();
+    // A `BadTag` verdict older than the newest proof at any address of the PC is stale: the passcode has worked
+    // since. The proof time is kept across later failures and the verdict time across bare denials, so neither a
+    // failure at the proving address nor a denial at the stale one brings the mismatch back.
+    let proved_at = seen.iter().filter_map(|o| o.proved_at).max();
+    let seen: Vec<&LinkOutcome> = seen
+        .into_iter()
+        .filter(|o| {
+            o.verdict != Some(OutcomeKind::BadTag) || proved_at.is_none_or(|p| o.verdict_at >= p)
+        })
+        .collect();
     if let Some(o) = seen
         .iter()
         .filter(|o| o.verdict == Some(OutcomeKind::BadTag))
-        .filter(|o| proved_at.is_none_or(|p| o.verdict_at >= p))
         .max_by_key(|o| o.verdict_at)
     {
         return (PeerLink::PasscodeMismatch, o.failures_in_a_row);
-    }
-    // A stale `BadTag` was set aside: the proof is then the PC's last real result, so bare denials after it (at either
-    // address) are not "can't connect" until a real failure comes.
-    if let Some(p) = proved_at
-        && seen.iter().any(|o| o.verdict == Some(OutcomeKind::BadTag))
-        && !seen
-            .iter()
-            .any(|o| o.verdict.is_some_and(|v| v != OutcomeKind::Proved) && o.verdict_at > p)
-    {
-        return (PeerLink::Connecting, 0);
     }
     match seen.iter().max_by_key(|o| o.at) {
         Some(o) if o.kind != OutcomeKind::Proved => (

@@ -184,7 +184,7 @@ bind に失敗したとき (ポートが使用中など) は、5 秒、10 秒、
 | `NotThere` | — Not on that PC | 名前の PC だけ: プローブには答えるが、このプロジェクトのタグに答えない (5.3)。名前の違いもこれになる |
 | (PC の層) | 灰色で PC の層の表示 | 名前の PC が `Reachable` でなく、生きている確かめたインスタンスもないとき (`No answer` など)。くわしくは Network タブ |
 
-`Connected` (認証済み) は UDP の手がかり (`NotThere`、PC の層) より先に決める。`BadTag` の判断は、同じ PC の別の宛先でそれより新しい `Proved` が出ていれば取り下げる (比べるのは判断を下した時刻で、そのあとの `Paused` / `NoBudget` などの記録は時刻を動かさない)。
+`Connected` (認証済み) は UDP の手がかり (`NotThere`、PC の層) より先に決める。`BadTag` の判断は、その PC のどの宛先でも、それより新しい `Proved` があれば取り下げる (比べるのは判断を下した時刻と証明の時刻で、そのあとの `Paused` / `NoBudget` や、証明した宛先での本物の失敗は、どちらの時刻も動かさない)。取り下げたあとは、残った記録の最後の出来事で決める。
 
 ホストは、宛先 (`SocketAddrV4`) ごとに最後の結果の種類と時刻を残す (今は `DialEnd` で `Rejected` にまとめて捨てている。`classify_failure` の前の `HandshakeError` / `BareDenied` を残す。4 章 10)。
 

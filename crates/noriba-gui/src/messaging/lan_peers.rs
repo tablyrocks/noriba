@@ -232,6 +232,7 @@ mod tests {
             verdict,
             at: std::time::Instant::now(),
             verdict_at: std::time::Instant::now(),
+            proved_at: None,
             failures_in_a_row: 1,
         }
     }

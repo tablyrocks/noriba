@@ -77,6 +77,9 @@ pub struct LinkOutcome {
     /// When `verdict` was set: only by a real result (`record`), never by a denial. Meaningful when `verdict` is
     /// `Some`; one stale verdict is told from a fresh one by this time, not by `at`.
     pub verdict_at: Instant,
+    /// When the address last ended in `Proved`; kept by every later result and denial (a failure after a proof does
+    /// not unsay that the passcode worked), gone with the table on an epoch change.
+    pub proved_at: Option<Instant>,
     /// Failed reconnects since the last `Proved` (0 after a success), for "2 in a row": one per finished dial
     /// (its final outcome), however many connections or ticket offers it made.
     pub failures_in_a_row: u32,
@@ -157,6 +160,11 @@ impl LinkOutcomes {
         } else {
             before.map_or(now, |o| o.verdict_at)
         };
+        let proved_at = if kind == OutcomeKind::Proved {
+            Some(now)
+        } else {
+            before.and_then(|o| o.proved_at)
+        };
         let verdict = if verdict {
             Some(kind)
         } else {
@@ -176,7 +184,10 @@ impl LinkOutcomes {
             }
         }
         let changed = before.is_none_or(|o| {
-            o.kind != kind || o.verdict != verdict || o.failures_in_a_row != failures_in_a_row
+            o.kind != kind
+                || o.verdict != verdict
+                || o.failures_in_a_row != failures_in_a_row
+                || o.proved_at != proved_at
         });
         table.insert(
             addr,
@@ -185,6 +196,7 @@ impl LinkOutcomes {
                 verdict,
                 at: now,
                 verdict_at,
+                proved_at,
                 failures_in_a_row,
             },
         );
@@ -431,6 +443,19 @@ mod tests {
         t.record_denial(0, addr(1), OutcomeKind::Paused, t0 + Duration::from_secs(5));
         let o = t.snapshot()[0].1;
         assert_eq!((o.at, o.verdict_at), (t0 + Duration::from_secs(5), t0));
+    }
+
+    #[test]
+    fn a_failure_after_a_proof_keeps_the_time_of_the_proof() {
+        let t = LinkOutcomes::new();
+        let t0 = Instant::now();
+        t.record(0, addr(1), OutcomeKind::Proved, t0);
+        t.record(0, addr(1), OutcomeKind::Silent, t0 + Duration::from_secs(5));
+        t.record_denial(0, addr(1), OutcomeKind::Paused, t0 + Duration::from_secs(6));
+        assert_eq!(t.snapshot()[0].1.proved_at, Some(t0));
+        t.begin_epoch(1);
+        t.record(1, addr(1), OutcomeKind::Silent, t0 + Duration::from_secs(7));
+        assert_eq!(t.snapshot()[0].1.proved_at, None, "gone with the epoch");
     }
 
     #[test]

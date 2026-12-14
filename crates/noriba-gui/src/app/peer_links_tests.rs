@@ -33,6 +33,7 @@ fn outcome(kind: OutcomeKind, verdict: Option<OutcomeKind>, failures: u32) -> Li
         verdict,
         at: Instant::now(),
         verdict_at: Instant::now(),
+        proved_at: None,
         failures_in_a_row: failures,
     }
 }
@@ -357,6 +358,15 @@ fn a_bad_tag_older_than_a_proof_at_another_address_is_not_a_mismatch() {
     let rows = world(&table).rows();
     assert_ne!(rows[0].state, PeerLink::PasscodeMismatch);
     assert!(!needs_attention(&rows));
+    // A real failure at the proving address (the other PC went offline) is shown as itself, not as the stale BadTag.
+    let offline = LinkOutcomes::new();
+    offline.record(0, addr(1), OutcomeKind::BadTag, at(0));
+    offline.record(0, addr(2), OutcomeKind::Proved, at(1));
+    offline.record_denial(0, addr(1), OutcomeKind::Paused, at(2));
+    offline.record(0, addr(2), OutcomeKind::Silent, at(3));
+    let rows = world(&offline).rows();
+    assert_eq!(rows[0].state, PeerLink::CannotConnect("no response"));
+    assert!(!needs_attention(&rows));
     // A BadTag newer than the proof still is a mismatch.
     table.record(0, addr(1), OutcomeKind::BadTag, at(4));
     assert_eq!(world(&table).rows()[0].state, PeerLink::PasscodeMismatch);
@@ -370,6 +380,7 @@ fn a_newer_proof_at_one_address_outranks_an_older_failure_at_another() {
         verdict: Some(OutcomeKind::Silent),
         at: now,
         verdict_at: now,
+        proved_at: None,
         failures_in_a_row: 2,
     };
     let newer = LinkOutcome {
@@ -377,6 +388,7 @@ fn a_newer_proof_at_one_address_outranks_an_older_failure_at_another() {
         verdict: Some(OutcomeKind::Proved),
         at: now + std::time::Duration::from_secs(5),
         verdict_at: now + std::time::Duration::from_secs(5),
+        proved_at: Some(now + std::time::Duration::from_secs(5)),
         failures_in_a_row: 0,
     };
     let w = World {
