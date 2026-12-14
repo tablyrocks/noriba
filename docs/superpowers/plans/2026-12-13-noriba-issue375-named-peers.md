@@ -656,3 +656,160 @@ impl NetworkTabState {
 - [ ] **Step 3:** `cargo tree -p noriba-gui -e features --no-default-features` and the release profile show that `test-support` is off.
 - [ ] **Step 4:** `wc -l` on every touched file; none over ~1,000.
 - [ ] **Step 5:** Run the whole-branch code review and the security review (Claude subagent + another model's tab, as in #357), and post the verdicts to the PR. Then hand over to `noriba-doc-sync`.
+
+---
+
+## Phase 4: Spec v7: a tagless probe, and per-project peer status beside the project
+
+Spec v7 (bd0147fc), §4 items 9–10, §5.2, §5.3, §5.5, §5.6, §5.9, §6. The user decided (2026-12-14):
+- B: per-project status sits beside the project
+- 3: the Edit project modal plus a sidebar mark
+- a: a tagless probe
+- i: the mark only when something needs fixing
+- α: named PCs and LAN (mDNS) PCs
+- x: passcode mismatch is shown apart from other failures
+- P: the work stays in PR #378
+
+Security Review: Required again for Tasks 19–21 (the probe, the responder, the outcome record).
+
+### Task 19: Probe and probe answer in the lookup codec and the pure responder / asker 🔐
+
+**Files:**
+- Modify: `crates/noriba-messaging/src/lookup.rs` (`KIND_PROBE` 0x03 / `KIND_PROBE_ANSWER` 0x04, encode / decode, a `kind_of(&[u8])` helper), `crates/noriba-messaging/src/lookup_peer.rs` (`Responder::decide` answers a probe; `Asker` tracks probe nonces; `AskerEvent::ProbeAnswered`)
+- Test: in the same files' test modules
+
+- [ ] **Step 1: Write failing tests:**
+  - probe = 96 bytes, kind 0x03, the tag all zero
+  - probe answer = 48 bytes, kind 0x04, the tag and the port all zero, smaller than the probe
+  - a probe answer is not accepted as an answer, and vice versa
+  - the responder answers a probe only from a `NamedScope` IP, spends the same token bucket and needs no own tag
+  - the asker accepts a probe answer only from the asked IP:lookup port with the matching nonce
+- [ ] **Step 2: Run** → fails. **Step 3: Implement.** **Step 4: Run** `cargo test -p noriba-messaging`, check-win / check-mac.
+- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(messaging): add a tagless lookup probe and its answer (#375)`
+
+### Task 20: The lookup thread probes every named IP and publishes the PC and per-tag states 🔐
+
+**Files:**
+- Modify: `crates/noriba-gui/src/messaging/named/lookup_thread.rs` (`handle` switches on kind as well as length; the probe is sent per IP under the same route check, pacing and back-off; `NotThere` per (name, tag)), `named/hub.rs` (`NameStatus` gains the PC state `Probing / NoAnswer / Reachable` and `tags: Vec<(Tag, TagLookup)>` with `Answered / NotThere / Pending`), `app/named_status.rs` (`NamedRowState` becomes the PC layer only: `Resolving, NotFound, ThisPc, NoTunnel, Probing, NoAnswer, Reachable`)
+- Test: `named/service_tests.rs`, `named/lookup_thread` tests, `app/named_status.rs` tests
+
+- [ ] **Step 1: Write failing tests:**
+  - with no own tags, a resolved routable name gets probes and turns `Reachable` when answered, `NoAnswer` after 2 silent probes (the "Looking up forever" bug of 2026-12-14)
+  - a probe from outside the scope gets no answer
+  - a probe is not sent when the route check fails
+  - with the probe answered and one tag unanswered twice, that (name, tag) is `NotThere`, and the other answered tag is `Answered`
+  - the old `Answered` / `Connected(n)` row states are gone from the Network tab
+- [ ] **Step 2–4:** Run → fails; implement; run `cargo test -p noriba-gui` (lib + `named_peers_e2e`), check-win / check-mac. Keep `lookup_thread.rs` under 1,000 lines; split the probe part into its own file if needed.
+- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(gui): probe named PCs without a project and split the PC state from per-tag states (#375)`
+
+### Task 21: Each host keeps the last handshake outcome per address 🔐
+
+**Files:**
+- Create: `crates/noriba-gui/src/messaging/link_outcomes.rs` (`LinkOutcome { kind: OutcomeKind, at: Instant }`, `OutcomeKind::{Proved, BadTag, NoBudget, Paused, Refused, Unreachable, Silent, RouteRefused(RouteError), Other}`, a table keyed by `SocketAddrV4`, capped at 256, with a "consecutive failures" count)
+- Modify: `mirror_watch_dial.rs` (record before `classify_failure` folds the result into `DialEnd`), `dial_step.rs` if the error kind is needed there, the host's shared state so the App can read a snapshot without blocking
+- Test: `link_outcomes.rs` tests; one watcher-level test
+
+- [ ] **Step 1: Write failing tests:**
+  - `BadTag` → `BadTag`, `NoBudget` / `Paused` → their kinds
+  - a later success resets the failure count
+  - the 257th address evicts the oldest
+  - a rebuilt host starts empty
+  - no bytes or keys are stored (type-level: only the enums and `Instant`)
+- [ ] **Step 2–4:** Run → fails; implement; run the tests, check-win / check-mac.
+- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(gui): keep the last handshake outcome per address for each project host (#375)`
+
+### Task 22: Build the per-project peer list (`PeerLink`) and the sidebar mark condition
+
+**Files:**
+- Create: `crates/noriba-gui/src/app/peer_links.rs` (pure: `fn peer_links(project, named: &[NameStatus], proved, directory, mdns: &[DiscoveredPeer], outcomes) -> Vec<PeerLinkRow>`; `fn needs_attention(&[PeerLinkRow]) -> bool`)
+- Test: `peer_links.rs` tests (`AppState`-level, no `App::new`)
+
+- [ ] **Step 1: Write failing tests** (spec 5.5 project layer, 5.9):
+  - a named PC that is not `Reachable` passes the PC state through, dimmed
+  - a reachable PC whose tag is `NotThere` → `NotThere`
+  - an answered address with `BadTag` → `PasscodeMismatch`
+  - `NoBudget` → `CannotConnect("waiting after too many tries")`
+  - a proved, live instance → `Connected`
+  - an mDNS peer advertising this project's tag is listed by its TXT `host` with "on this LAN"
+  - a named row and an mDNS row merge after a handshake proves them the same PC
+  - `needs_attention` is true for `PasscodeMismatch`, true for `CannotConnect` only after 2 consecutive failures, false for `NotThere` and for PC-layer states
+- [ ] **Step 2–4:** Run → fails; implement; run, check-win / check-mac.
+- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(gui): build each project's peer links and its attention mark (#375)`
+
+### Task 23: Gallery mockups for spec v7
+
+**Files:**
+- Modify: `crates/noriba-gallery/src/viewer/modal_sections/terminal_settings_network.rs` (the PC-layer states: Looking up / Name not found / This PC / Not through a tunnel / Checking / No answer / Reachable)
+- Modify: `modal_sections/mod.rs` (an "Edit project" section: 4 project-layer states, the dimmed PC-layer row, the empty list, a scrolled list)
+- Modify: `widgets/project_rail.rs` and `widgets/sidebar_panel.rs` (a ⚠ mark on a rail tile and after the panel heading; the gallery's sidebar section shows both)
+- Test: `modal_sections/tests.rs`, gallery widget tests
+
+- [ ] **Step 1: Write failing tests:**
+  - the section list has "Edit project — Other PCs" (and its variants)
+  - the ⚠ on a rail tile does not overlap the waiting / error / done marks
+  - the heading ⚠ leaves the name truncation intact
+- [ ] **Step 2–3:** Run → fails; implement (spec 5.5, 5.6, 5.9 mockup).
+- [ ] **Step 4:** Render the gallery PNGs (light / dark) into the scratchpad and show them to 洋一郎さん. **Wait for his OK on the look before Task 24.** Do not bless yet.
+- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(gallery): mock up per-project peer status, the Edit project list and the sidebar mark (#375)`
+
+### Task 24: Network tab PC states and the Edit project modal in the GUI
+
+**Files:**
+- Modify: `state/modal/terminal_settings/network.rs` and `widget_tree/draw/settings_network.rs` (the PC-layer states)
+- Modify: `state/modal/mod.rs` (`RenameProject` → title "Edit project", larger size, a `PeerListState` with scroll; keep `mod.rs` under 1,000 lines: the new state goes in `state/modal/project_peers.rs`)
+- Modify: `widget_tree/draw/modal.rs` (or a new `widget_tree/draw/project_peers.rs`), `widget_id.rs` (`ModalProjectPeerRow(u8)`), `app/modal_ops.rs` (live rows on each paint while the modal is open; repaint when they change)
+- Test: `tests/modal_project_peers.rs`, `tests/pixel_snapshots.rs` (the Edit project scenes, light / dark), the existing rename / passcode tests
+
+- [ ] **Step 1: Write failing tests:**
+  - focus order `Name → Passcode → PeerList → Cancel → Save`
+  - rows come from `peer_links`
+  - the empty-list text
+  - more than 4 rows scroll inside the frame (wheel, scrollbar drag, keyboard)
+  - the New project modal has no list
+  - rename / passcode save still work
+  - the Network tab shows `● Reachable` / `◌ Checking…` and no `Connected`
+- [ ] **Step 2–4:** Run → fails; implement to match the Task 23 mockups; run the tests, `cargo xtask qa run --gates lint,build,test`, check-win / check-mac.
+- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(gui): show per-project peer status in the Edit project modal and PC reachability in the Network tab (#375)`
+
+### Task 25: The sidebar ⚠ mark
+
+**Files:**
+- Modify: `widget_tree/build.rs` and `widget_tree/node.rs` (`RailTileRow` and the panel heading carry `needs_attention`), the draw code, `widget_id.rs` (`SidebarHeadingAttention`), `app/widget_dispatch.rs` (click → open the Edit project modal of that project), the tile tooltip text
+- Test: sidebar / rail tests, `tests/pixel_snapshots.rs` (a tile and a heading with the mark)
+
+- [ ] **Step 1: Write failing tests:**
+  - the mark appears only when `needs_attention`
+  - clicking the heading mark opens Edit project for that project
+  - the tile tooltip reads "1 PC can't connect — open the project to see why" (and the plural)
+  - the collapsed sidebar still shows the tile mark
+- [ ] **Step 2–4:** Run → fails; implement; run, check-win / check-mac.
+- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(gui): mark a project in the sidebar when one of its PCs cannot connect (#375)`
+
+### Task 26: End-to-end tests for spec v7 🔐
+
+**Files:**
+- Modify: `crates/noriba-gui/tests/named_peers_e2e.rs`
+
+- [ ] **Step 1: Write failing tests** (spec §6, v7):
+  - two hosts with different passcodes → the project layer `PasscodeMismatch` and `needs_attention`
+  - a project the other side lacks → `NotThere`
+  - no project with a passcode on one side → its Network row is still `Reachable`
+- [ ] **Step 2–4:** Run → fails or passes as each feature lands; fix what fails; run the e2e suite.
+- [ ] **Step 5: Commit, push, post the review.** Commit: `test(gui): end-to-end checks for the probe and per-project peer status (#375)`
+
+### Task 27: Docs and QA for spec v7
+
+**Files:**
+- Modify: ADR 0040 (the probe and the two status layers in its body; it ships in this PR), `.agents/rules/invariants.md` §13 (the probe answers only the named scope; outcome records hold kinds only), `docs/architecture.md`
+- Modify: `docs/guide/{en,ja}/messaging.md` §9 and Troubleshooting (Reachable vs Connected, where to see per-project status, the ⚠ mark, "Passcode doesn't match?")
+- Modify: `docs/qa/messaging.toml` (retitle the MSG items that named Connected / Found, not connected; add items for Tasks 19–26), `README.md` if a line names the Network tab's Connected
+- Modify: `skills/noriba-messaging/SKILL.md` if it describes the Network tab states
+
+- [ ] **Step 1:** Use `noriba-qa-manifest` for the items. **Step 2:** `cargo xtask qa lint` passes. **Step 3:** Commit and push. Commit: `docs: describe the probe and per-project peer status (#375)`
+
+### Task 28: Whole-branch verification for spec v7
+
+- [ ] **Step 1:** fmt, check-win, check-mac, lib-only clippy for both targets, `cargo test --workspace` (sum with awk), `wc -l` on touched files.
+- [ ] **Step 2:** Security review of Tasks 19–21 and the v7 diff (Claude subagent + agy tab). Then the whole-branch review of the v7 diff.
+- [ ] **Step 3:** Ask 洋一郎さん before `cargo xtask qa bless` (the Network tab, Edit project and sidebar scenes change), check hashes, view the changed baselines.
+- [ ] **Step 4:** Update the PR body and hand over to `noriba-doc-sync` again.
