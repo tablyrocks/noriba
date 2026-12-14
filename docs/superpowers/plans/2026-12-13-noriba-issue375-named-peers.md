@@ -777,13 +777,13 @@ Security Review: Required again for Tasks 19–21 (the probe, the responder, the
 - Modify: `widget_tree/build.rs` and `widget_tree/node.rs` (`RailTileRow` and the panel heading carry `needs_attention`), the draw code, `widget_id.rs` (`SidebarHeadingAttention`), `app/widget_dispatch.rs` (click → open the Edit project modal of that project), the tile tooltip text
 - Test: sidebar / rail tests, `tests/pixel_snapshots.rs` (a tile and a heading with the mark)
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - the mark appears only when `needs_attention`
   - clicking the heading mark opens Edit project for that project
   - the tile tooltip reads "1 PC can't connect — open the project to see why" (and the plural)
   - the collapsed sidebar still shows the tile mark
-- [ ] **Step 2–4:** Run → fails; implement; run, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(gui): mark a project in the sidebar when one of its PCs cannot connect (#375)`
+- [x] **Step 2–4:** Run → fails; implement; run, check-win / check-mac.
+- [x] **Step 5: Commit, push, post the review.** Commit: `feat(gui): mark a project in the sidebar when one of its PCs cannot connect (#375)`
 
 ### Task 26: End-to-end tests for spec v7 🔐
 
