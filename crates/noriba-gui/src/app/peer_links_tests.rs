@@ -367,6 +367,11 @@ fn a_bad_tag_older_than_a_proof_at_another_address_is_not_a_mismatch() {
     let rows = world(&offline).rows();
     assert_eq!(rows[0].state, PeerLink::CannotConnect("no response"));
     assert!(!needs_attention(&rows));
+    // A BadTag at the same instant as the proof is not set aside (only an older one is).
+    let tie = LinkOutcomes::new();
+    tie.record(0, addr(1), OutcomeKind::BadTag, at(1));
+    tie.record(0, addr(2), OutcomeKind::Proved, at(1));
+    assert_eq!(world(&tie).rows()[0].state, PeerLink::PasscodeMismatch);
     // A BadTag newer than the proof still is a mismatch.
     table.record(0, addr(1), OutcomeKind::BadTag, at(4));
     assert_eq!(world(&table).rows()[0].state, PeerLink::PasscodeMismatch);

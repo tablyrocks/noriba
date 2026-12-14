@@ -112,8 +112,8 @@ impl LinkOutcomes {
     /// Notes that the dial of `epoch` to `addr` ended as `kind` at `now`, a real handshake or dial result: it is the event
     /// and the verdict. A success resets the failure count, any other result adds one. A new address past
     /// [`MAX_OUTCOMES`] evicts the entry with the oldest `at` whose verdict is not `BadTag` (the oldest overall
-    /// when all are). Returns whether the entry's kind, verdict or failure count changed (the caller wakes the UI
-    /// then: the Edit project list reads this table).
+    /// when all are). Returns whether the entry's kind, verdict, failure count or proof time changed (the caller
+    /// wakes the UI then: the Edit project list reads this table).
     pub fn record(&self, epoch: u64, addr: SocketAddrV4, kind: OutcomeKind, now: Instant) -> bool {
         self.put(epoch, addr, kind, true, now)
     }
@@ -453,6 +453,14 @@ mod tests {
         t.record(0, addr(1), OutcomeKind::Silent, t0 + Duration::from_secs(5));
         t.record_denial(0, addr(1), OutcomeKind::Paused, t0 + Duration::from_secs(6));
         assert_eq!(t.snapshot()[0].1.proved_at, Some(t0));
+        assert!(
+            t.record(0, addr(1), OutcomeKind::Proved, t0 + Duration::from_secs(8)),
+            "a moved proof time is a change"
+        );
+        assert!(
+            t.record(0, addr(1), OutcomeKind::Proved, t0 + Duration::from_secs(9)),
+            "a second proof in a row still moves the proof time"
+        );
         t.begin_epoch(1);
         t.record(1, addr(1), OutcomeKind::Silent, t0 + Duration::from_secs(7));
         assert_eq!(t.snapshot()[0].1.proved_at, None, "gone with the epoch");
