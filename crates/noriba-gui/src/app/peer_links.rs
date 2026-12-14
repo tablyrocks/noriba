@@ -103,9 +103,16 @@ fn link_at(addrs: &[SocketAddrV4], outcomes: &[(SocketAddrV4, LinkOutcome)]) -> 
         .filter(|(a, _)| addrs.contains(a))
         .map(|(_, o)| o)
         .collect();
+    // A verdict older than a proof at any address of the PC is stale: the passcode has worked since.
+    let proved_at = seen
+        .iter()
+        .filter(|o| o.kind == OutcomeKind::Proved)
+        .map(|o| o.at)
+        .max();
     if let Some(o) = seen
         .iter()
         .filter(|o| o.verdict == Some(OutcomeKind::BadTag))
+        .filter(|o| proved_at.is_none_or(|p| o.at >= p))
         .max_by_key(|o| o.at)
     {
         return (PeerLink::PasscodeMismatch, o.failures_in_a_row);
@@ -146,24 +153,26 @@ pub fn peer_links(inputs: &PeerLinkInputs<'_>) -> Vec<PeerLinkRow> {
             state: PeerLink::Pc(state.clone()),
             failures_in_a_row: 0,
         };
-        if state == NamedRowState::Reachable {
+        // A live, proved instance in this project's directory is authenticated evidence: it wins over the UDP hints
+        // (a lost probe answer or two lost query answers) of the PC and tag layers.
+        let proved = inputs.proved.get(&status.name).unwrap_or(&none);
+        if let Some(host) = live_host_of(inputs.directory, proved) {
+            row.state = PeerLink::Connected;
+            if let Some(lan) = inputs
+                .lan
+                .iter()
+                .find(|l| l.host.eq_ignore_ascii_case(host))
+            {
+                row.found_via = FoundVia::Both;
+                merged.insert(lan.host.clone());
+            }
+        } else if state == NamedRowState::Reachable {
             let not_there = status
                 .tags
                 .iter()
                 .any(|(t, l)| t == inputs.tag && *l == TagLookup::NotThere);
-            let proved = inputs.proved.get(&status.name).unwrap_or(&none);
             if not_there {
                 row.state = PeerLink::NotThere;
-            } else if let Some(host) = live_host_of(inputs.directory, proved) {
-                row.state = PeerLink::Connected;
-                if let Some(lan) = inputs
-                    .lan
-                    .iter()
-                    .find(|l| l.host.eq_ignore_ascii_case(host))
-                {
-                    row.found_via = FoundVia::Both;
-                    merged.insert(lan.host.clone());
-                }
             } else {
                 let addrs: Vec<SocketAddrV4> = inputs
                     .answers

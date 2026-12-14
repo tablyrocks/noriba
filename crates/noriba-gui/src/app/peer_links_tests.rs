@@ -302,15 +302,61 @@ fn rows_of(state: PeerLink, failures: u32) -> Vec<PeerLinkRow> {
     }]
 }
 
+/// Review round 3, N2: a live, proved directory row is authenticated evidence; a lost UDP answer is only a hint.
 #[test]
-fn a_tag_that_is_not_there_beats_a_live_proved_instance() {
+fn a_live_proved_instance_beats_the_udp_hints() {
+    for status in [
+        reachable("home", TagLookup::NotThere),
+        named("home", LookupNameState::NoAnswer, Some(TagLookup::Pending)),
+    ] {
+        let mut w = World {
+            named: vec![status],
+            ..World::default()
+        };
+        w.proved.insert("home".into(), HashSet::from([[5; 16]]));
+        w.directory = vec![row(5, "home-pc", true)];
+        assert_eq!(w.only().state, PeerLink::Connected);
+    }
+}
+
+#[test]
+fn a_not_there_tag_without_a_live_proved_instance_still_says_so() {
     let mut w = World {
         named: vec![reachable("home", TagLookup::NotThere)],
         ..World::default()
     };
     w.proved.insert("home".into(), HashSet::from([[5; 16]]));
-    w.directory = vec![row(5, "home-pc", true)];
+    w.directory = vec![row(5, "home-pc", false)];
     assert_eq!(w.only().state, PeerLink::NotThere);
+}
+
+/// Review round 3, N1: a passcode failure at one address does not outlive a newer proof at another of the same PC.
+#[test]
+fn a_bad_tag_older_than_a_proof_at_another_address_is_not_a_mismatch() {
+    let now = Instant::now();
+    let mk = |kind, verdict, secs: u64| LinkOutcome {
+        kind,
+        verdict,
+        at: now + std::time::Duration::from_secs(secs),
+        failures_in_a_row: 1,
+    };
+    let bad = mk(OutcomeKind::BadTag, Some(OutcomeKind::BadTag), 0);
+    let proved = mk(OutcomeKind::Proved, Some(OutcomeKind::Proved), 5);
+    let world = |bad_at: LinkOutcome, proof: LinkOutcome| World {
+        named: vec![reachable("home", TagLookup::Answered)],
+        answers: vec![(addr(1), "home".into()), (addr(2), "home".into())],
+        outcomes: vec![(addr(1), bad_at), (addr(2), proof)],
+        ..World::default()
+    };
+    let rows = world(bad, proved.clone()).rows();
+    assert_ne!(rows[0].state, PeerLink::PasscodeMismatch);
+    assert!(!needs_attention(&rows));
+    // A BadTag newer than the proof still is a mismatch.
+    let newer_bad = mk(OutcomeKind::BadTag, Some(OutcomeKind::BadTag), 9);
+    assert_eq!(
+        world(newer_bad, proved).rows()[0].state,
+        PeerLink::PasscodeMismatch
+    );
 }
 
 #[test]
