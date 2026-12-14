@@ -805,7 +805,7 @@ Security Review: Required again for Tasks 19–21 (the probe, the responder, the
 - Modify: `docs/qa/messaging.toml` (retitle the MSG items that named Connected / Found, not connected; add items for Tasks 19–26), `README.md` if a line names the Network tab's Connected
 - Modify: `skills/noriba-messaging/SKILL.md` if it describes the Network tab states
 
-- [ ] **Step 1:** Use `noriba-qa-manifest` for the items. **Step 2:** `cargo xtask qa lint` passes. **Step 3:** Commit and push. Commit: `docs: describe the probe and per-project peer status (#375)`
+- [x] **Step 1:** Use `noriba-qa-manifest` for the items. **Step 2:** `cargo xtask qa lint` passes. **Step 3:** Commit and push. Commit: `docs: describe the probe and per-project peer status (#375)`
 
 ### Task 28: Whole-branch verification for spec v7
 
