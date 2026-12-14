@@ -301,6 +301,9 @@ struct WatchCtx {
     listen_port: u16,
     /// The project's lookup tag: the watcher reads the hub's answers under it each turn (#375).
     tag: Tag,
+    /// The credential epoch this watcher belongs to, read before its thread starts: its LAN snapshot is dropped
+    /// once the credentials move on.
+    epoch: u64,
     shared: Arc<Shared>,
     shutdown: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
@@ -351,8 +354,7 @@ impl WatchCtx {
         let mut running: Vec<JoinHandle<()>> = Vec::new();
         let mut last_guard_sweep = Instant::now();
         let mut last_local: Option<Instant> = None;
-        // The epoch this watcher belongs to: its LAN snapshot is dropped once the credentials move on.
-        let epoch = self.parts.guard.epoch();
+        let epoch = self.epoch;
         while !self.stopping() {
             let seen = self.peers.generation();
             let (finished, still): (Vec<_>, Vec<_>) =
@@ -509,6 +511,7 @@ impl MirrorWatcher {
         let exited = Arc::new(AtomicBool::new(false));
         let ctx = WatchCtx {
             peers,
+            epoch: parts.guard.epoch(),
             parts,
             key,
             own_instance: own.instance,

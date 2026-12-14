@@ -19,7 +19,7 @@ use crate::messaging::named::{NameStatus, NamedHub, TagLookup};
 use crate::state::ids::ProjectId;
 
 use super::App;
-use super::named_status::{NamedRowState, combine};
+use super::named_status::{NamedRowState, row_state};
 
 /// How the PC was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,7 +54,9 @@ pub enum PeerLink {
 pub struct PeerLinkRow {
     /// The configured name, or the LAN PC's host.
     pub label: String,
+    /// How the PC was found.
     pub found_via: FoundVia,
+    /// What the project has with the PC.
     pub state: PeerLink,
     /// Failed reconnects in a row at the address that decided `state`; the sidebar mark needs 2 for `CannotConnect`.
     pub failures_in_a_row: u32,
@@ -62,6 +64,7 @@ pub struct PeerLinkRow {
 
 /// What `peer_links` reads, all of it copies.
 pub struct PeerLinkInputs<'a> {
+    /// The project's lookup tag.
     pub tag: &'a Tag,
     /// The hub's name states, in Settings order.
     pub named: &'a [NameStatus],
@@ -69,8 +72,11 @@ pub struct PeerLinkInputs<'a> {
     pub proved: &'a HashMap<String, HashSet<InstanceId>>,
     /// The hub's answers for the project's tag: address and the name that answered.
     pub answers: &'a [(SocketAddrV4, String)],
+    /// The project's roster.
     pub directory: &'a [DirectoryRow],
+    /// The LAN PCs that advertise the project's tag.
     pub lan: &'a [LanPeer],
+    /// The last outcome per dialled address.
     pub outcomes: &'a [(SocketAddrV4, LinkOutcome)],
 }
 
@@ -88,8 +94,8 @@ fn reason_of(kind: OutcomeKind) -> &'static str {
 }
 
 /// The link the outcomes at `addrs` stand for, with the failure count that decided it: a `BadTag` verdict (even
-/// while the address waits or is paused) is a passcode mismatch; otherwise the latest failure; no outcome, or only
-/// proofs (the directory has not caught up), is `Connecting`.
+/// while the address waits or is paused) is a passcode mismatch; otherwise the latest outcome decides: a failure is
+/// `CannotConnect`, a proof (the directory has not caught up) or no outcome at all is `Connecting`.
 fn link_at(addrs: &[SocketAddrV4], outcomes: &[(SocketAddrV4, LinkOutcome)]) -> (PeerLink, u32) {
     let seen: Vec<&LinkOutcome> = outcomes
         .iter()
@@ -103,16 +109,12 @@ fn link_at(addrs: &[SocketAddrV4], outcomes: &[(SocketAddrV4, LinkOutcome)]) -> 
     {
         return (PeerLink::PasscodeMismatch, o.failures_in_a_row);
     }
-    match seen
-        .iter()
-        .filter(|o| o.kind != OutcomeKind::Proved)
-        .max_by_key(|o| o.at)
-    {
-        Some(o) => (
+    match seen.iter().max_by_key(|o| o.at) {
+        Some(o) if o.kind != OutcomeKind::Proved => (
             PeerLink::CannotConnect(reason_of(o.kind)),
             o.failures_in_a_row,
         ),
-        None => (PeerLink::Connecting, 0),
+        _ => (PeerLink::Connecting, 0),
     }
 }
 
@@ -133,17 +135,17 @@ pub fn peer_links(inputs: &PeerLinkInputs<'_>) -> Vec<PeerLinkRow> {
     let mut merged: HashSet<String> = HashSet::new();
     let none = HashSet::new();
     for status in inputs.named {
-        let view = combine(std::slice::from_ref(status)).remove(0);
-        if view.state == NamedRowState::ThisPc {
+        let state = row_state(status);
+        if state == NamedRowState::ThisPc {
             continue;
         }
         let mut row = PeerLinkRow {
             label: status.name.clone(),
             found_via: FoundVia::Name,
-            state: PeerLink::Pc(view.state.clone()),
+            state: PeerLink::Pc(state.clone()),
             failures_in_a_row: 0,
         };
-        if view.state == NamedRowState::Reachable {
+        if state == NamedRowState::Reachable {
             let not_there = status
                 .tags
                 .iter()

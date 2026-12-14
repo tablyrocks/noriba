@@ -10,8 +10,13 @@ fn lan_record(
     host: &str,
     tag_hex: &str,
 ) -> noriba_messaging::discovery::DiscoveredPeer {
-    // Port 1 on a TEST-NET-1 address: listed by the snapshot, and a dial to it just fails.
-    let mut r = record(name, [192, 0, 2, 7], 1);
+    // A loopback port nobody listens on: listed by the snapshot, and a dial to it just fails (loopback only).
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut r = record(name, [127, 0, 0, 1], port);
     r.host = host.into();
     r.project_tag = tag_hex.into();
     r
@@ -56,4 +61,36 @@ fn the_watcher_publishes_the_lan_pcs_of_its_tag_and_drops_a_removed_one() {
     wait_until("the snapshot to empty", Duration::from_secs(5), || {
         lan.snapshot().is_empty()
     });
+}
+
+#[test]
+fn a_watcher_of_an_older_epoch_publishes_nothing_after_the_credentials_moved_on() {
+    let tag_hex = noriba_messaging::crypto::project_tag("proj");
+    let tag = noriba_messaging::lookup::tag_bytes(&tag_hex).unwrap();
+    let parts = HostParts::many_sessions();
+    parts.guard.set_own_instance(OWN);
+    let lan = parts.lan_peers.clone();
+    let guard = parts.guard.clone();
+    let peers = PeerTable::new();
+    let _watcher = MirrorWatcher::start_with_timings(
+        peers.clone(),
+        key(),
+        OwnHost {
+            instance: OWN,
+            hostname: "me".into(),
+            listen_port: 9,
+            tag,
+        },
+        Arc::new(|| {}),
+        Arc::new(AtomicBool::new(false)),
+        parts,
+        WatchTimings::default(),
+    );
+    // The credentials move on right after the start: the epoch was fixed when the watcher started, so it must not
+    // adopt the new one.
+    let epoch = guard.advance_epoch();
+    lan.begin_epoch(epoch);
+    peers.apply(PeerEvent::Resolved(lan_record("a", "penkichi", &tag_hex)));
+    thread::sleep(Duration::from_millis(800));
+    assert!(lan.snapshot().is_empty(), "{:?}", lan.snapshot());
 }

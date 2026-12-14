@@ -38,31 +38,36 @@ pub enum NamedRowState {
     Reachable,
 }
 
+/// The PC layer of one name.
+pub fn row_state(s: &NameStatus) -> NamedRowState {
+    match &s.state {
+        NameState::Resolving => NamedRowState::Resolving,
+        NameState::NotFound => NamedRowState::NotFound,
+        NameState::ThisPc => NamedRowState::ThisPc,
+        NameState::Resolved(_) => match s.lookup {
+            LookupNameState::NoTunnel => NamedRowState::NoTunnel,
+            // The lookup thread has not judged the name yet: it is still being looked up.
+            LookupNameState::Pending => NamedRowState::Resolving,
+            LookupNameState::Probing => NamedRowState::Probing,
+            LookupNameState::NoAnswer => NamedRowState::NoAnswer,
+            LookupNameState::Reachable => NamedRowState::Reachable,
+        },
+    }
+}
+
 /// The Network tab's rows for the hub's name states.
 pub fn combine(states: &[NameStatus]) -> Vec<NamedRowView> {
     states
         .iter()
         .map(|s| {
-            let (ips, state) = match &s.state {
-                NameState::Resolving => (Vec::new(), NamedRowState::Resolving),
-                NameState::NotFound => (Vec::new(), NamedRowState::NotFound),
-                NameState::ThisPc => (Vec::new(), NamedRowState::ThisPc),
-                NameState::Resolved(ips) => {
-                    let state = match s.lookup {
-                        LookupNameState::NoTunnel => NamedRowState::NoTunnel,
-                        // The lookup thread has not judged the name yet: it is still being looked up.
-                        LookupNameState::Pending => NamedRowState::Resolving,
-                        LookupNameState::Probing => NamedRowState::Probing,
-                        LookupNameState::NoAnswer => NamedRowState::NoAnswer,
-                        LookupNameState::Reachable => NamedRowState::Reachable,
-                    };
-                    (ips.clone(), state)
-                }
+            let ips = match &s.state {
+                NameState::Resolved(ips) => ips.clone(),
+                _ => Vec::new(),
             };
             NamedRowView {
                 name: s.name.clone(),
                 ips,
-                state,
+                state: row_state(s),
             }
         })
         .collect()

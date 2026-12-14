@@ -29,7 +29,10 @@ pub struct LanPeer {
 /// addresses (records of one host merge), sorted by host. A record of `own_host` (this PC, or another noriba on it),
 /// a record with no port, one with no IPv4 address and one whose tag is not `tag` are left out.
 pub fn lan_peers_of(mdns: &[DiscoveredPeer], tag: &Tag, own_host: &str) -> Vec<LanPeer> {
-    let mut by_host: std::collections::BTreeMap<String, Vec<SocketAddrV4>> = Default::default();
+    // Keyed by the lowercased host (the own-host filter and the directory match ignore case too); the first
+    // spelling seen labels the PC.
+    let mut by_host: std::collections::BTreeMap<String, (String, Vec<SocketAddrV4>)> =
+        Default::default();
     for peer in mdns {
         if peer.port == 0
             || peer.host.is_empty()
@@ -38,7 +41,9 @@ pub fn lan_peers_of(mdns: &[DiscoveredPeer], tag: &Tag, own_host: &str) -> Vec<L
         {
             continue;
         }
-        let addrs = by_host.entry(peer.host.clone()).or_default();
+        let (_, addrs) = by_host
+            .entry(peer.host.to_ascii_lowercase())
+            .or_insert_with(|| (peer.host.clone(), Vec::new()));
         for ip in &peer.addresses {
             let IpAddr::V4(v4) = ip else { continue };
             let addr = SocketAddrV4::new(*v4, peer.port);
@@ -48,7 +53,7 @@ pub fn lan_peers_of(mdns: &[DiscoveredPeer], tag: &Tag, own_host: &str) -> Vec<L
         }
     }
     by_host
-        .into_iter()
+        .into_values()
         .filter(|(_, addrs)| !addrs.is_empty())
         .map(|(host, addrs)| LanPeer { host, addrs })
         .collect()

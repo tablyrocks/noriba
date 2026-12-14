@@ -303,6 +303,67 @@ fn rows_of(state: PeerLink, failures: u32) -> Vec<PeerLinkRow> {
 }
 
 #[test]
+fn a_tag_that_is_not_there_beats_a_live_proved_instance() {
+    let mut w = World {
+        named: vec![reachable("home", TagLookup::NotThere)],
+        ..World::default()
+    };
+    w.proved.insert("home".into(), HashSet::from([[5; 16]]));
+    w.directory = vec![row(5, "home-pc", true)];
+    assert_eq!(w.only().state, PeerLink::NotThere);
+}
+
+#[test]
+fn a_newer_proof_at_one_address_outranks_an_older_failure_at_another() {
+    let now = Instant::now();
+    let old = LinkOutcome {
+        kind: OutcomeKind::Silent,
+        verdict: Some(OutcomeKind::Silent),
+        at: now,
+        failures_in_a_row: 2,
+    };
+    let newer = LinkOutcome {
+        kind: OutcomeKind::Proved,
+        verdict: Some(OutcomeKind::Proved),
+        at: now + std::time::Duration::from_secs(5),
+        failures_in_a_row: 0,
+    };
+    let w = World {
+        named: vec![reachable("home", TagLookup::Answered)],
+        answers: vec![(addr(1), "home".into()), (addr(2), "home".into())],
+        outcomes: vec![(addr(2), old), (addr(1), newer)],
+        ..World::default()
+    };
+    let rows = w.rows();
+    assert_eq!(rows[0].state, PeerLink::Connecting);
+    assert!(!needs_attention(&rows));
+}
+
+#[test]
+fn lan_records_that_differ_only_in_case_are_one_pc() {
+    let tag_hex = noriba_messaging::crypto::project_tag("proj");
+    let tag = noriba_messaging::lookup::tag_bytes(&tag_hex).unwrap();
+    let rec = |host: &str, d: u8| noriba_messaging::discovery::DiscoveredPeer {
+        instance_name: host.into(),
+        project_tag: tag_hex.clone(),
+        terminal_id: String::new(),
+        role: String::new(),
+        host: host.into(),
+        desc: None,
+        port: 4000,
+        addresses: vec![std::net::IpAddr::V4(Ipv4Addr::new(192, 168, 1, d))],
+    };
+    let got = crate::messaging::lan_peers::lan_peers_of(
+        &[rec("Penkichi", 1), rec("penkichi", 2)],
+        &tag,
+        "me",
+    );
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].host, "Penkichi", "the first spelling labels it");
+    assert_eq!(got[0].addrs.len(), 2);
+}
+
+#[test]
 fn the_mark_needs_a_mismatch_or_two_failures_in_a_row() {
     assert!(needs_attention(&rows_of(PeerLink::PasscodeMismatch, 1)));
     assert!(!needs_attention(&rows_of(

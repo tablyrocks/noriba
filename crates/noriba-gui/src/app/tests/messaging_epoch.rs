@@ -725,3 +725,48 @@ fn a_passcode_change_drops_the_roster_of_the_old_epoch() {
         "a dial of the old epoch cannot write a row"
     );
 }
+
+#[test]
+fn the_apps_peer_links_follow_the_projects_own_snapshots() {
+    use crate::app::PeerLink;
+    use crate::messaging::link_outcomes::OutcomeKind;
+    use crate::messaging::named::{LookupNameState, NameStatus, PortState, TagLookup};
+    use noriba_messaging::named::NameState;
+    use std::net::{Ipv4Addr, SocketAddrV4};
+    let f = fixture();
+    assert!(f.app.peer_links_of(f.pid).is_empty());
+    assert!(!f.app.project_needs_attention(f.pid));
+    // The project's tag is the one of its own name, which pins the pid -> name -> tag lookup. A named PC is used
+    // because the running watcher owns the LAN snapshot.
+    let tag = noriba_messaging::lookup::tag_bytes(&noriba_messaging::crypto::project_tag("Gamma"))
+        .unwrap();
+    let addr = SocketAddrV4::new(Ipv4Addr::new(100, 120, 19, 4), 4000);
+    f.app.named_hub.set_states(
+        vec![NameStatus {
+            name: "home".into(),
+            state: NameState::Resolved(vec![*addr.ip()]),
+            lookup: LookupNameState::Reachable,
+            tags: vec![(tag, TagLookup::Answered)],
+        }],
+        PortState::Listening,
+    );
+    f.app
+        .named_hub
+        .set_answers(tag, vec![(addr, "home".into())]);
+    let net = &f.app.messaging_nets[&f.pid];
+    net.outcomes.record(
+        net.guard.live_epoch(),
+        addr,
+        OutcomeKind::BadTag,
+        Instant::now(),
+    );
+    let rows = f.app.peer_links_of(f.pid);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].label, "home");
+    assert_eq!(rows[0].state, PeerLink::PasscodeMismatch);
+    assert!(f.app.project_needs_attention(f.pid));
+    // A project that does not exist has no list and no mark.
+    let unknown = ProjectId::new();
+    assert!(f.app.peer_links_of(unknown).is_empty());
+    assert!(!f.app.project_needs_attention(unknown));
+}
