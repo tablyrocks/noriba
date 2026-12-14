@@ -85,7 +85,7 @@ fn bare(
             BareDenied::NoBudget => OutcomeKind::NoBudget,
             BareDenied::Paused => OutcomeKind::Paused,
         };
-        record(ctx, addr, kind);
+        ctx.parts.outcomes.record_denial(addr, kind, Instant::now());
         DialEnd::Rejected
     })
 }
@@ -151,8 +151,12 @@ fn attempt(
             );
             Attempt::Ended(DialEnd::Unreachable)
         }
-        Err(StepFail::Endpoints(_)) => {
-            record(ctx, addr, OutcomeKind::Other);
+        Err(StepFail::Endpoints(e)) => {
+            record(
+                ctx,
+                addr,
+                OutcomeKind::of_handshake_error(e).unwrap_or(OutcomeKind::Other),
+            );
             Attempt::Ended(DialEnd::Unreachable)
         }
         Err(StepFail::Handshake(f)) => {

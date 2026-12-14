@@ -8,6 +8,19 @@ use crate::messaging::watch_targets::WatchTargets;
 use noriba_messaging::handshake::{HandshakeError, HandshakeFailure, Stage, TicketPolicy};
 use std::net::{Ipv4Addr, SocketAddrV4};
 
+use crate::messaging::link_outcomes::{LinkOutcome, OutcomeKind};
+
+/// The recorded outcome of `addr`, once the watcher has recorded one.
+fn outcome_of(r: &Rig, addr: SocketAddrV4) -> LinkOutcome {
+    r.parts
+        .outcomes
+        .snapshot()
+        .into_iter()
+        .find(|(a, _)| *a == addr)
+        .expect("an outcome")
+        .1
+}
+
 // ---- 5.2 the offer plan ----
 
 #[test]
@@ -110,6 +123,14 @@ fn the_bare_try_needs_a_lease() {
         "no bare connection without a lease: {conns:?}"
     );
     assert!(conns.iter().all(|c| c.offered.is_some() && !c.ok));
+    let o = outcome_of(&r, f.addr());
+    assert_eq!(o.kind, OutcomeKind::NoBudget, "the denied bare try");
+    assert_eq!(
+        o.verdict,
+        Some(OutcomeKind::Refused),
+        "the last real result"
+    );
+    assert_eq!(o.failures_in_a_row, 5);
 }
 
 #[test]
@@ -137,6 +158,14 @@ fn the_bare_try_respects_an_attempt_stop() {
     });
     thread::sleep(Duration::from_millis(1500));
     assert_eq!(f.conns().len(), 4, "the stop holds back the bare try");
+    let o = outcome_of(&r, f.addr());
+    assert_eq!(o.kind, OutcomeKind::Paused, "the denied bare try");
+    assert_eq!(
+        o.verdict,
+        Some(OutcomeKind::Refused),
+        "the last real result"
+    );
+    assert_eq!(o.failures_in_a_row, 5);
 }
 
 #[test]

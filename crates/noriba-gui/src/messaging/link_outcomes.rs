@@ -59,11 +59,16 @@ impl OutcomeKind {
     }
 }
 
-/// The last outcome of one address.
+/// The last outcome of one address. `kind` is the last event, which includes a bare denial (`NoBudget` /
+/// `Paused`: nothing was dialled); `verdict` is the last real handshake or dial result and is never replaced by a
+/// denial, so a `BadTag` stays visible while the address is paused (the sidebar reads the verdict for the
+/// passcode mismatch, #375 Task 22). `Proved` sets both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkOutcome {
     /// How the dial ended.
     pub kind: OutcomeKind,
+    /// The last real handshake or dial result.
+    pub verdict: Option<OutcomeKind>,
     /// When it ended.
     pub at: Instant,
     /// Failures since the last `Proved` (0 after a success), for "2 in a row".
@@ -87,17 +92,33 @@ impl LinkOutcomes {
         self.table.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Notes that the dial to `addr` ended as `kind` at `now`: a success resets the failure count, any other
-    /// outcome adds one. A new address past [`MAX_OUTCOMES`] evicts the entry with the oldest `at`.
+    /// Notes that the dial to `addr` ended as `kind` at `now`, a real handshake or dial result: it is the event
+    /// and the verdict. A success resets the failure count, any other result adds one. A new address past
+    /// [`MAX_OUTCOMES`] evicts the entry with the oldest `at`.
     pub fn record(&self, addr: SocketAddrV4, kind: OutcomeKind, now: Instant) {
+        self.put(addr, kind, true, now);
+    }
+
+    /// Notes a bare denial (no budget to dial, or an attempt stop): an event and a failure, but no handshake or
+    /// dial result, so the verdict stays as it was.
+    pub fn record_denial(&self, addr: SocketAddrV4, kind: OutcomeKind, now: Instant) {
+        self.put(addr, kind, false, now);
+    }
+
+    fn put(&self, addr: SocketAddrV4, kind: OutcomeKind, verdict: bool, now: Instant) {
         let mut table = self.lock();
-        let previous = table.get(&addr).map_or(0, |o| o.failures_in_a_row);
+        let before = table.get(&addr).copied();
         let failures_in_a_row = if kind == OutcomeKind::Proved {
             0
         } else {
-            previous.saturating_add(1)
+            before.map_or(0, |o| o.failures_in_a_row).saturating_add(1)
         };
-        if !table.contains_key(&addr)
+        let verdict = if verdict {
+            Some(kind)
+        } else {
+            before.and_then(|o| o.verdict)
+        };
+        if before.is_none()
             && table.len() >= MAX_OUTCOMES
             && let Some(oldest) = table.iter().min_by_key(|(_, o)| o.at).map(|(a, _)| *a)
         {
@@ -107,6 +128,7 @@ impl LinkOutcomes {
             addr,
             LinkOutcome {
                 kind,
+                verdict,
                 at: now,
                 failures_in_a_row,
             },
@@ -232,6 +254,41 @@ mod tests {
         assert_eq!(shared.snapshot().len(), 1, "a clone is the same table");
         shared.clear();
         assert!(t.snapshot().is_empty());
+    }
+
+    #[test]
+    fn a_bare_denial_never_hides_the_last_verdict() {
+        let t = LinkOutcomes::new();
+        let now = Instant::now();
+        t.record(addr(1), OutcomeKind::BadTag, now);
+        t.record_denial(addr(1), OutcomeKind::Paused, now);
+        let o = t.snapshot()[0].1;
+        assert_eq!(o.verdict, Some(OutcomeKind::BadTag));
+        assert_eq!(o.kind, OutcomeKind::Paused);
+        assert_eq!(o.failures_in_a_row, 2);
+        t.record(addr(1), OutcomeKind::Proved, now);
+        let o = t.snapshot()[0].1;
+        assert_eq!(o.verdict, Some(OutcomeKind::Proved));
+        assert_eq!(o.kind, OutcomeKind::Proved);
+        assert_eq!(o.failures_in_a_row, 0);
+    }
+
+    #[test]
+    fn a_denial_alone_has_no_verdict_and_a_handshake_no_budget_is_one() {
+        let t = LinkOutcomes::new();
+        let now = Instant::now();
+        t.record_denial(addr(1), OutcomeKind::NoBudget, now);
+        assert_eq!(t.snapshot()[0].1.verdict, None);
+        t.record(addr(2), OutcomeKind::NoBudget, now);
+        assert_eq!(
+            t.snapshot()
+                .iter()
+                .find(|(a, _)| *a == addr(2))
+                .unwrap()
+                .1
+                .verdict,
+            Some(OutcomeKind::NoBudget)
+        );
     }
 
     #[test]
