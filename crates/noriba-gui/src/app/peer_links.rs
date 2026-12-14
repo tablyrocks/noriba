@@ -1,0 +1,258 @@
+//! The per-project list of other PCs and the sidebar mark (#375, spec 5.5 "project layer", 5.9).
+//!
+//! `peer_links` is pure: the caller passes copies of the hub's states, the project's directory, the LAN snapshot and
+//! the outcome table, so nothing here locks or blocks (the UI thread builds the list). `gather_peer_links` takes
+//! those copies, each under its own short lock, and `App` reaches it through `peer_links_of`.
+
+use std::collections::{HashMap, HashSet};
+use std::net::SocketAddrV4;
+
+use noriba_messaging::handshake::InstanceId;
+use noriba_messaging::lookup::Tag;
+use noriba_messaging::route::RouteError;
+
+use crate::messaging::ProjectNet;
+use crate::messaging::directory::DirectoryRow;
+use crate::messaging::lan_peers::LanPeer;
+use crate::messaging::link_outcomes::{LinkOutcome, OutcomeKind};
+use crate::messaging::named::{NameStatus, NamedHub, TagLookup};
+use crate::state::ids::ProjectId;
+
+use super::App;
+use super::named_status::{NamedRowState, combine};
+
+/// How the PC was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FoundVia {
+    /// A name of Settings > Network (the second line reads `via name`).
+    Name,
+    /// An mDNS record on this LAN (`on this LAN`).
+    Lan,
+    /// Both, merged into one row once a handshake proved they are the same PC.
+    Both,
+}
+
+/// What the project has with one PC (the project layer of spec 5.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PeerLink {
+    /// The PC's instance is in this project's directory and live.
+    Connected,
+    /// The last real handshake with it ended in `BadTag`.
+    PasscodeMismatch,
+    /// The last handshake or dial failed otherwise; the reason is a short English phrase.
+    CannotConnect(&'static str),
+    /// Found, no result yet.
+    Connecting,
+    /// A named PC that answers probes but not this project's tag.
+    NotThere,
+    /// A named PC that is not `Reachable`: its PC-layer state, shown dimmed.
+    Pc(NamedRowState),
+}
+
+/// One line of the project's "Other PCs" list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerLinkRow {
+    /// The configured name, or the LAN PC's host.
+    pub label: String,
+    pub found_via: FoundVia,
+    pub state: PeerLink,
+    /// Failed reconnects in a row at the address that decided `state`; the sidebar mark needs 2 for `CannotConnect`.
+    pub failures_in_a_row: u32,
+}
+
+/// What `peer_links` reads, all of it copies.
+pub struct PeerLinkInputs<'a> {
+    pub tag: &'a Tag,
+    /// The hub's name states, in Settings order.
+    pub named: &'a [NameStatus],
+    /// The instances proved under each name.
+    pub proved: &'a HashMap<String, HashSet<InstanceId>>,
+    /// The hub's answers for the project's tag: address and the name that answered.
+    pub answers: &'a [(SocketAddrV4, String)],
+    pub directory: &'a [DirectoryRow],
+    pub lan: &'a [LanPeer],
+    pub outcomes: &'a [(SocketAddrV4, LinkOutcome)],
+}
+
+fn reason_of(kind: OutcomeKind) -> &'static str {
+    match kind {
+        OutcomeKind::NoBudget | OutcomeKind::Paused => "waiting after too many tries",
+        OutcomeKind::Unreachable | OutcomeKind::Silent => "no response",
+        OutcomeKind::RouteRefused(RouteError::LeavesTunnel) => "route leaves the tunnel",
+        OutcomeKind::RouteRefused(RouteError::LeavesLan) => "route leaves the LAN",
+        OutcomeKind::RouteRefused(RouteError::SourceChanged) => "route changed",
+        OutcomeKind::RouteRefused(RouteError::InterfacesUnavailable) => "network unavailable",
+        OutcomeKind::Refused | OutcomeKind::WrongPeer => "refused",
+        OutcomeKind::BadTag | OutcomeKind::Proved | OutcomeKind::Other => "connection failed",
+    }
+}
+
+/// The link the outcomes at `addrs` stand for, with the failure count that decided it: a `BadTag` verdict (even
+/// while the address waits or is paused) is a passcode mismatch; otherwise the latest failure; no outcome, or only
+/// proofs (the directory has not caught up), is `Connecting`.
+fn link_at(addrs: &[SocketAddrV4], outcomes: &[(SocketAddrV4, LinkOutcome)]) -> (PeerLink, u32) {
+    let seen: Vec<&LinkOutcome> = outcomes
+        .iter()
+        .filter(|(a, _)| addrs.contains(a))
+        .map(|(_, o)| o)
+        .collect();
+    if let Some(o) = seen
+        .iter()
+        .filter(|o| o.verdict == Some(OutcomeKind::BadTag))
+        .max_by_key(|o| o.at)
+    {
+        return (PeerLink::PasscodeMismatch, o.failures_in_a_row);
+    }
+    match seen
+        .iter()
+        .filter(|o| o.kind != OutcomeKind::Proved)
+        .max_by_key(|o| o.at)
+    {
+        Some(o) => (
+            PeerLink::CannotConnect(reason_of(o.kind)),
+            o.failures_in_a_row,
+        ),
+        None => (PeerLink::Connecting, 0),
+    }
+}
+
+fn live_host_of<'a>(
+    directory: &'a [DirectoryRow],
+    instances: &HashSet<InstanceId>,
+) -> Option<&'a str> {
+    directory
+        .iter()
+        .find(|r| r.live && instances.contains(&r.instance))
+        .map(|r| r.host.as_str())
+}
+
+/// The project's list: the named PCs in Settings order, then the LAN PCs by host. A LAN PC whose host is the host of
+/// a named PC's live proved instance is that named PC (one row, `Both`, labelled by the name).
+pub fn peer_links(inputs: &PeerLinkInputs<'_>) -> Vec<PeerLinkRow> {
+    let mut rows = Vec::new();
+    let mut merged: HashSet<String> = HashSet::new();
+    let none = HashSet::new();
+    for status in inputs.named {
+        let view = combine(std::slice::from_ref(status)).remove(0);
+        if view.state == NamedRowState::ThisPc {
+            continue;
+        }
+        let mut row = PeerLinkRow {
+            label: status.name.clone(),
+            found_via: FoundVia::Name,
+            state: PeerLink::Pc(view.state.clone()),
+            failures_in_a_row: 0,
+        };
+        if view.state == NamedRowState::Reachable {
+            let not_there = status
+                .tags
+                .iter()
+                .any(|(t, l)| t == inputs.tag && *l == TagLookup::NotThere);
+            let proved = inputs.proved.get(&status.name).unwrap_or(&none);
+            if not_there {
+                row.state = PeerLink::NotThere;
+            } else if let Some(host) = live_host_of(inputs.directory, proved) {
+                row.state = PeerLink::Connected;
+                if let Some(lan) = inputs
+                    .lan
+                    .iter()
+                    .find(|l| l.host.eq_ignore_ascii_case(host))
+                {
+                    row.found_via = FoundVia::Both;
+                    merged.insert(lan.host.clone());
+                }
+            } else {
+                let addrs: Vec<SocketAddrV4> = inputs
+                    .answers
+                    .iter()
+                    .filter(|(_, n)| *n == status.name)
+                    .map(|(a, _)| *a)
+                    .collect();
+                (row.state, row.failures_in_a_row) = link_at(&addrs, inputs.outcomes);
+            }
+        }
+        rows.push(row);
+    }
+    let mut lan: Vec<&LanPeer> = inputs
+        .lan
+        .iter()
+        .filter(|l| !merged.contains(&l.host))
+        .collect();
+    lan.sort_by(|a, b| a.host.cmp(&b.host));
+    for peer in lan {
+        let connected = inputs
+            .directory
+            .iter()
+            .any(|r| r.live && r.host.eq_ignore_ascii_case(&peer.host));
+        let (state, failures_in_a_row) = if connected {
+            (PeerLink::Connected, 0)
+        } else {
+            link_at(&peer.addrs, inputs.outcomes)
+        };
+        rows.push(PeerLinkRow {
+            label: peer.host.clone(),
+            found_via: FoundVia::Lan,
+            state,
+            failures_in_a_row,
+        });
+    }
+    rows
+}
+
+/// Whether the project's sidebar entry carries the ⚠ mark: a PC whose passcode does not match, or one that could not
+/// be reached twice in a row. Never for `NotThere`, `Connecting` or a PC-layer state (not the project's problem).
+pub fn needs_attention(rows: &[PeerLinkRow]) -> bool {
+    rows.iter().any(|r| match r.state {
+        PeerLink::PasscodeMismatch => true,
+        PeerLink::CannotConnect(_) => r.failures_in_a_row >= 2,
+        _ => false,
+    })
+}
+
+/// Copies the project's state (each under its own short lock) and builds its list. A name that does not hash to a
+/// tag gives an empty list.
+pub fn gather_peer_links(net: &ProjectNet, hub: &NamedHub, project_name: &str) -> Vec<PeerLinkRow> {
+    let Some(tag) =
+        noriba_messaging::lookup::tag_bytes(&noriba_messaging::crypto::project_tag(project_name))
+    else {
+        return Vec::new();
+    };
+    let (named, _port) = hub.states();
+    let proved = hub.proved();
+    let (_, answers) = hub.answers_for(&tag);
+    let directory = net.directory.snapshot();
+    let lan = net.lan_peers.snapshot();
+    let outcomes = net.outcomes.snapshot();
+    peer_links(&PeerLinkInputs {
+        tag: &tag,
+        named: &named,
+        proved: &proved,
+        answers: &answers,
+        directory: &directory,
+        lan: &lan,
+        outcomes: &outcomes,
+    })
+}
+
+impl App {
+    /// The "Other PCs" list of one project (empty while it has no messaging state). Built on the UI thread from
+    /// short-locked copies.
+    pub fn peer_links_of(&self, pid: ProjectId) -> Vec<PeerLinkRow> {
+        let Some(net) = self.messaging_nets.get(&pid) else {
+            return Vec::new();
+        };
+        let Some(project) = self.state.projects.iter().find(|p| p.id == pid) else {
+            return Vec::new();
+        };
+        gather_peer_links(net, &self.named_hub, &project.name)
+    }
+
+    /// Whether the project carries the sidebar's ⚠ mark.
+    pub fn project_needs_attention(&self, pid: ProjectId) -> bool {
+        needs_attention(&self.peer_links_of(pid))
+    }
+}
+
+#[cfg(test)]
+#[path = "peer_links_tests.rs"]
+mod tests;

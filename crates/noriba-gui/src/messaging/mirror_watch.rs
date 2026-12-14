@@ -351,6 +351,8 @@ impl WatchCtx {
         let mut running: Vec<JoinHandle<()>> = Vec::new();
         let mut last_guard_sweep = Instant::now();
         let mut last_local: Option<Instant> = None;
+        // The epoch this watcher belongs to: its LAN snapshot is dropped once the credentials move on.
+        let epoch = self.parts.guard.epoch();
         while !self.stopping() {
             let seen = self.peers.generation();
             let (finished, still): (Vec<_>, Vec<_>) =
@@ -367,6 +369,12 @@ impl WatchCtx {
             }
             let rows = self.parts.directory.snapshot();
             let mdns = self.peers.snapshot();
+            if self.parts.lan_peers.set(
+                epoch,
+                super::lan_peers::lan_peers_of(&mdns, &self.tag, &self.hostname),
+            ) {
+                (self.shared.wake)();
+            }
             let named: Vec<SocketAddrV4> = self
                 .parts
                 .named
@@ -626,3 +634,7 @@ mod session_tests;
 #[cfg(test)]
 #[path = "mirror_watch_local_tests.rs"]
 mod local_tests;
+
+#[cfg(test)]
+#[path = "mirror_watch_lan_tests.rs"]
+mod lan_tests;

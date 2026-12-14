@@ -15,6 +15,7 @@ use noriba_messaging::route::{NetView, SystemNetView};
 use super::admission::{Admission, AdmissionLimits};
 use super::directory::Directory;
 use super::guard::{Clock, ProjectGuard, SystemClock};
+use super::lan_peers::LanPeers;
 use super::link_outcomes::LinkOutcomes;
 use super::named::NamedHub;
 use super::registry::Registry;
@@ -30,6 +31,8 @@ pub struct ProjectNet {
     pub named: Arc<NamedHub>,
     /// The last handshake outcome of each dialled address; cleared when the project's credentials change.
     pub outcomes: LinkOutcomes,
+    /// The LAN PCs that advertise this project's tag, written by the watcher; cleared with the credentials.
+    pub lan_peers: LanPeers,
     /// A test's connect step (maps a tunnel address to a loopback listener); `None` connects for real.
     #[cfg(feature = "test-support")]
     pub connector: Option<Arc<Connector>>,
@@ -50,6 +53,7 @@ impl ProjectNet {
             net: Arc::new(SystemNetView),
             named: NamedHub::disabled(),
             outcomes: LinkOutcomes::new(),
+            lan_peers: LanPeers::new(),
             #[cfg(feature = "test-support")]
             connector: None,
         }
@@ -71,6 +75,7 @@ impl ProjectNet {
             net: self.net.clone(),
             named: self.named.clone(),
             outcomes: self.outcomes.clone(),
+            lan_peers: self.lan_peers.clone(),
             registry: Arc::new(Registry::new()),
             #[cfg(feature = "test-support")]
             connector: self.connector.clone(),
@@ -88,6 +93,7 @@ impl ProjectNet {
             net: Arc::new(SystemNetView),
             named: NamedHub::disabled(),
             outcomes: LinkOutcomes::new(),
+            lan_peers: LanPeers::new(),
             #[cfg(feature = "test-support")]
             connector: None,
         }
@@ -113,6 +119,8 @@ pub struct HostParts {
     pub named: Arc<NamedHub>,
     /// The project's outcome table the watcher records into (shared with its `ProjectNet`).
     pub outcomes: LinkOutcomes,
+    /// The project's LAN peer snapshot the watcher writes (shared with its `ProjectNet`).
+    pub lan_peers: LanPeers,
     /// The registry of this host's credential epoch: every transport of the host registers with it.
     pub registry: Arc<Registry>,
     /// A test's connect step; see `ProjectNet::connector`.

@@ -104,6 +104,7 @@ impl super::App {
             net.directory.begin_epoch(epoch);
             // An outcome under the old passcode (a BadTag above all) means nothing under the new one.
             net.outcomes.begin_epoch(epoch);
+            net.lan_peers.begin_epoch(epoch);
             self.note_epoch_step(pid, EpochStep::GuardAdvanced);
         }
         // What the old host had received and nobody applied yet belongs to the old epoch. Drained only now, with

@@ -8,6 +8,7 @@ pub mod header;
 pub mod host;
 pub mod host_cleanup;
 pub mod host_parts;
+pub mod lan_peers;
 pub mod link_outcomes;
 pub mod list_view;
 pub(crate) mod mirror_outbox;
