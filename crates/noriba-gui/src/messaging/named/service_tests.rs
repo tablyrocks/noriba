@@ -289,7 +289,7 @@ fn a_view_without_a_32_source_is_no_tunnel_and_nothing_is_sent() {
 }
 
 #[test]
-fn a_taken_port_shows_in_use_and_is_retried_until_it_binds() {
+fn an_unbindable_port_shows_cannot_use_and_is_retried_until_it_binds() {
     let net = Net::new();
     let slow = Intervals {
         bind_backoff: [Duration::from_millis(150); 4],

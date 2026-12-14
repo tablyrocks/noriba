@@ -621,7 +621,7 @@ pub fn draw_modals_page(
     );
     y += 600.0 + ROW_GAP;
 
-    // ── Rows 9-11: Settings Modal Network Tab (#375): port Listening, port In use, 12 names scrolled ──
+    // ── Rows 9-11: Settings Modal Network Tab (#375): port Listening, port Cannot use, 12 names scrolled ──
     for (section, label) in NETWORK_SECTION_LABELS.into_iter().enumerate() {
         y += LABEL_HEIGHT;
         draw_terminal_settings_network_mockup(

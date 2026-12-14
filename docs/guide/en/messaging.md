@@ -462,7 +462,7 @@ A `100.64.0.0/10` address needs more than any `/32` tunnel: the tunnel address t
 
 ### `Cannot use this port`
 
-The Network tab shows this next to the Lookup port when noriba could not bind the UDP port, and retries by itself after 5, 10, 20 and then every 60 seconds. Another program may hold the port. On Windows with WSL in mirrored networking mode (`networkingMode=mirrored`), WSL also reserves its Linux ephemeral port range on the Windows side, for TCP and UDP, even though no Windows program holds it and `netsh` does not list it. Check the range with `wsl -e cat /proc/sys/net/ipv4/ip_local_port_range`. Pick a port outside that range and outside 49152-65535 (the OS's own ephemeral range), and use the same port on every PC. The default, `41100`, is below both ranges on a stock setup.
+The Network tab shows this next to the Lookup port when noriba could not bind the UDP port, and retries by itself after 5, 10, 20 and then every 60 seconds. Another program may hold the port. On Windows with WSL in mirrored networking mode (`networkingMode=mirrored`), WSL also reserves its Linux ephemeral port range on the Windows side, for TCP and UDP, even though no Windows program holds it and `netsh` does not list it. Check the range with `wsl -e cat /proc/sys/net/ipv4/ip_local_port_range`. Pick a port outside that range and outside 49152-65535 (the OS's own ephemeral range), and use the same port on every PC. The default, `41100`, is below the range measured on one PC (44620-48715) and below 49152; if your range covers it, choose another port.
 
 ### The Network tab keeps showing `No answer`
 

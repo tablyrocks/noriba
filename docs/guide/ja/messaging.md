@@ -462,7 +462,7 @@ mDNS はインターネットを越えないので、別々のネットワーク
 
 ### `Cannot use this port`
 
-Network タブの Lookup port の横にこう出たら、noriba が UDP のポートを開けませんでした。noriba は 5 秒、10 秒、20 秒、そのあとは 60 秒ごとに自動でやり直します。ほかのプログラムが使っているのかもしれません。WSL をミラーモード (`networkingMode=mirrored`) で使う Windows では、Windows のプログラムが使っていなくても (`netsh` の一覧にも出ません)、WSL が Linux の一時ポートの範囲を Windows 側でも TCP / UDP ともに押さえます。範囲は `wsl -e cat /proc/sys/net/ipv4/ip_local_port_range` で確かめられます。その範囲の外で、49152〜65535 (OS 自身の一時ポートの範囲) の外のポートにして、全部の PC で同じにしてください。既定の `41100` は、標準の設定ではどちらの範囲よりも小さい番号です。
+Network タブの Lookup port の横にこう出たら、noriba が UDP のポートを開けませんでした。noriba は 5 秒、10 秒、20 秒、そのあとは 60 秒ごとに自動でやり直します。ほかのプログラムが使っているのかもしれません。WSL をミラーモード (`networkingMode=mirrored`) で使う Windows では、Windows のプログラムが使っていなくても (`netsh` の一覧にも出ません)、WSL が Linux の一時ポートの範囲を Windows 側でも TCP / UDP ともに押さえます。範囲は `wsl -e cat /proc/sys/net/ipv4/ip_local_port_range` で確かめられます。その範囲の外で、49152〜65535 (OS 自身の一時ポートの範囲) の外のポートにして、全部の PC で同じにしてください。既定の `41100` は、確かめた PC の範囲 (44620〜48715) と 49152 より小さい番号です。範囲に入っていたら別のポートにしてください。
 
 ### Network タブが `No answer` のまま
 

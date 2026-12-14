@@ -26,7 +26,7 @@ pub(super) struct NetworkPreview {
     rows: Vec<&'static PeerRow>,
     scroll_top: usize,
     selected: Option<usize>,
-    port_in_use: bool,
+    port_unavailable: bool,
 }
 
 impl NetworkPreview {
@@ -37,7 +37,7 @@ impl NetworkPreview {
                 rows: PEER_ROWS.iter().collect(),
                 scroll_top: 0,
                 selected: None,
-                port_in_use: section == 1,
+                port_unavailable: section == 1,
             },
             _ => {
                 // 12 names: the seven states, four more saved names, and the unsaved one last (a name added in
@@ -48,7 +48,7 @@ impl NetworkPreview {
                     rows,
                     scroll_top: 2,
                     selected: Some(5),
-                    port_in_use: false,
+                    port_unavailable: false,
                 }
             }
         }
@@ -196,7 +196,7 @@ pub(super) fn draw_terminal_settings_network_mockup(
     label: &str,
     preview: &NetworkPreview,
 ) {
-    let port_in_use = preview.port_in_use;
+    let port_unavailable = preview.port_unavailable;
     Text::new(
         Rect::new(rect.x, rect.y - LABEL_HEIGHT, rect.width, LABEL_HEIGHT),
         label,
@@ -431,7 +431,7 @@ pub(super) fn draw_terminal_settings_network_mockup(
     .draw(canvas, fonts);
     let port_field = TextField::new(Rect::new(x0, port_field_y, 90.0, 28.0), "41100");
     port_field.draw(canvas, fonts, palette, &BodyMdCaretMetrics(fonts));
-    let (port_state, port_tone) = if port_in_use {
+    let (port_state, port_tone) = if port_unavailable {
         ("Cannot use this port", Tone::Error)
     } else {
         ("Listening", Tone::Success)
