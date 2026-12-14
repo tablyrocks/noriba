@@ -744,13 +744,13 @@ Security Review: Required again for Tasks 19–21 (the probe, the responder, the
 - Modify: `widgets/project_rail.rs` and `widgets/sidebar_panel.rs` (a ⚠ mark on a rail tile and after the panel heading; the gallery's sidebar section shows both)
 - Test: `modal_sections/tests.rs`, gallery widget tests
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - the section list has "Edit project — Other PCs" (and its variants)
   - the ⚠ on a rail tile does not overlap the waiting / error / done marks
   - the heading ⚠ leaves the name truncation intact
-- [ ] **Step 2–3:** Run → fails; implement (spec 5.5, 5.6, 5.9 mockup).
-- [ ] **Step 4:** Render the gallery PNGs (light / dark) into the scratchpad and show them to 洋一郎さん. **Wait for his OK on the look before Task 24.** Do not bless yet.
-- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(gallery): mock up per-project peer status, the Edit project list and the sidebar mark (#375)`
+- [x] **Step 2–3:** Run → fails; implement (spec 5.5, 5.6, 5.9 mockup).
+- [x] **Step 4:** Render the gallery PNGs (light / dark) into the scratchpad and show them to 洋一郎さん. **Wait for his OK on the look before Task 24.** Do not bless yet.
+- [x] **Step 5: Commit, push, post the review.** Commit: `feat(gallery): mock up per-project peer status, the Edit project list and the sidebar mark (#375)`
 
 ### Task 24: Network tab PC states and the Edit project modal in the GUI
 
