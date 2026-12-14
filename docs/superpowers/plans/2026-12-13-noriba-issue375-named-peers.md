@@ -790,12 +790,12 @@ Security Review: Required again for Tasks 19–21 (the probe, the responder, the
 **Files:**
 - Modify: `crates/noriba-gui/tests/named_peers_e2e.rs`
 
-- [ ] **Step 1: Write failing tests** (spec §6, v7):
+- [x] **Step 1: Write failing tests** (spec §6, v7):
   - two hosts with different passcodes → the project layer `PasscodeMismatch` and `needs_attention`
   - a project the other side lacks → `NotThere`
   - no project with a passcode on one side → its Network row is still `Reachable`
-- [ ] **Step 2–4:** Run → fails or passes as each feature lands; fix what fails; run the e2e suite.
-- [ ] **Step 5: Commit, push, post the review.** Commit: `test(gui): end-to-end checks for the probe and per-project peer status (#375)`
+- [x] **Step 2–4:** Run → fails or passes as each feature lands; fix what fails; run the e2e suite.
+- [x] **Step 5: Commit, push, post the review.** Commit: `test(gui): end-to-end checks for the probe and per-project peer status (#375)`
 
 ### Task 27: Docs and QA for spec v7
 
