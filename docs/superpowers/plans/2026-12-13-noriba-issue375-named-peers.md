@@ -724,7 +724,7 @@ Security Review: Required again for Tasks 19–21 (the probe, the responder, the
 - Create: `crates/noriba-gui/src/app/peer_links.rs` (pure: `fn peer_links(project, named: &[NameStatus], proved, directory, mdns: &[DiscoveredPeer], outcomes) -> Vec<PeerLinkRow>`; `fn needs_attention(&[PeerLinkRow]) -> bool`)
 - Test: `peer_links.rs` tests (`AppState`-level, no `App::new`)
 
-- [ ] **Step 1: Write failing tests** (spec 5.5 project layer, 5.9):
+- [x] **Step 1: Write failing tests** (spec 5.5 project layer, 5.9):
   - a named PC that is not `Reachable` passes the PC state through, dimmed
   - a reachable PC whose tag is `NotThere` → `NotThere`
   - an answered address with `BadTag` → `PasscodeMismatch`
@@ -733,8 +733,8 @@ Security Review: Required again for Tasks 19–21 (the probe, the responder, the
   - an mDNS peer advertising this project's tag is listed by its TXT `host` with "on this LAN"
   - a named row and an mDNS row merge after a handshake proves them the same PC
   - `needs_attention` is true for `PasscodeMismatch`, true for `CannotConnect` only after 2 consecutive failures, false for `NotThere` and for PC-layer states
-- [ ] **Step 2–4:** Run → fails; implement; run, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(gui): build each project's peer links and its attention mark (#375)`
+- [x] **Step 2–4:** Run → fails; implement; run, check-win / check-mac.
+- [x] **Step 5: Commit, push, post the review.** Commit: `feat(gui): build each project's peer links and its attention mark (#375)`
 
 ### Task 23: Gallery mockups for spec v7
 
