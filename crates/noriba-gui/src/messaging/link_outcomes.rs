@@ -104,23 +104,37 @@ impl LinkOutcomes {
 
     /// Notes that the dial of `epoch` to `addr` ended as `kind` at `now`, a real handshake or dial result: it is the event
     /// and the verdict. A success resets the failure count, any other result adds one. A new address past
-    /// [`MAX_OUTCOMES`] evicts the entry with the oldest `at`.
-    pub fn record(&self, epoch: u64, addr: SocketAddrV4, kind: OutcomeKind, now: Instant) {
-        self.put(epoch, addr, kind, true, now);
+    /// [`MAX_OUTCOMES`] evicts the entry with the oldest `at`. Returns whether the entry's kind, verdict or failure
+    /// count changed (the caller wakes the UI then: the Edit project list reads this table).
+    pub fn record(&self, epoch: u64, addr: SocketAddrV4, kind: OutcomeKind, now: Instant) -> bool {
+        self.put(epoch, addr, kind, true, now)
     }
 
     /// Notes a bare denial (no budget to dial, or an attempt stop): an event and a failure, but no handshake or
-    /// dial result, so the verdict stays as it was.
-    pub fn record_denial(&self, epoch: u64, addr: SocketAddrV4, kind: OutcomeKind, now: Instant) {
-        self.put(epoch, addr, kind, false, now);
+    /// dial result, so the verdict stays as it was. Returns whether the entry changed, as `record` does.
+    pub fn record_denial(
+        &self,
+        epoch: u64,
+        addr: SocketAddrV4,
+        kind: OutcomeKind,
+        now: Instant,
+    ) -> bool {
+        self.put(epoch, addr, kind, false, now)
     }
 
-    fn put(&self, epoch: u64, addr: SocketAddrV4, kind: OutcomeKind, verdict: bool, now: Instant) {
+    fn put(
+        &self,
+        epoch: u64,
+        addr: SocketAddrV4,
+        kind: OutcomeKind,
+        verdict: bool,
+        now: Instant,
+    ) -> bool {
         let mut state = self.lock();
         // A dial that began under credentials that have since ended writes nothing; a newer epoch (a cutover
         // that did not call `begin_epoch`) is adopted, dropping the older entries.
         if epoch < state.epoch {
-            return;
+            return false;
         }
         if epoch > state.epoch {
             state.epoch = epoch;
@@ -144,6 +158,9 @@ impl LinkOutcomes {
         {
             table.remove(&oldest);
         }
+        let changed = before.is_none_or(|o| {
+            o.kind != kind || o.verdict != verdict || o.failures_in_a_row != failures_in_a_row
+        });
         table.insert(
             addr,
             LinkOutcome {
@@ -153,6 +170,7 @@ impl LinkOutcomes {
                 failures_in_a_row,
             },
         );
+        changed
     }
 
     /// Every address with its last outcome, in no particular order.
@@ -189,6 +207,40 @@ mod tests {
             .expect("recorded")
             .1
             .kind
+    }
+
+    #[test]
+    fn a_record_reports_whether_the_entry_changed() {
+        let t = LinkOutcomes::new();
+        let a = addr(1);
+        let now = Instant::now();
+        assert!(t.record(0, a, OutcomeKind::Proved, now), "a new entry");
+        assert!(
+            !t.record(0, a, OutcomeKind::Proved, now),
+            "the same proof again changes nothing"
+        );
+        assert!(t.record(0, a, OutcomeKind::BadTag, now), "a new kind");
+        assert!(
+            t.record(0, a, OutcomeKind::BadTag, now),
+            "the same failure again counts one more"
+        );
+        assert!(
+            t.record_denial(0, a, OutcomeKind::Paused, now),
+            "a denial is an event"
+        );
+        assert!(
+            t.record(0, a, OutcomeKind::Proved, now),
+            "a proof after failures resets them"
+        );
+        assert!(
+            !t.record(0, a, OutcomeKind::Proved, now),
+            "and repeats quietly"
+        );
+        t.begin_epoch(5);
+        assert!(
+            !t.record(4, a, OutcomeKind::BadTag, now),
+            "an older epoch writes nothing"
+        );
     }
 
     #[test]

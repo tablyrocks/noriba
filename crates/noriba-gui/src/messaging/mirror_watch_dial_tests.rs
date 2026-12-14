@@ -242,6 +242,32 @@ fn a_failed_handshake_records_a_bad_tag_for_that_address() {
     assert_eq!(snap[0].1.failures_in_a_row, 1);
 }
 
+/// #375 Task 24: the project's Edit project list reads the outcome table, so a dial that changed it wakes the UI
+/// after the write (a wake before it would repaint the old rows).
+#[test]
+fn a_dial_that_records_an_outcome_wakes_the_ui_after_the_write() {
+    let f = fake_with(
+        PEER,
+        Mode::Normal,
+        Duration::ZERO,
+        MasterKey::derive("p", "other"),
+    );
+    let parts = HostParts::many_sessions();
+    let outcomes = parts.outcomes.clone();
+    let woke_after_write = Arc::new(AtomicBool::new(false));
+    let flag = woke_after_write.clone();
+    let wake: WakeFn = Arc::new(move || {
+        if !outcomes.snapshot().is_empty() {
+            flag.store(true, Ordering::SeqCst);
+        }
+    });
+    let r = rig_with_wake(parts, WatchTimings::default(), wake);
+    r.see("odd", f.port);
+    wait_until("a wake after the outcome", Duration::from_secs(5), || {
+        woke_after_write.load(Ordering::SeqCst)
+    });
+}
+
 #[test]
 fn a_proved_dial_records_proved() {
     let f = fake(PEER);

@@ -221,10 +221,14 @@ pub(super) fn run_dial(ctx: ClientCtx, mut dial: Dial) {
         }
     };
     let now = Instant::now();
-    match last {
+    let changed = match last {
         Some(Last::Result(kind)) => ctx.parts.outcomes.record(epoch, addr, kind, now),
         Some(Last::Denial(kind)) => ctx.parts.outcomes.record_denial(epoch, addr, kind, now),
-        None => {}
+        None => false,
+    };
+    if changed {
+        // The project's "Other PCs" list reads the table: tell the UI once, after the write.
+        (ctx.shared.wake)();
     }
     match end {
         DialEnd::Silent | DialEnd::SelfPeer => lock(&ctx.targets).on_silent(addr, now),

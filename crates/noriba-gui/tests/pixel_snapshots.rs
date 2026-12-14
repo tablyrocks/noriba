@@ -269,6 +269,25 @@ fn scene_edit_project_pc_layer(app: &mut App) {
         ],
     );
 }
+/// A passcode the policy refuses: its reason line shares the "Other PCs" heading's row.
+fn scene_edit_project_error(app: &mut App) {
+    scene_edit_project(app);
+    let modal = app.test_state_mut().modal_stack.last_mut().expect("modal");
+    modal.focused_ordinal = 1;
+    for c in "abc".chars() {
+        modal
+            .text_field_mut()
+            .expect("passcode field")
+            .insert_char(c);
+    }
+}
+fn scene_edit_project_error_dark(app: &mut App) {
+    scene_edit_project_error(app);
+    app.apply_theme_for_test(AppTheme {
+        concept: ThemeConcept::Sky,
+        mode: ThemeMode::Dark,
+    });
+}
 fn scene_edit_project_empty(app: &mut App) {
     scene_edit_project_with(app, Vec::new());
 }
@@ -523,6 +542,12 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("edit-project-dark", scene_edit_project_dark, None),
     ("edit-project-pc-layer", scene_edit_project_pc_layer, None),
     ("edit-project-empty", scene_edit_project_empty, None),
+    ("edit-project-error", scene_edit_project_error, None),
+    (
+        "edit-project-error-dark",
+        scene_edit_project_error_dark,
+        None,
+    ),
     ("modal-about", scene_about, None),
     ("modal-open-external", scene_open_external, None),
     ("badges", scene_badges, None),
