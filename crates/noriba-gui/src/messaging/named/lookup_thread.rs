@@ -328,7 +328,13 @@ impl Lookup {
                         self.dirty = true;
                     }
                     Some(AskerEvent::ProbeAnswered { ip }) => {
-                        self.reachable.insert(ip);
+                        // A PC that was silent and answers again: the queries that went unanswered meanwhile say
+                        // nothing about its projects (spec 5.3), so they are forgotten (answers stay) and the tags are
+                        // asked at once instead of after the back-off.
+                        if self.reachable.insert(ip) {
+                            self.unanswered.retain(|(k_ip, _), _| *k_ip != ip);
+                            self.asker.poke(Some(ip));
+                        }
                         self.probe_missed.remove(&ip);
                         self.dirty = true;
                     }

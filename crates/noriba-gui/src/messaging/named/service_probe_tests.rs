@@ -13,7 +13,8 @@ use noriba_messaging::lookup::{Answer, Kind, Probe, ProbeAnswer, Query, Tag, kin
 use noriba_messaging::route::{IfaceV4, NetView};
 
 use super::service_tests::{
-    A_IP, A_LISTENER, B_IP, FakeView, PORT, TAG, config, endpoint, fast, holds_for, sa, wait_for,
+    A_IP, A_LISTENER, B_IP, FakeView, PORT, TAG, config, endpoint, fast, holds_for, recv_query, sa,
+    wait_for,
 };
 use super::test_net::{FakeBind, FakeResolver, Net, Packet};
 use super::{Intervals, LookupNameState, NamedHub, NamedPeers, NamedSeams, TagLookup};
@@ -318,4 +319,47 @@ fn a_pc_that_does_not_answer_probes_is_never_not_there() {
         pc_state(&a) == Some(LookupNameState::NoAnswer)
     });
     assert_eq!(tag_state(&a, &OTHER_TAG), Some(TagLookup::Pending));
+}
+
+/// Review round 3, F1: the queries that went unanswered while the PC was silent say nothing about its projects, so
+/// the probe that finds it again must not leave every tag "not there" (the guide's advice would be wrong then).
+#[test]
+fn a_pc_that_comes_back_is_not_there_for_no_tag_and_is_asked_again_at_once() {
+    let net = Net::new();
+    let e = endpoint(&net, sa(B_IP, PORT));
+    let a = pc(&net, &[TAG]);
+    serve_until(&net, &e, true, &[], || {
+        pc_state(&a) == Some(LookupNameState::Reachable)
+    });
+    // The peer goes silent for more than two rounds of probes and queries.
+    for _ in 0..3 {
+        a.peers.reconfigure(config(&["b.example"], PORT));
+        recv_probe(&e).expect("a probe");
+        recv_query(&e).expect("a query, paced after the probe");
+    }
+    wait_for("NoAnswer", || {
+        pc_state(&a) == Some(LookupNameState::NoAnswer)
+    });
+    // It comes back: the next probe is answered, the queries still are not.
+    a.peers.reconfigure(config(&["b.example"], PORT));
+    let (probe, from) = recv_probe(&e).expect("a probe");
+    while e.try_recv().is_ok() {}
+    net.deliver(
+        sa(B_IP, PORT),
+        from,
+        &ProbeAnswer { nonce: probe.nonce }.encode(),
+    );
+    wait_for("Reachable", || {
+        pc_state(&a) == Some(LookupNameState::Reachable)
+    });
+    assert_eq!(
+        tag_state(&a, &TAG),
+        Some(TagLookup::Pending),
+        "misses from before the PC answered do not count"
+    );
+    let (q, _) = recv_query(&e).expect("the tag is asked again at once");
+    assert_eq!(q.tag, TAG);
+    holds_for(100, "never NotThere after one fresh miss", || {
+        tag_state(&a, &TAG) != Some(TagLookup::NotThere)
+    });
 }
