@@ -33,10 +33,11 @@ pub struct LanPeer {
 /// no port, one with no dialable IPv4 address and one whose tag is not `tag` are left out. The TXT host is cleaned
 /// of control and hidden format characters first (a peer's text, shown in the Edit project list).
 ///
-/// The list is ordered so that the caps keep what matters when a LAN advertiser floods the record set: hosts with
-/// an address in `outcomes` or whose host is one of `live_hosts` (case-insensitive) come first, the rest after,
-/// each group by host; within a host an address with a `BadTag` verdict comes first, then any other address with
-/// an outcome, then the rest in mDNS order, before the cut to [`MAX_LAN_ADDRS`].
+/// The list is ordered so that the caps keep what matters when a LAN advertiser floods the record set (outcomes
+/// come free to an advertiser, so an outcome alone must not outrank a real host): hosts with a `BadTag` verdict on
+/// an address first, then hosts that are one of `live_hosts` (case-insensitive), then hosts with any other outcome,
+/// then the rest, each tier by host; within a host an address with a `BadTag` verdict comes first, then any other
+/// address with an outcome, then the rest in mDNS order, before the cut to [`MAX_LAN_ADDRS`].
 pub fn lan_peers_of(
     mdns: &[DiscoveredPeer],
     tag: &Tag,
@@ -82,26 +83,25 @@ pub fn lan_peers_of(
         .map(|(a, o)| (*a, u8::from(o.verdict != Some(OutcomeKind::BadTag))))
         .collect();
     let rank = |addr: &SocketAddrV4| ranks.get(addr).copied().unwrap_or(2);
-    let mut known: Vec<LanPeer> = Vec::new();
-    let mut rest: Vec<LanPeer> = Vec::new();
+    let mut tiered: Vec<(u8, LanPeer)> = Vec::new();
+    // `by_host` iterates by key, and the stable sort below keeps that order inside a tier.
     for (key, (host, mut addrs, _)) in by_host {
         if addrs.is_empty() {
             continue;
         }
         // A stable sort keeps the mDNS order inside a group.
         addrs.sort_by_key(rank);
-        let is_known = addrs.iter().any(|a| rank(a) < 2)
-            || live_hosts.iter().any(|h| h.eq_ignore_ascii_case(&key));
+        let tier = match rank(&addrs[0]) {
+            0 => 0,
+            _ if live_hosts.iter().any(|h| h.eq_ignore_ascii_case(&key)) => 1,
+            1 => 2,
+            _ => 3,
+        };
         addrs.truncate(MAX_LAN_ADDRS);
-        let peer = LanPeer { host, addrs };
-        if is_known {
-            known.push(peer);
-        } else {
-            rest.push(peer);
-        }
+        tiered.push((tier, LanPeer { host, addrs }));
     }
-    known.extend(rest);
-    known
+    tiered.sort_by_key(|(tier, _)| *tier);
+    tiered.into_iter().map(|(_, peer)| peer).collect()
 }
 
 /// The per-project snapshot. Clone = the same snapshot. Locks are short and never held across I/O.
@@ -319,7 +319,68 @@ mod tests {
         let hosts: Vec<&str> = got.iter().map(|p| p.host.as_str()).collect();
         assert!(hosts.contains(&"macbook"), "a host with an outcome stays");
         assert!(hosts.contains(&"Livebox"), "a live directory host stays");
-        assert_eq!(hosts[..2], ["Livebox", "macbook"], "known first, by host");
+        assert_eq!(hosts[..2], ["macbook", "Livebox"], "BadTag, then live");
+    }
+
+    /// 64 fake hosts named `!a..`, each with a non-BadTag outcome on its address (free for an advertiser).
+    fn flooded(hex: &str) -> (Vec<DiscoveredPeer>, Vec<(SocketAddrV4, LinkOutcome)>) {
+        let mut mdns = Vec::new();
+        let mut outcomes = Vec::new();
+        for n in 0..MAX_LAN_PEERS {
+            let ip = Ipv4Addr::new(10, 0, 0, n as u8 + 10);
+            mdns.push(record(&format!("!a{n:03}"), hex, 4000, &[IpAddr::V4(ip)]));
+            let verdict = match n % 3 {
+                0 => Some(OutcomeKind::Unreachable),
+                1 => Some(OutcomeKind::Other),
+                _ => Some(OutcomeKind::NoBudget),
+            };
+            outcomes.push((SocketAddrV4::new(ip, 4000), outcome(verdict)));
+        }
+        (mdns, outcomes)
+    }
+
+    #[test]
+    fn a_flood_of_hosts_with_other_outcomes_does_not_push_a_badtag_host_out() {
+        let (hex, tag) = tag_of("proj");
+        let (mut mdns, mut outcomes) = flooded(&hex);
+        mdns.push(record("macbook", &hex, 4000, &[v4(1)]));
+        let bad = SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 1), 4000);
+        outcomes.push((bad, outcome(Some(OutcomeKind::BadTag))));
+        let mut got = lan_peers_of(&mdns, &tag, "me", &outcomes, &[]);
+        got.truncate(MAX_LAN_PEERS);
+        assert!(got.iter().any(|p| p.host == "macbook"), "BadTag host kept");
+        assert_eq!(got[0].host, "macbook", "BadTag host first");
+    }
+
+    #[test]
+    fn a_flood_of_hosts_with_other_outcomes_does_not_push_a_live_host_out() {
+        let (hex, tag) = tag_of("proj");
+        let (mut mdns, outcomes) = flooded(&hex);
+        mdns.push(record("Livebox", &hex, 4000, &[v4(2)]));
+        let mut got = lan_peers_of(&mdns, &tag, "me", &outcomes, &["livebox"]);
+        got.truncate(MAX_LAN_PEERS);
+        assert!(got.iter().any(|p| p.host == "Livebox"), "live host kept");
+        assert_eq!(got[0].host, "Livebox", "live host first");
+    }
+
+    #[test]
+    fn hosts_come_out_by_tier_then_by_host() {
+        let (hex, tag) = tag_of("proj");
+        // Key order is the reverse of the tier order: a < b < c < d.
+        let mdns = vec![
+            record("a-plain", &hex, 4000, &[v4(1)]),
+            record("b-other", &hex, 4000, &[v4(2)]),
+            record("c-live", &hex, 4000, &[v4(3)]),
+            record("d-badtag", &hex, 4000, &[v4(4)]),
+        ];
+        let at = |d: u8| SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, d), 4000);
+        let outcomes = [
+            (at(2), outcome(Some(OutcomeKind::Unreachable))),
+            (at(4), outcome(Some(OutcomeKind::BadTag))),
+        ];
+        let got = lan_peers_of(&mdns, &tag, "me", &outcomes, &["C-LIVE"]);
+        let hosts: Vec<&str> = got.iter().map(|p| p.host.as_str()).collect();
+        assert_eq!(hosts, ["d-badtag", "c-live", "b-other", "a-plain"]);
     }
 
     #[test]
