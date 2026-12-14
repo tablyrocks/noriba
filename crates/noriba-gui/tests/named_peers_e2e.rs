@@ -435,6 +435,10 @@ fn a_project_the_other_pc_lacks_is_not_there_and_does_not_mark_the_project() {
     });
     assert_eq!(lookup_state(&a), Some(LookupNameState::Reachable));
     assert_eq!(tag_state(&a), Some(TagLookup::NotThere));
+    assert!(
+        net.tag_queries_to(B_IP) >= 1,
+        "NotThere came after the tag was actually asked"
+    );
     holds_for(300, "NotThere stays and the project is not marked", || {
         state_of(&a, PROJECT, "b.example") == Some(PeerLink::NotThere)
             && !needs_attention(&rows_of(&a, PROJECT))
