@@ -348,7 +348,7 @@ fn a_bad_tag_older_than_a_proof_at_another_address_is_not_a_mismatch() {
         outcomes: vec![(addr(1), bad_at), (addr(2), proof)],
         ..World::default()
     };
-    let rows = world(bad, proved.clone()).rows();
+    let rows = world(bad, proved).rows();
     assert_ne!(rows[0].state, PeerLink::PasscodeMismatch);
     assert!(!needs_attention(&rows));
     // A BadTag newer than the proof still is a mismatch.
