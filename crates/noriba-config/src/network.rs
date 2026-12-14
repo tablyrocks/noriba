@@ -7,7 +7,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// Default UDP port of the project lookup responder.
-pub const DEFAULT_LOOKUP_PORT: u16 = 47100;
+pub const DEFAULT_LOOKUP_PORT: u16 = 41100;
 /// Most named peers a settings file may keep.
 pub const MAX_PEERS: usize = 32;
 
@@ -224,7 +224,15 @@ mod tests {
     fn defaults_are_empty_peers_and_the_default_port() {
         let n = NetworkSettings::default();
         assert!(n.peers.is_empty());
-        assert_eq!(n.lookup_port, 47100);
+        assert_eq!(n.lookup_port, 41100);
+    }
+
+    #[test]
+    fn a_missing_lookup_port_loads_41100_and_a_saved_47100_is_kept() {
+        let st: SettingsState = toml::from_str("[network]\npeers = [\"home-pc\"]\n").unwrap();
+        assert_eq!(st.network.lookup_port, 41100);
+        let st: SettingsState = toml::from_str("[network]\nlookup_port = 47100\n").unwrap();
+        assert_eq!(st.network.lookup_port, 47100);
     }
 
     #[test]
@@ -347,7 +355,7 @@ mod tests {
         for (src, peers, port) in [
             ("lookup_port = 70000", s(&[]), DEFAULT_LOOKUP_PORT),
             ("lookup_port = -1", s(&[]), DEFAULT_LOOKUP_PORT),
-            ("lookup_port = \"47100\"", s(&[]), DEFAULT_LOOKUP_PORT),
+            ("lookup_port = \"41100\"", s(&[]), DEFAULT_LOOKUP_PORT),
             ("peers = \"home-pc\"", s(&[]), DEFAULT_LOOKUP_PORT),
             (
                 "peers = [\"a\", 1, \"b\"]",

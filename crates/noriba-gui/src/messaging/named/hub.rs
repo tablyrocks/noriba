@@ -33,8 +33,8 @@ pub enum PortState {
     /// No socket is bound (an empty peer list, or the feature is off).
     Off,
     Listening,
-    /// Another process holds the port; the bind is retried.
-    InUse,
+    /// The port cannot be bound (another program, or a range the OS reserves); the bind is retried.
+    Unavailable,
 }
 
 /// One configured name as the UI shows it.

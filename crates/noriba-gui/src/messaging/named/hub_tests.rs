@@ -125,13 +125,13 @@ fn set_states_wakes_the_ui_only_when_the_value_changed() {
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
     hub.set_states(vec![status("a")], PortState::Listening);
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "unchanged: no wake");
-    hub.set_states(vec![status("a")], PortState::InUse);
+    hub.set_states(vec![status("a")], PortState::Unavailable);
     assert_eq!(wakes.load(Ordering::SeqCst), 2, "the port changed");
     let mut other = status("a");
     other.lookup = LookupNameState::Answered;
-    hub.set_states(vec![other.clone()], PortState::InUse);
+    hub.set_states(vec![other.clone()], PortState::Unavailable);
     assert_eq!(wakes.load(Ordering::SeqCst), 3, "a lookup state changed");
-    assert_eq!(hub.states(), (vec![other], PortState::InUse));
+    assert_eq!(hub.states(), (vec![other], PortState::Unavailable));
 }
 
 #[test]

@@ -21,7 +21,7 @@ fn calculate_total_height_includes_terminal_settings() {
             + (22.0 + spoof_height() + 32.0)
             + (22.0 + 200.0 + 32.0) * 2.0
             + (22.0 + 260.0 + 32.0)
-            // #375: the Network tab, port Listening, port In use and 12 names scrolled.
+            // #375: the Network tab, port Listening, port Cannot use and 12 names scrolled.
             + (22.0 + 600.0 + 32.0) * 3.0
     );
 }
@@ -90,7 +90,7 @@ fn section_list_contains_settings_network() {
         "Not saved",
         "Not a host name or IPv4 address",
         "Listening",
-        "In use by another program",
+        "Cannot use this port",
         // The scrolled preview (spec 5.6, v4): rows only it shows.
         "● Connected (1 project)",
         "nas.tail1a2b.ts.net",

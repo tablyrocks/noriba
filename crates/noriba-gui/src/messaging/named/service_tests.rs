@@ -20,7 +20,7 @@ use super::{
 };
 
 pub(super) const TAG: Tag = [7u8; 32];
-pub(super) const PORT: u16 = 47100;
+pub(super) const PORT: u16 = 41100;
 pub(super) const A_IP: Ipv4Addr = Ipv4Addr::new(100, 68, 250, 16);
 pub(super) const B_IP: Ipv4Addr = Ipv4Addr::new(100, 120, 19, 84);
 pub(super) const A_LISTENER: u16 = 41000;
@@ -307,7 +307,7 @@ fn a_taken_port_shows_in_use_and_is_retried_until_it_binds() {
             intervals: slow,
         },
     );
-    wait_for("InUse", || a.hub.states().1 == PortState::InUse);
+    wait_for("Unavailable", || a.hub.states().1 == PortState::Unavailable);
     wait_for("Listening", || a.hub.states().1 == PortState::Listening);
     assert_eq!(a.bind.calls(), 3);
 }
@@ -783,7 +783,7 @@ fn a_socket_dropped_after_receive_errors_continues_the_bind_back_off() {
         calls[2] - calls[1] >= Duration::from_millis(550),
         "the refused rebind goes on to the second step instead of the first again"
     );
-    assert_eq!(hub.states().1, PortState::InUse);
+    assert_eq!(hub.states().1, PortState::Unavailable);
 }
 
 /// A host with a `/32` tunnel interface and a Wi-Fi one whose default route flips: `up` sends through the

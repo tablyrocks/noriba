@@ -352,7 +352,7 @@ mDNS does not cross the Internet, so machines on different networks never find e
 
 1. Install Tailscale on every PC and sign in to the same tailnet.
 2. On **each** PC open **Settings > Network** and add the name of **every** PC, the PC itself included: the **full MagicDNS name** (`home-pc.<tailnet>.ts.net`) or its `100.x` address (IPv4 only; up to 32 names). Please do not use a short, single-label name such as `home-pc`: on Windows the system can answer it by other means than Tailscale's DNS (LLMNR or NetBIOS on the local network), so the address you get may not be your PC's. Pasting the same list on every PC is fine: a name that resolves to this PC is not queried and shows `This PC`. Press **Save**; the change applies at once, with no restart.
-3. Use **the same lookup port** on every PC (**Lookup port**, default `47100`, UDP, 1024 or higher). A PC with another port is not found by the others.
+3. Use **the same lookup port** on every PC (**Lookup port**, default `41100`, UDP, 1024 or higher). A PC with another port is not found by the others.
 4. Give the project **the same name and passcode** on every PC, as in "2. Before you start".
 5. Open the Network tab again: a PC that is running noriba shows `● Connected (1 project)` within about a minute. Then `msg list` shows its terminals.
 
@@ -381,7 +381,7 @@ The line beside **Lookup port** shows the state of this PC's own lookup port:
 | Text | Meaning | What to do |
 |---|---|---|
 | `Listening` | The port is bound and this PC answers lookups | Nothing |
-| `In use by another program` | The port could not be bound; noriba retries after 5, 10, 20 and then every 60 seconds | Free the port or choose another one (the same on every PC) |
+| `Cannot use this port` | The port could not be bound (another program holds it, or the OS reserves it); noriba retries after 5, 10, 20 and then every 60 seconds | Choose another port (the same on every PC); see "`Cannot use this port`" in 11. Troubleshooting |
 | `Off` | The list is empty, so no port is open | Add a name |
 
 The red line under the name field says why **Add** refused a name: `Enter a host name or IPv4 address`, `That name is too long`, `Not a host name or IPv4 address`, `IPv6 addresses are not supported`, `Already in the list` or `The list is full (32 names)`.
@@ -460,13 +460,17 @@ This is the reason shown (in the `msg status` line, and as the note under `Found
 
 A `100.64.0.0/10` address needs more than any `/32` tunnel: the tunnel address the OS sends from must be in `100.64.0.0/10` too, which Tailscale's is. With Tailscale down, a different `/32` adapter (Cloudflare WARP, a PPP / PPPoE link, a full-tunnel VPN) may hold the default route, and its network could hand the same `100.x` address to a stranger, so noriba shows this reason and sends nothing. Known limit: a cellular (WWAN) adapter that itself holds a `100.x/32` address looks like Tailscale to noriba and is not refused; if you use one, turn it off or keep Tailscale running. What is exposed in that case is only the lookup (a hash of the project name) and a CPace attempt that a stranger cannot complete without the passcode.
 
+### `Cannot use this port`
+
+The Network tab shows this next to the Lookup port when noriba could not bind the UDP port, and retries by itself after 5, 10, 20 and then every 60 seconds. Another program may hold the port. On Windows with WSL in mirrored networking mode (`networkingMode=mirrored`), WSL also reserves its Linux ephemeral port range on the Windows side, for TCP and UDP, even though no Windows program holds it and `netsh` does not list it. Check the range with `wsl -e cat /proc/sys/net/ipv4/ip_local_port_range`. Pick a port outside that range and outside 49152-65535 (the OS's own ephemeral range), and use the same port on every PC. The default, `41100`, is below both ranges on a stock setup.
+
 ### The Network tab keeps showing `No answer`
 
 1. Check that noriba is running on the other PC.
 2. Check that the other PC's Network tab lists **this PC**. If it does not, it does not answer lookups.
 3. Check that the lookup port (Lookup port) is the same on both PCs.
 4. Check that the firewall on Windows allows noriba on **Private** networks too (the Tailscale network is Private).
-5. Check that the port line on the other PC does not say `In use by another program`.
+5. Check that the port line on the other PC does not say `Cannot use this port`.
 6. Check that the project has the same name on the other PC and has a passcode (a project without a passcode has no host to answer).
 7. On macOS, security software such as ESET may block a self-built (unsigned) noriba; see "9.1 Set it up".
 

@@ -431,7 +431,7 @@ impl Lookup {
         let port_state = if self.socket.is_some() {
             PortState::Listening
         } else {
-            PortState::InUse
+            PortState::Unavailable
         };
         self.shared.hub.set_states(names, port_state);
     }

@@ -94,7 +94,7 @@ Plan review v1 (Claude subagent, against the code): two blockers (B1, the e2e `S
 **Interfaces:**
 ```rust
 // network.rs
-pub const DEFAULT_LOOKUP_PORT: u16 = 47100;
+pub const DEFAULT_LOOKUP_PORT: u16 = 41100;
 pub const MAX_PEERS: usize = 32;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -353,7 +353,7 @@ impl WakeDetector { pub fn new(wall: SystemTime, mono: Instant) -> Self; pub fn 
 ```rust
 pub struct NamedHub { /* Mutex<Arc<NamedScope>>, Mutex<HashMap<Tag, (u64 gen, Vec<(SocketAddrV4, String)>)>>, Mutex<Vec<(String, NameState, LookupNameState)>>, Mutex<HashMap<String, HashSet<InstanceId>>>, lost: Mutex<Vec<SocketAddrV4>>, wake: Option<WakeFn> */ }
 #[derive(Debug, Clone, PartialEq, Eq)] pub enum LookupNameState { Pending, NoTunnel, NoAnswer, Answered }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)] pub enum PortState { Off, Listening, InUse }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)] pub enum PortState { Off, Listening, Unavailable }
 impl NamedHub {
     pub fn disabled() -> Arc<Self>;
     pub fn new(wake: WakeFn) -> Arc<Self>;
@@ -441,7 +441,7 @@ Behaviour of the two threads (spec 5.3):
   - re-resolves at start, on `reconfigure`, every 5 min, on a `WakeDetector` hit, and when the interface IP set changes
   - writes `hub.set_scope`
 - **UDP thread:**
-  - binds through `seams.bind`, retrying at 5 / 10 / 20 / 60 s while the port is taken (`PortState::InUse`)
+  - binds through `seams.bind`, retrying at 5 / 10 / 20 / 60 s while the port is taken (`PortState::Unavailable`)
   - loops on `recv_from(…, 50 ms)` and hands each datagram to `Responder::decide` (with `port_of` = `route::listener_for_tag` in production) or `Asker::accept`
   - each turn:
     - reads `hub.take_lost()` → `poke`
@@ -453,12 +453,12 @@ Behaviour of the two threads (spec 5.3):
   - when the last name is removed: closes the socket (drops the `Datagram`), clears the scope and the answers, and reports `PortState::Off`
 - The `Answered` state carries the latest `Route-Refused` reason of that IP, if any (from the guard's route refusal record), for the row's note (spec 5.5).
 
-- [x] **Step 1: Write failing tests** using an in-memory `Datagram` pair (a channel-backed fake that maps `100.120.19.84:47100` ↔ the other service), a fake resolver, a fake /32 `NetView` and `FakeClock`-driven `Instant`s where the logic allows (the threads use real time with shrunk intervals behind `test-support`):
+- [x] **Step 1: Write failing tests** using an in-memory `Datagram` pair (a channel-backed fake that maps `100.120.19.84:41100` ↔ the other service), a fake resolver, a fake /32 `NetView` and `FakeClock`-driven `Instant`s where the logic allows (the threads use real time with shrunk intervals behind `test-support`):
   - empty peers → `bind` is never called and the state is `Off`
   - two services that name each other exchange answers, and each hub has `answers_for(tag)` with the other's port
   - a service that does not name the other gets no answer (`NoAnswer`)
   - the fake view returns a non-/32 source → `NoTunnel` and nothing is sent
-  - `bind` fails twice, then succeeds → `InUse` and then `Listening`
+  - `bind` fails twice, then succeeds → `Unavailable` and then `Listening`
   - `reconfigure` with a new port rebinds
   - `reconfigure` that removes a name: its answers are dropped and no new query goes to it
   - `reconfigure` to an empty list: the socket closes, the scope and answers empty, `PortState::Off`

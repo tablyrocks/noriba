@@ -26,7 +26,7 @@ use noriba_messaging::route::{Connector, IfaceV4, NetView};
 
 const PROJECT: &str = "named-e2e";
 const PASSCODE: &str = "correct horse battery staple";
-const LOOKUP_PORT: u16 = 47100;
+const LOOKUP_PORT: u16 = 41100;
 const DEADLINE: Duration = Duration::from_secs(10);
 const A_IP: Ipv4Addr = Ipv4Addr::new(100, 68, 250, 16);
 const B_IP: Ipv4Addr = Ipv4Addr::new(100, 120, 19, 84);

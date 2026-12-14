@@ -175,7 +175,7 @@ impl NetworkTabState {
     pub fn port_look(&self) -> (&'static str, PeerTone) {
         match self.port_state {
             PortState::Listening => ("Listening", PeerTone::Success),
-            PortState::InUse => ("In use by another program", PeerTone::Error),
+            PortState::Unavailable => ("Cannot use this port", PeerTone::Error),
             PortState::Off => ("Off", PeerTone::Dim),
         }
     }

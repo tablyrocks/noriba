@@ -12,7 +12,7 @@ Issue #375: over Tailscale (or any VPN) mDNS does not cross the tunnel, and the 
 
 ## Decision
 
-- **One UDP lookup port per PC** (default 47100, set in Settings > Network). A name written there is resolved to IPv4 addresses off the UI thread; an asker sends each of its projects' tags to those addresses and gets the project's TCP listening port back. The answer only says where to connect, the same role mDNS has in [ADR 0039](0039-authenticated-peer-directory-and-in-process-delivery.md); the directory still comes from authenticated mirror connections.
+- **One UDP lookup port per PC** (default 41100, set in Settings > Network). A name written there is resolved to IPv4 addresses off the UI thread; an asker sends each of its projects' tags to those addresses and gets the project's TCP listening port back. The answer only says where to connect, the same role mDNS has in [ADR 0039](0039-authenticated-peer-directory-and-in-process-delivery.md); the directory still comes from authenticated mirror connections.
 - **Protocol NRBL v1** (spec §5.2): a 96-byte query and a 48-byte answer, so the responder can never amplify. Datagrams of a wrong shape, length or version are dropped silently; later growth adds a `kind`, not a version (ADR 0025).
 - **The responder answers only IPs resolved from its own names**, and only for a tag of a project this process has. It keeps a token bucket per source IP (burst 32, 8 per second) and the table holds only allowed IPs. With an empty name list no socket is bound. The asker accepts an answer only from the IP and port it asked, with its own nonce and tag.
 - **CPace is unchanged.** `Named` reuses `CI_LAN`: the route check and the endpoint binding in the transcript do the job the LAN rule did, so no new channel id is needed.
@@ -41,6 +41,10 @@ Issue #375: over Tailscale (or any VPN) mDNS does not cross the tunnel, and the 
 - **Known limit (v5):** a WWAN (cellular) adapter that itself holds a `100.x/32` address passes the 100.64.0.0/10 source rule; interface data cannot tell it from Tailscale. Bounded by CPace and the send budget, and the guide's troubleshooting says so.
 - **Accepted (v5, Claude A6):** a spoofed in-scope source can drain a real peer's token bucket, which only delays the lookup (answers go to the real peer).
 - **Out of scope:** subnet routers and VPNs that terminate TCP (they fail the endpoint binding, as in ADR 0038); NAT traversal and relays (Issue #357). Discovering peers from `tailscale status --json` is a separate Issue.
+
+## Later change: default port 41100
+
+The default lookup port was first 47100. On a Windows host with WSL `networkingMode=mirrored`, WSL reserves its Linux ephemeral range (measured 44620-48715) on the Windows side for TCP and UDP, so 47100 could not be bound although no Windows process held it. The default is now 41100, below that range and below the OS ephemeral range (49152-65535). A saved `lookup_port = 47100` is the user's value and is kept. The bind-failure text is now "Cannot use this port" because the cause is not always another program (`PortState::Unavailable`).
 
 ## References
 

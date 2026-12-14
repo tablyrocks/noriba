@@ -218,8 +218,8 @@ fn the_port_state_line_follows_the_hub() {
     for (port, text, tone) in [
         (PortState::Listening, "Listening", PeerTone::Success),
         (
-            PortState::InUse,
-            "In use by another program",
+            PortState::Unavailable,
+            "Cannot use this port",
             PeerTone::Error,
         ),
         (PortState::Off, "Off", PeerTone::Dim),
@@ -466,7 +466,7 @@ fn save_is_drawn_disabled_with_an_invalid_lookup_port_and_enabled_otherwise() {
     let drawn = draw(&mut modal);
     assert!(!drawn.view.save_button.enabled, "port 80 is refused");
     assert!(drawn.view.cancel_button.enabled);
-    set_port(&mut modal, "47100");
+    set_port(&mut modal, "41100");
     assert!(draw(&mut modal).view.save_button.enabled);
 }
 

@@ -135,7 +135,7 @@ Named peers (#375, ADR 0040): the `App` owns one `NamedPeers` (one per process, 
 `noriba-gui::messaging::named`, with the `NamedScope` type and `named_route` in `noriba-messaging`) with two threads.
 The resolve thread (`service.rs`) turns the names of Settings > Network into the `NamedScope` (name -> IPv4s); it is the
 single writer and wakes every 5 s to see the 5-minute refresh, a sleep jump or an interface change. The lookup thread
-(`lookup_thread.rs`) binds one UDP socket on the lookup port (default 47100), answers only source IPs in the scope with
+(`lookup_thread.rs`) binds one UDP socket on the lookup port (default 41100), answers only source IPs in the scope with
 the tag's listening port (token bucket per IP), and asks each scope IP for each project's tag. An answer goes to the
 project's watcher as a `NAMED` dial candidate (`watch_targets`), and the state of each name wakes the UI through
 `WakeFn`. Neither thread blocks the UI thread; the Network tab computes `Connected` on the UI thread from the directory.

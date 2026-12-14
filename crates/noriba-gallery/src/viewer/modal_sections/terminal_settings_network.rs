@@ -13,7 +13,7 @@ use crate::primitives::{Icon, IconName};
 /// program, then 12 names scrolled part-way.
 pub(super) const NETWORK_SECTION_LABELS: [&str; 3] = [
     "Settings — Network (Modal Tab, #375, port Listening)",
-    "Settings — Network (Modal Tab, #375, port In use)",
+    "Settings — Network (Modal Tab, #375, port Cannot use)",
     "Settings — Network (Modal Tab, #375, 12 names, scrolled)",
 ];
 
@@ -429,10 +429,10 @@ pub(super) fn draw_terminal_settings_network_mockup(
         palette.on_surface_variant,
     )
     .draw(canvas, fonts);
-    let port_field = TextField::new(Rect::new(x0, port_field_y, 90.0, 28.0), "47100");
+    let port_field = TextField::new(Rect::new(x0, port_field_y, 90.0, 28.0), "41100");
     port_field.draw(canvas, fonts, palette, &BodyMdCaretMetrics(fonts));
     let (port_state, port_tone) = if port_in_use {
-        ("In use by another program", Tone::Error)
+        ("Cannot use this port", Tone::Error)
     } else {
         ("Listening", Tone::Success)
     };
