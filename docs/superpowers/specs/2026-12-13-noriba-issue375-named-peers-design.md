@@ -237,14 +237,14 @@ bind に失敗したとき (ポートが使用中など) は、5 秒、10 秒、
 │                                                     │
 │ Other PCs                                           │
 │ ┌─────────────────────────────────────────────────┐ │
-│ │ yoichiromacbook-pro.tail0e5b8f.ts.net           │ │
+│ │ macbook.tail1a2b.ts.net           │ │
 │ │ via name                        ● Connected      │ │
-│ │ akichi.tail0e5b8f.ts.net                        │ │
+│ │ akichi.tail1a2b.ts.net                        │ │
 │ │ via name             ✕ Passcode doesn't match?   │ │
 │ │ penkichi-7190                                   │ │
 │ │ on this LAN    ○ Can't connect                   │ │
 │ │                waiting after too many tries      │ │
-│ │ dandy-old.tail0e5b8f.ts.net                     │ │
+│ │ dandy-old.tail1a2b.ts.net                     │ │
 │ │ via name                   — Not on that PC      │ │
 │ └─────────────────────────────────────────────────┘ │
 │                                 [ Cancel ]  [ Save ] │
