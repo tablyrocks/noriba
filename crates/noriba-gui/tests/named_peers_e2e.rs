@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use noriba_gui::app::{PeerLink, gather_peer_links, needs_attention};
 use noriba_gui::messaging::guard::MismatchNotice;
 use noriba_gui::messaging::named::test_net::{FakeBind, FakeResolver, Net};
 use noriba_gui::messaging::named::{
@@ -113,6 +114,8 @@ struct Pc {
     peers: NamedPeers,
     view: Arc<View>,
     dials: Arc<AtomicUsize>,
+    /// The project state the app's project layer reads.
+    project: ProjectNet,
 }
 
 struct PcSpec<'a> {
@@ -121,6 +124,10 @@ struct PcSpec<'a> {
     /// The names this PC lists, and what the resolver answers for them.
     names: &'a [(&'a str, Ipv4Addr)],
     passcode: &'a str,
+    /// The project name this PC runs.
+    project: &'a str,
+    /// Whether the lookup asks for the project's tag (a PC with no project passcode asks for none).
+    asks_tags: bool,
     /// The interface table of the lookup service; `None` gives it the host's own table.
     lookup_view: Option<Arc<View>>,
 }
@@ -141,7 +148,7 @@ fn pc(net: &Arc<Net>, spec: PcSpec<'_>) -> Pc {
     project.connector = Some(connector(spec.own, spec.peer_ip, &dials));
     let wake: noriba_pty::WakeFn = Arc::new(|| {});
     let host = MessagingHost::new_with_discovery(
-        PROJECT,
+        spec.project,
         zeroize::Zeroizing::new(spec.passcode.to_string()),
         wake,
         DiscoveryService::disabled(),
@@ -154,14 +161,15 @@ fn pc(net: &Arc<Net>, spec: PcSpec<'_>) -> Pc {
         None => view.clone(),
     };
     let listener = host.listener_port();
-    let own = tag();
+    let own = tag_bytes(&project_tag(spec.project)).expect("a project tag");
+    let asks_tags = spec.asks_tags;
     // `OWN_LISTENERS` is process-wide: a second host of the same project name would hand both services the
     // newest registration, so each service gets its own listener port injected.
     let seams = NamedSeams {
         resolver: resolver.clone(),
         net: lookup_view,
         bind: Arc::new(FakeBind::new(net, spec.own, 0)),
-        own_tags: Arc::new(move || vec![own]),
+        own_tags: Arc::new(move || if asks_tags { vec![own] } else { Vec::new() }),
         port_of: Arc::new(move |t| (*t == own).then_some(listener)),
     };
     let peers = NamedPeers::start_with_intervals(hub.clone(), config(spec.names), seams, fast());
@@ -171,6 +179,7 @@ fn pc(net: &Arc<Net>, spec: PcSpec<'_>) -> Pc {
         peers,
         view,
         dials,
+        project,
     }
 }
 
@@ -236,6 +245,8 @@ fn pair(
             peer_ip: A_IP,
             names: b_names,
             passcode: b_passcode,
+            project: PROJECT,
+            asks_tags: true,
             lookup_view: None,
         },
     );
@@ -247,6 +258,8 @@ fn pair(
             peer_ip: B_IP,
             names: &[("b.example", B_IP)],
             passcode: PASSCODE,
+            project: PROJECT,
+            asks_tags: true,
             lookup_view: a_lookup,
         },
     );
@@ -351,4 +364,119 @@ fn a_view_that_leaves_the_tunnel_refuses_the_redial_and_says_so() {
     holds_for(500, "no new dial after the refusal", || {
         a.dials.load(Ordering::SeqCst) == before
     });
+}
+
+/// The project's "Other PCs" rows of `p`, built as the app builds them for the sidebar and the project's panel.
+fn rows_of(p: &Pc, project: &str) -> Vec<noriba_gui::app::PeerLinkRow> {
+    gather_peer_links(&p.project, &p.hub, project)
+}
+
+fn state_of(p: &Pc, project: &str, label: &str) -> Option<PeerLink> {
+    rows_of(p, project)
+        .into_iter()
+        .find(|r| r.label == label)
+        .map(|r| r.state)
+}
+
+#[test]
+fn different_passcodes_show_a_mismatch_on_both_sides_and_mark_the_project() {
+    let net = Net::new();
+    let (a, b) = pair(&net, "another passcode entirely", true, None);
+    wait_until("PasscodeMismatch for the other PC on each side", || {
+        state_of(&a, PROJECT, "b.example") == Some(PeerLink::PasscodeMismatch)
+            && state_of(&b, PROJECT, "a.example") == Some(PeerLink::PasscodeMismatch)
+    });
+    assert!(
+        needs_attention(&rows_of(&a, PROJECT)),
+        "A's project is marked"
+    );
+    assert!(
+        needs_attention(&rows_of(&b, PROJECT)),
+        "B's project is marked"
+    );
+    assert!(a.host.directory().snapshot().is_empty());
+    assert!(b.host.directory().snapshot().is_empty());
+}
+
+#[test]
+fn a_project_the_other_pc_lacks_is_not_there_and_does_not_mark_the_project() {
+    let net = Net::new();
+    let b = pc(
+        &net,
+        PcSpec {
+            own: B_IP,
+            peer_ip: A_IP,
+            names: &[("a.example", A_IP)],
+            passcode: PASSCODE,
+            project: "another-project-b-runs",
+            asks_tags: true,
+            lookup_view: None,
+        },
+    );
+    let a = pc(
+        &net,
+        PcSpec {
+            own: A_IP,
+            peer_ip: B_IP,
+            names: &[("b.example", B_IP)],
+            passcode: PASSCODE,
+            project: PROJECT,
+            asks_tags: true,
+            lookup_view: None,
+        },
+    );
+    // The probe is answered while the project's tag never is.
+    wait_until("NotThere", || {
+        state_of(&a, PROJECT, "b.example") == Some(PeerLink::NotThere)
+    });
+    assert_eq!(lookup_state(&a), Some(LookupNameState::Reachable));
+    assert_eq!(tag_state(&a), Some(TagLookup::NotThere));
+    holds_for(300, "NotThere stays and the project is not marked", || {
+        state_of(&a, PROJECT, "b.example") == Some(PeerLink::NotThere)
+            && !needs_attention(&rows_of(&a, PROJECT))
+    });
+    assert_eq!(a.dials.load(Ordering::SeqCst), 0, "nothing to dial");
+    drop(b);
+}
+
+#[test]
+fn a_pc_with_no_project_passcode_is_still_reachable_and_asks_no_tag() {
+    let net = Net::new();
+    let b = pc(
+        &net,
+        PcSpec {
+            own: B_IP,
+            peer_ip: A_IP,
+            names: &[("a.example", A_IP)],
+            passcode: PASSCODE,
+            project: PROJECT,
+            asks_tags: true,
+            lookup_view: None,
+        },
+    );
+    // A runs no project of its own that the lookup could ask about. (A probe and a tag query are the same size on
+    // the wire, so the fake network's query count cannot tell them apart: the proof that nothing is asked with a
+    // tag is the empty project layer below.)
+    let a = pc(
+        &net,
+        PcSpec {
+            own: A_IP,
+            peer_ip: B_IP,
+            names: &[("b.example", B_IP)],
+            passcode: PASSCODE,
+            project: PROJECT,
+            asks_tags: false,
+            lookup_view: None,
+        },
+    );
+    wait_until("A's Network row for B is Reachable", || {
+        lookup_state(&a) == Some(LookupNameState::Reachable)
+    });
+    holds_for(300, "Reachable stays and no tag is ever asked", || {
+        lookup_state(&a) == Some(LookupNameState::Reachable)
+            && a.hub.states().0.iter().all(|n| n.tags.is_empty())
+    });
+    assert!(a.hub.answers_for(&tag()).1.is_empty());
+    assert_eq!(a.dials.load(Ordering::SeqCst), 0, "nothing to dial");
+    drop(b);
 }

@@ -466,6 +466,9 @@ mod named_status;
 mod peer_links;
 pub use named_status::{NamedRowState, NamedRowView};
 pub use peer_links::{FoundVia, PeerLink, PeerLinkRow};
+/// The project layer's builder and the sidebar mark's rule, for the named-peers end-to-end tests (#375).
+#[cfg(feature = "test-support")]
+pub use peer_links::{gather_peer_links, needs_attention};
 mod passcode_policy_notice;
 mod passcodes;
 mod shell_probe;
