@@ -203,11 +203,22 @@ impl App {
         }
     }
 
-    /// Whether any of the Settings modal's list scrollbars (font, color scheme, Network peers) is being dragged.
+    /// Whether any modal list scrollbar (the Settings font, color scheme and Network peers lists, or the Edit
+    /// project list) is being dragged.
     pub fn is_settings_scrollbar_dragging(&self) -> bool {
         self.is_font_scrollbar_dragging()
             || self.is_scheme_scrollbar_dragging()
             || self.is_network_scrollbar_dragging()
+            || self.is_project_peers_scrollbar_dragging()
+    }
+
+    /// Whether the Edit project list's scrollbar thumb is being dragged (#375).
+    pub fn is_project_peers_scrollbar_dragging(&self) -> bool {
+        self.state
+            .modal_stack
+            .last()
+            .and_then(|m| m.project_peers())
+            .is_some_and(|p| p.is_scrollbar_dragging())
     }
 
     /// Moves the list whose scrollbar thumb is being dragged (only one drag is ever in flight).
@@ -218,6 +229,14 @@ impl App {
             self.drag_scheme_scrollbar_to(at_y);
         } else if self.is_network_scrollbar_dragging() {
             self.drag_network_scrollbar_to(at_y);
+        } else if let Some(peers) = self
+            .state
+            .modal_stack
+            .last_mut()
+            .and_then(|m| m.project_peers_mut())
+        {
+            peers.drag_scrollbar_to(at_y);
+            self.invalidate();
         }
     }
 
@@ -229,6 +248,14 @@ impl App {
             self.end_scheme_scrollbar_drag();
         } else if self.is_network_scrollbar_dragging() {
             self.end_network_scrollbar_drag();
+        } else if let Some(peers) = self
+            .state
+            .modal_stack
+            .last_mut()
+            .and_then(|m| m.project_peers_mut())
+        {
+            peers.end_scrollbar_drag();
+            self.invalidate();
         }
     }
 
@@ -507,6 +534,22 @@ impl App {
             let dip_x = x as f32 / s;
             let dip_y = y as f32 / s;
             let hit = self.hit_test_at(dip_x, dip_y);
+            if let Some(hit) = &hit
+                && matches!(
+                    hit,
+                    WidgetId::ModalProjectPeerList
+                        | WidgetId::ModalProjectPeerRow(_)
+                        | WidgetId::ModalProjectPeerScrollbar
+                )
+                && let Some(peers) = self
+                    .state
+                    .modal_stack
+                    .last_mut()
+                    .and_then(|m| m.project_peers_mut())
+            {
+                peers.scroll_by(-notches);
+                return WheelOutcome::LocalScrolled;
+            }
             if let Some(modal) = self.state.modal_stack.last_mut()
                 && let ModalForm::TerminalSettings(state) = &mut modal.form
                 && let Some(hit) = hit

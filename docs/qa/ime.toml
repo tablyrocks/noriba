@@ -14,7 +14,7 @@ steps = """
 1b. Before converting, press ← twice and type a kana in the middle
 2. Press right / left (or Shift+left / Shift+right) to move and resize the focused clause
 3. Press Enter to commit; separately press Esc (twice if needed) to cancel
-4. Open the Rename Project modal (on Windows it opens in its own window, v0.4.19) and compose / commit in its text field; the candidate window sits under the field's caret
+4. Open the Edit Project modal (on Windows it opens in its own window, v0.4.19) and compose / commit in its text field; the candidate window sits under the field's caret
 """
 expect = "While typing, the preedit has a dotted underline and a thin caret at the insertion point (moving with ← / →, the inserted kana lands there); after Space the clause being converted has the colour scheme's blue background with readable text and no underline, the other clauses have thin solid underlines with visible gaps at every boundary, and no caret; arrows move and resize the blue clause; Enter commits the converted text exactly once and the overlay disappears; Esc cancels with nothing sent to the PTY; the modal text field shows a single-run preedit and commits correctly"
 
@@ -37,7 +37,7 @@ paths = [
 steps = """
 1. With ATOK, then Google Japanese Input: compose and convert text in the terminal
 2. Press Enter to commit; separately press Esc to cancel (twice where needed)
-3. Compose / commit in the Rename Project modal text field
+3. Compose / commit in the Edit Project modal text field
 """
 expect = "Dotted preedit with a caret while typing; blue focused clause, solid underlines with gaps on the other clauses; Shift+left/right resize and left/right move the focus; Enter commits exactly once with no leftover overlay; Esc cancels cleanly and nothing reaches the PTY; the modal keeps its single-run look — with each IME"
 
@@ -264,7 +264,7 @@ paths = [
   "crates/noriba-gui/src/platform/macos/ime_gate.rs",
 ]
 steps = """
-1. With ATOK (Windows) and the macOS Japanese input, both in Japanese mode, open Rename Project (menu), then separately New Project
+1. With ATOK (Windows) and the macOS Japanese input, both in Japanese mode, open Edit Project (menu), then separately New Project
 2. Click into the passcode field and type `abc`
 3. Press Shift+Tab back to the name field and type `きょう` then Space
 4. Press Tab into the passcode field and type `def`

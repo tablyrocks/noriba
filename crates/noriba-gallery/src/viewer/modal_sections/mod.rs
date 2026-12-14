@@ -207,8 +207,8 @@ pub fn draw_modals_page(
             palette,
             shadow,
             Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
-            "NameEntry (Rename Project)",
-            "Rename project",
+            "NameEntry (Edit Project)",
+            "Edit project",
             1.0,
             ModalBody::NameEntry {
                 field,

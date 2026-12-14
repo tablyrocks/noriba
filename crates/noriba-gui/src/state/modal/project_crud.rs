@@ -48,6 +48,7 @@ impl Modal {
                 pid,
                 text_field,
                 passcode_field,
+                peers: project_peers::PeerListState::new(),
             },
             animation: ModalAnimation::Opening {
                 started_at: Instant::now(),

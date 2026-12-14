@@ -156,6 +156,12 @@ pub enum WidgetAction {
     TerminalSettingsNetworkScrollbarDown {
         at_y: f32,
     },
+    /// Edit project modal: a click on the "Other PCs" list frame or one of its rows (#375).
+    ProjectPeersClick(WidgetId),
+    /// Edit project modal: mouse press on the "Other PCs" list scrollbar track/thumb (#375).
+    ProjectPeersScrollbarDown {
+        at_y: f32,
+    },
     /// v0.5.17: a click on the header's reply button or inside its panel.
     RemoteInput(RemoteInputAction),
 }
@@ -319,6 +325,12 @@ pub fn widget_id_to_action(
         }
         WidgetId::ModalNetworkScrollbar => {
             Some(WidgetAction::TerminalSettingsNetworkScrollbarDown { at_y: hit_y })
+        }
+        WidgetId::ModalProjectPeerList | WidgetId::ModalProjectPeerRow(_) => {
+            Some(WidgetAction::ProjectPeersClick(widget))
+        }
+        WidgetId::ModalProjectPeerScrollbar => {
+            Some(WidgetAction::ProjectPeersScrollbarDown { at_y: hit_y })
         }
         WidgetId::TerminalSettingsTab(_)
         | WidgetId::TerminalSettingsThemeMode(_)

@@ -387,13 +387,20 @@ impl App {
         self.named_rows_override = Some(rows);
     }
 
+    /// Test-only (#375): every project's "Other PCs" list shows these rows, so a pixel scene can hold every state
+    /// at once without a peer.
+    #[doc(hidden)]
+    pub fn test_override_peer_rows(&mut self, rows: Vec<crate::app::PeerLinkRow>) {
+        self.peer_rows_override = Some(rows);
+    }
+
     /// Test-only: lay out an 1600x900 frame and keep it as `last_tree`
     /// (what `render` does), so geometry accessors work without a render.
     #[doc(hidden)]
     pub fn test_layout_frame(&mut self) {
         let viewport = viewport_rect_for((1600, 900), 1.0);
         self.refresh_modal_presentation();
-        self.feed_network_live();
+        self.feed_modal_live();
         let tree = build_widget_tree_at(
             &mut self.state,
             viewport,
@@ -428,7 +435,7 @@ impl App {
         let viewport = viewport_rect_for((800, 600), 1.0);
         self.refresh_modal_presentation();
         self.sync_previews_hidden();
-        self.feed_network_live();
+        self.feed_modal_live();
         let mut tree = build_widget_tree_at(
             &mut self.state,
             viewport,
@@ -468,7 +475,7 @@ impl App {
         self.painter.set_dpi(scale);
         let viewport = viewport_rect_for((width_px, height_px), scale);
         self.refresh_modal_presentation();
-        self.feed_network_live();
+        self.feed_modal_live();
         let mut tree = build_widget_tree_at(
             &mut self.state,
             viewport,
@@ -510,7 +517,7 @@ impl App {
         &mut self,
         scale: f32,
     ) -> Result<ModalWindowSnapshot, AppError> {
-        self.feed_network_live();
+        self.feed_modal_live();
         let modal = self
             .state
             .modal_stack

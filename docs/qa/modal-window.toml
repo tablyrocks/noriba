@@ -526,7 +526,7 @@ expect = "Each modal slides out from under the main window's title bar as a shee
 
 [[item]]
 id = "MODAL-040"
-title = "macOS: real Kotoeri in the New / Rename Project sheet: the preedit follows every keystroke, clause underlines, the candidate window under the field caret, Enter commits once into the field, Esc cancels the composition; Tab during a composition ends it (Kotoeri commits it) without leaving a preedit behind"
+title = "macOS: real Kotoeri in the New / Edit Project sheet: the preedit follows every keystroke, clause underlines, the candidate window under the field caret, Enter commits once into the field, Esc cancels the composition; Tab during a composition ends it (Kotoeri commits it) without leaving a preedit behind"
 introduced = "v0.4.20"
 os = ["macos"]
 kind = "manual"
@@ -540,7 +540,7 @@ paths = [
 ]
 steps = """
 1. Switch the input source to Japanese (Kotoeri), open New Project (Cmd+N), type `tesuto` one key at a time, press Esc twice
-2. Open Rename Project (Cmd+R)
+2. Open Edit Project (Cmd+R)
 3. Type `nihongonyuuryoku`, press Space to convert, move between clauses with the arrow keys
 4. Press Enter, check the field; type `kana`, press Esc
 5. Type `kana` again (do not convert) and press Tab

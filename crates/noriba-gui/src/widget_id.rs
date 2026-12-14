@@ -200,6 +200,12 @@ pub enum WidgetId {
     ModalNetworkLookupPort,
     /// Network tab (#375): the peer list's scrollbar track and thumb (shown when the list scrolls).
     ModalNetworkScrollbar,
+    /// Edit project modal (#375): the "Other PCs" list frame.
+    ModalProjectPeerList,
+    /// Edit project modal (#375): the body of the list row at this absolute index (a click selects it).
+    ModalProjectPeerRow(u8),
+    /// Edit project modal (#375): the list's scrollbar track and thumb (shown when the list scrolls).
+    ModalProjectPeerScrollbar,
     /// Terminal Settings modal (v0.4.0): cancel button.
     TerminalSettingsCancel,
     /// Terminal Settings modal (v0.4.0): save button.

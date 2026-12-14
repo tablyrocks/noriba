@@ -127,7 +127,7 @@ fn rows(section: usize) -> Vec<&'static PcRow> {
     }
 }
 
-/// The text colour and alpha of a tone, and whether the row's name is dimmed too.
+/// The text colour and alpha of a tone. A `Tone::Dim` row also dims its name (the caller checks the tone).
 fn tone_color(palette: &Palette, tone: Tone) -> (Rgb, f32) {
     match tone {
         Tone::Normal => (palette.on_surface_variant, 1.0),

@@ -178,8 +178,15 @@ fn each_row_shows_the_state_text_of_its_live_row_and_not_saved_when_the_name_is_
         looks[5].ips, "100.120.19.5, 100.120.19.6",
         "the IPs go under the name"
     );
-    assert_eq!(looks[5].note, None, "the PC layer carries no note");
     let texts = drawn.texts();
+    // The PC layer says "Reachable" / "Checking…", never "Connected" (that is the project layer).
+    for expected in ["\u{25CF} Reachable", "\u{25CC} Checking\u{2026}"] {
+        assert!(texts.iter().any(|t| t == expected), "not drawn: {expected}");
+    }
+    assert!(
+        !texts.iter().any(|t| t.contains("Connected")),
+        "the Network tab never says Connected: {texts:?}"
+    );
     for expected in ["Not saved", "Listening", "100.120.19.5, 100.120.19.6"] {
         assert!(texts.iter().any(|t| t == expected), "not drawn: {expected}");
     }

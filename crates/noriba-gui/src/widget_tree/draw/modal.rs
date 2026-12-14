@@ -105,11 +105,15 @@ fn draw_modal_contents(
             generate_button,
             error_text,
             error_rect,
+            peers,
             ..
         } => {
             draw_modal_text_field(canvas, fonts, palette, text_field_view);
             draw_modal_text_field(canvas, fonts, palette, passcode_field_view);
             draw_modal_button(canvas, fonts, palette, generate_button);
+            if let Some(peers) = peers {
+                super::project_peers::draw_project_peers(canvas, fonts, palette, peers, alpha);
+            }
             if let Some(msg) = error_text {
                 draw_modal_field_error(canvas, fonts, palette, *error_rect, msg);
             }
@@ -212,6 +216,7 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
             passcode_field_view,
             buttons,
             generate_button,
+            peers,
             ..
         } => {
             button(hits, generate_button);
@@ -221,6 +226,36 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                 0.0,
                 passcode_field_view.widget_id.clone(),
             );
+            if let Some(peers) = peers {
+                // An empty list has no focus stop, so its frame takes no click.
+                if !peers.rows.is_empty() {
+                    hits.push(
+                        peers.list_rect,
+                        Radius::Sm.px(peers.list_rect.height),
+                        WidgetId::ModalProjectPeerList,
+                    );
+                }
+                for row in &peers.rows {
+                    hits.push(
+                        row.rect,
+                        Radius::Sm.px(row.rect.height),
+                        row.widget_id.clone(),
+                    );
+                }
+                if peers.scrollable {
+                    // Wider than the thumb (as the Network list's), and pushed after the rows so it wins.
+                    hits.push(
+                        Rect::new(
+                            peers.list_rect.right() - 16.0,
+                            peers.list_rect.y,
+                            16.0,
+                            peers.list_rect.height,
+                        ),
+                        0.0,
+                        WidgetId::ModalProjectPeerScrollbar,
+                    );
+                }
+            }
             for b in buttons {
                 button(hits, b);
             }

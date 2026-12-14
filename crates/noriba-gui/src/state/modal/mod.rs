@@ -25,7 +25,9 @@ pub use notice::{NOTICE_LINE_CELLS, NOTICE_MAX_LINES};
 mod open_external;
 mod passcode_field;
 use noriba_gallery::target_wrap::OPEN_TARGET_FIRST_LINE;
+mod name_entry_view;
 mod project_crud;
+pub mod project_peers;
 mod settings_builders;
 mod shell_picker;
 pub use shell_picker::PICKER_NOTE_GAP_DIP;
@@ -59,10 +61,12 @@ pub enum ModalForm {
         text_field: TextField,
         passcode_field: TextField,
     },
+    /// Titled "Edit project" (#375): the name and passcode, then the "Other PCs" list.
     RenameProject {
         pid: ProjectId,
         text_field: TextField,
         passcode_field: TextField,
+        peers: project_peers::PeerListState,
     },
     DeleteProject {
         pid: ProjectId,
@@ -246,6 +250,10 @@ impl Modal {
     /// width from it.
     pub const SETTINGS_FRAME_W_DIP: f32 = 540.0;
 
+    /// Size of the Edit project modal (#375): the gallery mockup's size, wider than a project dialog because the
+    /// longest tailnet name and the longest state share one row of the list.
+    pub const EDIT_PROJECT_SIZE_DIP: (f32, f32) = (580.0, 400.0);
+
     /// Task 4 (v0.4.0): Terminal settings modal with the WSL translation
     /// toggle in the bottom-left slot (the Windows layout).
     pub fn terminal_settings(
@@ -401,7 +409,8 @@ impl Modal {
 
     pub fn focusable_count(&self) -> usize {
         match &self.form {
-            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 5,
+            ModalForm::NewProject { .. } => 5,
+            ModalForm::RenameProject { .. } => 6,
             form @ ModalForm::BrowserDialog { .. } => browser::slots(form).len(),
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
@@ -425,6 +434,9 @@ impl Modal {
                     2 => WidgetId::ModalPrimaryButton,
                     3 => WidgetId::ModalSecondaryButton,
                     passcode_field::GENERATE_ORDINAL => WidgetId::ModalGeneratePasscode,
+                    project_peers::PEER_LIST_ORDINAL if self.project_peers().is_some() => {
+                        WidgetId::ModalProjectPeerList
+                    }
                     _ => WidgetId::ModalTextField,
                 }
             }
@@ -463,6 +475,9 @@ impl Modal {
         match &mut self.form {
             ModalForm::TerminalSettings(state) => state.focus_next(),
             ModalForm::ShellPicker { .. } => shell_picker::step_focus(self, true),
+            ModalForm::RenameProject { .. } => {
+                self.step_project_focus(true);
+            }
             _ => {
                 let n = self.focusable_count();
                 self.focused_ordinal = (self.focused_ordinal + 1) % n;
@@ -477,6 +492,9 @@ impl Modal {
         match &mut self.form {
             ModalForm::TerminalSettings(state) => state.focus_prev(),
             ModalForm::ShellPicker { .. } => shell_picker::step_focus(self, false),
+            ModalForm::RenameProject { .. } => {
+                self.step_project_focus(false);
+            }
             _ => {
                 let n = self.focusable_count();
                 self.focused_ordinal = (self.focused_ordinal + n - 1) % n;
@@ -540,93 +558,25 @@ impl Modal {
 
         let error_text = name_conflict_error.or_else(|| self.passcode_error_text());
 
+        let ctx = name_entry_view::NameEntryCtx {
+            frame: &frame,
+            title: title.clone(),
+            focused_ordinal,
+            primary_label,
+            primary_enabled,
+            error_text,
+        };
         match &mut self.form {
             ModalForm::NewProject {
                 text_field,
                 passcode_field,
-            }
-            | ModalForm::RenameProject {
+            } => name_entry_view::name_entry_view(ctx, text_field, passcode_field, None),
+            ModalForm::RenameProject {
                 text_field,
                 passcode_field,
+                peers,
                 ..
-            } => {
-                let body = frame.body_rect();
-                let tf_rect = Rect::new(
-                    body.x + ModalFrame::BODY_PADDING_DIP,
-                    body.y + ModalFrame::BODY_PADDING_DIP,
-                    body.width - ModalFrame::BODY_PADDING_DIP * 2.0,
-                    32.0,
-                );
-                text_field.rect = tf_rect;
-
-                let (passcode_rect, generate_rect) = passcode_field::row_rects(body);
-                passcode_field.rect = passcode_rect;
-
-                // The name-conflict line goes under the last field; the
-                // body (220 − title − footer = 120 DIP) leaves exactly one
-                // BodyMd line plus the 6 DIP gap below the passcode field.
-                let error_rect = Rect::new(
-                    passcode_rect.x,
-                    passcode_rect.bottom() + Self::FIELD_ERROR_GAP_DIP,
-                    passcode_rect.width,
-                    TextStyle::BodyMd.line_height_px(),
-                );
-
-                let btn_rects = frame.footer_button_rects(2);
-                ModalFormView::NameEntry {
-                    title,
-                    text_field_view: Box::new(TextFieldView {
-                        rect: tf_rect,
-                        text: text_field.text.clone(),
-                        cursor_pos: text_field.cursor_pos,
-                        selection: text_field.selection.clone(),
-                        focused: focused_ordinal == 0,
-                        placeholder: text_field.placeholder.clone(),
-                        ime: text_field.ime.clone(),
-                        widget_id: WidgetId::ModalTextField,
-                        masked: text_field.masked,
-                        scroll_offset_dip: text_field.scroll_offset_dip,
-                    }),
-                    passcode_field_view: Box::new(TextFieldView {
-                        rect: passcode_rect,
-                        text: passcode_field.text.clone(),
-                        cursor_pos: passcode_field.cursor_pos,
-                        selection: passcode_field.selection.clone(),
-                        focused: focused_ordinal == 1,
-                        placeholder: passcode_field.placeholder.clone(),
-                        ime: passcode_field.ime.clone(),
-                        widget_id: WidgetId::ModalPasscodeField,
-                        masked: passcode_field.masked,
-                        scroll_offset_dip: passcode_field.scroll_offset_dip,
-                    }),
-                    generate_button: Box::new(passcode_field::generate_button(
-                        generate_rect,
-                        focused_ordinal,
-                    )),
-                    error_text,
-                    error_rect,
-                    buttons: [
-                        // Right-most = Primary (Create/Save)
-                        ButtonView {
-                            rect: btn_rects[1],
-                            label: primary_label.into(),
-                            kind: ModalButtonKind::Primary,
-                            enabled: primary_enabled,
-                            focused: focused_ordinal == 2,
-                            widget_id: WidgetId::ModalPrimaryButton,
-                        },
-                        // Left-of = Secondary (Cancel)
-                        ButtonView {
-                            rect: btn_rects[0],
-                            label: "Cancel".into(),
-                            kind: ModalButtonKind::Secondary,
-                            enabled: true,
-                            focused: focused_ordinal == 3,
-                            widget_id: WidgetId::ModalSecondaryButton,
-                        },
-                    ],
-                }
-            }
+            } => name_entry_view::name_entry_view(ctx, text_field, passcode_field, Some(peers)),
             ModalForm::ShellPicker { availability, .. } => {
                 shell_picker::picker_form_view(&frame, title, focused_ordinal, *availability)
             }
@@ -713,9 +663,8 @@ impl Modal {
 
     pub fn desired_size(&self) -> (f32, f32) {
         match &self.form {
-            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
-                (ModalFrame::DEFAULT_WIDTH_DIP, 220.0)
-            }
+            ModalForm::NewProject { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
+            ModalForm::RenameProject { .. } => Self::EDIT_PROJECT_SIZE_DIP,
             ModalForm::DeleteProject { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
             ModalForm::CloseTerminal { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ExitApp { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
@@ -757,7 +706,7 @@ impl Modal {
     pub(crate) fn title(&self) -> std::borrow::Cow<'static, str> {
         match &self.form {
             ModalForm::NewProject { .. } => "New project".into(),
-            ModalForm::RenameProject { .. } => "Rename project".into(),
+            ModalForm::RenameProject { .. } => "Edit project".into(),
             ModalForm::DeleteProject { .. } => "Delete project?".into(),
             ModalForm::CloseTerminal { .. } => "Close terminal?".into(),
             ModalForm::ExitApp { .. } => "Quit noriba?".into(),
@@ -897,6 +846,8 @@ const VK_RETURN: u32 = 0x0D;
 const VK_TAB: u32 = 0x09;
 const VK_SPACE: u32 = 0x20;
 const VK_LEFT: u32 = 0x25;
+const VK_UP: u32 = 0x26;
+const VK_DOWN: u32 = 0x28;
 const VK_RIGHT: u32 = 0x27;
 const VK_HOME: u32 = 0x24;
 const VK_END: u32 = 0x23;
@@ -941,6 +892,10 @@ pub fn handle_modal_key_with(
     // ShellPicker handling is standalone — no text field, no cursor.
     if let ModalForm::ShellPicker { .. } = modal.form {
         return handle_shell_picker_key(modal, vk, mods);
+    }
+
+    if (vk == VK_UP || vk == VK_DOWN) && modal.project_peers_key(vk) {
+        return ModalKeyAction::Ignore;
     }
 
     let focused_is_text_field = (matches!(

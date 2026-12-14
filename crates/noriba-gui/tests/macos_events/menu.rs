@@ -164,7 +164,7 @@ pub fn menu001_menu_bar_matches_the_spec() {
             row("New Terminal", "t", cmd),
             row("Close Terminal", "w", cmd),
             row("New Project", "n", cmd),
-            row("Rename Project", "r", cmd),
+            row("Edit Project", "r", cmd),
             row("Delete Project", "d", cmd),
         ],
         "the Mac table's literal keys"

@@ -18,7 +18,9 @@ use crate::widget_id::WidgetId;
 mod input;
 mod network;
 mod tabs;
-pub use network::{NetworkTabState, PeerLook, PeerTone, VISIBLE_ROWS, scrollbar_thumb};
+pub use network::{
+    NetworkTabState, PeerLook, PeerTone, VISIBLE_ROWS, pc_state_look, scrollbar_thumb, thumb_for,
+};
 pub use tabs::SettingsTab;
 
 const VK_ESCAPE: u32 = 0x1B;

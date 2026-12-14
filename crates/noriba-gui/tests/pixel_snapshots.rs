@@ -17,12 +17,12 @@ use noriba_config::network::{DEFAULT_LOOKUP_PORT, NetworkSettings};
 use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::Rect;
 use noriba_gui::app::App;
-use noriba_gui::app::{NamedRowState, NamedRowView};
+use noriba_gui::app::{FoundVia, NamedRowState, NamedRowView, PeerLink, PeerLinkRow};
 use noriba_gui::attention::{Attention, AttentionSource};
 use noriba_gui::messaging::named::PortState;
 use noriba_gui::state::modal::terminal_settings::SettingsTab;
 use noriba_gui::state::modal::{AboutInfo, Modal, ModalAnimation};
-use noriba_gui::state::project::TerminalStatus;
+use noriba_gui::state::project::{ProjectPasscode, TerminalStatus};
 use noriba_gui::state::session_status::ExitInfo;
 use noriba_render::snapshot::{self, Image};
 use noriba_viewer::link::ExternalKind;
@@ -176,6 +176,101 @@ fn scene_settings_network_scrolled_dark(app: &mut App) {
         concept: ThemeConcept::Sky,
         mode: ThemeMode::Dark,
     });
+}
+/// #375: the Edit project modal (spec 5.9) of the active project with `rows` as its "Other PCs" list.
+fn scene_edit_project_with(app: &mut App, rows: Vec<PeerLinkRow>) {
+    scene_base(app);
+    let pid = app.state().active_project.expect("seeded project");
+    let name = app
+        .state()
+        .projects
+        .iter()
+        .find(|p| p.id == pid)
+        .expect("project")
+        .name
+        .clone();
+    app.test_override_peer_rows(rows);
+    app.test_state_mut().modal_stack.push(Modal::rename_project(
+        pid,
+        &name,
+        &ProjectPasscode::None,
+    ));
+    settle_modal(app);
+}
+fn peer_row(label: &str, via: FoundVia, state: PeerLink) -> PeerLinkRow {
+    PeerLinkRow {
+        label: label.into(),
+        found_via: via,
+        state,
+        failures_in_a_row: 0,
+    }
+}
+/// Every project-layer state, five rows: the frame shows four and the scrollbar.
+fn scene_edit_project(app: &mut App) {
+    scene_edit_project_with(
+        app,
+        vec![
+            peer_row(
+                "yoichiromacbook-pro.tail0e5b8f.ts.net",
+                FoundVia::Name,
+                PeerLink::Connected,
+            ),
+            peer_row(
+                "akichi.tail0e5b8f.ts.net",
+                FoundVia::Name,
+                PeerLink::PasscodeMismatch,
+            ),
+            peer_row(
+                "penkichi-7190",
+                FoundVia::Lan,
+                PeerLink::CannotConnect("waiting after too many tries"),
+            ),
+            peer_row(
+                "dandy-old.tail0e5b8f.ts.net",
+                FoundVia::Name,
+                PeerLink::NotThere,
+            ),
+            peer_row(
+                "build-pc.tail0e5b8f.ts.net",
+                FoundVia::Name,
+                PeerLink::Connecting,
+            ),
+        ],
+    );
+}
+fn scene_edit_project_dark(app: &mut App) {
+    scene_edit_project(app);
+    app.apply_theme_for_test(AppTheme {
+        concept: ThemeConcept::Sky,
+        mode: ThemeMode::Dark,
+    });
+}
+/// The dimmed PC-layer row beside a merged row.
+fn scene_edit_project_pc_layer(app: &mut App) {
+    scene_edit_project_with(
+        app,
+        vec![
+            peer_row(
+                "yoichiromacbook-pro.tail0e5b8f.ts.net",
+                FoundVia::Both,
+                PeerLink::Connected,
+            ),
+            peer_row(
+                "100.64.7.9",
+                FoundVia::Name,
+                PeerLink::Pc(NamedRowState::NoAnswer),
+            ),
+            peer_row("penkichi-7190", FoundVia::Lan, PeerLink::Connecting),
+            peer_row(
+                "dandy-old.tail0e5b8f.ts.net",
+                FoundVia::Name,
+                PeerLink::NotThere,
+            ),
+        ],
+    );
+}
+fn scene_edit_project_empty(app: &mut App) {
+    scene_edit_project_with(app, Vec::new());
 }
 fn scene_badges(app: &mut App) {
     scene_base(app);
@@ -424,6 +519,10 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
         scene_settings_network_scrolled_dark,
         None,
     ),
+    ("edit-project", scene_edit_project, None),
+    ("edit-project-dark", scene_edit_project_dark, None),
+    ("edit-project-pc-layer", scene_edit_project_pc_layer, None),
+    ("edit-project-empty", scene_edit_project_empty, None),
     ("modal-about", scene_about, None),
     ("modal-open-external", scene_open_external, None),
     ("badges", scene_badges, None),

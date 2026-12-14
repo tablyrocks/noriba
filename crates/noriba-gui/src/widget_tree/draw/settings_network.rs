@@ -10,7 +10,7 @@ use crate::state::modal::terminal_settings::PeerTone;
 use crate::widget_tree::node::{NetworkRowView, NetworkTabView};
 
 /// The text colour and alpha of a tone; every colour comes from the palette.
-fn tone_color(palette: &Palette, tone: PeerTone) -> (Rgb, f32) {
+pub(super) fn tone_color(palette: &Palette, tone: PeerTone) -> (Rgb, f32) {
     match tone {
         PeerTone::Normal => (palette.on_surface_variant, 1.0),
         PeerTone::Dim => (palette.on_surface_variant, 0.6),
@@ -114,7 +114,7 @@ pub(super) fn draw_network_tab(
     .draw(canvas, fonts);
 }
 
-/// One row: the name with its IPs under it, the state text (and its note) right-aligned, and the ✕ button. The
+/// One row: the name with its IPs under it, the state text right-aligned, and the ✕ button. The
 /// state text and the ✕ share one vertical centre (row top + 18).
 fn draw_peer_row(
     canvas: &mut dyn Canvas,
@@ -165,17 +165,6 @@ fn draw_peer_row(
     .with_alpha(state_alpha * alpha)
     .with_align(TextAlign::Trailing)
     .draw(canvas, fonts);
-    if let Some(note) = &row.look.note {
-        Text::new(
-            Rect::new(state_x, top + 22.0, state_w, 14.0),
-            note.clone(),
-            TextStyle::BodySm,
-            palette.on_surface_variant,
-        )
-        .with_alpha(0.6 * alpha)
-        .with_align(TextAlign::Trailing)
-        .draw(canvas, fonts);
-    }
     RoundedRect {
         rect: row.remove_rect,
         radius: Radius::Sm,

@@ -40,21 +40,38 @@ pub struct PeerLook {
     pub tone: PeerTone,
     /// The resolved IPv4 addresses, shown small under the name; empty for none.
     pub ips: String,
-    /// The small dim line under the state (a route refusal), if any.
-    pub note: Option<String>,
+}
+
+/// The state text (glyph included) and tone of a PC-layer state (spec 5.5), as the Network tab shows it and the
+/// project's "Other PCs" list shows it dimmed.
+pub fn pc_state_look(state: &NamedRowState) -> (&'static str, PeerTone) {
+    match state {
+        NamedRowState::Resolving => ("\u{25CC} Looking up\u{2026}", PeerTone::Normal),
+        NamedRowState::NotFound => ("\u{2715} Name not found", PeerTone::Error),
+        NamedRowState::ThisPc => ("This PC", PeerTone::Normal),
+        NamedRowState::NoTunnel => ("\u{2715} Not through a tunnel", PeerTone::Error),
+        NamedRowState::Probing => ("\u{25CC} Checking\u{2026}", PeerTone::Normal),
+        NamedRowState::NoAnswer => ("\u{25CB} No answer", PeerTone::Warning),
+        NamedRowState::Reachable => ("\u{25CF} Reachable", PeerTone::Success),
+    }
 }
 
 /// The height and the top offset, within a scrollbar track of `track_height`, of the thumb for a list of `total`
 /// rows scrolled to `scroll_top` (the Terminal tab's font and scheme list thumbs use the same rule).
 pub fn scrollbar_thumb(track_height: f32, total: usize, scroll_top: usize) -> (f32, f32) {
-    if total <= VISIBLE_ROWS {
+    thumb_for(track_height, total, VISIBLE_ROWS, scroll_top)
+}
+
+/// `scrollbar_thumb` for a frame that shows `visible` rows (the Edit project list shows 4, the Network list 8).
+pub fn thumb_for(track_height: f32, total: usize, visible: usize, scroll_top: usize) -> (f32, f32) {
+    if total <= visible {
         return (track_height, 0.0);
     }
-    let h = (track_height * VISIBLE_ROWS as f32 / total as f32).clamp(16.0, track_height);
-    let max_scroll = (total - VISIBLE_ROWS) as f32;
+    let h = (track_height * visible as f32 / total as f32).clamp(16.0, track_height);
+    let max_scroll = (total - visible) as f32;
     (
         h,
-        (track_height - h) * (scroll_top.min(total - VISIBLE_ROWS) as f32 / max_scroll),
+        (track_height - h) * (scroll_top.min(total - visible) as f32 / max_scroll),
     )
 }
 
@@ -116,7 +133,6 @@ impl NetworkTabState {
                 state: "Not saved".into(),
                 tone: PeerTone::Dim,
                 ips: String::new(),
-                note: None,
             };
         }
         let Some(row) = self.live.iter().find(|r| r.name.eq_ignore_ascii_case(name)) else {
@@ -128,39 +144,20 @@ impl NetworkTabState {
             .map(|ip| ip.to_string())
             .collect::<Vec<_>>()
             .join(", ");
-        let (state, tone, note) = match &row.state {
-            NamedRowState::Resolving => return Self::looking_up(),
-            NamedRowState::NotFound => {
-                ("\u{2715} Name not found".to_string(), PeerTone::Error, None)
-            }
-            NamedRowState::ThisPc => ("This PC".to_string(), PeerTone::Normal, None),
-            NamedRowState::NoTunnel => (
-                "\u{2715} Not through a tunnel".to_string(),
-                PeerTone::Error,
-                None,
-            ),
-            NamedRowState::Probing => (
-                "\u{25CC} Checking\u{2026}".to_string(),
-                PeerTone::Normal,
-                None,
-            ),
-            NamedRowState::NoAnswer => ("\u{25CB} No answer".to_string(), PeerTone::Warning, None),
-            NamedRowState::Reachable => ("\u{25CF} Reachable".to_string(), PeerTone::Success, None),
-        };
+        let (state, tone) = pc_state_look(&row.state);
         PeerLook {
-            state,
+            state: state.to_string(),
             tone,
             ips,
-            note,
         }
     }
 
     fn looking_up() -> PeerLook {
+        let (state, tone) = pc_state_look(&NamedRowState::Resolving);
         PeerLook {
-            state: "\u{25CC} Looking up\u{2026}".into(),
-            tone: PeerTone::Normal,
+            state: state.to_string(),
+            tone,
             ips: String::new(),
-            note: None,
         }
     }
 

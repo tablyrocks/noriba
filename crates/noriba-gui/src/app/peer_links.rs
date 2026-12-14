@@ -17,6 +17,7 @@ use crate::messaging::lan_peers::LanPeer;
 use crate::messaging::link_outcomes::{LinkOutcome, OutcomeKind};
 use crate::messaging::named::{NameStatus, NamedHub, TagLookup};
 use crate::state::ids::ProjectId;
+use crate::state::modal::ModalForm;
 
 use super::App;
 use super::named_status::{NamedRowState, row_state};
@@ -240,6 +241,9 @@ impl App {
     /// The "Other PCs" list of one project (empty while it has no messaging state). Built on the UI thread from
     /// short-locked copies.
     pub fn peer_links_of(&self, pid: ProjectId) -> Vec<PeerLinkRow> {
+        if let Some(rows) = &self.peer_rows_override {
+            return rows.clone();
+        }
         let Some(net) = self.messaging_nets.get(&pid) else {
             return Vec::new();
         };
@@ -252,6 +256,47 @@ impl App {
     /// Whether the project carries the sidebar's ⚠ mark.
     pub fn project_needs_attention(&self, pid: ProjectId) -> bool {
         needs_attention(&self.peer_links_of(pid))
+    }
+
+    /// Hands every open Edit project modal its project's current list (spec 5.9). Returns whether any list changed.
+    pub(crate) fn feed_project_peers(&mut self) -> bool {
+        let pids: Vec<ProjectId> = self
+            .state
+            .modal_stack
+            .iter()
+            .filter_map(|m| match &m.form {
+                ModalForm::RenameProject { pid, .. } => Some(*pid),
+                _ => None,
+            })
+            .collect();
+        let mut changed = false;
+        for pid in pids {
+            let rows = self.peer_links_of(pid);
+            for modal in &mut self.state.modal_stack {
+                if let ModalForm::RenameProject { pid: p, peers, .. } = &mut modal.form
+                    && *p == pid
+                {
+                    changed |= peers.set_rows(rows.clone());
+                }
+            }
+        }
+        changed
+    }
+
+    /// Everything a paint of an open modal reads from the hub: the Network tab's states and the Edit project list.
+    pub(crate) fn feed_modal_live(&mut self) {
+        self.feed_network_live();
+        self.feed_project_peers();
+    }
+
+    /// Repaints while an Edit project modal is open and its list changed (a handshake ended, a PC answered, the
+    /// LAN changed). Called with the other per-frame syncs; returns whether it repainted.
+    pub(crate) fn sync_project_peers_modal(&mut self) -> bool {
+        let changed = self.feed_project_peers();
+        if changed {
+            self.invalidate();
+        }
+        changed
     }
 }
 

@@ -420,6 +420,7 @@ impl App {
         self.sync_viewer_requests();
         self.sync_messaging_incoming();
         self.sync_named_status_modal();
+        self.sync_project_peers_modal();
         self.sync_remote_input();
         self.sync_deliveries(Instant::now());
         self.sync_remote_seen();
@@ -482,7 +483,7 @@ impl App {
         let cell_metrics = self.painter.cell_size();
         self.refresh_modal_presentation();
         self.sync_previews_hidden();
-        self.feed_network_live();
+        self.feed_modal_live();
         let mut tree = build_widget_tree_at(
             &mut self.state,
             viewport,

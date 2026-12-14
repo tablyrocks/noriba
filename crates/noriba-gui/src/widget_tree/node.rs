@@ -458,6 +458,8 @@ pub enum ModalFormView {
         /// field overprinted the passcode field). Laid out here so the draw
         /// walker never re-derives it.
         error_rect: Rect,
+        /// #375: Edit project's "Other PCs" list; `None` for New project.
+        peers: Option<Box<PeerListView>>,
     },
     Confirm {
         title: String,
@@ -508,6 +510,40 @@ pub struct ThemeTileView {
     pub selected: bool,
     pub focused: bool,
     pub widget_id: WidgetId,
+}
+
+/// One visible row of the Edit project modal's "Other PCs" list (#375, spec 5.9).
+pub struct PeerRowView {
+    /// The row's band (the selection highlight), inside the list frame.
+    pub rect: Rect,
+    pub name: String,
+    /// The small second line: how the PC was found.
+    pub found_via: &'static str,
+    /// The project-layer state text, glyph included.
+    pub state: String,
+    pub tone: PeerTone,
+    /// The small dim line under the state, if any.
+    pub reason: Option<String>,
+    /// The name is dimmed with a PC-layer state.
+    pub dim: bool,
+    pub selected: bool,
+    /// `ModalProjectPeerRow` of the row's absolute index (the scroll offset included).
+    pub widget_id: WidgetId,
+}
+
+/// Snapshot of the Edit project modal's "Other PCs" list (#375, spec 5.9).
+pub struct PeerListView {
+    pub heading_rect: Rect,
+    pub list_rect: Rect,
+    pub focused: bool,
+    /// The rows inside the frame: at most 4, from the scroll offset.
+    pub rows: Vec<PeerRowView>,
+    /// The text of an empty list, one entry per drawn line; empty when there are rows.
+    pub empty_lines: &'static [&'static str],
+    /// Whether the list has more rows than the frame shows: the scrollbar is drawn then and the rows make room.
+    pub scrollable: bool,
+    pub scroll_track_rect: Rect,
+    pub scroll_thumb_rect: Rect,
 }
 
 /// One visible row of the Network tab's peer list (#375).

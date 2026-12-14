@@ -89,7 +89,7 @@ impl App {
         if self.state.window_state.is_hidden() {
             return;
         }
-        self.feed_network_live();
+        self.feed_modal_live();
         let Some(modal) = self.state.modal_stack.get_mut(index) else {
             return;
         };

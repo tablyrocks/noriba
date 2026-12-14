@@ -329,7 +329,7 @@ fn an_appealing_done_tile_bounces_its_dot() {
     let hop = disc_of_width(&draw_rail(&r.with_motion(bouncing())), 8.0);
     let rise = still.top - hop.top;
     assert!(
-        rise > 3.0 && rise <= 7.0 * RAIL_HOP_SCALE + 1.0,
+        rise > 3.0 && rise <= bounce(peak_phase()).dy.abs() * RAIL_HOP_SCALE + 1.0,
         "dot rose {rise}"
     );
 }
@@ -922,7 +922,7 @@ fn the_attention_mark_overlaps_no_status_mark_for_every_combination() {
     // running dot (with its halo) bottom-right, whatever mix of states the tile shows.
     let tile = Rect::new(8.0, 40.0, ProjectRail::CELL_PX, ProjectRail::CELL_PX);
     let mark = ProjectRail::attention_mark_rect(tile);
-    let halo = ProjectRail::RUN_DOT_PX + 4.0;
+    let halo = ProjectRail::RUN_HALO_PX;
     let run = ProjectRail::run_dot_rect(tile);
     let run_halo = Rect::new(
         run.x + run.width / 2.0 - halo / 2.0,

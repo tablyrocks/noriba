@@ -81,7 +81,7 @@ impl App {
     #[cfg(target_os = "macos")]
     fn test_paint_top_modal_hits_offscreen(&mut self) {
         let scale = self.input_scale();
-        self.feed_network_live();
+        self.feed_modal_live();
         let Some(modal) = self.state.modal_stack.last_mut() else {
             return;
         };

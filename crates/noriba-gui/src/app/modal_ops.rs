@@ -689,6 +689,7 @@ impl App {
                 pid,
                 text_field,
                 passcode_field,
+                ..
             } => {
                 let pid = *pid;
                 let name = text_field.text.trim().to_string();

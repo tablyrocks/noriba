@@ -127,7 +127,7 @@ impl MenuCommand {
                 ShortcutAction::OpenShellPicker => "New Terminal",
                 ShortcutAction::CloseActiveTerminal => "Close Terminal",
                 ShortcutAction::OpenNewProject => "New Project",
-                ShortcutAction::RenameActiveProject => "Rename Project",
+                ShortcutAction::RenameActiveProject => "Edit Project",
                 ShortcutAction::DeleteActiveProject => "Delete Project",
                 ShortcutAction::FocusPrevTerminal => "Previous Terminal",
                 ShortcutAction::FocusNextTerminal => "Next Terminal",
