@@ -71,6 +71,23 @@ fn sidebar_parts(app: &App) -> (Vec<(ProjectId, bool)>, Option<ProjectId>) {
         .expect("a sidebar node")
 }
 
+/// What the gallery rail draws: the `attention` flag of the tile of `pid`, as `gallery_sidebar_from_node` hands it.
+fn gallery_tile_attention(app: &App, pid: ProjectId) -> bool {
+    let tree = app.last_tree.as_ref().expect("a frame was laid out");
+    let node = tree
+        .nodes
+        .iter()
+        .find(|n| matches!(n, WidgetNode::Sidebar { .. }))
+        .expect("a sidebar node");
+    let WidgetNode::Sidebar { tiles, .. } = node else {
+        unreachable!()
+    };
+    let index = tiles.iter().position(|t| t.pid == pid).expect("its tile");
+    let sidebar = crate::widget_tree::draw::gallery_sidebar_from_node(node, None, None)
+        .expect("a gallery sidebar");
+    sidebar.rail.tiles[index].attention
+}
+
 fn centre(app: &App, id: &WidgetId) -> (i32, i32) {
     let rect = app
         .hits
@@ -103,6 +120,10 @@ fn the_mark_shows_on_the_tile_and_the_heading_when_a_pc_cannot_connect() {
     assert!(tiles.iter().any(|&(p, marked)| p == pid && marked));
     assert_eq!(heading, Some(pid));
     assert!(
+        gallery_tile_attention(&app, pid),
+        "the gallery tile is flagged"
+    );
+    assert!(
         app.hits
             .rect_of(&WidgetId::SidebarHeadingAttention(pid))
             .is_some(),
@@ -124,6 +145,7 @@ fn no_mark_without_a_pc_that_needs_attention() {
         let (tiles, heading) = sidebar_parts(&app);
         assert!(tiles.iter().all(|&(_, marked)| !marked));
         assert_eq!(heading, None);
+        assert!(!gallery_tile_attention(&app, pid));
         assert!(
             app.hits
                 .rect_of(&WidgetId::SidebarHeadingAttention(pid))
