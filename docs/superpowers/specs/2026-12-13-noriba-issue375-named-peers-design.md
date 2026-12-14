@@ -157,7 +157,7 @@ bind に失敗したとき (ポートが使用中など) は、5 秒、10 秒、
 
 名前の横には、引いた IPv4 (最大 4 個) を小さく出す (名前の毒入れに気づけるように、4 章 6)。
 
-案内ポート自体の状態 (`Listening` / `InUse` / `Off` (名前が空)) は、ポートの欄の横に 1 行で出す。
+案内ポート自体の状態 (`Listening` / `Unavailable` (表示は「Cannot use this port」、第 6 版) / `Off` (名前が空)) は、ポートの欄の横に 1 行で出す。
 
 ### 5.6 Network タブ (`noriba-gallery` → `noriba-gui`)
 
