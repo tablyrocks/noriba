@@ -125,12 +125,8 @@ fn the_bare_try_needs_a_lease() {
     assert!(conns.iter().all(|c| c.offered.is_some() && !c.ok));
     let o = outcome_of(&r, f.addr());
     assert_eq!(o.kind, OutcomeKind::NoBudget, "the denied bare try");
-    assert_eq!(
-        o.verdict,
-        Some(OutcomeKind::Refused),
-        "the last real result"
-    );
-    assert_eq!(o.failures_in_a_row, 5);
+    assert_eq!(o.verdict, None, "ticket refusals are no verdict");
+    assert_eq!(o.failures_in_a_row, 1, "one reconnect counts once");
 }
 
 #[test]
@@ -160,12 +156,8 @@ fn the_bare_try_respects_an_attempt_stop() {
     assert_eq!(f.conns().len(), 4, "the stop holds back the bare try");
     let o = outcome_of(&r, f.addr());
     assert_eq!(o.kind, OutcomeKind::Paused, "the denied bare try");
-    assert_eq!(
-        o.verdict,
-        Some(OutcomeKind::Refused),
-        "the last real result"
-    );
-    assert_eq!(o.failures_in_a_row, 5);
+    assert_eq!(o.verdict, None, "ticket refusals are no verdict");
+    assert_eq!(o.failures_in_a_row, 1, "one reconnect counts once");
 }
 
 #[test]
@@ -231,7 +223,6 @@ fn a_bare_bad_tag_stops_the_address_and_is_settled_through_the_guard() {
 
 #[test]
 fn a_failed_handshake_records_a_bad_tag_for_that_address() {
-    use crate::messaging::link_outcomes::OutcomeKind;
     // The fake holds another passcode: the dial ends in a BadTag, which `DialEnd` folds into `Rejected`.
     let f = fake_with(
         PEER,
@@ -253,7 +244,6 @@ fn a_failed_handshake_records_a_bad_tag_for_that_address() {
 
 #[test]
 fn a_proved_dial_records_proved() {
-    use crate::messaging::link_outcomes::OutcomeKind;
     let f = fake(PEER);
     let r = rig();
     r.see("ok", f.port);
@@ -264,6 +254,22 @@ fn a_proved_dial_records_proved() {
     assert_eq!(snap[0].0, f.addr());
     assert_eq!(snap[0].1.kind, OutcomeKind::Proved);
     assert_eq!(snap[0].1.failures_in_a_row, 0);
+}
+
+#[test]
+fn refused_tickets_then_a_proved_bare_try_record_proved_with_no_failures() {
+    // The fake has no ticket of ours to accept: four refusals, then the bare try passes.
+    let f = fake(PEER);
+    let r = rig();
+    give_tickets(&r.parts.guard, PEER, 4);
+    verified(&r.parts.guard, PEER, f.addr());
+    wait_until("the Hello", Duration::from_secs(5), || {
+        has_hello_of(&r.inbox, PEER)
+    });
+    let o = outcome_of(&r, f.addr());
+    assert_eq!(o.kind, OutcomeKind::Proved);
+    assert_eq!(o.verdict, Some(OutcomeKind::Proved));
+    assert_eq!(o.failures_in_a_row, 0, "ticket refusals are never recorded");
 }
 
 // ---- how a failed dial is told apart ----

@@ -196,7 +196,12 @@ fn a_changed_passcode_clears_the_recorded_link_outcomes_but_the_same_pair_keeps_
     let mut f = fixture();
     let outcomes = f.app.messaging_nets[&f.pid].outcomes.clone();
     let addr = std::net::SocketAddrV4::new(std::net::Ipv4Addr::new(10, 0, 0, 7), 41100);
-    outcomes.record(addr, OutcomeKind::BadTag, Instant::now());
+    outcomes.record(
+        f.app.messaging_nets[&f.pid].guard.epoch(),
+        addr,
+        OutcomeKind::BadTag,
+        Instant::now(),
+    );
     f.sync();
     assert_eq!(
         outcomes.snapshot().len(),
@@ -208,6 +213,28 @@ fn a_changed_passcode_clears_the_recorded_link_outcomes_but_the_same_pair_keeps_
     assert!(
         outcomes.snapshot().is_empty(),
         "an old BadTag means nothing under a new passcode"
+    );
+}
+
+#[test]
+fn a_dial_of_the_old_epoch_cannot_write_an_outcome_after_the_switch() {
+    use crate::messaging::link_outcomes::OutcomeKind;
+    let mut f = fixture();
+    let net = f.app.messaging_nets[&f.pid].clone();
+    let old = net.guard.live_epoch();
+    let addr = std::net::SocketAddrV4::new(std::net::Ipv4Addr::new(10, 0, 0, 7), 41100);
+    let outcomes = net.outcomes.clone();
+    // A late thread of the old host writes right after the guard advanced.
+    f.app.test_watch_epoch_steps(move |_, step| {
+        if step == EpochStep::GuardAdvanced {
+            outcomes.record(old, addr, OutcomeKind::BadTag, Instant::now());
+        }
+    });
+    f.save(Some(SECOND));
+    f.sync();
+    assert!(
+        net.outcomes.snapshot().is_empty(),
+        "an old-epoch BadTag must not outlive the switch"
     );
 }
 
