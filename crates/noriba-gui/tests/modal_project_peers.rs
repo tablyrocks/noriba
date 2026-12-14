@@ -407,7 +407,6 @@ fn the_list_sits_between_the_passcode_field_and_the_footer() {
         peers,
         passcode_field_view,
         buttons,
-        error_rect,
         ..
     } = m.build_form_view(&[], Rect::new(0.0, 0.0, size.0, size.1))
     else {
@@ -421,6 +420,39 @@ fn the_list_sits_between_the_passcode_field_and_the_footer() {
         "clear of the footer"
     );
     assert!(peers.list_rect.right() <= size.0);
-    // A reason line for the passcode must not land on the list.
-    assert!(error_rect.bottom() <= peers.list_rect.y || error_rect.y < peers.list_rect.y);
+}
+
+#[test]
+fn the_reason_line_sits_on_the_other_pcs_heading_row_right_of_the_heading_and_off_the_list() {
+    let mut m = edit_modal(many(5));
+    let size = m.desired_size();
+    let ModalFormView::NameEntry {
+        peers, error_rect, ..
+    } = m.build_form_view(&[], Rect::new(0.0, 0.0, size.0, size.1))
+    else {
+        panic!("NameEntry expected");
+    };
+    let peers = peers.unwrap();
+    let heading = peers.heading_rect;
+    // Same row: the line's vertical centre is inside the heading's band.
+    let centre = error_rect.y + error_rect.height / 2.0;
+    assert!(
+        centre >= heading.y && centre <= heading.bottom(),
+        "reason line centre {centre} outside the heading band {}..{}",
+        heading.y,
+        heading.bottom()
+    );
+    // Right of the heading text ("Other PCs" is well under 80 DIP wide).
+    assert!(
+        error_rect.x >= heading.x + 80.0,
+        "reason line starts over the heading text"
+    );
+    assert!(error_rect.right() <= heading.right() + 0.5);
+    // And never over the list.
+    let list = peers.list_rect;
+    let overlaps = error_rect.x < list.right()
+        && list.x < error_rect.right()
+        && error_rect.y < list.bottom()
+        && list.y < error_rect.bottom();
+    assert!(!overlaps, "reason line overlaps the list");
 }
