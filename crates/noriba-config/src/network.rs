@@ -355,7 +355,7 @@ mod tests {
         for (src, peers, port) in [
             ("lookup_port = 70000", s(&[]), DEFAULT_LOOKUP_PORT),
             ("lookup_port = -1", s(&[]), DEFAULT_LOOKUP_PORT),
-            ("lookup_port = \"41100\"", s(&[]), DEFAULT_LOOKUP_PORT),
+            ("lookup_port = \"1234\"", s(&[]), DEFAULT_LOOKUP_PORT),
             ("peers = \"home-pc\"", s(&[]), DEFAULT_LOOKUP_PORT),
             (
                 "peers = [\"a\", 1, \"b\"]",

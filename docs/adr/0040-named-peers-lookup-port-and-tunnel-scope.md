@@ -1,9 +1,9 @@
 # ADR 0040: A PC mDNS cannot find is found by a name in Settings and one UDP lookup port per PC, and only the IPs of those names get a tunnel-only exception to the subnet rule
 
-**Status:** Accepted
+**Status:** Accepted (see "Later changes": the default lookup port)
 **Date:** 2026-12-13
 **Deciders:** Yoichiro
-**Consulted:** Claude Code (design spec, implementation, per-task reviews)
+**Consulted:** Claude Code (design spec, implementation, per-task reviews, security review); Antigravity CLI (second security review)
 **Supersedes:** The "longest prefix" route rule and "candidates are limited to our own subnets" of [ADR 0038](0038-cpace-handshake-tickets-and-guess-budgets.md) (in part: for a named peer only; every other address keeps the old rule); the mDNS-only discovery of [ADR 0021](0021-messaging-p2p-inside-gui.md) (narrowed, see "Later changes" there)
 
 ## Context
@@ -42,7 +42,7 @@ Issue #375: over Tailscale (or any VPN) mDNS does not cross the tunnel, and the 
 - **Accepted (v5, Claude A6):** a spoofed in-scope source can drain a real peer's token bucket, which only delays the lookup (answers go to the real peer).
 - **Out of scope:** subnet routers and VPNs that terminate TCP (they fail the endpoint binding, as in ADR 0038); NAT traversal and relays (Issue #357). Discovering peers from `tailscale status --json` is a separate Issue.
 
-## Later change: default port 41100
+## Later changes (added 2026-12-14, Issue #375)
 
 The default lookup port was first 47100. On a Windows host with WSL `networkingMode=mirrored`, WSL reserves its Linux ephemeral range (measured 44620-48715) on the Windows side for TCP and UDP, so 47100 could not be bound although no Windows process held it. The default is now 41100, below that range and below the OS ephemeral range (49152-65535). A saved `lookup_port = 47100` is the user's value and is kept. The bind-failure text is now "Cannot use this port" because the cause is not always another program (`PortState::Unavailable`).
 
