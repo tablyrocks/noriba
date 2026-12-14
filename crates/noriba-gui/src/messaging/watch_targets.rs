@@ -402,7 +402,7 @@ fn make_room<T>(
 
 /// An mDNS address that can never be a peer. Loopback stays: a candidate naming the own PC is dialled at
 /// `127.0.0.1` by `dial_lan`, which alone judges scope.
-fn undialable(ip: Ipv4Addr) -> bool {
+pub(super) fn undialable(ip: Ipv4Addr) -> bool {
     ip.is_unspecified() || ip.is_multicast() || ip.is_broadcast()
 }
 

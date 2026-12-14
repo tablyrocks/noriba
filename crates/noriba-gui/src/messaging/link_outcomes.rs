@@ -15,7 +15,8 @@ use std::time::Instant;
 use noriba_messaging::handshake::HandshakeError;
 use noriba_messaging::route::RouteError;
 
-/// How many addresses the table keeps; recording a new one beyond this evicts the oldest outcome.
+/// How many addresses the table keeps; recording a new one beyond this evicts the oldest outcome whose verdict is
+/// not `BadTag` (the oldest overall when every entry is a `BadTag`).
 pub const MAX_OUTCOMES: usize = 256;
 
 /// How the last dial to an address ended.
@@ -104,8 +105,9 @@ impl LinkOutcomes {
 
     /// Notes that the dial of `epoch` to `addr` ended as `kind` at `now`, a real handshake or dial result: it is the event
     /// and the verdict. A success resets the failure count, any other result adds one. A new address past
-    /// [`MAX_OUTCOMES`] evicts the entry with the oldest `at`. Returns whether the entry's kind, verdict or failure
-    /// count changed (the caller wakes the UI then: the Edit project list reads this table).
+    /// [`MAX_OUTCOMES`] evicts the entry with the oldest `at` whose verdict is not `BadTag` (the oldest overall
+    /// when all are). Returns whether the entry's kind, verdict or failure count changed (the caller wakes the UI
+    /// then: the Edit project list reads this table).
     pub fn record(&self, epoch: u64, addr: SocketAddrV4, kind: OutcomeKind, now: Instant) -> bool {
         self.put(epoch, addr, kind, true, now)
     }
@@ -152,11 +154,18 @@ impl LinkOutcomes {
         } else {
             before.and_then(|o| o.verdict)
         };
-        if before.is_none()
-            && table.len() >= MAX_OUTCOMES
-            && let Some(oldest) = table.iter().min_by_key(|(_, o)| o.at).map(|(a, _)| *a)
-        {
-            table.remove(&oldest);
+        if before.is_none() && table.len() >= MAX_OUTCOMES {
+            // A `BadTag` verdict is the one the Edit project hint needs, so a flood of new addresses evicts the
+            // oldest other entry first; only a table of `BadTag`s alone gives up its oldest.
+            let oldest = table
+                .iter()
+                .filter(|(_, o)| o.verdict != Some(OutcomeKind::BadTag))
+                .min_by_key(|(_, o)| o.at)
+                .or_else(|| table.iter().min_by_key(|(_, o)| o.at))
+                .map(|(a, _)| *a);
+            if let Some(oldest) = oldest {
+                table.remove(&oldest);
+            }
         }
         let changed = before.is_none_or(|o| {
             o.kind != kind || o.verdict != verdict || o.failures_in_a_row != failures_in_a_row
@@ -324,6 +333,58 @@ mod tests {
             base + Duration::from_secs(2000),
         );
         assert_eq!(t.snapshot().len(), MAX_OUTCOMES);
+    }
+
+    #[test]
+    fn a_flood_of_new_addresses_never_evicts_a_bad_tag_while_others_remain() {
+        let t = LinkOutcomes::new();
+        let base = Instant::now();
+        t.record(0, addr(0), OutcomeKind::BadTag, base);
+        for n in 1..MAX_OUTCOMES as u16 {
+            t.record(
+                0,
+                addr(n),
+                OutcomeKind::Unreachable,
+                base + Duration::from_secs(u64::from(n)),
+            );
+        }
+        t.record(
+            0,
+            addr(1000),
+            OutcomeKind::Unreachable,
+            base + Duration::from_secs(1000),
+        );
+        let snap = t.snapshot();
+        assert_eq!(snap.len(), MAX_OUTCOMES);
+        assert!(snap.iter().any(|(a, _)| *a == addr(0)), "the BadTag stays");
+        assert!(
+            snap.iter().all(|(a, _)| *a != addr(1)),
+            "the oldest other entry goes"
+        );
+    }
+
+    #[test]
+    fn when_every_entry_is_a_bad_tag_the_oldest_goes() {
+        let t = LinkOutcomes::new();
+        let base = Instant::now();
+        for n in 0..MAX_OUTCOMES as u16 {
+            t.record(
+                0,
+                addr(n),
+                OutcomeKind::BadTag,
+                base + Duration::from_secs(u64::from(n)),
+            );
+        }
+        t.record(
+            0,
+            addr(1000),
+            OutcomeKind::BadTag,
+            base + Duration::from_secs(1000),
+        );
+        let snap = t.snapshot();
+        assert_eq!(snap.len(), MAX_OUTCOMES);
+        assert!(snap.iter().all(|(a, _)| *a != addr(0)));
+        assert!(snap.iter().any(|(a, _)| *a == addr(1000)));
     }
 
     #[test]

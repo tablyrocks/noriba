@@ -77,7 +77,7 @@
 7. **入力の検証**。名前は LDH (英数字とハイフン) のラベルをドットでつないだもの (253 文字まで) か IPv4 の 10 進表記だけ。名前は最大 32 個、重複なし。ポートは 1024〜65535。
 8. **使わない人には何も開かないこと**。名前が空なら UDP のソケットを bind しない。
 9. **プローブが列挙にも増幅にも使えないこと** (第 7 版)。プローブ (タグなしの問い合わせ) に答えるのも、問い合わせと同じく送信元 IP が `NamedScope` に入っているときだけで、同じトークンバケットを使い、答える直前に同じ経路の確認をする。答えに入るのは「この PC の案内役が動いている」ことだけで、プロジェクトのタグもポートも入れない。答えは問い合わせより小さい (5.2)。名前を書いた PC どうしでは、noriba が動いていることはタグの答えからすでに分かるので、新しく漏れる情報はない。
-10. **つながらなかった理由の記録が秘密を持たないこと** (第 7 版)。ホストが宛先ごとに残すのは、最後の結果の種類 (`HandshakeError` の種類、`NoBudget` / `Paused`、届かない、黙った) と時刻だけで、バイト列や鍵は持たない。表の大きさは `route_refusals` と同じく 256 で頭打ちにし、ホストを作り直したら捨てる。「パスコードが違う」は `BadTag` から出すが、`BadTag` はなりすましの相手でも起きるので、表示は「違うようです」と言い切らない。
+10. **つながらなかった理由の記録が秘密を持たないこと** (第 7 版)。ホストが宛先ごとに残すのは、最後の結果の種類 (`HandshakeError` の種類、`NoBudget` / `Paused`、届かない、黙った) と時刻だけで、バイト列や鍵は持たない。表の大きさは `route_refusals` と同じく 256 で頭打ちにし、ホストを作り直したら捨てる。「パスコードが違う」は `BadTag` から出すが、`BadTag` はなりすましの相手でも起きるので、表示は「違うようです」と言い切らない。 When the table is full, a new address evicts the oldest entry whose verdict is not `BadTag` (the oldest overall only when every entry is one), so a flood of addresses cannot hide the hint.
 
 ## 5. 詳細設計
 
@@ -251,7 +251,7 @@ bind に失敗したとき (ポートが使用中など) は、5 秒、10 秒、
 └─────────────────────────────────────────────────────┘
 ```
 
-- 並べる PC (洋一郎さんの判断 α): Network タブに書いた名前の PC (いつも全部) と、このプロジェクトのタグを mDNS で広告している LAN の PC (TXT の `host` の名前で)。2 行目に見つけ方 (`via name` / `on this LAN`) を小さく出す。
+- 並べる PC (洋一郎さんの判断 α): Network タブに書いた名前の PC (いつも全部) と、このプロジェクトのタグを mDNS で広告している LAN の PC (TXT の `host` の名前で)。2 行目に見つけ方 (`via name` / `on this LAN`) を小さく出す。 The LAN list drops undialable addresses, cleans the TXT `host` of control and hidden format characters, and under its caps keeps hosts and addresses that have an outcome (a `BadTag` first) or a live directory row ahead of the rest.
 - 同じ PC が両方で見つかったとき: ハンドシェイクのあと、名前の `proved` のインスタンスとディレクトリの行の `host` が同じ PC を指したら 1 行にまとめる (`via name · on this LAN`)。つなぐ前は同じ PC か分からないので 2 行になってよい (まとめる鍵がつなぐ前にはない)。
 - 一覧は 4 行ぶんの枠で、それより多いときは枠の中だけをスクロールする (Network タブと同じ作り)。PC が 1 つもないときは、枠の中に「No other PC yet. Add PCs in Settings > Network, or run noriba on the same LAN.」と出す。
 - 状態は 5.5 のプロジェクトの層。モーダルが開いている間、状態が変わったら再描画する。

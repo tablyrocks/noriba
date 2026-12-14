@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use noriba_messaging::discovery::DiscoveredPeer;
 use noriba_messaging::lookup::{Tag, tag_bytes};
 
+use super::link_outcomes::{LinkOutcome, OutcomeKind};
+
 /// How many LAN PCs the snapshot keeps.
 pub const MAX_LAN_PEERS: usize = 64;
 
@@ -26,37 +28,78 @@ pub struct LanPeer {
 }
 
 /// The LAN PCs among `mdns` that advertise `tag`, by TXT `host`: one entry per host with its IPv4 listener
-/// addresses (records of one host merge), sorted by host. A record of `own_host` (this PC, or another noriba on it),
-/// a record with no port, one with no IPv4 address and one whose tag is not `tag` are left out.
-pub fn lan_peers_of(mdns: &[DiscoveredPeer], tag: &Tag, own_host: &str) -> Vec<LanPeer> {
+/// addresses (records of one host merge). A record of `own_host` (this PC, or another noriba on it), a record with
+/// no port, one with no dialable IPv4 address and one whose tag is not `tag` are left out. The TXT host is cleaned
+/// of control and hidden format characters first (a peer's text, shown in the Edit project list).
+///
+/// The list is ordered so that the caps keep what matters when a LAN advertiser floods the record set: hosts with
+/// an address in `outcomes` or whose host is one of `live_hosts` (case-insensitive) come first, the rest after,
+/// each group by host; within a host an address with a `BadTag` verdict comes first, then any other address with
+/// an outcome, then the rest in mDNS order, before the cut to [`MAX_LAN_ADDRS`].
+pub fn lan_peers_of(
+    mdns: &[DiscoveredPeer],
+    tag: &Tag,
+    own_host: &str,
+    outcomes: &[(SocketAddrV4, LinkOutcome)],
+    live_hosts: &[&str],
+) -> Vec<LanPeer> {
     // Keyed by the lowercased host (the own-host filter and the directory match ignore case too); the first
     // spelling seen labels the PC.
     let mut by_host: std::collections::BTreeMap<String, (String, Vec<SocketAddrV4>)> =
         Default::default();
     for peer in mdns {
+        let host: String = peer
+            .host
+            .chars()
+            .filter(|c| !(noriba_viewer::link::is_hidden_format_char(*c) || c.is_control()))
+            .collect();
+        let host = host.trim();
         if peer.port == 0
-            || peer.host.is_empty()
-            || peer.host.eq_ignore_ascii_case(own_host)
+            || host.is_empty()
+            || host.eq_ignore_ascii_case(own_host)
             || tag_bytes(&peer.project_tag).as_ref() != Some(tag)
         {
             continue;
         }
         let (_, addrs) = by_host
-            .entry(peer.host.to_ascii_lowercase())
-            .or_insert_with(|| (peer.host.clone(), Vec::new()));
+            .entry(host.to_ascii_lowercase())
+            .or_insert_with(|| (host.to_owned(), Vec::new()));
         for ip in &peer.addresses {
             let IpAddr::V4(v4) = ip else { continue };
+            if super::watch_targets::undialable(*v4) {
+                continue;
+            }
             let addr = SocketAddrV4::new(*v4, peer.port);
-            if addrs.len() < MAX_LAN_ADDRS && !addrs.contains(&addr) {
+            if !addrs.contains(&addr) {
                 addrs.push(addr);
             }
         }
     }
-    by_host
-        .into_values()
-        .filter(|(_, addrs)| !addrs.is_empty())
-        .map(|(host, addrs)| LanPeer { host, addrs })
-        .collect()
+    let rank = |addr: &SocketAddrV4| match outcomes.iter().find(|(a, _)| a == addr) {
+        Some((_, o)) if o.verdict == Some(OutcomeKind::BadTag) => 0,
+        Some(_) => 1,
+        None => 2,
+    };
+    let mut known: Vec<LanPeer> = Vec::new();
+    let mut rest: Vec<LanPeer> = Vec::new();
+    for (key, (host, mut addrs)) in by_host {
+        if addrs.is_empty() {
+            continue;
+        }
+        // A stable sort keeps the mDNS order inside a group.
+        addrs.sort_by_key(rank);
+        let is_known = addrs.iter().any(|a| rank(a) < 2)
+            || live_hosts.iter().any(|h| h.eq_ignore_ascii_case(&key));
+        addrs.truncate(MAX_LAN_ADDRS);
+        let peer = LanPeer { host, addrs };
+        if is_known {
+            known.push(peer);
+        } else {
+            rest.push(peer);
+        }
+    }
+    known.extend(rest);
+    known
 }
 
 /// The per-project snapshot. Clone = the same snapshot. Locks are short and never held across I/O.
@@ -165,10 +208,117 @@ mod tests {
             ),
             record("ME", &hex, 4000, &[v4(4)]),
         ];
-        let got = lan_peers_of(&mdns, &tag, "me");
+        let got = lan_peers_of(&mdns, &tag, "me", &[], &[]);
         let hosts: Vec<&str> = got.iter().map(|p| p.host.as_str()).collect();
         assert_eq!(hosts, ["alpha", "zeta"], "sorted, own PC and strangers out");
         assert_eq!(got[0].addrs.len(), 2, "two ports, deduplicated");
+    }
+
+    fn tag_of(name: &str) -> (String, Tag) {
+        let hex = noriba_messaging::crypto::project_tag(name);
+        let tag = tag_bytes(&hex).unwrap();
+        (hex, tag)
+    }
+
+    fn v4(d: u8) -> IpAddr {
+        IpAddr::V4(Ipv4Addr::new(192, 168, 1, d))
+    }
+
+    fn outcome(verdict: Option<crate::messaging::link_outcomes::OutcomeKind>) -> LinkOutcome {
+        LinkOutcome {
+            kind: verdict.unwrap_or(crate::messaging::link_outcomes::OutcomeKind::Silent),
+            verdict,
+            at: std::time::Instant::now(),
+            failures_in_a_row: 1,
+        }
+    }
+
+    #[test]
+    fn hidden_format_characters_in_a_host_are_dropped() {
+        let (hex, tag) = tag_of("proj");
+        let mdns = vec![
+            record("mac\u{200B}book\u{202E}", &hex, 4000, &[v4(1)]),
+            record("\u{200B}me", &hex, 4000, &[v4(2)]),
+            record("\u{200B}\u{202E}", &hex, 4000, &[v4(3)]),
+            record("  \u{200B}", &hex, 4000, &[v4(4)]),
+        ];
+        let got = lan_peers_of(&mdns, &tag, "me", &[], &[]);
+        let hosts: Vec<&str> = got.iter().map(|p| p.host.as_str()).collect();
+        assert_eq!(
+            hosts,
+            ["macbook"],
+            "cleaned label; own host and empties out"
+        );
+    }
+
+    #[test]
+    fn undialable_addresses_do_not_take_a_slot() {
+        let (hex, tag) = tag_of("proj");
+        let ips = [
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            IpAddr::V4(Ipv4Addr::new(224, 0, 0, 1)),
+            IpAddr::V4(Ipv4Addr::BROADCAST),
+            IpAddr::V4(Ipv4Addr::new(239, 1, 1, 1)),
+            v4(7),
+        ];
+        let got = lan_peers_of(&[record("pc", &hex, 4000, &ips)], &tag, "me", &[], &[]);
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            got[0].addrs,
+            [SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 7), 4000)]
+        );
+        let only_bad = lan_peers_of(&[record("pc", &hex, 4000, &ips[..4])], &tag, "me", &[], &[]);
+        assert!(
+            only_bad.is_empty(),
+            "a host with no dialable address is out"
+        );
+    }
+
+    #[test]
+    fn an_address_with_a_verdict_survives_the_address_cut() {
+        use crate::messaging::link_outcomes::OutcomeKind;
+        let (hex, tag) = tag_of("proj");
+        let ips: Vec<IpAddr> = (1..=6).map(v4).collect();
+        let last = SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 6), 4000);
+        let other = SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 5), 4000);
+        let outcomes = [
+            (other, outcome(Some(OutcomeKind::Unreachable))),
+            (last, outcome(Some(OutcomeKind::BadTag))),
+        ];
+        let got = lan_peers_of(
+            &[record("pc", &hex, 4000, &ips)],
+            &tag,
+            "me",
+            &outcomes,
+            &[],
+        );
+        assert_eq!(got[0].addrs.len(), MAX_LAN_ADDRS);
+        assert_eq!(got[0].addrs[0], last, "BadTag first");
+        assert_eq!(got[0].addrs[1], other, "then any other outcome");
+        assert_eq!(
+            got[0].addrs[2],
+            SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 1), 4000),
+            "then mDNS order"
+        );
+    }
+
+    #[test]
+    fn real_hosts_survive_a_flood_of_fake_ones() {
+        use crate::messaging::link_outcomes::OutcomeKind;
+        let (hex, tag) = tag_of("proj");
+        let mut mdns: Vec<DiscoveredPeer> = (0..MAX_LAN_PEERS)
+            .map(|n| record(&format!("!a{n:03}"), &hex, 4000, &[v4(n as u8 + 10)]))
+            .collect();
+        mdns.push(record("macbook", &hex, 4000, &[v4(1)]));
+        mdns.push(record("Livebox", &hex, 4000, &[v4(2)]));
+        let bad = SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 1), 4000);
+        let outcomes = [(bad, outcome(Some(OutcomeKind::BadTag)))];
+        let mut got = lan_peers_of(&mdns, &tag, "me", &outcomes, &["livebox"]);
+        got.truncate(MAX_LAN_PEERS);
+        let hosts: Vec<&str> = got.iter().map(|p| p.host.as_str()).collect();
+        assert!(hosts.contains(&"macbook"), "a host with an outcome stays");
+        assert!(hosts.contains(&"Livebox"), "a live directory host stays");
+        assert_eq!(hosts[..2], ["Livebox", "macbook"], "known first, by host");
     }
 
     #[test]

@@ -371,9 +371,20 @@ impl WatchCtx {
             }
             let rows = self.parts.directory.snapshot();
             let mdns = self.peers.snapshot();
+            let live_hosts: Vec<&str> = rows
+                .iter()
+                .filter(|r| r.live)
+                .map(|r| r.host.as_str())
+                .collect();
             if self.parts.lan_peers.set(
                 epoch,
-                super::lan_peers::lan_peers_of(&mdns, &self.tag, &self.hostname),
+                super::lan_peers::lan_peers_of(
+                    &mdns,
+                    &self.tag,
+                    &self.hostname,
+                    &self.parts.outcomes.snapshot(),
+                    &live_hosts,
+                ),
             ) {
                 (self.shared.wake)();
             }

@@ -357,6 +357,8 @@ fn lan_records_that_differ_only_in_case_are_one_pc() {
         &[rec("Penkichi", 1), rec("penkichi", 2)],
         &tag,
         "me",
+        &[],
+        &[],
     );
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].host, "Penkichi", "the first spelling labels it");

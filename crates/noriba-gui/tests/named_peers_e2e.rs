@@ -324,6 +324,10 @@ fn a_wrong_passcode_is_answered_but_never_becomes_a_row() {
         Some(MismatchNotice::Verified { ip: B_IP, count: 1 }),
         "exactly one bare BadTag, as the initiator, at B's named address"
     );
+    assert!(
+        net.tag_queries_to(B_IP) >= 1,
+        "the named dial asked B with a tag"
+    );
     assert_eq!(tag_state(&a), Some(TagLookup::Answered));
     assert_eq!(lookup_state(&a), Some(LookupNameState::Reachable));
     assert!(a.hub.proved().is_empty());
