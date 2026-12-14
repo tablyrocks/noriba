@@ -386,6 +386,8 @@ fn build_sidebar_node(
                 done,
                 errors,
                 appeal: false,
+                // #375: Task 24 sets it from the project's peer links.
+                attention: false,
             }
         })
         .collect();
@@ -529,6 +531,7 @@ fn build_sidebar_node(
 fn placeholder_section(heading: &str, n: usize) -> PanelSection {
     PanelSection {
         heading: heading.to_string(),
+        attention: false,
         items: (0..n)
             .map(|_| GalleryTerminalListItem::new(Rect::default(), ""))
             .collect(),

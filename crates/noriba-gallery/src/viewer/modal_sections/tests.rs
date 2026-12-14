@@ -23,6 +23,8 @@ fn calculate_total_height_includes_terminal_settings() {
             + (22.0 + 260.0 + 32.0)
             // #375: the Network tab, port Listening, port Cannot use and 12 names scrolled.
             + (22.0 + 600.0 + 32.0) * 3.0
+            // #375 (spec v7): the Edit project modal, three previews.
+            + (22.0 + super::edit_project::EDIT_PROJECT_SIZE.1 + 32.0) * 3.0
     );
 }
 
@@ -77,22 +79,20 @@ fn section_list_contains_settings_network() {
         assert!(drawn(label), "section label not drawn: {label}");
     }
     for expected in [
-        // The seven states of spec 5.5.
+        // The PC-layer states of spec 5.5 (v7).
         "◌ Looking up…",
         "✕ Name not found",
         "This PC",
         "✕ Not through a tunnel",
+        "◌ Checking…",
         "○ No answer",
-        "◐ Found, not connected",
-        "● Connected (2 projects)",
-        // The note under "Found, not connected", the unsaved row, the field error and the port.
-        "route leaves the tunnel",
+        "● Reachable",
+        // The unsaved row, the field error and the port.
         "Not saved",
         "Not a host name or IPv4 address",
         "Listening",
         "Cannot use this port",
         // The scrolled preview (spec 5.6, v4): rows only it shows.
-        "● Connected (1 project)",
         "nas.tail1a2b.ts.net",
     ] {
         assert!(drawn(expected), "not drawn on the modals page: {expected}");
@@ -143,4 +143,78 @@ fn the_scrolled_network_preview_shows_eight_of_twelve_rows() {
         1,
         "row 9 is its last visible row"
     );
+}
+
+/// The strings of the Network tab previews only: the Edit project previews also draw "Connected".
+fn network_texts() -> Vec<String> {
+    let texts = drawn_page_texts();
+    let start = texts
+        .iter()
+        .position(|t| t == super::terminal_settings_network::NETWORK_SECTION_LABELS[0])
+        .expect("network section drawn");
+    let end = texts
+        .iter()
+        .position(|t| t == super::edit_project::EDIT_PROJECT_SECTION_LABELS[0])
+        .expect("edit project section drawn");
+    assert!(
+        start < end,
+        "the Edit project sections follow the Network ones"
+    );
+    texts[start..end].to_vec()
+}
+
+#[test]
+fn the_network_mockup_shows_no_project_layer_row() {
+    // Spec v7: Connected / Found, not connected and the route note are the project layer's.
+    for t in network_texts() {
+        assert!(!t.contains("Connected"), "{t}");
+        assert!(!t.contains("Found, not connected"), "{t}");
+        assert!(!t.contains("route leaves"), "{t}");
+    }
+}
+
+#[test]
+fn section_list_contains_edit_project_other_pcs() {
+    use super::edit_project::{EDIT_PROJECT_SECTION_LABELS, EMPTY_LINES};
+    assert_eq!(
+        EMPTY_LINES.join(" "),
+        "No other PC yet. Add PCs in Settings > Network, or run noriba on the same LAN."
+    );
+    let texts = drawn_page_texts();
+    let drawn = |t: &str| texts.iter().any(|x| x == t);
+    assert_eq!(EDIT_PROJECT_SECTION_LABELS.len(), 3);
+    for label in EDIT_PROJECT_SECTION_LABELS {
+        assert!(label.starts_with("Edit project — Other PCs"), "{label}");
+        assert!(drawn(label), "section label not drawn: {label}");
+    }
+    for expected in [
+        "Edit project",
+        "Other PCs",
+        // The four project-layer states and how each PC was found.
+        "● Connected",
+        "✕ Passcode doesn't match?",
+        "○ Can't connect",
+        "waiting after too many tries",
+        "— Not on that PC",
+        "on this LAN",
+        "via name",
+        // The dimmed PC-layer row, the merged row, the empty list.
+        "○ No answer",
+        "see Settings > Network",
+        "via name · on this LAN",
+        "◌ Connecting…",
+        EMPTY_LINES[0],
+        EMPTY_LINES[1],
+        EMPTY_LINES[2],
+    ] {
+        assert!(drawn(expected), "not drawn on the modals page: {expected}");
+    }
+}
+
+#[test]
+fn the_scrolled_edit_project_preview_holds_a_fifth_row_below_its_four() {
+    // 5 PCs, a 4-row frame: the fifth row is below the frame, so its name is not drawn.
+    let texts = drawn_page_texts();
+    assert!(!texts.iter().any(|t| t == "build-pc.tail0e5b8f.ts.net"));
+    assert!(texts.iter().any(|t| t == "dandy-old.tail0e5b8f.ts.net"));
 }

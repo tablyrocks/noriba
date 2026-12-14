@@ -321,6 +321,8 @@ fn section(
 ) -> PanelSection {
     PanelSection {
         heading: heading.to_string(),
+        // #375: Task 24 sets it from the project's peer links.
+        attention: false,
         items: rows
             .iter()
             .map(|row| {

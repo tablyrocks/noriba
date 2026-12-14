@@ -16,6 +16,7 @@ pub(super) fn rail(n: usize, height: f32) -> ProjectRail {
                 agent_idle: false,
                 process: false,
                 appeal: false,
+                attention: false,
             })
             .collect(),
     )
@@ -219,6 +220,7 @@ fn two_projects_with_the_same_label_keep_their_own_cells() {
             agent_idle: false,
             process: false,
             appeal: false,
+            attention: false,
         },
         RailTile {
             name: "tably-api".into(),
@@ -230,6 +232,7 @@ fn two_projects_with_the_same_label_keep_their_own_cells() {
             agent_idle: false,
             process: false,
             appeal: false,
+            attention: false,
         },
     ]);
     assert_eq!(tile_label(&r.tiles[0].name), tile_label(&r.tiles[1].name));
@@ -906,4 +909,78 @@ fn the_drag_source_does_not_hop() {
         (b.left - rest.x).abs() < 0.01 && (b.top - rest.y).abs() < 0.01
     });
     assert!(at_rest < cmds.len());
+}
+
+/// Whether two rects share any area.
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+}
+
+#[test]
+fn the_attention_mark_overlaps_no_status_mark_for_every_combination() {
+    // #375: the warning mark sits at the top-left corner; the count disc is top-right and the
+    // running dot (with its halo) bottom-right, whatever mix of states the tile shows.
+    let tile = Rect::new(8.0, 40.0, ProjectRail::CELL_PX, ProjectRail::CELL_PX);
+    let mark = ProjectRail::attention_mark_rect(tile);
+    let halo = ProjectRail::RUN_DOT_PX + 4.0;
+    let run = ProjectRail::run_dot_rect(tile);
+    let run_halo = Rect::new(
+        run.x + run.width / 2.0 - halo / 2.0,
+        run.y + run.height / 2.0 - halo / 2.0,
+        halo,
+        halo,
+    );
+    // The bounce moves a dot up to 3.5 px (half of its 7 px hop); check the extremes too.
+    for bits in 0u32..64 {
+        for dy in [-3.5f32, 0.0, 3.5] {
+            let t = RailTile {
+                name: "x".into(),
+                waiting: usize::from(bits & 1 != 0),
+                errors: usize::from(bits & 2 != 0),
+                done: usize::from(bits & 4 != 0),
+                running: bits & 8 != 0,
+                agent_idle: bits & 16 != 0,
+                process: bits & 32 != 0,
+                attention: true,
+                ..Default::default()
+            };
+            let mut wait = ProjectRail::wait_dot_rect(tile);
+            wait.y += dy;
+            let mut rd = run_halo;
+            rd.y += dy;
+            match t.status_indicator() {
+                Some(RailStatusIndicator::Waiting(_)) => {
+                    assert!(!overlaps(mark, wait), "bits {bits:06b} dy {dy}")
+                }
+                Some(_) => assert!(!overlaps(mark, rd), "bits {bits:06b} dy {dy}"),
+                None => {}
+            }
+        }
+    }
+    // The mark stays inside the tile's 4 px badge overhang, so a drag veil and the list clip keep it.
+    assert!(mark.x >= tile.x - 4.0 && mark.y >= tile.y - 4.0);
+}
+
+#[test]
+fn a_tile_draws_the_warning_glyph_only_when_it_needs_attention() {
+    use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+    let palette = Palette::for_theme(noriba_config::AppTheme::default());
+    let fonts = UiFonts::new(std::rc::Rc::new(FakeFontLoader::new())).expect("ui fonts");
+    let glyphs = |attention: bool| {
+        let rail = ProjectRail::new(Rect::new(0.0, 0.0, 48.0, 300.0)).with_tiles(vec![RailTile {
+            name: "noriba".into(),
+            waiting: 2,
+            attention,
+            ..Default::default()
+        }]);
+        let mut canvas = RecordingCanvas::new(1.0);
+        rail.draw(&mut canvas, &fonts, &palette);
+        canvas
+            .cmds
+            .iter()
+            .filter(|c| matches!(c, DrawCmd::Text { text, .. } if text == "\u{e002}"))
+            .count()
+    };
+    assert_eq!(glyphs(true), 1);
+    assert_eq!(glyphs(false), 0);
 }

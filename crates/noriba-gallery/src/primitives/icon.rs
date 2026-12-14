@@ -69,6 +69,8 @@ pub enum IconName {
     OpenInNew,
     /// globe: the web pane of a terminal (#169).
     Language,
+    /// triangle with an exclamation mark: a project has a PC that does not connect (#375).
+    Warning,
 }
 
 impl IconName {
@@ -107,6 +109,7 @@ impl IconName {
             Self::LockOpen => '\u{e898}',
             Self::OpenInNew => '\u{e89e}',
             Self::Language => '\u{e894}',
+            Self::Warning => '\u{e002}',
         }
     }
 }

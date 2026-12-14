@@ -179,6 +179,7 @@ fn rail_draws_no_emoji_for_every_state() {
                 agent_idle: false,
                 process: true,
                 appeal: true,
+                attention: true,
             },
             RailTile {
                 name: "blog".into(),
@@ -190,6 +191,7 @@ fn rail_draws_no_emoji_for_every_state() {
                 agent_idle: false,
                 process: true,
                 appeal: false,
+                attention: false,
             },
         ];
         let mut c = RecordingCanvas::new(1.0);

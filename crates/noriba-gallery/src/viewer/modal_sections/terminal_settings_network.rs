@@ -1,5 +1,6 @@
 //! Settings modal Network tab preview (#375): the named peers, one row per
-//! state of the spec's 5.5, the name field with its validation error, and
+//! PC-layer state of the spec's 5.5 (v7: no Connected / Found rows here, those
+//! are the project layer, see `edit_project.rs`), the name field with its validation error, and
 //! the lookup port with its state. A third preview shows 12 names scrolled
 //! part-way, with the scrollbar (spec 5.6, v4). The real tab
 //! (`noriba-gui` `settings_network.rs`) draws the same positions and colours.
@@ -74,9 +75,6 @@ struct PeerRow {
     state: &'static str,
     tone: Tone,
     ips: &'static str,
-    /// A second small dim line in the state column (the `Route-Refused:`
-    /// reason of spec 5.5), empty for none.
-    note: &'static str,
 }
 
 /// Every state of the spec's 5.5 once, then a name that is not saved yet.
@@ -86,56 +84,48 @@ const PEER_ROWS: [PeerRow; 8] = [
         state: "◌ Looking up…",
         tone: Tone::Normal,
         ips: "",
-        note: "",
     },
     PeerRow {
         name: "typo-pc.tail1a2b.ts.net",
         state: "✕ Name not found",
         tone: Tone::Error,
         ips: "",
-        note: "",
     },
     PeerRow {
         name: "home-pc.tail1a2b.ts.net",
         state: "This PC",
         tone: Tone::Normal,
         ips: "100.120.19.84",
-        note: "",
     },
     PeerRow {
         name: "laptop.tail1a2b.ts.net",
         state: "✕ Not through a tunnel",
         tone: Tone::Error,
         ips: "100.101.2.3",
-        note: "",
     },
     PeerRow {
         name: "100.64.7.9",
         state: "○ No answer",
         tone: Tone::Warning,
         ips: "100.64.7.9",
-        note: "",
     },
     PeerRow {
         name: "build-pc.tail1a2b.ts.net",
-        state: "◐ Found, not connected",
-        tone: Tone::Warning,
+        state: "◌ Checking…",
+        tone: Tone::Normal,
         ips: "100.88.4.20",
-        note: "route leaves the tunnel",
     },
     PeerRow {
         name: "work-pc.tail1a2b.ts.net",
-        state: "● Connected (2 projects)",
+        state: "● Reachable",
         tone: Tone::Success,
         ips: "100.77.5.1, 100.77.5.2",
-        note: "",
     },
     PeerRow {
         name: "draft-pc.tail1a2b.ts.net",
         state: "Not saved",
         tone: Tone::Dim,
         ips: "",
-        note: "",
     },
 ];
 
@@ -143,31 +133,27 @@ const PEER_ROWS: [PeerRow; 8] = [
 const MORE_ROWS: [PeerRow; 4] = [
     PeerRow {
         name: "backup-pc.tail1a2b.ts.net",
-        state: "● Connected (1 project)",
+        state: "● Reachable",
         tone: Tone::Success,
         ips: "100.90.1.7",
-        note: "",
     },
     PeerRow {
         name: "100.64.0.12",
         state: "○ No answer",
         tone: Tone::Warning,
         ips: "100.64.0.12",
-        note: "",
     },
     PeerRow {
         name: "nas.tail1a2b.ts.net",
         state: "◌ Looking up…",
         tone: Tone::Normal,
         ips: "",
-        note: "",
     },
     PeerRow {
         name: "old-pc.tail1a2b.ts.net",
         state: "✕ Name not found",
         tone: Tone::Error,
         ips: "",
-        note: "",
     },
 ];
 
@@ -323,17 +309,6 @@ pub(super) fn draw_terminal_settings_network_mockup(
         .with_alpha(state_alpha)
         .with_align(TextAlign::Trailing)
         .draw(canvas, fonts);
-        if !row.note.is_empty() {
-            Text::new(
-                Rect::new(remove_x - 8.0 - state_w, top + 22.0, state_w, 14.0),
-                row.note,
-                TextStyle::BodySm,
-                palette.on_surface_variant,
-            )
-            .with_alpha(0.6)
-            .with_align(TextAlign::Trailing)
-            .draw(canvas, fonts);
-        }
         // The ✕ button: a small outlined square with the close icon.
         let remove_rect = Rect::new(remove_x, top + 6.0, remove_size, remove_size);
         RoundedRect {

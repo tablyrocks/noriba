@@ -97,6 +97,7 @@ pub(super) fn draw_sidebar_v0516_section(
         agent_idle: false,
         process: false,
         appeal: false,
+        attention: false,
     };
     let tiles = || {
         let mut tiles = vec![
@@ -112,11 +113,15 @@ pub(super) fn draw_sidebar_v0516_section(
         ];
         // #144: a plain running process shows the static grey dot.
         tiles[5].process = true;
+        // #375: the warning mark beside the count disc (top-right) and beside the running dot (bottom-right).
+        tiles[0].attention = true;
+        tiles[4].attention = true;
         tiles
     };
 
     let current = PanelSection {
         heading: heading_text("noriba", 5),
+        attention: true,
         items: vec![
             v0516_item(
                 "claude",
@@ -169,6 +174,7 @@ pub(super) fn draw_sidebar_v0516_section(
     };
     let elsewhere = PanelSection {
         heading: heading_text("ELSEWHERE", 4),
+        attention: false,
         items: vec![
             v0516_item(
                 "claude",

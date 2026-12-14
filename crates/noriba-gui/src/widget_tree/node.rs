@@ -59,6 +59,8 @@ impl RailTileRow {
             done: self.done,
             errors: self.errors,
             appeal: self.appeal,
+            // #375: Task 24 sets it from the project's peer links.
+            attention: false,
         }
     }
 }
