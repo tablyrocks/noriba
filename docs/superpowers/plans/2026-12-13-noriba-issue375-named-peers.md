@@ -693,14 +693,14 @@ Security Review: Required again for Tasks 19–21 (the probe, the responder, the
 - Modify: `crates/noriba-gui/src/messaging/named/lookup_thread.rs` (`handle` switches on kind as well as length; the probe is sent per IP under the same route check, pacing and back-off; `NotThere` per (name, tag)), `named/hub.rs` (`NameStatus` gains the PC state `Probing / NoAnswer / Reachable` and `tags: Vec<(Tag, TagLookup)>` with `Answered / NotThere / Pending`), `app/named_status.rs` (`NamedRowState` becomes the PC layer only: `Resolving, NotFound, ThisPc, NoTunnel, Probing, NoAnswer, Reachable`)
 - Test: `named/service_tests.rs`, `named/lookup_thread` tests, `app/named_status.rs` tests
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - with no own tags, a resolved routable name gets probes and turns `Reachable` when answered, `NoAnswer` after 2 silent probes (the "Looking up forever" bug of 2026-12-14)
   - a probe from outside the scope gets no answer
   - a probe is not sent when the route check fails
   - with the probe answered and one tag unanswered twice, that (name, tag) is `NotThere`, and the other answered tag is `Answered`
   - the old `Answered` / `Connected(n)` row states are gone from the Network tab
-- [ ] **Step 2–4:** Run → fails; implement; run `cargo test -p noriba-gui` (lib + `named_peers_e2e`), check-win / check-mac. Keep `lookup_thread.rs` under 1,000 lines; split the probe part into its own file if needed.
-- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(gui): probe named PCs without a project and split the PC state from per-tag states (#375)`
+- [x] **Step 2–4:** Run → fails; implement; run `cargo test -p noriba-gui` (lib + `named_peers_e2e`), check-win / check-mac. Keep `lookup_thread.rs` under 1,000 lines; split the probe part into its own file if needed.
+- [x] **Step 5: Commit, push, post the review.** Commit: `feat(gui): probe named PCs without a project and split the PC state from per-tag states (#375)`
 
 ### Task 21: Each host keeps the last handshake outcome per address 🔐
 
