@@ -124,6 +124,7 @@ tests = [
   "noriba-gui[lib]::state::modal::passcode_field::tests::the_edit_dialog_has_six_focus_stops_the_list_added_and_generate_still_last",
   "noriba-gui[lib]::state::modal::passcode_field::tests::the_generated_value_can_be_read_and_copied_until_it_is_edited",
   "noriba-gui[lib]::state::modal::passcode_field::tests::typing_re_masks_the_field_and_refuses_copy_and_cut",
+  "noriba-gui[test:modal_project_peers]::the_reason_line_sits_on_the_other_pcs_heading_row_right_of_the_heading_and_off_the_list",
 ]
 
 [[item]]
@@ -4103,6 +4104,7 @@ tests = [
   "noriba-gui[test:modal_project_peers]::drawn_rows_have_hit_regions_and_the_scrollbar_wins_at_the_right_edge",
   "noriba-gui[test:modal_project_peers]::the_empty_text_is_drawn_and_the_empty_frame_takes_no_click",
   "noriba-gui[test:modal_project_peers]::the_list_sits_between_the_passcode_field_and_the_footer",
+  "noriba-gui[test:modal_project_peers]::the_reason_line_sits_on_the_other_pcs_heading_row_right_of_the_heading_and_off_the_list",
   "noriba-gui[lib]::app::tests::project_peers_modal::an_open_edit_modal_is_fed_the_projects_rows_before_a_paint",
   "noriba-gui[lib]::app::tests::project_peers_modal::a_change_of_the_list_repaints_the_open_modal_once",
   "noriba-gui[lib]::app::tests::project_peers_modal::nothing_is_fed_without_an_edit_modal_and_new_project_has_no_list",

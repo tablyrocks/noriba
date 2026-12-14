@@ -33,7 +33,7 @@ Messaging works only in a project that has a passcode.
 2. Enter a passcode in **Passcode (optional)**. The input method (IME) is off while this field has the focus, so type the passcode in direct input; it shows as dots (since v0.13.1).
 3. Use **the same project name and the same passcode** on every machine that should talk.
 
-The encryption key is derived from the passcode and the project name, so machines whose name or passcode differ cannot connect to each other. The passcode must meet these requirements, and the dialog does not save one that does not (the reason is shown under the field):
+The encryption key is derived from the passcode and the project name, so machines whose name or passcode differ cannot connect to each other. The passcode must meet these requirements, and the dialog does not save one that does not (the reason is shown in red under the field in New Project, and right of the **Other PCs** heading in Edit Project):
 
 - 10 characters or more (surrounding spaces are dropped, and the text is normalized, so a Japanese passcode typed on a Mac and on Windows is the same);
 - not a commonly used password (a built-in list of 10,000, in any letter case);
@@ -393,7 +393,7 @@ Open **Edit Project** (the project's menu item; its dialog is titled **Edit proj
 | Text in the list | Meaning | What to do |
 |---|---|---|
 | `● Connected` | The PC's authenticated terminal list is in use | Nothing |
-| `✕ Passcode doesn't match?` | The PC answered, but the passcode check failed (see "11. Troubleshooting") | Check the project name and the passcode on both PCs |
+| `✕ Passcode doesn't match?` | The PC answered, but the passcode check failed (see "11. Troubleshooting") | Check the passcode on both PCs (a different project name shows as `— Not on that PC`, not here) |
 | `○ Can't connect` and a small reason line | The last try failed. The reason is one of `waiting after too many tries`, `no response`, `route leaves the tunnel`, `route leaves the LAN`, `route changed`, `network unavailable`, `refused`, `connection failed` | See "11. Troubleshooting" |
 | `◌ Connecting…` | The PC was found and noriba has no result yet | Wait a few seconds |
 | `— Not on that PC` | That PC is reachable and answers, but it has no project with this name | Create the project, with the same name and passcode, on that PC |
@@ -477,7 +477,7 @@ A `100.64.0.0/10` address needs more than any `/32` tunnel: the tunnel address t
 
 ### `Passcode doesn't match?`
 
-**Edit Project** shows `✕ Passcode doesn't match?` when that PC answered and the last passcode check failed. The question mark is on purpose: on the wire a wrong passcode and a wrong project name look the same, so noriba cannot tell you which one is wrong. Check on both PCs that the project name is spelled the same (letter case counts) and that the passcode is the same, then wait: noriba tries again by itself (after repeated failures it waits for a while; see `msg status`).
+**Edit Project** shows `✕ Passcode doesn't match?` when that PC answered and the last passcode check failed. The question mark is on purpose: a failed passcode check can also come from something else answering at that address (another noriba, or someone pretending to be your PC), so noriba does not claim that the passcode is wrong. A PC whose project has a different name never shows up here: it shows `— Not on that PC`. Check the passcode on both PCs, then wait: noriba tries again by itself (after repeated failures it waits for a while; see `msg status`).
 
 ### The `⚠` mark in the sidebar
 
