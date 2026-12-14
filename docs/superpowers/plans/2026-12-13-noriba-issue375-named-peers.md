@@ -760,7 +760,7 @@ Security Review: Required again for Tasks 19–21 (the probe, the responder, the
 - Modify: `widget_tree/draw/modal.rs` (or a new `widget_tree/draw/project_peers.rs`), `widget_id.rs` (`ModalProjectPeerRow(u8)`), `app/modal_ops.rs` (live rows on each paint while the modal is open; repaint when they change)
 - Test: `tests/modal_project_peers.rs`, `tests/pixel_snapshots.rs` (the Edit project scenes, light / dark), the existing rename / passcode tests
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - focus order `Name → Passcode → PeerList → Cancel → Save`
   - rows come from `peer_links`
   - the empty-list text
@@ -768,8 +768,8 @@ Security Review: Required again for Tasks 19–21 (the probe, the responder, the
   - the New project modal has no list
   - rename / passcode save still work
   - the Network tab shows `● Reachable` / `◌ Checking…` and no `Connected`
-- [ ] **Step 2–4:** Run → fails; implement to match the Task 23 mockups; run the tests, `cargo xtask qa run --gates lint,build,test`, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(gui): show per-project peer status in the Edit project modal and PC reachability in the Network tab (#375)`
+- [x] **Step 2–4:** Run → fails; implement to match the Task 23 mockups; run the tests, `cargo xtask qa run --gates lint,build,test`, check-win / check-mac.
+- [x] **Step 5: Commit, push, post the review.** Commit: `feat(gui): show per-project peer status in the Edit project modal and PC reachability in the Network tab (#375)`
 
 ### Task 25: The sidebar ⚠ mark
 
