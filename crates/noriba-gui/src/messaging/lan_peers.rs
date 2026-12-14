@@ -4,6 +4,7 @@
 //! (host and addresses only, never bytes, keys or tags). Like the outcome table it belongs to the project's
 //! `ProjectNet`, follows the guard's credential epoch (a watcher of an older epoch writes nothing) and is bounded.
 
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{IpAddr, SocketAddrV4};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -45,7 +46,7 @@ pub fn lan_peers_of(
 ) -> Vec<LanPeer> {
     // Keyed by the lowercased host (the own-host filter and the directory match ignore case too); the first
     // spelling seen labels the PC.
-    let mut by_host: std::collections::BTreeMap<String, (String, Vec<SocketAddrV4>)> =
+    let mut by_host: BTreeMap<String, (String, Vec<SocketAddrV4>, HashSet<SocketAddrV4>)> =
         Default::default();
     for peer in mdns {
         let host: String = peer
@@ -61,28 +62,29 @@ pub fn lan_peers_of(
         {
             continue;
         }
-        let (_, addrs) = by_host
+        let (_, addrs, seen) = by_host
             .entry(host.to_ascii_lowercase())
-            .or_insert_with(|| (host.to_owned(), Vec::new()));
+            .or_insert_with(|| (host.to_owned(), Vec::new(), HashSet::new()));
         for ip in &peer.addresses {
             let IpAddr::V4(v4) = ip else { continue };
             if super::watch_targets::undialable(*v4) {
                 continue;
             }
             let addr = SocketAddrV4::new(*v4, peer.port);
-            if !addrs.contains(&addr) {
+            if seen.insert(addr) {
                 addrs.push(addr);
             }
         }
     }
-    let rank = |addr: &SocketAddrV4| match outcomes.iter().find(|(a, _)| a == addr) {
-        Some((_, o)) if o.verdict == Some(OutcomeKind::BadTag) => 0,
-        Some(_) => 1,
-        None => 2,
-    };
+    // Built once: a BadTag verdict ranks 0, any other outcome 1, an address with none 2.
+    let ranks: HashMap<SocketAddrV4, u8> = outcomes
+        .iter()
+        .map(|(a, o)| (*a, u8::from(o.verdict != Some(OutcomeKind::BadTag))))
+        .collect();
+    let rank = |addr: &SocketAddrV4| ranks.get(addr).copied().unwrap_or(2);
     let mut known: Vec<LanPeer> = Vec::new();
     let mut rest: Vec<LanPeer> = Vec::new();
-    for (key, (host, mut addrs)) in by_host {
+    for (key, (host, mut addrs, _)) in by_host {
         if addrs.is_empty() {
             continue;
         }
@@ -224,9 +226,9 @@ mod tests {
         IpAddr::V4(Ipv4Addr::new(192, 168, 1, d))
     }
 
-    fn outcome(verdict: Option<crate::messaging::link_outcomes::OutcomeKind>) -> LinkOutcome {
+    fn outcome(verdict: Option<OutcomeKind>) -> LinkOutcome {
         LinkOutcome {
-            kind: verdict.unwrap_or(crate::messaging::link_outcomes::OutcomeKind::Silent),
+            kind: verdict.unwrap_or(OutcomeKind::Silent),
             verdict,
             at: std::time::Instant::now(),
             failures_in_a_row: 1,
@@ -241,13 +243,14 @@ mod tests {
             record("\u{200B}me", &hex, 4000, &[v4(2)]),
             record("\u{200B}\u{202E}", &hex, 4000, &[v4(3)]),
             record("  \u{200B}", &hex, 4000, &[v4(4)]),
+            record("lap\u{7}top\n", &hex, 4000, &[v4(5)]),
         ];
         let got = lan_peers_of(&mdns, &tag, "me", &[], &[]);
         let hosts: Vec<&str> = got.iter().map(|p| p.host.as_str()).collect();
         assert_eq!(
             hosts,
-            ["macbook"],
-            "cleaned label; own host and empties out"
+            ["laptop", "macbook"],
+            "cleaned labels; own host and empties out"
         );
     }
 
@@ -276,7 +279,6 @@ mod tests {
 
     #[test]
     fn an_address_with_a_verdict_survives_the_address_cut() {
-        use crate::messaging::link_outcomes::OutcomeKind;
         let (hex, tag) = tag_of("proj");
         let ips: Vec<IpAddr> = (1..=6).map(v4).collect();
         let last = SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 6), 4000);
@@ -304,7 +306,6 @@ mod tests {
 
     #[test]
     fn real_hosts_survive_a_flood_of_fake_ones() {
-        use crate::messaging::link_outcomes::OutcomeKind;
         let (hex, tag) = tag_of("proj");
         let mut mdns: Vec<DiscoveredPeer> = (0..MAX_LAN_PEERS)
             .map(|n| record(&format!("!a{n:03}"), &hex, 4000, &[v4(n as u8 + 10)]))
