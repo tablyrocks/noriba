@@ -359,6 +359,36 @@ impl App {
                 }
                 None
             }
+            WidgetAction::TerminalSettingsNetworkScrollbarDown { at_y } => {
+                if let Some(modal) = self.state.modal_stack.last_mut()
+                    && let ModalForm::TerminalSettings(state) = &mut modal.form
+                {
+                    state.network.start_scrollbar_drag(at_y);
+                    self.invalidate();
+                }
+                None
+            }
+            WidgetAction::ProjectPeersClick(widget) => {
+                if let Some(modal) = self.state.modal_stack.last_mut() {
+                    modal.click_project_peers(widget);
+                    let focus = modal.focused_widget_id();
+                    self.set_focused_widget(focus);
+                    self.invalidate();
+                }
+                None
+            }
+            WidgetAction::ProjectPeersScrollbarDown { at_y } => {
+                if let Some(peers) = self
+                    .state
+                    .modal_stack
+                    .last_mut()
+                    .and_then(|m| m.project_peers_mut())
+                {
+                    peers.start_scrollbar_drag(at_y);
+                    self.invalidate();
+                }
+                None
+            }
             WidgetAction::TerminalReconnect(tid) if self.terminal_is_dead(tid) => {
                 if let Err(err) = self.reconnect_terminal(tid) {
                     tracing::warn!(?err, ?tid, "failed to reconnect terminal");

@@ -44,6 +44,7 @@ fn make_test_tree(
         done: 0,
         errors: 0,
         appeal: false,
+        needs_attention: false,
     }];
     let current_rows: Vec<TerminalRow> = terminals
         .iter()
@@ -103,6 +104,7 @@ fn make_test_tree(
                 elsewhere: vec![],
                 panel_scroll_y: 0.0,
                 current_heading: None,
+                current_attention: None,
                 elsewhere_heading: None,
                 drag: None,
                 list: None,

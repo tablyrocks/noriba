@@ -272,6 +272,9 @@ impl MessagingHost {
                 shutdown: shutdown.clone(),
                 guard: parts.guard.clone(),
                 net: parts.net.clone(),
+                named: parts.named.clone(),
+                #[cfg(feature = "test-support")]
+                connector: parts.connector.clone(),
                 directory: parts.directory.clone(),
                 registry: parts.registry.clone(),
                 wake: wake.clone(),
@@ -298,6 +301,7 @@ impl MessagingHost {
                 instance,
                 hostname: gethostname(),
                 listen_port: listener_port,
+                tag: noriba_messaging::lookup::tag_bytes(&project_tag).unwrap_or_default(),
             },
             watch_wake,
             shutdown.clone(),

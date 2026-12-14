@@ -86,6 +86,8 @@ use modal::{draw_modal, draw_scrim, push_modal_hits};
 mod terminal_settings;
 use terminal_settings::draw_terminal_settings;
 
+mod project_peers;
+mod settings_network;
 mod settings_tabs;
 
 /// The App-owned bundle a live terminal grid is painted from. `None` at

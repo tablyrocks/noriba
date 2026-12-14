@@ -18,6 +18,7 @@ use super::net_send::Sender;
 use crate::messaging::directory::{Directory, DirectoryRow};
 use crate::messaging::guard::ProjectGuard;
 use crate::messaging::list_view::{format_list, list_rows};
+use crate::messaging::named::NamedHub;
 use crate::messaging::registry::Registry;
 use crate::messaging::watch_targets::CandidateSummary;
 use crate::messaging::watch_targets::WatchTargets;
@@ -66,6 +67,11 @@ pub(super) struct NetContext {
     pub(super) guard: ProjectGuard,
     /// The interface table the dial scope reads.
     pub(super) net: Arc<dyn NetView>,
+    /// The named peers: a send dials a row of one with the same scope the watcher uses.
+    pub(super) named: Arc<NamedHub>,
+    /// A test's connect step (`HostParts::connector`).
+    #[cfg(feature = "test-support")]
+    pub(super) connector: Option<Arc<noriba_messaging::route::Connector>>,
     /// The project's authenticated directory: the rows of `msg list`.
     pub(super) directory: Arc<Directory>,
     /// The registry of this host's credential epoch: every `msg send` stream registers with it before its first

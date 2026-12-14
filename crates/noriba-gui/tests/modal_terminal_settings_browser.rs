@@ -50,7 +50,7 @@ fn view_of(modal: &mut Modal) -> Box<noriba_gui::widget_tree::node::TerminalSett
 }
 
 #[test]
-fn four_tabs_cycle_in_order_ending_with_web_browser() {
+fn five_tabs_cycle_in_order_ending_with_network() {
     assert_eq!(
         SettingsTab::ALL,
         [
@@ -58,12 +58,14 @@ fn four_tabs_cycle_in_order_ending_with_web_browser() {
             SettingsTab::Appearance,
             SettingsTab::Notifications,
             SettingsTab::WebBrowser,
+            SettingsTab::Network,
         ]
     );
     assert_eq!(SettingsTab::WebBrowser.label(), "Web Browser");
     assert_eq!(SettingsTab::Notifications.next(), SettingsTab::WebBrowser);
-    assert_eq!(SettingsTab::WebBrowser.next(), SettingsTab::Terminal);
-    assert_eq!(SettingsTab::Terminal.prev(), SettingsTab::WebBrowser);
+    assert_eq!(SettingsTab::WebBrowser.next(), SettingsTab::Network);
+    assert_eq!(SettingsTab::Network.next(), SettingsTab::Terminal);
+    assert_eq!(SettingsTab::Terminal.prev(), SettingsTab::Network);
 }
 
 #[test]
@@ -96,7 +98,13 @@ fn the_web_browser_tab_view_matches_the_approved_gallery_layout() {
     let labels: Vec<&str> = view.tabs.iter().map(|t| t.1).collect();
     assert_eq!(
         labels,
-        ["Terminal", "Appearance", "Notifications", "Web Browser"]
+        [
+            "Terminal",
+            "Appearance",
+            "Notifications",
+            "Web Browser",
+            "Network"
+        ]
     );
     let [noriba, system] = &view.open_links_in;
     assert_eq!(noriba.1, "noriba's browser");

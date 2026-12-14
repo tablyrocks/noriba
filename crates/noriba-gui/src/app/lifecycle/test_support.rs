@@ -100,6 +100,7 @@ impl App {
             viewer_webview: boot.viewer_webview,
             passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
             shell_probe: Box::new(crate::shell_probe::FakeProbe::available()),
+            named_seams: crate::messaging::named::inert_seams(),
         })?;
         app.messaging_mdns = false;
         app.messaging_sync_start = true;
@@ -237,6 +238,7 @@ impl App {
             viewer_webview: false,
             passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
             shell_probe: Box::new(crate::shell_probe::FakeProbe::available()),
+            named_seams: crate::messaging::named::inert_seams(),
         })
         .map(Self::test_without_mdns)
     }
@@ -278,6 +280,7 @@ impl App {
             viewer_webview: false,
             passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
             shell_probe: Box::new(crate::shell_probe::FakeProbe::available()),
+            named_seams: crate::messaging::named::inert_seams(),
         })
         .map(Self::test_without_mdns)
     }
@@ -311,6 +314,7 @@ impl App {
             viewer_webview: false,
             passcode_store: Box::new(crate::passcode_store::FakeStore::new()),
             shell_probe: Box::new(crate::shell_probe::FakeProbe::available()),
+            named_seams: crate::messaging::named::inert_seams(),
         })
         .map(Self::test_without_mdns)
     }
@@ -366,12 +370,37 @@ impl App {
         self.sessions.len()
     }
 
+    /// Test-only (#375): sets what the named-peer hub reports for the Network tab, as the lookup thread would.
+    #[doc(hidden)]
+    pub fn test_set_named_states(
+        &self,
+        states: Vec<crate::messaging::named::NameStatus>,
+        port: crate::messaging::named::PortState,
+    ) {
+        self.named_hub.set_states(states, port);
+    }
+
+    /// Test-only (#375): the Network tab shows these rows instead of the hub's, so a pixel scene can hold
+    /// every PC state at once without the lookup thread.
+    #[doc(hidden)]
+    pub fn test_override_named_rows(&mut self, rows: Vec<crate::app::NamedRowView>) {
+        self.named_rows_override = Some(rows);
+    }
+
+    /// Test-only (#375): every project's "Other PCs" list shows these rows, so a pixel scene can hold every state
+    /// at once without a peer.
+    #[doc(hidden)]
+    pub fn test_override_peer_rows(&mut self, rows: Vec<crate::app::PeerLinkRow>) {
+        self.peer_rows_override = Some(rows);
+    }
+
     /// Test-only: lay out an 1600x900 frame and keep it as `last_tree`
     /// (what `render` does), so geometry accessors work without a render.
     #[doc(hidden)]
     pub fn test_layout_frame(&mut self) {
         let viewport = viewport_rect_for((1600, 900), 1.0);
         self.refresh_modal_presentation();
+        self.feed_modal_live();
         let tree = build_widget_tree_at(
             &mut self.state,
             viewport,
@@ -406,6 +435,7 @@ impl App {
         let viewport = viewport_rect_for((800, 600), 1.0);
         self.refresh_modal_presentation();
         self.sync_previews_hidden();
+        self.feed_modal_live();
         let mut tree = build_widget_tree_at(
             &mut self.state,
             viewport,
@@ -421,6 +451,7 @@ impl App {
             &self.messaging,
             &self.state.remote,
         );
+        self.mark_peer_attention(&mut tree);
         tree
     }
 
@@ -445,6 +476,7 @@ impl App {
         self.painter.set_dpi(scale);
         let viewport = viewport_rect_for((width_px, height_px), scale);
         self.refresh_modal_presentation();
+        self.feed_modal_live();
         let mut tree = build_widget_tree_at(
             &mut self.state,
             viewport,
@@ -460,6 +492,7 @@ impl App {
             &self.messaging,
             &self.state.remote,
         );
+        self.mark_peer_attention(&mut tree);
         self.resize_all_project_sessions_to_layout(&tree);
         self.plan_preview_cards(&tree, now);
 
@@ -486,6 +519,7 @@ impl App {
         &mut self,
         scale: f32,
     ) -> Result<ModalWindowSnapshot, AppError> {
+        self.feed_modal_live();
         let modal = self
             .state
             .modal_stack

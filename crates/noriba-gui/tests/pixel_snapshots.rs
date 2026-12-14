@@ -11,13 +11,18 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
+use std::net::Ipv4Addr;
+
+use noriba_config::network::{DEFAULT_LOOKUP_PORT, NetworkSettings};
 use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::Rect;
 use noriba_gui::app::App;
+use noriba_gui::app::{FoundVia, NamedRowState, NamedRowView, PeerLink, PeerLinkRow};
 use noriba_gui::attention::{Attention, AttentionSource};
+use noriba_gui::messaging::named::PortState;
 use noriba_gui::state::modal::terminal_settings::SettingsTab;
 use noriba_gui::state::modal::{AboutInfo, Modal, ModalAnimation};
-use noriba_gui::state::project::TerminalStatus;
+use noriba_gui::state::project::{ProjectPasscode, TerminalStatus};
 use noriba_gui::state::session_status::ExitInfo;
 use noriba_render::snapshot::{self, Image};
 use noriba_viewer::link::ExternalKind;
@@ -113,6 +118,178 @@ fn scene_settings_notifications(app: &mut App) {
 }
 fn scene_settings_web_browser(app: &mut App) {
     scene_settings_tab(app, SettingsTab::WebBrowser)
+}
+/// #375: the Network tab with `n` names (all saved but the last, which is added in the modal and shows "Not saved"),
+/// one live state each in the order of the spec's 5.5, the list scrolled `scroll_top` rows, the lookup port listening.
+fn scene_settings_network_with(app: &mut App, n: usize, scroll_top: usize) {
+    scene_base(app);
+    let ip = |d: u8| Ipv4Addr::new(100, 120, 19, d);
+    // Every look of the PC layer (spec 5.5, v7) in turn.
+    let rows: Vec<NamedRowView> = (0..n.saturating_sub(1))
+        .map(|i| {
+            let (ips, state) = match i % 7 {
+                0 => (vec![], NamedRowState::Resolving),
+                1 => (vec![], NamedRowState::NotFound),
+                2 => (vec![], NamedRowState::ThisPc),
+                3 => (vec![ip(3)], NamedRowState::NoTunnel),
+                4 => (vec![ip(4)], NamedRowState::Probing),
+                5 => (vec![ip(5), ip(6)], NamedRowState::NoAnswer),
+                _ => (vec![ip(7)], NamedRowState::Reachable),
+            };
+            NamedRowView {
+                name: format!("pc-{i}.tail1a2b.ts.net"),
+                ips,
+                state,
+            }
+        })
+        .collect();
+    app.test_override_named_rows(rows);
+    app.test_set_named_states(Vec::new(), PortState::Listening);
+    let saved: Vec<String> = (0..n.saturating_sub(1))
+        .map(|i| format!("pc-{i}.tail1a2b.ts.net"))
+        .collect();
+    let terminal = app.settings().terminal.clone();
+    let fonts = std::sync::Arc::new(SETTINGS_FONTS.map(String::from).to_vec());
+    let modal = Modal::terminal_settings(&terminal, false, fonts).with_network(NetworkSettings {
+        peers: saved,
+        lookup_port: DEFAULT_LOOKUP_PORT,
+    });
+    app.test_state_mut().modal_stack.push(modal);
+    settle_modal(app);
+    app.test_with_top_settings_state(|s| {
+        s.set_tab(SettingsTab::Network);
+        s.network.field.text = "draft-pc.tail1a2b.ts.net".into();
+        s.network.add_from_field();
+        s.network.scroll_top = scroll_top;
+        s.network.selected = Some(scroll_top + 1);
+    });
+}
+fn scene_settings_network(app: &mut App) {
+    scene_settings_network_with(app, 8, 0)
+}
+fn scene_settings_network_scrolled(app: &mut App) {
+    scene_settings_network_with(app, 12, 2)
+}
+fn scene_settings_network_scrolled_dark(app: &mut App) {
+    scene_settings_network_scrolled(app);
+    app.apply_theme_for_test(AppTheme {
+        concept: ThemeConcept::Sky,
+        mode: ThemeMode::Dark,
+    });
+}
+/// #375: the Edit project modal (spec 5.9) of the active project with `rows` as its "Other PCs" list.
+fn scene_edit_project_with(app: &mut App, rows: Vec<PeerLinkRow>) {
+    scene_base(app);
+    let pid = app.state().active_project.expect("seeded project");
+    let name = app
+        .state()
+        .projects
+        .iter()
+        .find(|p| p.id == pid)
+        .expect("project")
+        .name
+        .clone();
+    app.test_override_peer_rows(rows);
+    app.test_state_mut().modal_stack.push(Modal::rename_project(
+        pid,
+        &name,
+        &ProjectPasscode::None,
+    ));
+    settle_modal(app);
+}
+fn peer_row(label: &str, via: FoundVia, state: PeerLink) -> PeerLinkRow {
+    PeerLinkRow {
+        label: label.into(),
+        found_via: via,
+        state,
+        failures_in_a_row: 0,
+    }
+}
+/// Every project-layer state, five rows: the frame shows four and the scrollbar.
+fn scene_edit_project(app: &mut App) {
+    scene_edit_project_with(
+        app,
+        vec![
+            peer_row(
+                "macbook.tail1a2b.ts.net",
+                FoundVia::Name,
+                PeerLink::Connected,
+            ),
+            peer_row(
+                "akichi.tail1a2b.ts.net",
+                FoundVia::Name,
+                PeerLink::PasscodeMismatch,
+            ),
+            peer_row(
+                "penkichi-7190",
+                FoundVia::Lan,
+                PeerLink::CannotConnect("waiting after too many tries"),
+            ),
+            peer_row(
+                "dandy-old.tail1a2b.ts.net",
+                FoundVia::Name,
+                PeerLink::NotThere,
+            ),
+            peer_row(
+                "ci-runner.tail1a2b.ts.net",
+                FoundVia::Name,
+                PeerLink::Connecting,
+            ),
+        ],
+    );
+}
+fn scene_edit_project_dark(app: &mut App) {
+    scene_edit_project(app);
+    app.apply_theme_for_test(AppTheme {
+        concept: ThemeConcept::Sky,
+        mode: ThemeMode::Dark,
+    });
+}
+/// The dimmed PC-layer row beside a merged row.
+fn scene_edit_project_pc_layer(app: &mut App) {
+    scene_edit_project_with(
+        app,
+        vec![
+            peer_row(
+                "macbook.tail1a2b.ts.net",
+                FoundVia::Both,
+                PeerLink::Connected,
+            ),
+            peer_row(
+                "100.64.7.9",
+                FoundVia::Name,
+                PeerLink::Pc(NamedRowState::NoAnswer),
+            ),
+            peer_row("penkichi-7190", FoundVia::Lan, PeerLink::Connecting),
+            peer_row(
+                "dandy-old.tail1a2b.ts.net",
+                FoundVia::Name,
+                PeerLink::NotThere,
+            ),
+        ],
+    );
+}
+/// A passcode the policy refuses: its reason line shares the "Other PCs" heading's row.
+fn scene_edit_project_error(app: &mut App) {
+    scene_edit_project(app);
+    let modal = app.test_state_mut().modal_stack.last_mut().expect("modal");
+    modal.focused_ordinal = 1;
+    for c in "abc".chars() {
+        modal
+            .text_field_mut()
+            .expect("passcode field")
+            .insert_char(c);
+    }
+}
+fn scene_edit_project_error_dark(app: &mut App) {
+    scene_edit_project_error(app);
+    app.apply_theme_for_test(AppTheme {
+        concept: ThemeConcept::Sky,
+        mode: ThemeMode::Dark,
+    });
+}
+fn scene_edit_project_empty(app: &mut App) {
+    scene_edit_project_with(app, Vec::new());
 }
 fn scene_badges(app: &mut App) {
     scene_base(app);
@@ -259,6 +436,24 @@ fn scene_sidebar_list(app: &mut App) {
         .lists
         .set(tid, Some("Open issues".into()), rows);
 }
+/// #375: a PC whose passcode does not match: the active project's rail tile and its panel heading carry the
+/// warning mark (spec 5.9, "The sidebar mark").
+fn scene_sidebar_attention(app: &mut App) {
+    scene_base(app);
+    app.test_override_peer_rows(vec![peer_row(
+        "macbook.tail1a2b.ts.net",
+        FoundVia::Name,
+        PeerLink::PasscodeMismatch,
+    )]);
+}
+fn scene_sidebar_attention_dark(app: &mut App) {
+    scene_base_sky_dark(app);
+    app.test_override_peer_rows(vec![peer_row(
+        "macbook.tail1a2b.ts.net",
+        FoundVia::Name,
+        PeerLink::PasscodeMismatch,
+    )]);
+}
 /// v0.5.1: the collapsed rail with a viewer open — the situation the
 /// feature exists for; the right side takes the freed width.
 fn scene_sidebar_collapsed(app: &mut App) {
@@ -350,6 +545,27 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("settings-appearance", scene_settings_appearance, None),
     ("settings-notifications", scene_settings_notifications, None),
     ("settings-web-browser", scene_settings_web_browser, None),
+    ("settings-network", scene_settings_network, None),
+    (
+        "settings-network-scrolled",
+        scene_settings_network_scrolled,
+        None,
+    ),
+    (
+        "settings-network-scrolled-dark",
+        scene_settings_network_scrolled_dark,
+        None,
+    ),
+    ("edit-project", scene_edit_project, None),
+    ("edit-project-dark", scene_edit_project_dark, None),
+    ("edit-project-pc-layer", scene_edit_project_pc_layer, None),
+    ("edit-project-empty", scene_edit_project_empty, None),
+    ("edit-project-error", scene_edit_project_error, None),
+    (
+        "edit-project-error-dark",
+        scene_edit_project_error_dark,
+        None,
+    ),
     ("modal-about", scene_about, None),
     ("modal-open-external", scene_open_external, None),
     ("badges", scene_badges, None),
@@ -362,6 +578,8 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("sidebar-expanded", scene_sidebar_expanded, None),
     ("sidebar-list", scene_sidebar_list, None),
     ("sidebar-collapsed", scene_sidebar_collapsed, None),
+    ("sidebar-attention", scene_sidebar_attention, None),
+    ("sidebar-attention-dark", scene_sidebar_attention_dark, None),
     (
         "partial-clip",
         scene_base,

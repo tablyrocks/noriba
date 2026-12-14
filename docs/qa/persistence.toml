@@ -85,7 +85,7 @@ tests = [
   "noriba-gui[test:settings_persistence]::open_links_in_chosen_in_settings_is_saved_and_reloaded",
   "noriba-gui[test:settings_persistence]::cancelling_settings_keeps_open_links_in",
   "noriba-gui[test:settings_persistence]::opening_settings_shows_the_stored_open_links_in_and_save_keeps_it",
-  "noriba-gui[test:modal_terminal_settings_browser]::four_tabs_cycle_in_order_ending_with_web_browser",
+  "noriba-gui[test:modal_terminal_settings_browser]::five_tabs_cycle_in_order_ending_with_network",
   "noriba-gui[test:modal_terminal_settings_browser]::the_terminal_tab_has_no_browser_row",
   "noriba-gui[test:modal_terminal_settings_browser]::arrows_enter_and_space_flip_the_switch",
   "noriba-gui[test:modal_terminal_settings_browser]::enter_and_space_on_the_clear_button_ask_to_clear_instead_of_saving",
@@ -94,7 +94,7 @@ tests_windows = [
   "noriba-gui[test:settings_persistence]::open_links_in_chosen_in_settings_is_saved_and_reloaded",
   "noriba-gui[test:settings_persistence]::cancelling_settings_keeps_open_links_in",
   "noriba-gui[test:settings_persistence]::opening_settings_shows_the_stored_open_links_in_and_save_keeps_it",
-  "noriba-gui[test:modal_terminal_settings_browser]::four_tabs_cycle_in_order_ending_with_web_browser",
+  "noriba-gui[test:modal_terminal_settings_browser]::five_tabs_cycle_in_order_ending_with_network",
   "noriba-gui[test:modal_terminal_settings_browser]::the_terminal_tab_has_no_browser_row",
   "noriba-gui[test:modal_terminal_settings_browser]::arrows_enter_and_space_flip_the_switch",
   "noriba-gui[test:modal_terminal_settings_browser]::enter_and_space_on_the_clear_button_ask_to_clear_instead_of_saving",
@@ -109,4 +109,17 @@ os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::state::persist::tests::a_reordered_rail_survives_snapshot_and_restore",
+]
+
+[[item]]
+id = "PERSIST-009"
+title = "The [network] section round trips through the settings TOML (peers, lookup port), old settings without it load the defaults, and the boot load sanitizes the saved peers"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-config[lib]::network::tests::network_section_round_trips_through_toml",
+  "noriba-config[lib]::network::tests::old_settings_without_network_load_the_defaults",
+  "noriba-gui[lib]::app::boot::tests::load_boot_sanitizes_the_network_peers",
+  "noriba-gui[test:settings_persistence]::applied_network_settings_survive_save_and_reload_sanitized",
 ]

@@ -18,21 +18,27 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::handshake::{HandshakeError, InstanceId, Kind, OfferPlan};
+use noriba_messaging::handshake::{HandshakeError, InstanceId, OfferPlan};
 use noriba_messaging::mirror::wire::TerminalUuid;
 use noriba_messaging::net::{NotSentReason, SendOutcome, payload_fits, send_over};
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION};
+#[cfg(feature = "test-support")]
+use noriba_messaging::route::Connector;
 use noriba_messaging::route::NetView;
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::{TargetOutcome, TargetState};
 
+#[cfg(any(test, feature = "test-support"))]
+pub use self::env::SendKit;
+use self::env::dial_env;
 use super::IncomingMessage;
 use super::discovery_wait;
 use super::net_jobs::NetContext;
 use super::send_report::{Attempt, PlanReport, SendAnswer, SendFailure, SendReport};
-use crate::messaging::dial_step::{BareDenied, DialEnv, Open, Step, StepFail, bare_step, run_step};
+use crate::messaging::dial_step::{BareDenied, Open, Step, StepFail, bare_step, run_step};
 use crate::messaging::directory::{Directory, DirectoryRow};
 use crate::messaging::guard::ProjectGuard;
+use crate::messaging::named::NamedHub;
 use crate::messaging::registry::Registry;
 use crate::messaging::watch_targets::WatchTargets;
 use crate::viewer::ipc::REPLY_TIMEOUT;
@@ -499,6 +505,11 @@ pub struct SendEnv<'a> {
     pub targets: &'a Mutex<WatchTargets>,
     /// The interface table the dial scope reads.
     pub net: &'a dyn NetView,
+    /// The named peers: each send reads their scope once and dials with it.
+    pub named: &'a NamedHub,
+    /// A test's connect step (`HostParts::connector`).
+    #[cfg(feature = "test-support")]
+    pub connector: Option<&'a Arc<Connector>>,
     /// The registry of the guard's credential epoch: a cutover shuts the registered streams down.
     pub registry: &'a Registry,
     /// Wakes the UI thread when a handshake end made a mismatch notice due.
@@ -507,97 +518,6 @@ pub struct SendEnv<'a> {
     /// exactly there).
     #[cfg(any(test, feature = "test-support"))]
     pub after_handshake: Option<&'a (dyn Fn() + Send + Sync)>,
-}
-
-/// A sender of its own for tests: a project guard nobody else uses (the default budgets, the real clock), a fresh
-/// registry and the real interface table unless `with_net` gives another, so a test that plays a peer needs no host.
-#[cfg(any(test, feature = "test-support"))]
-pub struct SendKit {
-    guard: ProjectGuard,
-    directory: Arc<Directory>,
-    targets: Arc<Mutex<WatchTargets>>,
-    net: Arc<dyn NetView>,
-    registry: Arc<Registry>,
-    wake: WakeFn,
-    after_handshake: Option<Arc<dyn Fn() + Send + Sync>>,
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl SendKit {
-    pub fn new() -> Self {
-        Self::with_guard(ProjectGuard::new(Arc::new(
-            crate::messaging::guard::SystemClock,
-        )))
-    }
-
-    pub fn with_guard(guard: ProjectGuard) -> Self {
-        Self::with_net(guard, Arc::new(noriba_messaging::route::SystemNetView))
-    }
-
-    pub fn with_net(guard: ProjectGuard, net: Arc<dyn NetView>) -> Self {
-        Self {
-            guard,
-            directory: Arc::new(Directory::new(Arc::new(
-                crate::messaging::guard::SystemClock,
-            ))),
-            targets: Arc::new(Mutex::new(WatchTargets::new())),
-            net,
-            registry: Arc::new(Registry::new()),
-            wake: Arc::new(|| {}),
-            after_handshake: None,
-        }
-    }
-
-    /// Runs `hook` between the handshake and the body of every send made through this kit.
-    pub fn after_handshake(mut self, hook: impl Fn() + Send + Sync + 'static) -> Self {
-        self.after_handshake = Some(Arc::new(hook));
-        self
-    }
-
-    pub fn guard(&self) -> &ProjectGuard {
-        &self.guard
-    }
-
-    pub fn registry(&self) -> &Arc<Registry> {
-        &self.registry
-    }
-
-    /// The directory a `WrongPeer` at a stale row is applied to.
-    pub fn directory(&self) -> &Arc<Directory> {
-        &self.directory
-    }
-
-    /// The candidate table a send records its `Io` ends in.
-    pub fn targets(&self) -> &Arc<Mutex<WatchTargets>> {
-        &self.targets
-    }
-
-    pub fn env<'a>(
-        &'a self,
-        key: &'a MasterKey,
-        instance: InstanceId,
-        listener_port: u16,
-    ) -> SendEnv<'a> {
-        SendEnv {
-            key,
-            instance,
-            listener_port,
-            guard: &self.guard,
-            directory: &self.directory,
-            targets: &self.targets,
-            net: self.net.as_ref(),
-            registry: &self.registry,
-            wake: &self.wake,
-            after_handshake: self.after_handshake.as_deref(),
-        }
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl Default for SendKit {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 /// One destination, one attempt within `timeout` (every connection of it shares that one deadline): the offer
@@ -626,15 +546,8 @@ pub fn send_to(
     let deadline = Instant::now() + timeout;
     let epoch = env.guard.epoch();
     let expect = Some(dest.instance);
-    let dial = DialEnv {
-        guard: env.guard,
-        registry: env.registry,
-        net: env.net,
-        key: env.key,
-        own_instance: env.instance,
-        listen_port: env.listener_port,
-        kind: Kind::Message,
-    };
+    let named = env.named.scope();
+    let dial = dial_env(env, &named);
     let notice = || (env.wake)();
     // The plan is fixed here, before anything is dialled.
     let mut opened = None;
@@ -899,6 +812,9 @@ impl NetContext {
                 directory: &self.directory,
                 targets: &self.candidates,
                 net: self.net.as_ref(),
+                named: &self.named,
+                #[cfg(feature = "test-support")]
+                connector: self.connector.as_ref(),
                 registry: &self.registry,
                 wake: &self.wake,
                 #[cfg(any(test, feature = "test-support"))]
@@ -961,9 +877,14 @@ impl NetContext {
     }
 }
 
+#[path = "net_send_env.rs"]
+mod env;
 #[cfg(test)]
 #[path = "net_send_fake.rs"]
 mod fake;
+#[cfg(test)]
+#[path = "net_send_named_tests.rs"]
+mod named_tests;
 #[cfg(test)]
 #[path = "net_send_outcome_tests.rs"]
 mod outcome_tests;

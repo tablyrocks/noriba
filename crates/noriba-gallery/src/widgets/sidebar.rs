@@ -277,6 +277,7 @@ mod tests {
             agent_idle: false,
             process: false,
             appeal: false,
+            attention: false,
         }
     }
 
@@ -287,6 +288,7 @@ mod tests {
             .with_panel(
                 SidebarPanel::new(Rect::default()).with_current(PanelSection {
                     heading: "A · 1".into(),
+                    attention: false,
                     items: vec![TerminalListItem::new(Rect::default(), "t")],
                 }),
             );
@@ -316,6 +318,7 @@ mod tests {
                 SidebarPanel::new(Rect::new(500.0, 500.0, 10.0, 10.0))
                     .with_current(PanelSection {
                         heading: "X · 30".into(),
+                        attention: false,
                         items: rows,
                     })
                     .with_scroll_y(5_000.0),
@@ -391,6 +394,7 @@ mod tests {
         let panel = SidebarPanel::new(Rect::default())
             .with_current(PanelSection {
                 heading: "X · 30".into(),
+                attention: false,
                 items,
             })
             .with_scroll_y(5_000.0);

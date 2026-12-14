@@ -7,7 +7,9 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::primitives::{IconName, Rect, RoundedRect, StrokeSpec, Text, hit_test_rounded_rect};
+use crate::primitives::{
+    Icon, IconName, Rect, RoundedRect, StrokeSpec, Text, hit_test_rounded_rect,
+};
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::{
@@ -35,6 +37,9 @@ pub struct RailTile {
     pub process: bool,
     /// A terminal of this project asks for attention (#140).
     pub appeal: bool,
+    /// #375: a PC of this project does not connect (its passcode does not match, or it failed twice
+    /// in a row): a small warning mark at the tile's top-left corner, apart from the status marks.
+    pub attention: bool,
 }
 
 /// The status indicator presented by a project rail tile, ordered by priority:
@@ -171,6 +176,8 @@ impl ProjectRail {
     const DRAG_BADGE_OVERHANG_PX: f32 = 4.0;
     pub const WAIT_DOT_PX: f32 = 14.0;
     pub const RUN_DOT_PX: f32 = 8.0;
+    /// #375: side of the warning mark at the tile's top-left corner.
+    pub const ATTENTION_MARK_PX: f32 = 12.0;
     /// Backing disc under the running dot, so it reads on any tile.
     const RUN_HALO_PX: f32 = 12.0;
     /// Label of the New Project button; also its tooltip text (#238).
@@ -439,6 +446,13 @@ impl ProjectRail {
         Rect::new(tile.right() - 3.0 - s / 2.0, tile.y + 3.0 - s / 2.0, s, s)
     }
 
+    /// #375: the 12px warning mark centred 3px inside the tile's top-left corner. The count disc
+    /// and the running dot sit on the right edge, so no mark combination reaches it.
+    pub fn attention_mark_rect(tile: Rect) -> Rect {
+        let s = Self::ATTENTION_MARK_PX;
+        Rect::new(tile.x + 3.0 - s / 2.0, tile.y + 3.0 - s / 2.0, s, s)
+    }
+
     /// 8px disc centred 2px inside the tile's bottom-right corner.
     pub fn run_dot_rect(tile: Rect) -> Rect {
         let s = Self::RUN_DOT_PX;
@@ -625,6 +639,12 @@ fn draw_tile(
         TextStyle::LabelMd,
         color,
     );
+
+    if tile.attention {
+        let mark = ProjectRail::attention_mark_rect(rect);
+        disc(canvas, mark, palette.surface, 1.0);
+        Icon::new(mark, IconName::Warning, mark.width, palette.attention).draw(canvas, fonts);
+    }
 
     // #158, #177: only an appealing mark with a bouncing dot hops (waiting, error, done).
     // #272: a running tile spins instead; it no longer hops.

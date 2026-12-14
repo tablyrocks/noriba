@@ -29,15 +29,18 @@ use crate::viewer::sections::CANVAS_PAD_X;
 use crate::widgets::ModalFrame;
 use noriba_render::{Bounds, Canvas, Color, Paint};
 
+mod edit_project;
 mod settings_tabs;
 mod showcase;
 mod terminal_settings;
 mod terminal_settings_appearance;
 mod terminal_settings_browser;
+mod terminal_settings_network;
 use crate::target_wrap::{
     OpenTarget, browser_confirm_height, browser_confirm_height_with_host, confirm_height,
     open_body_lines, open_intro, open_title, wrap_host, wrap_modal_target,
 };
+use edit_project::{EDIT_PROJECT_SECTION_LABELS, EDIT_PROJECT_SIZE, draw_edit_project_mockup};
 use showcase::{
     ModalBody, ShowcaseButton, confirm_buttons, draw_modal_showcase, generate_button, open_buttons,
     passcode_field, primary_buttons,
@@ -45,6 +48,9 @@ use showcase::{
 use terminal_settings::draw_terminal_settings_mockup;
 use terminal_settings_appearance::draw_terminal_settings_appearance_mockup;
 use terminal_settings_browser::draw_terminal_settings_browser_mockup;
+use terminal_settings_network::{
+    NETWORK_SECTION_LABELS, NetworkPreview, draw_terminal_settings_network_mockup,
+};
 
 const MODAL_GAP_X: f32 = 40.0;
 const LABEL_HEIGHT: f32 = 22.0;
@@ -122,6 +128,11 @@ pub fn calculate_total_height() -> f32 {
         + row(600.0)
         + row(600.0)
         + row(600.0)
+        + row(600.0)
+        + row(600.0)
+        + row(600.0)
+        // #375: the Edit project modal, three previews.
+        + row(EDIT_PROJECT_SIZE.1) * 3.0
         + 40.0
 }
 
@@ -196,8 +207,8 @@ pub fn draw_modals_page(
             palette,
             shadow,
             Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
-            "NameEntry (Rename Project)",
-            "Rename project",
+            "NameEntry (Edit Project)",
+            "Edit project",
             1.0,
             ModalBody::NameEntry {
                 field,
@@ -612,6 +623,36 @@ pub fn draw_modals_page(
         Rect::new(col0, y, 540.0, 600.0),
         "Settings Modal — Web Browser Tab (#169)",
     );
+    y += 600.0 + ROW_GAP;
+
+    // ── Rows 9-11: Settings Modal Network Tab (#375): port Listening, port Cannot use, 12 names scrolled ──
+    for (section, label) in NETWORK_SECTION_LABELS.into_iter().enumerate() {
+        y += LABEL_HEIGHT;
+        draw_terminal_settings_network_mockup(
+            canvas,
+            fonts,
+            palette,
+            shadow,
+            Rect::new(col0, y, 540.0, 600.0),
+            label,
+            &NetworkPreview::section(section),
+        );
+        y += 600.0 + ROW_GAP;
+    }
+
+    // ── Rows 12-14: Edit project modal with the Other PCs list (#375, spec 5.9) ──
+    for section in 0..EDIT_PROJECT_SECTION_LABELS.len() {
+        y += LABEL_HEIGHT;
+        draw_edit_project_mockup(
+            canvas,
+            fonts,
+            palette,
+            shadow,
+            Rect::new(col0, y, EDIT_PROJECT_SIZE.0, EDIT_PROJECT_SIZE.1),
+            section,
+        );
+        y += EDIT_PROJECT_SIZE.1 + ROW_GAP;
+    }
 }
 
 fn to_color(rgb: Rgb, alpha: f32) -> Color {

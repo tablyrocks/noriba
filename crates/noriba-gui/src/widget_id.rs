@@ -42,6 +42,8 @@ pub enum WidgetId {
     SidebarExpandButton,
     NewProjectButton,
     SidebarProject(ProjectId),
+    /// #375: the warning mark after the panel heading of the project; a click opens its Edit project modal.
+    SidebarHeadingAttention(ProjectId),
     TerminalListItem(TerminalId),
     /// #298: the body of row `index` of the list pane, for list revision `rev`.
     SidebarListRow(u64, u16),
@@ -186,6 +188,26 @@ pub enum WidgetId {
     /// Terminal Settings modal (v0.5.0-mac.4): Option-as-Meta selector
     /// button (macOS bottom-left panel).
     TerminalSettingsOptionAsMeta,
+    /// Network tab (#375): the peer list frame.
+    ModalNetworkPeerList,
+    /// Network tab (#375): the body of the peer row at this absolute index (a click selects it).
+    ModalNetworkPeerRow(u8),
+    /// Network tab (#375): the remove (✕) button of the peer row at this index.
+    ModalNetworkPeerRemove(u8),
+    /// Network tab (#375): the host name / IPv4 field.
+    ModalNetworkPeerField,
+    /// Network tab (#375): the Add button.
+    ModalNetworkPeerAdd,
+    /// Network tab (#375): the lookup port field.
+    ModalNetworkLookupPort,
+    /// Network tab (#375): the peer list's scrollbar track and thumb (shown when the list scrolls).
+    ModalNetworkScrollbar,
+    /// Edit project modal (#375): the "Other PCs" list frame.
+    ModalProjectPeerList,
+    /// Edit project modal (#375): the body of the list row at this absolute index (a click selects it).
+    ModalProjectPeerRow(u8),
+    /// Edit project modal (#375): the list's scrollbar track and thumb (shown when the list scrolls).
+    ModalProjectPeerScrollbar,
     /// Terminal Settings modal (v0.4.0): cancel button.
     TerminalSettingsCancel,
     /// Terminal Settings modal (v0.4.0): save button.

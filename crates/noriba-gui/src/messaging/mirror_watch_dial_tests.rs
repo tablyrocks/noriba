@@ -8,6 +8,19 @@ use crate::messaging::watch_targets::WatchTargets;
 use noriba_messaging::handshake::{HandshakeError, HandshakeFailure, Stage, TicketPolicy};
 use std::net::{Ipv4Addr, SocketAddrV4};
 
+use crate::messaging::link_outcomes::{LinkOutcome, OutcomeKind};
+
+/// The recorded outcome of `addr`, once the watcher has recorded one.
+fn outcome_of(r: &Rig, addr: SocketAddrV4) -> LinkOutcome {
+    r.parts
+        .outcomes
+        .snapshot()
+        .into_iter()
+        .find(|(a, _)| *a == addr)
+        .expect("an outcome")
+        .1
+}
+
 // ---- 5.2 the offer plan ----
 
 #[test]
@@ -110,6 +123,10 @@ fn the_bare_try_needs_a_lease() {
         "no bare connection without a lease: {conns:?}"
     );
     assert!(conns.iter().all(|c| c.offered.is_some() && !c.ok));
+    let o = outcome_of(&r, f.addr());
+    assert_eq!(o.kind, OutcomeKind::NoBudget, "the denied bare try");
+    assert_eq!(o.verdict, None, "ticket refusals are no verdict");
+    assert_eq!(o.failures_in_a_row, 1, "one reconnect counts once");
 }
 
 #[test]
@@ -137,6 +154,10 @@ fn the_bare_try_respects_an_attempt_stop() {
     });
     thread::sleep(Duration::from_millis(1500));
     assert_eq!(f.conns().len(), 4, "the stop holds back the bare try");
+    let o = outcome_of(&r, f.addr());
+    assert_eq!(o.kind, OutcomeKind::Paused, "the denied bare try");
+    assert_eq!(o.verdict, None, "ticket refusals are no verdict");
+    assert_eq!(o.failures_in_a_row, 1, "one reconnect counts once");
 }
 
 #[test]
@@ -164,7 +185,7 @@ fn a_dial_hint_does_not_lift_the_attempt_stop() {
         "an unverified claim never lifts the stop"
     );
     let mut targets = WatchTargets::new();
-    targets.refresh(&[], &g, &[]);
+    targets.refresh(&[], &g, &[], &[]);
     let dials = targets.next_dials(Instant::now(), &g, 0);
     assert!(dials.is_empty(), "no bare dial at a stopped address");
     assert!(g.address_paused(addr).is_some());
@@ -198,6 +219,83 @@ fn a_bare_bad_tag_stops_the_address_and_is_settled_through_the_guard() {
         "no second bare try at a stopped address"
     );
     assert_eq!(r.parts.guard.budgets().0, 63, "the guess was spent");
+}
+
+#[test]
+fn a_failed_handshake_records_a_bad_tag_for_that_address() {
+    // The fake holds another passcode: the dial ends in a BadTag, which `DialEnd` folds into `Rejected`.
+    let f = fake_with(
+        PEER,
+        Mode::Normal,
+        Duration::ZERO,
+        MasterKey::derive("p", "other"),
+    );
+    let r = rig();
+    r.see("odd", f.port);
+    wait_until("the recorded outcome", Duration::from_secs(5), || {
+        !r.parts.outcomes.snapshot().is_empty()
+    });
+    let snap = r.parts.outcomes.snapshot();
+    assert_eq!(snap.len(), 1);
+    assert_eq!(snap[0].0, f.addr());
+    assert_eq!(snap[0].1.kind, OutcomeKind::BadTag);
+    assert_eq!(snap[0].1.failures_in_a_row, 1);
+}
+
+/// #375 Task 24: the project's Edit project list reads the outcome table, so a dial that changed it wakes the UI
+/// after the write (a wake before it would repaint the old rows).
+#[test]
+fn a_dial_that_records_an_outcome_wakes_the_ui_after_the_write() {
+    let f = fake_with(
+        PEER,
+        Mode::Normal,
+        Duration::ZERO,
+        MasterKey::derive("p", "other"),
+    );
+    let parts = HostParts::many_sessions();
+    let outcomes = parts.outcomes.clone();
+    let woke_after_write = Arc::new(AtomicBool::new(false));
+    let flag = woke_after_write.clone();
+    let wake: WakeFn = Arc::new(move || {
+        if !outcomes.snapshot().is_empty() {
+            flag.store(true, Ordering::SeqCst);
+        }
+    });
+    let r = rig_with_wake(parts, WatchTimings::default(), wake);
+    r.see("odd", f.port);
+    wait_until("a wake after the outcome", Duration::from_secs(5), || {
+        woke_after_write.load(Ordering::SeqCst)
+    });
+}
+
+#[test]
+fn a_proved_dial_records_proved() {
+    let f = fake(PEER);
+    let r = rig();
+    r.see("ok", f.port);
+    wait_until("the Hello", Duration::from_secs(5), || {
+        has_hello_of(&r.inbox, PEER)
+    });
+    let snap = r.parts.outcomes.snapshot();
+    assert_eq!(snap[0].0, f.addr());
+    assert_eq!(snap[0].1.kind, OutcomeKind::Proved);
+    assert_eq!(snap[0].1.failures_in_a_row, 0);
+}
+
+#[test]
+fn refused_tickets_then_a_proved_bare_try_record_proved_with_no_failures() {
+    // The fake has no ticket of ours to accept: four refusals, then the bare try passes.
+    let f = fake(PEER);
+    let r = rig();
+    give_tickets(&r.parts.guard, PEER, 4);
+    verified(&r.parts.guard, PEER, f.addr());
+    wait_until("the Hello", Duration::from_secs(5), || {
+        has_hello_of(&r.inbox, PEER)
+    });
+    let o = outcome_of(&r, f.addr());
+    assert_eq!(o.kind, OutcomeKind::Proved);
+    assert_eq!(o.verdict, Some(OutcomeKind::Proved));
+    assert_eq!(o.failures_in_a_row, 0, "ticket refusals are never recorded");
 }
 
 // ---- how a failed dial is told apart ----
@@ -323,4 +421,30 @@ fn a_dial_that_ends_after_the_epoch_moved_on_records_nothing_in_the_new_epoch() 
         !g.mirror_alive_ip(std::net::Ipv4Addr::LOCALHOST),
         "a session of the old epoch is not alive in the new one"
     );
+}
+
+// ---- #375: lookup answers ----
+
+#[test]
+fn a_proved_dial_records_the_instance_for_the_name_and_a_session_end_queues_the_address() {
+    let f = fake(PEER);
+    let parts = HostParts::many_sessions();
+    parts
+        .named
+        .set_answers(TEST_TAG, vec![(f.addr(), "pc.example.ts.net".to_owned())]);
+    let hub = parts.named.clone();
+    let r = rig_with(parts, WatchTimings::default());
+    wait_until("the proved instance", Duration::from_secs(8), || {
+        hub.proved()
+            .get("pc.example.ts.net")
+            .is_some_and(|set| set.contains(&PEER))
+    });
+    assert!(hub.take_lost().is_empty(), "the session is still up");
+    // Dropping the rig stops the watcher; the session ends and its roster queues the address.
+    drop(r);
+    let lost = std::cell::RefCell::new(Vec::new());
+    wait_until("the lost address", Duration::from_secs(5), || {
+        lost.borrow_mut().extend(hub.take_lost());
+        lost.borrow().contains(&f.addr())
+    });
 }

@@ -419,6 +419,8 @@ impl App {
         self.sync_stored_passcode_notices_in(&colliding);
         self.sync_viewer_requests();
         self.sync_messaging_incoming();
+        self.sync_named_status_modal();
+        self.sync_project_peers_modal();
         self.sync_remote_input();
         self.sync_deliveries(Instant::now());
         self.sync_remote_seen();
@@ -481,6 +483,7 @@ impl App {
         let cell_metrics = self.painter.cell_size();
         self.refresh_modal_presentation();
         self.sync_previews_hidden();
+        self.feed_modal_live();
         let mut tree = build_widget_tree_at(
             &mut self.state,
             viewport,
@@ -497,6 +500,7 @@ impl App {
             &self.messaging,
             &self.state.remote,
         );
+        self.mark_peer_attention(&mut tree);
         self.resize_all_project_sessions_to_layout(&tree);
 
         // A page this frame cannot show must not keep the keys: drop its

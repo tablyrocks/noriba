@@ -120,6 +120,8 @@ pub(crate) struct AppParts {
     pub passcode_store: Box<dyn crate::passcode_store::PasscodeStore>,
     /// #359: probes which shells this PC has (a FakeProbe in tests).
     pub shell_probe: Box<dyn crate::shell_probe::ShellProbe>,
+    /// #375: what the named-peer service resolves, binds and answers with (inert in tests).
+    pub named_seams: crate::messaging::named::NamedSeams,
 }
 
 impl App {
@@ -149,6 +151,7 @@ impl App {
             viewer_webview,
             passcode_store,
             shell_probe,
+            named_seams,
         } = parts;
 
         let cols = config.grid.cols.max(1);
@@ -294,7 +297,25 @@ impl App {
                 .unwrap_or_else(|| std::sync::Arc::new(|| {})),
         );
 
+        // #375: one hub for the process; `start` only spawns, and with no peers nothing is resolved or bound.
+        let named_hub = crate::messaging::named::NamedHub::new(
+            wake_fn
+                .clone()
+                .unwrap_or_else(|| std::sync::Arc::new(|| {})),
+        );
+        let named_peers = crate::messaging::named::NamedPeers::start(
+            named_hub.clone(),
+            // Production sanitized it at load (`plan_boot`); the headless constructors did not.
+            (&settings.network.clone().sanitized()).into(),
+            named_seams,
+        );
+
         let mut app = Self {
+            named_hub,
+            named_peers,
+            named_states_seen: 0,
+            named_rows_override: None,
+            peer_rows_override: None,
             sessions,
             state,
             backend,
@@ -578,6 +599,7 @@ impl App {
             viewer_webview: false,
             passcode_store: Box::new(crate::passcode_store::WindowsCredentialStore),
             shell_probe: Box::new(crate::platform::windows::shell_probe::WindowsShellProbe),
+            named_seams: crate::messaging::named::production_seams(),
         })?;
 
         // v0.4.7: baseline power probe + initial blink park decision.
@@ -645,6 +667,7 @@ impl App {
             viewer_webview: true,
             passcode_store: Box::new(crate::passcode_store::MacKeychainStore::default()),
             shell_probe: Box::new(crate::shell_probe::NullProbe),
+            named_seams: crate::messaging::named::production_seams(),
         })?;
         app.set_power_source(crate::platform::macos::os_state::power_source());
         app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());

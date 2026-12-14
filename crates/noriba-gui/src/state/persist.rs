@@ -840,6 +840,7 @@ mod tests {
             appearance: Default::default(),
             sidebar: Default::default(),
             browser: Default::default(),
+            network: Default::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -893,6 +894,7 @@ mod tests {
             appearance: Default::default(),
             sidebar: Default::default(),
             browser: Default::default(),
+            network: Default::default(),
         };
         s_handle.mark_dirty(state.clone());
 

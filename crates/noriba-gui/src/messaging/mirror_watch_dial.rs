@@ -16,10 +16,12 @@ use std::net::SocketAddrV4;
 use std::time::Instant;
 
 use noriba_messaging::handshake::{HandshakeError, HandshakeFailure, Kind, OfferPlan, SendLease};
+use noriba_messaging::route::DialError;
 
 use super::mirror_watch_client::{Connected, run_session};
 use super::{ClientCtx, lock};
-use crate::messaging::dial_step::{DialEnv, Open, Step, StepFail, bare_step, run_step};
+use crate::messaging::dial_step::{BareDenied, DialEnv, Open, Step, StepFail, bare_step, run_step};
+use crate::messaging::link_outcomes::OutcomeKind;
 use crate::messaging::registry::RegistrationGuard;
 use crate::messaging::watch_targets::Dial;
 
@@ -68,6 +70,7 @@ fn bare(
     addr: SocketAddrV4,
     selected: &mut Option<Box<dyn SendLease>>,
     selected_hourly: bool,
+    last: &mut Option<Last>,
 ) -> Result<Step, DialEnd> {
     bare_step(
         &ctx.parts.guard,
@@ -77,7 +80,25 @@ fn bare(
         None,
         false,
     )
-    .map_err(|_| DialEnd::Rejected)
+    .map_err(|denied| {
+        // Kept before the denial is folded into `Rejected`.
+        *last = Some(Last::Denial(match denied {
+            BareDenied::NoBudget => OutcomeKind::NoBudget,
+            BareDenied::Paused => OutcomeKind::Paused,
+        }));
+        DialEnd::Rejected
+    })
+}
+
+/// What the dial last learned, written to the project's outcome table once when the dial ends: one reconnect
+/// counts as at most one failure, however many ticket offers and connections it made. A ticket refusal
+/// (type 0x03, not authenticated, adds nothing) is never kept.
+#[derive(Clone, Copy)]
+enum Last {
+    /// A real handshake or dial result.
+    Result(OutcomeKind),
+    /// The bare try was not made (no budget, or an attempt stop).
+    Denial(OutcomeKind),
 }
 
 fn attempt(
@@ -86,7 +107,10 @@ fn attempt(
     epoch: u64,
     deadline: Instant,
     step: Step,
+    last: &mut Option<Last>,
 ) -> Attempt {
+    // The scope snapshot lives as long as the dial; a later change of the scope applies to the next one.
+    let named = ctx.parts.named.scope();
     let env = DialEnv {
         guard: &ctx.parts.guard,
         registry: &ctx.parts.registry,
@@ -95,6 +119,9 @@ fn attempt(
         own_instance: ctx.own_instance,
         listen_port: ctx.listen_port,
         kind: Kind::Mirror,
+        named: &named,
+        #[cfg(feature = "test-support")]
+        connector: ctx.parts.connector.clone(),
     };
     match run_step(&env, addr, epoch, deadline, step, &|| (ctx.shared.wake)()) {
         Ok(Open {
@@ -102,7 +129,15 @@ fn attempt(
             session,
             reg,
         }) => {
+            // A full handshake is the dial's final outcome: it resets the count at once.
+            ctx.parts
+                .outcomes
+                .record(epoch, addr, OutcomeKind::Proved, Instant::now());
             lock(&ctx.targets).on_proved(addr);
+            // An address a lookup answer named proves its name's instance (#375, spec 5.5).
+            if let Some(name) = ctx.parts.named.name_for(addr, &ctx.tag) {
+                ctx.parts.named.record_proved(&name, session.peer_instance);
+            }
             let mark = reg.mark();
             Attempt::Connected(
                 Box::new(Connected {
@@ -114,13 +149,29 @@ fn attempt(
             )
         }
         Err(StepFail::Cancelled) => Attempt::Ended(DialEnd::Cancelled),
-        Err(StepFail::Dial(_) | StepFail::Endpoints(_)) => Attempt::Ended(DialEnd::Unreachable),
+        Err(StepFail::Dial(e)) => {
+            *last = Some(Last::Result(match e {
+                DialError::Route(why) => OutcomeKind::RouteRefused(why),
+                DialError::Io(_) => OutcomeKind::Unreachable,
+                DialError::Scope(_) => OutcomeKind::Other,
+            }));
+            Attempt::Ended(DialEnd::Unreachable)
+        }
+        Err(StepFail::Endpoints(e)) => {
+            *last = Some(Last::Result(
+                OutcomeKind::of_handshake_error(e).unwrap_or(OutcomeKind::Other),
+            ));
+            Attempt::Ended(DialEnd::Unreachable)
+        }
         Err(StepFail::Handshake(f)) => {
             if f.error == HandshakeError::Rejected {
-                Attempt::Refused
-            } else {
-                Attempt::Ended(classify_failure(&f))
+                // Recorded nowhere: nothing authenticated was learned.
+                return Attempt::Refused;
             }
+            if let Some(kind) = OutcomeKind::of_handshake_error(f.error) {
+                *last = Some(Last::Result(kind));
+            }
+            Attempt::Ended(classify_failure(&f))
         }
     }
 }
@@ -139,6 +190,7 @@ pub(super) fn run_dial(ctx: ClientCtx, mut dial: Dial) {
     let mut selected = dial.lease.take();
     let selected_hourly = dial.hourly_retry;
     let mut bare_tried = false;
+    let mut last = None;
     let end = loop {
         if ctx.flags.raised() {
             break DialEnd::Cancelled;
@@ -154,12 +206,12 @@ pub(super) fn run_dial(ctx: ClientCtx, mut dial: Dial) {
             break DialEnd::Rejected;
         } else {
             bare_tried = true;
-            match bare(&ctx, addr, &mut selected, selected_hourly) {
+            match bare(&ctx, addr, &mut selected, selected_hourly, &mut last) {
                 Ok(step) => step,
                 Err(end) => break end,
             }
         };
-        match attempt(&ctx, addr, epoch, deadline, step) {
+        match attempt(&ctx, addr, epoch, deadline, step, &mut last) {
             Attempt::Refused => {}
             Attempt::Ended(end) => break end,
             Attempt::Connected(connected, _registration) => {
@@ -169,6 +221,15 @@ pub(super) fn run_dial(ctx: ClientCtx, mut dial: Dial) {
         }
     };
     let now = Instant::now();
+    let changed = match last {
+        Some(Last::Result(kind)) => ctx.parts.outcomes.record(epoch, addr, kind, now),
+        Some(Last::Denial(kind)) => ctx.parts.outcomes.record_denial(epoch, addr, kind, now),
+        None => false,
+    };
+    if changed {
+        // The project's "Other PCs" list reads the table: tell the UI once, after the write.
+        (ctx.shared.wake)();
+    }
     match end {
         DialEnd::Silent | DialEnd::SelfPeer => lock(&ctx.targets).on_silent(addr, now),
         DialEnd::Unreachable | DialEnd::Rejected => lock(&ctx.targets).on_unreachable(addr, now),

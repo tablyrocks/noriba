@@ -152,6 +152,16 @@ pub enum WidgetAction {
     TerminalSettingsSchemeScrollbarDown {
         at_y: f32,
     },
+    /// Terminal Settings modal: mouse press on the Network tab's peer list scrollbar track/thumb (#375).
+    TerminalSettingsNetworkScrollbarDown {
+        at_y: f32,
+    },
+    /// Edit project modal: a click on the "Other PCs" list frame or one of its rows (#375).
+    ProjectPeersClick(WidgetId),
+    /// Edit project modal: mouse press on the "Other PCs" list scrollbar track/thumb (#375).
+    ProjectPeersScrollbarDown {
+        at_y: f32,
+    },
     /// v0.5.17: a click on the header's reply button or inside its panel.
     RemoteInput(RemoteInputAction),
 }
@@ -229,6 +239,7 @@ pub fn widget_id_to_action(
         }
         WidgetId::NewProjectButton => Some(WidgetAction::NewProject),
         WidgetId::SidebarProject(pid) => Some(WidgetAction::SelectProject(pid)),
+        WidgetId::SidebarHeadingAttention(pid) => Some(WidgetAction::EditProject(pid)),
         WidgetId::TerminalListItem(tid) => Some(WidgetAction::SelectTerminal(tid)),
         WidgetId::SidebarListRow(rev, index) => Some(WidgetAction::ListOpenRow {
             rev,
@@ -313,6 +324,15 @@ pub fn widget_id_to_action(
         WidgetId::TerminalSettingsColorSchemeScrollbar => {
             Some(WidgetAction::TerminalSettingsSchemeScrollbarDown { at_y: hit_y })
         }
+        WidgetId::ModalNetworkScrollbar => {
+            Some(WidgetAction::TerminalSettingsNetworkScrollbarDown { at_y: hit_y })
+        }
+        WidgetId::ModalProjectPeerList | WidgetId::ModalProjectPeerRow(_) => {
+            Some(WidgetAction::ProjectPeersClick(widget))
+        }
+        WidgetId::ModalProjectPeerScrollbar => {
+            Some(WidgetAction::ProjectPeersScrollbarDown { at_y: hit_y })
+        }
         WidgetId::TerminalSettingsTab(_)
         | WidgetId::TerminalSettingsThemeMode(_)
         | WidgetId::TerminalSettingsThemeTile(_)
@@ -332,6 +352,12 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsClearBrowserData
         | WidgetId::TerminalSettingsOsNotifications
         | WidgetId::TerminalSettingsHideMessage
+        | WidgetId::ModalNetworkPeerList
+        | WidgetId::ModalNetworkPeerRow(_)
+        | WidgetId::ModalNetworkPeerRemove(_)
+        | WidgetId::ModalNetworkPeerField
+        | WidgetId::ModalNetworkPeerAdd
+        | WidgetId::ModalNetworkLookupPort
         | WidgetId::TerminalSettingsOptionAsMeta => {
             Some(WidgetAction::TerminalSettingsClick(widget))
         }

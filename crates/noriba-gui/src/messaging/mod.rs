@@ -8,6 +8,8 @@ pub mod header;
 pub mod host;
 pub mod host_cleanup;
 pub mod host_parts;
+pub mod lan_peers;
+pub mod link_outcomes;
 pub mod list_view;
 pub(crate) mod mirror_outbox;
 pub mod mirror_publish;
@@ -15,6 +17,7 @@ pub mod mirror_publish;
 #[cfg(any(test, feature = "test-support"))]
 pub mod mirror_test_client;
 pub mod mirror_watch;
+pub mod named;
 pub mod registry;
 pub mod remote_input;
 pub mod sanitize;

@@ -105,11 +105,15 @@ fn draw_modal_contents(
             generate_button,
             error_text,
             error_rect,
+            peers,
             ..
         } => {
             draw_modal_text_field(canvas, fonts, palette, text_field_view);
             draw_modal_text_field(canvas, fonts, palette, passcode_field_view);
             draw_modal_button(canvas, fonts, palette, generate_button);
+            if let Some(peers) = peers {
+                super::project_peers::draw_project_peers(canvas, fonts, palette, peers, alpha);
+            }
             if let Some(msg) = error_text {
                 draw_modal_field_error(canvas, fonts, palette, *error_rect, msg);
             }
@@ -212,6 +216,7 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
             passcode_field_view,
             buttons,
             generate_button,
+            peers,
             ..
         } => {
             button(hits, generate_button);
@@ -221,6 +226,36 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                 0.0,
                 passcode_field_view.widget_id.clone(),
             );
+            if let Some(peers) = peers {
+                // An empty list has no focus stop, so its frame takes no click.
+                if !peers.rows.is_empty() {
+                    hits.push(
+                        peers.list_rect,
+                        Radius::Sm.px(peers.list_rect.height),
+                        WidgetId::ModalProjectPeerList,
+                    );
+                }
+                for row in &peers.rows {
+                    hits.push(
+                        row.rect,
+                        Radius::Sm.px(row.rect.height),
+                        row.widget_id.clone(),
+                    );
+                }
+                if peers.scrollable {
+                    // Wider than the thumb (as the Network list's), and pushed after the rows so it wins.
+                    hits.push(
+                        Rect::new(
+                            peers.list_rect.right() - 16.0,
+                            peers.list_rect.y,
+                            16.0,
+                            peers.list_rect.height,
+                        ),
+                        0.0,
+                        WidgetId::ModalProjectPeerScrollbar,
+                    );
+                }
+            }
             for b in buttons {
                 button(hits, b);
             }
@@ -349,6 +384,50 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                     {
                         hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
                     }
+                }
+                SettingsTab::Network => {
+                    let net = &view.network;
+                    // An empty list has no focus stop, so its frame takes no click.
+                    if !net.rows.is_empty() {
+                        hits.push(
+                            net.list_rect,
+                            Radius::Sm.px(net.list_rect.height),
+                            WidgetId::ModalNetworkPeerList,
+                        );
+                    }
+                    for (i, row) in net.rows.iter().enumerate() {
+                        // The row body first, so its ✕ (pushed after) wins where they overlap.
+                        let idx = match row.remove_id {
+                            WidgetId::ModalNetworkPeerRemove(idx) => idx,
+                            _ => i as u8,
+                        };
+                        hits.push(
+                            row.rect,
+                            Radius::Sm.px(row.rect.height),
+                            WidgetId::ModalNetworkPeerRow(idx),
+                        );
+                        hits.push(
+                            row.remove_rect,
+                            Radius::Sm.px(row.remove_rect.height),
+                            row.remove_id.clone(),
+                        );
+                    }
+                    if net.scrollable {
+                        // Wider than the thumb (as the font list's), and pushed after the rows so it wins.
+                        hits.push(
+                            Rect::new(
+                                net.list_rect.right() - 16.0,
+                                net.list_rect.y,
+                                16.0,
+                                net.list_rect.height,
+                            ),
+                            0.0,
+                            WidgetId::ModalNetworkScrollbar,
+                        );
+                    }
+                    hits.push(net.field.rect, 0.0, net.field.widget_id.clone());
+                    button(hits, &net.add_button);
+                    hits.push(net.port_field.rect, 0.0, net.port_field.widget_id.clone());
                 }
                 SettingsTab::Notifications => {
                     hits.push(

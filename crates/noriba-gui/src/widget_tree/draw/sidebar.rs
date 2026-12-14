@@ -35,6 +35,7 @@ pub(super) fn draw_sidebar(
         tiles,
         current,
         elsewhere,
+        current_attention,
         list: list_node,
         ..
     } = node
@@ -91,6 +92,13 @@ pub(super) fn draw_sidebar(
         })
         .unwrap_or_default();
 
+    // #375: the heading's warning mark, where the gallery panel draws it, clipped to the panel.
+    let heading_mark: Option<(Rect, WidgetId)> = current_attention.and_then(|pid| {
+        let mark = sidebar.panel.as_ref()?.heading_mark_rect(false, fonts)?;
+        let hit = intersect(mark, panel_rect?)?;
+        Some((hit, WidgetId::SidebarHeadingAttention(pid)))
+    });
+
     let mut list_rows: Vec<(Rect, Rect, WidgetId)> = Vec::new();
     let mut list_hover_rows: Vec<(Rect, Rect, WidgetId)> = Vec::new();
     let mut list_buttons: Vec<(Rect, Rect, WidgetId)> = Vec::new();
@@ -143,6 +151,9 @@ pub(super) fn draw_sidebar(
             GalleryTerminalListItem::RADIUS.px(hit.height),
             id.clone(),
         );
+    }
+    if let Some((hit, id)) = &heading_mark {
+        hits.push(*hit, Radius::Sm.px(hit.height), id.clone());
     }
     for (_, hit, id) in &list_rows {
         hits.push(*hit, Radius::Sm.px(hit.height), id.clone());
@@ -239,6 +250,7 @@ pub(crate) fn gallery_sidebar_from_node(
         elsewhere,
         panel_scroll_y,
         current_heading,
+        current_attention,
         elsewhere_heading,
         drag,
         list,
@@ -255,10 +267,16 @@ pub(crate) fn gallery_sidebar_from_node(
         .with_drag(*drag);
     let mut panel = SidebarPanel::new(Rect::default());
     if let Some(heading) = current_heading {
-        panel = panel.with_current(section(heading, current, bounce, spin));
+        panel = panel.with_current(section(
+            heading,
+            current_attention.is_some(),
+            current,
+            bounce,
+            spin,
+        ));
     }
     if let Some(heading) = elsewhere_heading {
-        panel = panel.with_elsewhere(section(heading, elsewhere, bounce, spin));
+        panel = panel.with_elsewhere(section(heading, false, elsewhere, bounce, spin));
     }
     let sidebar = Sidebar::new(*rect, *collapsed).with_rail(rail);
     let sidebar = match list {
@@ -315,12 +333,14 @@ fn intersect(a: Rect, b: Rect) -> Option<Rect> {
 
 fn section(
     heading: &str,
+    attention: bool,
     rows: &[TerminalRow],
     bounce: Option<MotionPhase>,
     spin: Option<MotionPhase>,
 ) -> PanelSection {
     PanelSection {
         heading: heading.to_string(),
+        attention,
         items: rows
             .iter()
             .map(|row| {
@@ -413,6 +433,7 @@ mod tests {
             elsewhere: Vec::new(),
             panel_scroll_y: 0.0,
             current_heading: None,
+            current_attention: None,
             elsewhere_heading: None,
             drag: None,
             list: Some(crate::widget_tree::node::SidebarListNode {

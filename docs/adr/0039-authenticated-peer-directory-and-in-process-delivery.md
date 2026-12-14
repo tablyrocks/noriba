@@ -1,6 +1,6 @@
 # ADR 0039: The list of other PCs' terminals comes from authenticated mirror connections, and a destination in the same noriba is delivered in-process
 
-**Status:** Accepted
+**Status:** Accepted (see "Later changes": a lookup answer joins mDNS as a finder of where to connect, [ADR 0040](0040-named-peers-lookup-port-and-tunnel-scope.md))
 **Date:** 2026-12-09
 **Deciders:** Yoichiro
 **Consulted:** Claude Code (design spec, security reviews, implementation), Antigravity and Codex (ten rounds of security review of the design spec)
@@ -39,6 +39,10 @@ Separately, a message to a terminal of the same noriba went through a TCP connec
 - The tag still lets an observer confirm a guessed project name and follow a laptop across networks (a remaining risk in ADR 0038).
 - `msg list` has the footer lines above and a `Route-Refused` section in `msg status` (`route leaves the LAN`, `network interface list unavailable`, `connection source address changed`).
 - The rows come from the mirror watcher, so a PC with 0 terminals is a live peer with an empty list and needs no redial every 6 seconds.
+
+## Later changes (added 2026-12-13, Issue #375)
+
+- **A lookup answer plays the same role as an mDNS record.** For a PC written by name, a UDP lookup answer says where to connect, nothing more; the directory is still built only from authenticated mirror connections, and an answer never makes a row ([ADR 0040](0040-named-peers-lookup-port-and-tunnel-scope.md)).
 
 ## References
 

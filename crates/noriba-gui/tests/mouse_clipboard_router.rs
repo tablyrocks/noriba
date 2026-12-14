@@ -551,7 +551,12 @@ fn tab_walks_each_tab_toggles_then_cancel_and_space_flips_each_toggle() {
     f.key(VK_TAB, 0);
     assert_eq!(focused(&f), WidgetId::TerminalSettingsCancel);
 
-    // Ctrl+Shift+Tab: Terminal -> Web Browser (wraps back) -> Notifications.
+    // Ctrl+Shift+Tab: Terminal -> Network (wraps back) -> Web Browser -> Notifications.
+    f.key(VK_TAB, MOD_CTRL | MOD_SHIFT);
+    assert_eq!(
+        focused(&f),
+        WidgetId::TerminalSettingsTab(SettingsTab::Network)
+    );
     f.key(VK_TAB, MOD_CTRL | MOD_SHIFT);
     assert_eq!(
         focused(&f),

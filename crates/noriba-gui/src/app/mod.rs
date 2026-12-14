@@ -119,6 +119,16 @@ pub struct App {
     /// created when the project's first host starts and removed with the project (spec 5.7).
     messaging_nets:
         std::collections::HashMap<crate::state::ids::ProjectId, crate::messaging::ProjectNet>,
+    /// #375: the process-wide state of named peers, handed to every project's `ProjectNet`.
+    named_hub: Arc<crate::messaging::named::NamedHub>,
+    /// #375: the resolve and lookup threads for `settings.network` (dropped with the app; never joined).
+    named_peers: crate::messaging::named::NamedPeers,
+    /// #375: the hub's `states_version` the Network tab was last repainted for.
+    named_states_seen: u64,
+    /// Test-only: rows the Network tab shows instead of the hub's (set by `test_override_named_rows`).
+    named_rows_override: Option<Vec<NamedRowView>>,
+    /// Test-only: the "Other PCs" list every project shows instead of the built one (`test_override_peer_rows`).
+    peer_rows_override: Option<Vec<PeerLinkRow>>,
     /// #357: the credential of each project's live messaging epoch (spec 5.7), and the order-probe test seam.
     messaging_epochs: messaging_epoch::MessagingEpochs,
     /// #357: the (project, reason) pairs whose "messaging is off" policy notification (`NotifyKey::PasscodePolicy`)
@@ -452,6 +462,13 @@ mod messaging;
 mod messaging_epoch;
 mod messaging_notice;
 mod name_collision;
+mod named_status;
+mod peer_links;
+pub use named_status::{NamedRowState, NamedRowView};
+pub use peer_links::{FoundVia, PeerLink, PeerLinkRow};
+/// The project layer's builder and the sidebar mark's rule, for the named-peers end-to-end tests (#375).
+#[cfg(feature = "test-support")]
+pub use peer_links::{gather_peer_links, needs_attention};
 mod passcode_policy_notice;
 mod passcodes;
 mod shell_probe;
@@ -541,6 +558,7 @@ impl App {
             appearance: self.settings.appearance,
             sidebar: self.settings.sidebar,
             browser: self.settings.browser,
+            network: self.settings.network.clone(),
         });
     }
 

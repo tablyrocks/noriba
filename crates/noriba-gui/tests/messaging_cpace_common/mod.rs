@@ -187,6 +187,7 @@ pub fn send_with_hook(
     let targets = Mutex::new(WatchTargets::new());
     let wake: noriba_pty::WakeFn = Arc::new(|| {});
     let key = key();
+    let named = noriba_gui::messaging::named::NamedHub::disabled();
     let env = SendEnv {
         key: &key,
         instance: a.instance(),
@@ -195,6 +196,8 @@ pub fn send_with_hook(
         directory: a.directory(),
         targets: &targets,
         net: &LoopbackNet,
+        named: &named,
+        connector: None,
         registry: a.registry(),
         wake: &wake,
         after_handshake,

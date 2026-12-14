@@ -192,6 +192,8 @@ fn ctx(directory: Arc<Directory>) -> NetContext {
         shutdown: Arc::new(AtomicBool::new(false)),
         guard: guard.clone(),
         net: Arc::new(super::fake::LoopbackNet),
+        named: crate::messaging::named::NamedHub::disabled(),
+        connector: None,
         directory,
         registry: Arc::new(Registry::new()),
         wake: Arc::new(|| {}),

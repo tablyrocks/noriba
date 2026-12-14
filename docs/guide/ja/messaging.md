@@ -20,7 +20,7 @@ noriba のターミナルの同士で、LAN 越しに文字列を送り合う機
 
 ### 必要なもの
 
-- メッセージをやりとりするマシンが **同じ LAN** にいること。
+- メッセージをやりとりするマシンが **同じ LAN** にいること。Tailscale (または PC ごとに `/32` のインターフェースで専用のアドレスを配る VPN) を使えば、別々のネットワークでも使えます。「9. Tailscale 越しに使う」を見てください。その場合、次の mDNS の項目は当てはまりません。
 - その LAN で **mDNS (マルチキャスト、UDP 5353)** が通ること。ゲスト用 Wi-Fi など、端末同士の通信を遮るネットワークでは使えません。
 - **IPv4** で通信できること。noriba は IPv4 だけで待ち受けます。
 - 各マシンの noriba で、**同じ名前のプロジェクト**を使うこと。
@@ -29,11 +29,11 @@ noriba のターミナルの同士で、LAN 越しに文字列を送り合う機
 
 メッセージングは、パスコードを設定したプロジェクトでだけ使えます。
 
-1. **New Project** (新規作成) または **Rename Project** (名前の変更) の画面を開きます。
+1. **New Project** (新規作成) または **Edit Project** (プロジェクトの編集。画面のタイトルは **Edit project**) の画面を開きます。
 2. **Passcode (optional)** 欄にパスコードを入力します。この欄にフォーカスがある間は IME (日本語入力) がオフになるので、パスコードは直接入力で打ちます。入力した文字は黒丸で表示されます (v0.13.1 から)。
 3. やりとりするすべてのマシンで、**プロジェクト名とパスコードを同じ**にします。
 
-パスコードとプロジェクト名から暗号の鍵が作られるので、どちらかが違うマシン同士はつながりません。パスコードは次の決まりに合っている必要があります。合わないと保存できず、理由が欄の下に出ます。
+パスコードとプロジェクト名から暗号の鍵が作られるので、どちらかが違うマシン同士はつながりません。パスコードは次の決まりに合っている必要があります。合わないと保存できず、理由は、New Project では欄の下に、Edit Project では **Other PCs** の見出しの右に、赤字で出ます。
 
 - 10 文字以上 (前後の空白は無視し、文字は正規化して数えるので、Mac と Windows で同じ日本語のパスコードも同じものとして扱います)。
 - よく使われるパスワードではない (内蔵の 1 万語の一覧。大文字小文字は区別しません)。
@@ -146,7 +146,7 @@ Description: macOS build machine
 - `Auto-Enter` は `--auto-enter` で参加したかどうか、`Sender-Header` は `--raw` なしで参加したか (ヘッダが付くか) どうかです。
 - `Screen` は画面を見せていれば `shared`、`--no-screen` で参加していれば `off` です。`Viewers` は、このプロジェクトのターミナルをいま見ている、ほかのマシンの noriba の数です。
 - `Description` は `--desc` を付けたときだけ表示されます。
-- ホストに伝えることがあるときは、`status` に行が増えます。`Incoming-Dropped: N` (受信のキューが満杯で捨てたメッセージの数)、`Epoch-Discards: N` (プロジェクトのパスコードや名前を変えたあとに捨てた報告の数)、経路を断った宛先ごとの `Route-Refused: <アドレス> (<理由>)` です。理由は `route leaves the LAN` (経路が VPN を通る)、`network interface list unavailable`、`connection source address changed` のどれかです。
+- ホストに伝えることがあるときは、`status` に行が増えます。`Incoming-Dropped: N` (受信のキューが満杯で捨てたメッセージの数)、`Epoch-Discards: N` (プロジェクトのパスコードや名前を変えたあとに捨てた報告の数)、経路を断った宛先ごとの `Route-Refused: <アドレス> (<理由>)` です。理由は `route leaves the LAN` (経路が VPN を通る)、`route leaves the tunnel` (名前で指定したアドレスなのにトンネルを通らない。「11. 困ったとき」を見る)、`network interface list unavailable`、`connection source address changed` のどれかです。
 
 参加していないときは `Joined: false` と `Role: none` が表示され、ホストに伝えることがあれば、その後ろに上の追加の行が付きます。
 
@@ -344,7 +344,75 @@ noriba-cli msg join --role runner --raw --auto-enter
 - 返事を送れるのは GUI からだけで、`noriba-cli` からは送れません。なので、エージェントがほかのエージェントの確認にあなたの代わりに答えることはできません。
 - `--no-screen` で参加したターミナルには `⌨ Type` ボタンがなく、返事を受け取りません。
 
-## 9. セキュリティについて
+## 9. Tailscale 越しに使う
+
+mDNS はインターネットを越えないので、別々のネットワークにいるマシンは自動では見つかりません。**Tailscale** (または PC ごとに専用のアドレスを配る VPN) を使うときは、相手の PC の名前を noriba に教えると、mDNS なしで見つかります。そこから先は LAN と同じです。PC を仲間に入れるのは今までどおりプロジェクトのパスコードで (ハンドシェイク、`msg list` / `send` / ロール、リモートのターミナルの表示は変わりません)、一覧に載せた PC も、パスコードを証明するまでは信用されません。
+
+### 9.1 設定する
+
+1. すべての PC に Tailscale を入れ、同じ tailnet にサインインします。
+2. **それぞれの** PC で **Settings > Network** を開き、**すべての** PC の名前を足します。その PC 自身も含めます。**フルの MagicDNS 名** (`home-pc.<tailnet>.ts.net`) か `100.x` のアドレスを使います (IPv4 だけ、最大 32 個)。`home-pc` のようなドットのない短い名前は使わないでください。Windows では、Tailscale の DNS ではなく LLMNR や NetBIOS (同じネットワーク上の別の手段) で引かれることがあり、返ってきたアドレスが自分の PC のものとは限らないためです。同じ一覧を全部の PC に貼って構いません。引いた結果がこの PC 自身のアドレスになる名前には問い合わせをせず、`This PC` と出ます。**Save** を押すとすぐ反映されます (再起動は要りません)。
+3. **同じ案内ポート**を全部の PC で使います (**Lookup port**、既定は `41100`、UDP、1024 以上)。違うポートの PC はほかの PC から見つかりません。
+4. 「2. はじめる前に」のとおり、全部の PC で**同じ名前・同じパスコード**のプロジェクトを使います。
+5. Network タブをもう一度見ます。noriba が動いている PC は、1 分ほどで `● Reachable` になります (その PC の noriba が答えた、という意味です)。つぎに **Edit Project** を開くと、**Other PCs** にその PC が出て、パスコードが合っていれば `● Connected` になります (「9.3 プロジェクトの状態を見る場所」を見てください)。そのあとは `msg list` にその PC のターミナルが出ます。
+
+案内ポートを開くのは一覧に名前があるときだけで、空なら何も開きません。PC は、自分の一覧を引いて得たアドレスからの問い合わせにだけ答えるので、どの PC も相手の名前を一覧に載せておく必要があります (相手側も自分を載せておきます)。
+
+- **Windows**: Tailscale のネットワークは「プライベート」です。noriba のファイアウォールの確認ダイアログで「パブリック」だけを許可した場合は、プライベートも許可してください。ポートの規則は要りません。
+- **macOS**: 追加の作業はありません。ESET などのセキュリティソフトは、署名のない (自分でビルドした) noriba の受信を止めることがあります。その場合は、そちらで noriba を許可してください。
+
+### 9.2 Network タブの表示
+
+保存した名前ごとに、**PC** の状態が 1 つ出ます。引いたアドレスは名前の下に小さく出ます。まだ保存していない名前は `Not saved` と出ます。このタブが答えるのは「その PC の noriba が答えるか」だけです。プロジェクトがつながっているかどうかは出しません。それはプロジェクトごとに出ます (「9.3 プロジェクトの状態を見る場所」を見てください)。
+
+| タブの表示 | 意味 | すること |
+|---|---|---|
+| `◌ Looking up…` | 名前を引いている途中、または noriba がまだ判断していない | 数秒待つ。変わらないときは、Tailscale が動いているか、名前の綴りが合っているか確かめる |
+| `✕ Name not found` | 名前が IPv4 アドレスに引けない | 綴りと、Tailscale が動いているか確かめる (MagicDNS の名前は動いているときだけ引ける) |
+| `This PC` | 名前がこの PC 自身のアドレスに引ける | 何もしない (わざと飛ばしている) |
+| `✕ Not through a tunnel` | OS がそのアドレスへ Tailscale のトンネルの外から送ろうとする (Tailscale が止まっている、まだ上がっていない) ので、noriba は何も送らない | Tailscale を起動する。行は自動で変わる |
+| `◌ Checking…` | 名前は引けて、noriba が確認 (一覧に載せた noriba なら誰でも答える小さな問い合わせ) を送ったが、まだ答えが来ていない | 数秒待つ |
+| `○ No answer` | 確認を 2 回続けて送っても答えがない | 「11. 困ったとき」の「No answer」の確認項目を見る |
+| `● Reachable` | その PC の noriba が確認に答えた。その PC があり、この PC が相手の一覧に載っている、というだけで、どのプロジェクトがつながっているかは分からない | 何もしない。プロジェクトは **Edit Project** で見る |
+| `Not saved` | 一覧には入っているが、まだ保存していない | Save を押す |
+
+**Lookup port** の横の行は、この PC 自身の案内ポートの状態です。
+
+| 表示 | 意味 | すること |
+|---|---|---|
+| `Listening` | ポートを開いていて、この PC は問い合わせに答える | 何もしない |
+| `Cannot use this port` | ポートを開けなかった (ほかのプログラムが使っているか、OS が押さえている)。noriba は 5 秒、10 秒、20 秒、そのあとは 60 秒ごとにやり直す | 別のポートにする (全部の PC で同じに)。「11. 困ったとき」の「`Cannot use this port`」を見る |
+| `Off` | 一覧が空なので、ポートを開いていない | 名前を足す |
+
+名前の欄の下の赤い行は、**Add** が名前を断った理由です。`Enter a host name or IPv4 address`、`That name is too long`、`Not a host name or IPv4 address`、`IPv6 addresses are not supported`、`Already in the list`、`The list is full (32 names)` のどれかです。
+
+### 9.3 プロジェクトの状態を見る場所
+
+**Edit Project** (プロジェクトのメニュー項目。画面のタイトルは **Edit project**) を開きます。**Other PCs** に、そのプロジェクトから見える PC が 4 行ずつ (スクロールできます) 並びます。Settings > Network に名前を載せた PC (2 行目に `via name`)、同じ LAN で見つかった PC (`on this LAN`)、そして同じ PC だと noriba が確かめられたときの 1 行 (`via name · on this LAN`) です。PC が 1 つもないときは `No other PC yet. Add PCs in Settings > Network, or run noriba on the same LAN.` と出ます。
+
+| 一覧の表示 | 意味 | すること |
+|---|---|---|
+| `● Connected` | その PC の認証済みのターミナル一覧を使えている | 何もしない |
+| `✕ Passcode doesn't match?` | その PC は答えたが、パスコードの確認が通らなかった (「11. 困ったとき」を見る) | 両方の PC でパスコードを確かめる (プロジェクト名が違う場合はここではなく `— Not on that PC` と出る。同じ LAN で見つかっただけの PC は、名前が違うと一覧に出ない) |
+| `○ Can't connect` と、小さな理由の行 | 直前の接続に失敗した。理由は `waiting after too many tries`、`no response`、`route leaves the tunnel`、`route leaves the LAN`、`route changed`、`network unavailable`、`refused`、`connection failed` のどれか | 「11. 困ったとき」を見る |
+| `◌ Connecting…` | PC は見つかったが、まだ結果がない | 数秒待つ |
+| `— Not on that PC` | その PC には届いて答えるが、この名前のプロジェクトがない | その PC に、同じ名前・同じパスコードのプロジェクトを作る |
+| グレーの行に、その PC の Network タブの文言と `see Settings > Network` | PC そのものに届かない (名前が引けない、答えがない、トンネルの外、など) | Network タブを見る |
+
+サイドバーは、画面を開かなくても教えてくれます。小さな `⚠` が、プロジェクトのタイル (と、パネルの見出しのプロジェクト名の横) に出るのは、`Passcode doesn't match?` の PC があるとき、または `Can't connect` が 2 回続けて出ているときだけです。`Connecting…`、`Not on that PC`、PC に届かないときは出ません。タイルにポインターを置くと `1 PC can't connect — open the project to see why` (`N PCs can't connect — ...`) が足されます。見出しのマークをクリックすると **Edit Project** が開きます。
+
+### 9.4 対応していないもの
+
+- **サブネットルーター**と、送信元アドレスを書き換える / TCP 接続を終端する (NAT する) VPN。相手の PC 自身が Tailscale のノードである必要があります。noriba は、名前で指定したアドレスへ point-to-point (`/32`) のトンネルのインターフェースを通して送ります。Tailscale や素の WireGuard がこの形です。`100.64.0.0/10` のアドレスは、送信元のトンネルのアドレスも `100.64.0.0/10` の中 (Tailscale 自身のもの) のときだけ通り、ほかの VPN の `/32` のアダプタは運びません。例外は、`100.64.0.0/10` の外にあって、この PC 自身のサブネットに入るアドレスで、これは LAN の規則に従います。`/24` を配る VPN は、LAN と同じく自分のサブネットの中で、`100.64.0.0/10` の外にあるアドレスにだけ使えます。
+- **IPv6** の名前とアドレス。
+- PC ごとに違う案内ポート。全部の PC で 1 つのポートを使ってください。
+- Tailscale 自身の一覧から PC を自動で見つけること。名前は自分で入力します。
+
+### 9.5 開発者向けのメモ
+
+`NORIBA_DEV_PROFILE` で起動したデバッグビルドは、自分専用の設定を持ちます。案内ポートがほかの PC と違うと、ほかの PC からは見つかりません (こちらからも見つけられません)。Network タブで同じポートにそろえてください。
+
+## 10. セキュリティについて
 
 ### 通信の仕組み (概要)
 
@@ -370,7 +438,7 @@ noriba-cli msg join --role runner --raw --auto-enter
 - **`--auto-enter` は、届いたテキストを実行するのと同じです。** パスコードを知る人は誰でも、そのターミナルで動いているもの (シェルやエージェント) に入力できます。必要なターミナルだけに付けてください。
 - **v0.5.17 から、参加中のターミナルに文字やキーを打ち込めます。** 同じプロジェクト (同じパスコード) の別のマシンの noriba は、画面を共有している参加中のターミナルならどれにでも、`--auto-enter` の設定にかかわらず、文と Enter、矢印キー、Esc、Tab、Ctrl+C を打ち込めます (ヘッダの `⌨ Type` ボタン)。できるのはその noriba の GUI からだけで、`noriba-cli` からはできません。防ぎたいときは `--no-screen` を付けて参加してください。
 
-## 10. 困ったとき
+## 11. 困ったとき
 
 ### エラーメッセージ別の対処
 
@@ -379,9 +447,9 @@ noriba-cli msg join --role runner --raw --auto-enter
 | `run this inside a noriba terminal (...)` | noriba の外で実行しています。noriba のターミナルの中で実行してください |
 | `no passcode configured for this project` | プロジェクトにパスコードがありません。「2. はじめる前に」の手順で設定してください |
 | `waiting for the passcode from the OS credential store (answer the keychain dialog), retry` | noriba がまだパスコードを読んでいる途中です。キーチェーンのダイアログに答えてから、もう一度実行してください |
-| `the passcode could not be read from the OS credential store; enter it again in the project settings` | 読み出しが拒否されたか、失敗しました。プロジェクトの設定 (Rename Project) を開いて、パスコードを入力し直してください。パスコード欄にはヒントが表示されます。欄を空のまま確定しても読めないパスコードはそのまま残ります。メッセージングをやめたいときは、何かパスコードを入れて確定してから、空にしてください |
-| `the project passcode does not meet the requirements (10+ characters, not a common password, not the project name); change it in the project settings` | プロジェクトに保存されているパスコードが、パスコードの決まりに合っていません (古い noriba では許されていた、またはプロジェクト名を変えた、など)。noriba はそのパスコードを消さずに残しますが、そのプロジェクトではメッセージングを動かしません。通知は、OS の通知が有効なら、プロジェクトごとに 1 回の起動につき 1 回出ます。`msg leave` は使えます。プロジェクトの設定 (Rename Project) を開いて、決まりに合うパスコードを入れてください (Generate ボタンで作れます)。各ターミナルの保存済みの join は、自動で戻ります |
-| `the project name matches another project's name once case and Unicode forms are ignored; rename one of them in the project settings` | 別のプロジェクトと、英大文字小文字や合成・分解文字の違いを除くと同じ名前になっているため、重なったどのプロジェクトでもメッセージングを動かしません。OS 通知がオンなら、実行ごとに 1 回通知します。どちらかをプロジェクト設定 (Rename Project) で改名してください。ターミナルの保存済みの参加は自動で戻り、`msg leave` はそのまま使えます |
+| `the passcode could not be read from the OS credential store; enter it again in the project settings` | 読み出しが拒否されたか、失敗しました。プロジェクトの設定 (Edit Project) を開いて、パスコードを入力し直してください。パスコード欄にはヒントが表示されます。欄を空のまま確定しても読めないパスコードはそのまま残ります。メッセージングをやめたいときは、何かパスコードを入れて確定してから、空にしてください |
+| `the project passcode does not meet the requirements (10+ characters, not a common password, not the project name); change it in the project settings` | プロジェクトに保存されているパスコードが、パスコードの決まりに合っていません (古い noriba では許されていた、またはプロジェクト名を変えた、など)。noriba はそのパスコードを消さずに残しますが、そのプロジェクトではメッセージングを動かしません。通知は、OS の通知が有効なら、プロジェクトごとに 1 回の起動につき 1 回出ます。`msg leave` は使えます。プロジェクトの設定 (Edit Project) を開いて、決まりに合うパスコードを入れてください (Generate ボタンで作れます)。各ターミナルの保存済みの join は、自動で戻ります |
+| `the project name matches another project's name once case and Unicode forms are ignored; rename one of them in the project settings` | 別のプロジェクトと、英大文字小文字や合成・分解文字の違いを除くと同じ名前になっているため、重なったどのプロジェクトでもメッセージングを動かしません。OS 通知がオンなら、実行ごとに 1 回通知します。どちらかをプロジェクト設定 (Edit Project) で改名してください。ターミナルの保存済みの参加は自動で戻り、`msg leave` はそのまま使えます |
 | `failed to send message: no matching destination terminals found` | 宛先が見つかりません。相手が参加していない、ロールや ID が違う、ID の先頭部分が複数に当てはまる、のどれかです。`msg list` で確かめてください。一覧に出ているのに届かないときは `--wait 3` で送り直してください |
 | `failed to send message: failed to deliver message to target terminals` | 相手は見つかったが、受け取ってもらえませんでした。パスコードが違う、相手の noriba が終了した、ファイアウォールで遮られている、などが考えられます |
 | `failed to send message: address paused after an authentication failure; retrying after HH:MM` | 宛先のアドレスは、認証に失敗したため止めています。たいていはそのマシンのパスコードが違います。何も送られていません。そちらのパスコードを確かめてください。表示された時刻のあとに noriba がもう一度試します |
@@ -400,6 +468,34 @@ noriba-cli msg join --role runner --raw --auto-enter
 | `cannot communicate with noriba: ...` / `noriba is not responding` | noriba が応答しません。終了しているか、忙しい可能性があります。これは `msg send` 以外のコマンドの場合です。要求を書いたあとの `msg send` は、上の `delivery uncertain: noriba did not answer ...` の行 (終了コード 3) になります |
 
 `noriba-cli` は、成功すると終了コード 0、使い方の誤りや noriba の外での実行では 2、noriba が断ったか応答しなかったときは 1 (要求を書いたあとに応答がなかった `msg send` だけは例外で、次のとおり) で終わります。`msg send` は、届いたかどうか分からないときに終了コード 3 で終わります。そのときメッセージは自動では送り直されません。
+
+### `Route-Refused: route leaves the tunnel`
+
+名前 (Network タブ) で指定した相手の経路を断ったときの理由です (`msg status` の行に出て、Edit Project の **Other PCs** 一覧では `Can't connect` の下の理由の行に出ます)。名前で指定したアドレスは、OS がそのアドレスへ **`/32` の point-to-point のトンネル (Tailscale など) のインターフェースのアドレスから**送るときだけ通ります。例外は、`100.64.0.0/10` の外にあって、この PC 自身のサブネットに入る名前のアドレス (家の LAN のアドレスを名前で書いた場合) で、これは LAN の規則に従い、トンネルは要りません。Tailscale が止まっているか、まだ上がっていないと、OS は既定の経路 (Wi-Fi など) で送ろうとするので、noriba は何も送りません。`100.64.0.0/10` のアドレスは、Wi-Fi 側では別の人のものかもしれない (ISP のキャリアグレード NAT) ので、トンネルの外には決して送りません。Tailscale を起動すれば、自動でつながり直します。サブネットルーターの向こうの機器や、NAT する / TCP を終端する VPN の向こうの PC には対応していません (「9.4 対応していないもの」)。
+
+`100.64.0.0/10` のアドレスには、どの `/32` のトンネルでも良いわけではなく、OS が送る元のトンネルのアドレスも `100.64.0.0/10` の中 (Tailscale のものはそうです) である必要があります。Tailscale が止まっていると、別の `/32` のアダプタ (Cloudflare WARP、PPP / PPPoE、全トラフィックを通す VPN) が既定の経路を持つことがあり、その先のネットワークでは同じ `100.x` を他人が持っているかもしれないので、noriba はこの理由を出して何も送りません。既知の限界: 携帯回線 (WWAN) のアダプタ自身が `100.x/32` のアドレスを持つと、noriba には Tailscale と見分けがつかず、断られません。使っているときは、そのアダプタを切るか、Tailscale を動かしたままにしてください。その場合に相手に見えるのは、案内の問い合わせ (プロジェクト名のハッシュ) と、パスコードがないと完了できない CPace の試行だけです。
+
+### `Passcode doesn't match?`
+
+**Edit Project** に `✕ Passcode doesn't match?` と出るのは、その PC が答えたのに、直前のパスコードの確認が通らなかったときです。疑問符が付いているのはわざとです。パスコードの確認が通らないのは、そのアドレスで別のもの (別の noriba や、その PC になりすました相手) が答えたときにも起きるので、noriba はパスコードが違うとは言い切りません。プロジェクト名が違う PC はここには出ません。Settings > Network に名前を載せた PC は `— Not on that PC` と出て、同じ LAN で見つかっただけの PC は一覧にまったく出ません。両方の PC でパスコードが同じかを確かめてから、少し待ってください。noriba が自動でやり直します (失敗が続くとしばらく待ちます。`msg status` を見てください)。
+
+### サイドバーの `⚠` のマーク
+
+プロジェクトのタイルに `⚠` が出るのは、**Other PCs** 一覧の PC が `Passcode doesn't match?` のとき、または `Can't connect` が 2 回続けて出ているときです。パネルの見出しのマークをクリックするか **Edit Project** を開いて、一覧を見てください。行ごとに、どの PC で何が理由かが分かります。その PC がつながるか、一覧から消えると、マークは自動で消えます。`Connecting…`、`Not on that PC`、PC に届かないときは出ません。それはプロジェクトの問題ではないからです。
+
+### `Cannot use this port`
+
+Network タブの Lookup port の横にこう出たら、noriba が UDP のポートを開けませんでした。noriba は 5 秒、10 秒、20 秒、そのあとは 60 秒ごとに自動でやり直します。ほかのプログラムが使っているのかもしれません。WSL をミラーモード (`networkingMode=mirrored`) で使う Windows では、Windows のプログラムが使っていなくても (`netsh` の一覧にも出ません)、WSL が Linux の一時ポートの範囲を Windows 側でも TCP / UDP ともに押さえます。範囲は `wsl -e cat /proc/sys/net/ipv4/ip_local_port_range` で確かめられます。その範囲の外で、49152〜65535 (OS 自身の一時ポートの範囲) の外のポートにして、全部の PC で同じにしてください。既定の `41100` は、確かめた PC の範囲 (44620〜48715) と 49152 より小さい番号です。範囲に入っていたら別のポートにしてください。
+
+### Network タブが `No answer` のまま
+
+1. 相手の PC で noriba が動いているか確かめます。
+2. 相手の PC の Network タブに**この PC**が載っているか確かめます。載っていないと、相手は問い合わせに答えません。
+3. 両方の PC で案内ポート (Lookup port) が同じか確かめます。
+4. Windows のファイアウォールで、noriba が「プライベート」でも許可されているか確かめます (Tailscale のネットワークはプライベートです)。
+5. 相手の PC のポートの行が `Cannot use this port` になっていないか確かめます。
+6. この確認に、相手の PC のプロジェクトは要りません。プロジェクトやパスコードがない PC でも答えます。相手にそのプロジェクトがあるかどうかは、**Edit Project** (`— Not on that PC`) で分かります。
+7. macOS では、ESET などのセキュリティソフトが、署名のない (自分でビルドした) noriba を止めることがあります。「9.1 設定する」を見てください。
 
 ### `msg list` に相手が出てこない
 

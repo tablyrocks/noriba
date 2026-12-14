@@ -11,13 +11,14 @@
 
 use std::collections::HashMap;
 use std::io::ErrorKind;
-use std::net::TcpStream;
+use std::net::{SocketAddrV4, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
+use noriba_messaging::lookup::Tag;
 use noriba_messaging::mirror::{
     FrameReader, HostOs, InputAction, InputOutcome, MirrorFrame, TerminalState, TerminalUuid,
     WaitKinds, WireCursor,
@@ -207,6 +208,8 @@ struct ClientCtx {
     hostname: String,
     /// Our own host's listener port, announced in our `Hello`.
     listen_port: u16,
+    /// The project's lookup tag, to find which name an address answered for (#375).
+    tag: Tag,
     flags: Flags,
     timings: WatchTimings,
     /// The candidate table, told how each dial and session ends. Lock order: this, then the directory or the
@@ -296,6 +299,11 @@ struct WatchCtx {
     own_instance: [u8; 16],
     hostname: String,
     listen_port: u16,
+    /// The project's lookup tag: the watcher reads the hub's answers under it each turn (#375).
+    tag: Tag,
+    /// The credential epoch this watcher belongs to, read before its thread starts: its LAN snapshot is dropped
+    /// once the credentials move on.
+    epoch: u64,
     shared: Arc<Shared>,
     shutdown: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
@@ -323,6 +331,7 @@ impl WatchCtx {
             own_instance: self.own_instance,
             hostname: self.hostname.clone(),
             listen_port: self.listen_port,
+            tag: self.tag,
             flags: Flags {
                 shutdown: self.shutdown.clone(),
                 stop: self.stop.clone(),
@@ -345,6 +354,7 @@ impl WatchCtx {
         let mut running: Vec<JoinHandle<()>> = Vec::new();
         let mut last_guard_sweep = Instant::now();
         let mut last_local: Option<Instant> = None;
+        let epoch = self.epoch;
         while !self.stopping() {
             let seen = self.peers.generation();
             let (finished, still): (Vec<_>, Vec<_>) =
@@ -361,6 +371,31 @@ impl WatchCtx {
             }
             let rows = self.parts.directory.snapshot();
             let mdns = self.peers.snapshot();
+            let live_hosts: Vec<&str> = rows
+                .iter()
+                .filter(|r| r.live)
+                .map(|r| r.host.as_str())
+                .collect();
+            if self.parts.lan_peers.set(
+                epoch,
+                super::lan_peers::lan_peers_of(
+                    &mdns,
+                    &self.tag,
+                    &self.hostname,
+                    &self.parts.outcomes.snapshot(),
+                    &live_hosts,
+                ),
+            ) {
+                (self.shared.wake)();
+            }
+            let named: Vec<SocketAddrV4> = self
+                .parts
+                .named
+                .answers_for(&self.tag)
+                .1
+                .into_iter()
+                .map(|(addr, _)| addr)
+                .collect();
             // Which PC this is, for a record of a peer on it: read when the first record shows up and every
             // `LOCAL_REFRESH` after, so an idle watcher does not walk the interface table.
             let local = (!mdns.is_empty()
@@ -379,7 +414,7 @@ impl WatchCtx {
                 if let Some(local) = local {
                     t.set_local(local);
                 }
-                t.refresh(&rows, &self.parts.guard, &mdns);
+                t.refresh(&rows, &self.parts.guard, &mdns, &named);
                 t.next_dials(now, &self.parts.guard, live.load(Ordering::Acquire))
             };
             for dial in dials {
@@ -408,6 +443,8 @@ pub struct OwnHost {
     pub hostname: String,
     /// The port its own messaging listener answers on.
     pub listen_port: u16,
+    /// The project's lookup tag (`noriba_messaging::lookup::tag_bytes` of its project tag).
+    pub tag: Tag,
 }
 
 /// The two waits of a mirror dial, overridable so a test need not sit through them.
@@ -485,11 +522,13 @@ impl MirrorWatcher {
         let exited = Arc::new(AtomicBool::new(false));
         let ctx = WatchCtx {
             peers,
+            epoch: parts.guard.epoch(),
             parts,
             key,
             own_instance: own.instance,
             hostname: own.hostname,
             listen_port: own.listen_port,
+            tag: own.tag,
             shared: shared.clone(),
             shutdown,
             stop: stop.clone(),
@@ -609,3 +648,7 @@ mod session_tests;
 #[cfg(test)]
 #[path = "mirror_watch_local_tests.rs"]
 mod local_tests;
+
+#[cfg(test)]
+#[path = "mirror_watch_lan_tests.rs"]
+mod lan_tests;

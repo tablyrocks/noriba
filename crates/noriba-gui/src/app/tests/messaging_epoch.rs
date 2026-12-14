@@ -191,6 +191,54 @@ fn a_dialog_save_of_a_new_passcode_advances_the_epoch_once_without_waiting_for_t
 }
 
 #[test]
+fn a_changed_passcode_clears_the_recorded_link_outcomes_but_the_same_pair_keeps_them() {
+    use crate::messaging::link_outcomes::OutcomeKind;
+    let mut f = fixture();
+    let outcomes = f.app.messaging_nets[&f.pid].outcomes.clone();
+    let addr = std::net::SocketAddrV4::new(std::net::Ipv4Addr::new(10, 0, 0, 7), 41100);
+    outcomes.record(
+        f.app.messaging_nets[&f.pid].guard.epoch(),
+        addr,
+        OutcomeKind::BadTag,
+        Instant::now(),
+    );
+    f.sync();
+    assert_eq!(
+        outcomes.snapshot().len(),
+        1,
+        "the same pair is the same epoch"
+    );
+    f.save(Some(SECOND));
+    f.sync();
+    assert!(
+        outcomes.snapshot().is_empty(),
+        "an old BadTag means nothing under a new passcode"
+    );
+}
+
+#[test]
+fn a_dial_of_the_old_epoch_cannot_write_an_outcome_after_the_switch() {
+    use crate::messaging::link_outcomes::OutcomeKind;
+    let mut f = fixture();
+    let net = f.app.messaging_nets[&f.pid].clone();
+    let old = net.guard.live_epoch();
+    let addr = std::net::SocketAddrV4::new(std::net::Ipv4Addr::new(10, 0, 0, 7), 41100);
+    let outcomes = net.outcomes.clone();
+    // A late thread of the old host writes right after the guard advanced.
+    f.app.test_watch_epoch_steps(move |_, step| {
+        if step == EpochStep::GuardAdvanced {
+            outcomes.record(old, addr, OutcomeKind::BadTag, Instant::now());
+        }
+    });
+    f.save(Some(SECOND));
+    f.sync();
+    assert!(
+        net.outcomes.snapshot().is_empty(),
+        "an old-epoch BadTag must not outlive the switch"
+    );
+}
+
+#[test]
 fn a_rename_advances_the_epoch_and_a_second_rename_a_second_time() {
     let mut f = fixture();
     let before = f.live_epoch();
@@ -676,4 +724,49 @@ fn a_passcode_change_drops_the_roster_of_the_old_epoch() {
         dir.claim_in(0, [7; 16], addr, "OTHERPC").is_err(),
         "a dial of the old epoch cannot write a row"
     );
+}
+
+#[test]
+fn the_apps_peer_links_follow_the_projects_own_snapshots() {
+    use crate::app::PeerLink;
+    use crate::messaging::link_outcomes::OutcomeKind;
+    use crate::messaging::named::{LookupNameState, NameStatus, PortState, TagLookup};
+    use noriba_messaging::named::NameState;
+    use std::net::{Ipv4Addr, SocketAddrV4};
+    let f = fixture();
+    assert!(f.app.peer_links_of(f.pid).is_empty());
+    assert!(!f.app.project_needs_attention(f.pid));
+    // The project's tag is the one of its own name, which pins the pid -> name -> tag lookup. A named PC is used
+    // because the running watcher owns the LAN snapshot.
+    let tag = noriba_messaging::lookup::tag_bytes(&noriba_messaging::crypto::project_tag("Gamma"))
+        .unwrap();
+    let addr = SocketAddrV4::new(Ipv4Addr::new(100, 120, 19, 4), 4000);
+    f.app.named_hub.set_states(
+        vec![NameStatus {
+            name: "home".into(),
+            state: NameState::Resolved(vec![*addr.ip()]),
+            lookup: LookupNameState::Reachable,
+            tags: vec![(tag, TagLookup::Answered)],
+        }],
+        PortState::Listening,
+    );
+    f.app
+        .named_hub
+        .set_answers(tag, vec![(addr, "home".into())]);
+    let net = &f.app.messaging_nets[&f.pid];
+    net.outcomes.record(
+        net.guard.live_epoch(),
+        addr,
+        OutcomeKind::BadTag,
+        Instant::now(),
+    );
+    let rows = f.app.peer_links_of(f.pid);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].label, "home");
+    assert_eq!(rows[0].state, PeerLink::PasscodeMismatch);
+    assert!(f.app.project_needs_attention(f.pid));
+    // A project that does not exist has no list and no mark.
+    let unknown = ProjectId::new();
+    assert!(f.app.peer_links_of(unknown).is_empty());
+    assert!(!f.app.project_needs_attention(unknown));
 }

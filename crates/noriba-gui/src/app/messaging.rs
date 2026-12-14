@@ -545,7 +545,12 @@ Viewers: {}",
         }
         // The project's state is made with its first host and kept across rebuilds; the registry is the new
         // host's own (a credential epoch has one).
-        let parts = self.messaging_nets.entry(pid).or_default().host_parts();
+        let hub = self.named_hub.clone();
+        let parts = self
+            .messaging_nets
+            .entry(pid)
+            .or_insert_with(|| crate::messaging::ProjectNet::new().with_named(hub))
+            .host_parts();
         self.note_epoch_step(pid, EpochStep::NewHostStarting);
         if !self.messaging_sync_start {
             let builder =

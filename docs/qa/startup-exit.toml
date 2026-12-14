@@ -180,7 +180,7 @@ steps = """
 1. Start the release build (`noriba.exe` on Windows, the binary or `.app` on macOS) and put another app's window in front of it
 2. Launch the same executable again from Explorer / Finder (double-click), then from a Windows Terminal / Terminal.app tab
 3. Minimize noriba (Win+Down / Cmd+M) and launch it again from the terminal tab
-4. Open the Rename Project modal (sheet on macOS) and launch it again from the terminal tab
+4. Open the Edit Project modal (sheet on macOS) and launch it again from the terminal tab
 5. Run `noriba --version` while it is running, then launch with `NORIBA_NO_SINGLE_INSTANCE=1`, then close that second window
 """
 expect = "Steps 2-4: no second window or Dock / taskbar icon appears, the launch command returns at once without console output, and the running noriba comes to the front (restored from minimized in step 3, with the modal focused and typeable in step 4). Step 5: `--version` prints the version; the env var opens a second, independent window"

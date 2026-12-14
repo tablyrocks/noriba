@@ -15,6 +15,8 @@ use std::net::Shutdown;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, TcpListener};
 use zeroize::Zeroizing;
 
+/// The lookup tag of the test rig's project.
+pub(super) const TEST_TAG: noriba_messaging::lookup::Tag = [0x7A; 32];
 pub(super) const OWN: [u8; 16] = [0xA0; 16];
 pub(super) const PEER: [u8; 16] = [0xB1; 16];
 
@@ -322,6 +324,11 @@ pub(super) struct Rig {
 }
 
 pub(super) fn rig_with(parts: HostParts, timings: WatchTimings) -> Rig {
+    rig_with_wake(parts, timings, Arc::new(|| {}))
+}
+
+/// `rig_with` and a UI wake the watcher calls.
+pub(super) fn rig_with_wake(parts: HostParts, timings: WatchTimings, wake: WakeFn) -> Rig {
     parts.guard.set_own_instance(OWN);
     let peers = PeerTable::new();
     let watcher = MirrorWatcher::start_with_timings(
@@ -331,8 +338,9 @@ pub(super) fn rig_with(parts: HostParts, timings: WatchTimings) -> Rig {
             instance: OWN,
             hostname: "me".into(),
             listen_port: 1,
+            tag: TEST_TAG,
         },
-        Arc::new(|| {}),
+        wake,
         Arc::new(AtomicBool::new(false)),
         parts.clone(),
         timings,

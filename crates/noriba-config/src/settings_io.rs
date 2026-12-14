@@ -127,6 +127,7 @@ mod tests {
             },
             sidebar: crate::settings::SidebarSettings::default(),
             browser: Default::default(),
+            network: Default::default(),
         }
     }
 
@@ -254,6 +255,31 @@ mode = \"dim\"
         assert_eq!(
             loaded.appearance,
             crate::appearance::AppearanceSettings::default()
+        );
+    }
+
+    #[test]
+    fn wrong_typed_network_values_do_not_quarantine_the_file() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "schema_version = 1
+[terminal]
+color_scheme = \"nord\"
+[network]
+peers = [\"home-pc\", 1]
+lookup_port = 70000
+",
+        )
+        .unwrap();
+        let loaded = load(&path).expect("a typo in [network] must not quarantine the file");
+        assert!(path.exists(), "the file is not renamed to .broken");
+        assert_eq!(loaded.terminal.color_scheme, "nord");
+        assert_eq!(loaded.network.peers, vec!["home-pc".to_string()]);
+        assert_eq!(
+            loaded.network.lookup_port,
+            crate::network::DEFAULT_LOOKUP_PORT
         );
     }
 }

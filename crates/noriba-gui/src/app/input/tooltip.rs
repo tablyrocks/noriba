@@ -12,6 +12,7 @@ use crate::widget_id::WidgetId;
 use crate::widget_tree::WidgetNode;
 use crate::widget_tree::draw::{new_terminal_label, previews_label};
 
+use super::super::peer_links::{attention_count, attention_tooltip_note};
 use super::super::{App, DeadlineKind};
 
 impl App {
@@ -29,7 +30,13 @@ impl App {
         let (text, side) = match id {
             WidgetId::SidebarProject(pid) => {
                 let project = self.state.projects.iter().find(|p| p.id == *pid)?;
-                (project.name.clone(), TooltipSide::Right)
+                // #375: the name stays first; a project with PCs that cannot connect adds why to look.
+                let note = attention_tooltip_note(attention_count(&self.peer_links_of(*pid)));
+                let text = match note {
+                    Some(note) => format!("{} · {note}", project.name),
+                    None => project.name.clone(),
+                };
+                (text, TooltipSide::Right)
             }
             WidgetId::NewProjectButton => (
                 ProjectRail::NEW_PROJECT_LABEL.to_string(),

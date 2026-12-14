@@ -5,7 +5,8 @@
 //! The panel draws no card; the enclosing `Sidebar` does. It is the single
 //! source of truth for the geometry of its headings and rows.
 
-use crate::primitives::{Rect, Text};
+use crate::primitives::{Icon, IconName, Rect, Text};
+use crate::text_layout::{TextMeasure, middle_truncate};
 use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::TerminalListItem;
@@ -16,6 +17,8 @@ use noriba_render::{Bounds, Canvas, ClipShape};
 pub struct PanelSection {
     pub heading: String,
     pub items: Vec<TerminalListItem>,
+    /// #375: the project has a PC that does not connect; a warning mark follows the heading text.
+    pub attention: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +43,9 @@ impl SidebarPanel {
     pub const HEADING_PX: f32 = 24.0;
     pub const ROW_GAP_PX: f32 = 2.0;
     pub const SECTION_GAP_PX: f32 = 12.0;
+    /// #375: side of the warning mark after a heading, and the gap before it.
+    pub const HEADING_MARK_PX: f32 = 12.0;
+    pub const HEADING_MARK_GAP_PX: f32 = 4.0;
 
     pub fn new(rect: Rect) -> Self {
         Self {
@@ -146,6 +152,15 @@ impl SidebarPanel {
         ))
     }
 
+    /// #375: where `draw` puts a section's warning mark (scroll applied); `None` without the section or
+    /// without its `attention` flag. The host's hit region for the mark reads the same rect, so the two
+    /// never disagree.
+    pub fn heading_mark_rect(&self, elsewhere: bool, measure: &impl TextMeasure) -> Option<Rect> {
+        let section = self.section(elsewhere)?;
+        let band = self.heading_rect(elsewhere)?;
+        heading_layout(band, &section.heading, section.attention, measure).1
+    }
+
     /// A row's rect with the scroll applied; rows outside `rect` are still
     /// listed and are clipped by `draw`.
     pub fn item_rect(&self, hit: SidebarPanelHit) -> Option<Rect> {
@@ -224,13 +239,18 @@ impl SidebarPanel {
             {
                 let style = TextStyle::LabelSm;
                 let lh = style.line_height_px();
+                let (text_w, mark) = heading_layout(h, &section.heading, section.attention, fonts);
                 Text::new(
-                    Rect::new(h.x, h.y + (h.height - lh) / 2.0, h.width, lh),
+                    Rect::new(h.x, h.y + (h.height - lh) / 2.0, text_w, lh),
                     section.heading.clone(),
                     style,
                     palette.on_surface_variant,
                 )
                 .draw(canvas, fonts);
+                if let Some(mark) = mark {
+                    Icon::new(mark, IconName::Warning, mark.width, palette.attention)
+                        .draw(canvas, fonts);
+                }
             }
             for (i, item) in section.items.iter().enumerate() {
                 let hit = if elsewhere {
@@ -251,6 +271,27 @@ impl SidebarPanel {
         }
         canvas.pop_clip();
     }
+}
+
+/// #375: where a heading's text and its warning mark go. Without a mark the text takes the whole
+/// band. With one, the text is cut (the same middle `…` as without a mark) to what the mark leaves,
+/// and the mark follows the text as drawn: `(text box width, mark rect)`.
+fn heading_layout(
+    band: Rect,
+    heading: &str,
+    attention: bool,
+    measure: &impl TextMeasure,
+) -> (f32, Option<Rect>) {
+    if !attention {
+        return (band.width, None);
+    }
+    let size = SidebarPanel::HEADING_MARK_PX;
+    let box_w = (band.width - size - SidebarPanel::HEADING_MARK_GAP_PX).max(0.0);
+    let style = TextStyle::LabelSm;
+    let shown = middle_truncate(heading, box_w, |c| measure.measure(style, c));
+    let x = band.x + measure.measure(style, &shown) + SidebarPanel::HEADING_MARK_GAP_PX;
+    let mark = Rect::new(x, band.y + (band.height - size) / 2.0, size, size);
+    (box_w, Some(mark))
 }
 
 fn split(hit: SidebarPanelHit) -> (bool, usize) {
@@ -280,6 +321,7 @@ mod tests {
     fn section(name: &str, n: usize) -> PanelSection {
         PanelSection {
             heading: heading_text(name, n),
+            attention: false,
             items: (0..n)
                 .map(|i| TerminalListItem::new(Rect::default(), format!("t{i}")))
                 .collect(),
@@ -388,5 +430,90 @@ mod tests {
             p.hit_test((last.x + 20.0, last.y + 17.0)),
             Some(SidebarPanelHit::Current(9))
         );
+    }
+
+    /// A measurer where every character is `w` wide: truncation is exact and visible.
+    struct PerChar(f32);
+    impl TextMeasure for PerChar {
+        fn measure(&self, _style: TextStyle, text: &str) -> f32 {
+            text.chars().count() as f32 * self.0
+        }
+    }
+
+    #[test]
+    fn a_heading_without_the_mark_keeps_the_whole_band() {
+        let band = Rect::new(57.0, 8.0, 223.0, 24.0);
+        assert_eq!(
+            heading_layout(band, "NORIBA · 5", false, &PerChar(7.0)),
+            (223.0, None)
+        );
+    }
+
+    #[test]
+    fn the_heading_mark_follows_a_short_heading_inside_the_band() {
+        let band = Rect::new(57.0, 8.0, 223.0, 24.0);
+        let (w, mark) = heading_layout(band, "NORIBA · 5", true, &PerChar(7.0));
+        let mark = mark.expect("mark");
+        assert_eq!(w, 223.0 - 12.0 - 4.0);
+        // 10 characters of 7 px, a 4 px gap.
+        assert_eq!(mark.x, 57.0 + 70.0 + 4.0);
+        assert!(mark.right() <= band.right());
+        assert_eq!(mark.y + mark.height / 2.0, band.y + band.height / 2.0);
+    }
+
+    #[test]
+    fn a_long_heading_is_cut_with_an_ellipsis_before_the_mark() {
+        let band = Rect::new(57.0, 8.0, 223.0, 24.0);
+        let heading = heading_text("a-very-long-project-name-that-cannot-fit-in-the-band", 12);
+        let m = PerChar(7.0);
+        let (w, mark) = heading_layout(band, &heading, true, &m);
+        let mark = mark.expect("mark");
+        let shown = middle_truncate(&heading, w, |c| m.measure(TextStyle::LabelSm, c));
+        assert!(shown.contains('…'), "{shown}");
+        assert!(shown.ends_with("· 12"), "the count survives: {shown}");
+        // The text as drawn ends before the mark, and the mark stays in the band.
+        assert!(57.0 + m.measure(TextStyle::LabelSm, &shown) < mark.x);
+        assert!(mark.right() <= band.right());
+        // Without the mark the same heading gets 16 px more.
+        let plain = middle_truncate(&heading, band.width, |c| m.measure(TextStyle::LabelSm, c));
+        assert!(plain.chars().count() > shown.chars().count());
+    }
+
+    #[test]
+    fn heading_mark_rect_is_the_rect_draw_uses_and_absent_without_the_flag() {
+        let m = PerChar(7.0);
+        let mut flagged = section("noriba", 1);
+        flagged.attention = true;
+        let p = SidebarPanel::new(Rect::new(49.0, 0.0, 239.0, 300.0))
+            .with_current(flagged)
+            .with_elsewhere(section("ELSEWHERE", 1));
+        let band = p.heading_rect(false).expect("band");
+        let (_, expected) = heading_layout(band, "NORIBA · 1", true, &m);
+        assert_eq!(p.heading_mark_rect(false, &m), expected);
+        assert!(p.heading_mark_rect(false, &m).is_some());
+        assert_eq!(p.heading_mark_rect(true, &m), None, "unflagged section");
+        let none = SidebarPanel::new(Rect::new(49.0, 0.0, 239.0, 300.0));
+        assert_eq!(none.heading_mark_rect(false, &m), None, "no section");
+    }
+
+    #[test]
+    fn a_panel_draws_the_warning_glyph_after_its_heading_only_when_flagged() {
+        use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
+        let fonts = UiFonts::new(std::rc::Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let glyphs = |attention: bool| {
+            let mut s = section("noriba", 1);
+            s.attention = attention;
+            let p = SidebarPanel::new(Rect::new(49.0, 0.0, 239.0, 300.0)).with_current(s);
+            let mut canvas = RecordingCanvas::new(1.0);
+            p.draw(&mut canvas, &fonts, &palette);
+            canvas
+                .cmds
+                .iter()
+                .filter(|c| matches!(c, DrawCmd::Text { text, .. } if text == "\u{e002}"))
+                .count()
+        };
+        assert_eq!(glyphs(true), 1);
+        assert_eq!(glyphs(false), 0);
     }
 }

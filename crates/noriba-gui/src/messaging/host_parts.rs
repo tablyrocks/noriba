@@ -8,11 +8,16 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "test-support")]
+use noriba_messaging::route::Connector;
 use noriba_messaging::route::{NetView, SystemNetView};
 
 use super::admission::{Admission, AdmissionLimits};
 use super::directory::Directory;
 use super::guard::{Clock, ProjectGuard, SystemClock};
+use super::lan_peers::LanPeers;
+use super::link_outcomes::LinkOutcomes;
+use super::named::NamedHub;
 use super::registry::Registry;
 
 /// Per-project state that survives host rebuilds. Clone = the same state.
@@ -22,6 +27,15 @@ pub struct ProjectNet {
     pub admission: Arc<Admission>,
     pub directory: Arc<Directory>,
     pub net: Arc<dyn NetView>,
+    /// The named peers of the process, shared by every project: a disabled hub until `with_named` gives one.
+    pub named: Arc<NamedHub>,
+    /// The last handshake outcome of each dialled address; cleared when the project's credentials change.
+    pub outcomes: LinkOutcomes,
+    /// The LAN PCs that advertise this project's tag, written by the watcher; cleared with the credentials.
+    pub lan_peers: LanPeers,
+    /// A test's connect step (maps a tunnel address to a loopback listener); `None` connects for real.
+    #[cfg(feature = "test-support")]
+    pub connector: Option<Arc<Connector>>,
 }
 
 impl ProjectNet {
@@ -37,7 +51,19 @@ impl ProjectNet {
             admission: Admission::new(AdmissionLimits::default()),
             directory: Arc::new(Directory::new(clock)),
             net: Arc::new(SystemNetView),
+            named: NamedHub::disabled(),
+            outcomes: LinkOutcomes::new(),
+            lan_peers: LanPeers::new(),
+            #[cfg(feature = "test-support")]
+            connector: None,
         }
+    }
+
+    /// This project state with the process-wide named-peers hub: its scope is what every dial of the project
+    /// (the watcher's and `msg send`'s) admits besides the own subnets.
+    pub fn with_named(mut self, hub: Arc<NamedHub>) -> Self {
+        self.named = hub;
+        self
     }
 
     /// The parts of a host for a new credential epoch: this project's state and a registry nobody has used.
@@ -47,7 +73,12 @@ impl ProjectNet {
             admission: self.admission.clone(),
             directory: self.directory.clone(),
             net: self.net.clone(),
+            named: self.named.clone(),
+            outcomes: self.outcomes.clone(),
+            lan_peers: self.lan_peers.clone(),
             registry: Arc::new(Registry::new()),
+            #[cfg(feature = "test-support")]
+            connector: self.connector.clone(),
         }
     }
 
@@ -60,6 +91,11 @@ impl ProjectNet {
             admission: Admission::new(limits),
             directory: Arc::new(Directory::new(Arc::new(SystemClock))),
             net: Arc::new(SystemNetView),
+            named: NamedHub::disabled(),
+            outcomes: LinkOutcomes::new(),
+            lan_peers: LanPeers::new(),
+            #[cfg(feature = "test-support")]
+            connector: None,
         }
     }
 }
@@ -79,8 +115,17 @@ pub struct HostParts {
     pub directory: Arc<Directory>,
     /// The interface table the route check reads before a dial.
     pub net: Arc<dyn NetView>,
+    /// The named peers: its scope is read at every dial.
+    pub named: Arc<NamedHub>,
+    /// The project's outcome table the watcher records into (shared with its `ProjectNet`).
+    pub outcomes: LinkOutcomes,
+    /// The project's LAN peer snapshot the watcher writes (shared with its `ProjectNet`).
+    pub lan_peers: LanPeers,
     /// The registry of this host's credential epoch: every transport of the host registers with it.
     pub registry: Arc<Registry>,
+    /// A test's connect step; see `ProjectNet::connector`.
+    #[cfg(feature = "test-support")]
+    pub connector: Option<Arc<Connector>>,
 }
 
 impl HostParts {

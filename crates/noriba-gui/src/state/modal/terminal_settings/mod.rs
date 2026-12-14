@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use noriba_config::color_scheme::builtin_color_schemes;
+use noriba_config::network::NetworkSettings;
 use noriba_config::settings::{
     ClipboardSettings, CursorSettings, FontSettings, NotificationSettings, OptionAsMeta,
     TerminalSettings,
@@ -15,7 +16,11 @@ use crate::state::modal::ModalKeyAction;
 use crate::widget_id::WidgetId;
 
 mod input;
+mod network;
 mod tabs;
+pub use network::{
+    NetworkTabState, PeerLook, PeerTone, VISIBLE_ROWS, pc_state_look, scrollbar_thumb, thumb_for,
+};
 pub use tabs::SettingsTab;
 
 const VK_ESCAPE: u32 = 0x1B;
@@ -31,6 +36,7 @@ const VK_END: u32 = 0x23;
 const VK_BACK: u32 = 0x08;
 const VK_DELETE: u32 = 0x2E;
 const VK_A: u32 = 0x41;
+const VK_V: u32 = 0x56;
 const VK_1: u32 = 0x31;
 const VK_2: u32 = 0x32;
 const VK_3: u32 = 0x33;
@@ -64,6 +70,16 @@ pub enum TerminalSettingsFocus {
     ThemeMode,
     /// v0.5.3: the 4 x 2 theme tiles of the Appearance tab.
     ThemeTiles,
+    /// #375: the Network tab's peer list (Up / Down select a row, Delete removes it).
+    PeerList,
+    /// #375: the remove button of the selected row (the index follows the selection).
+    PeerRemove(u8),
+    /// #375: the Network tab's host name / IPv4 field (Enter adds).
+    PeerField,
+    /// #375: the Network tab's Add button.
+    PeerAdd,
+    /// #375: the Network tab's lookup port field.
+    LookupPort,
     Cancel,
     Save,
 }
@@ -129,6 +145,10 @@ pub struct TerminalSettingsState {
     pub tab: SettingsTab,
     pub scroll_track_rect: Rect,
     pub scrollbar_drag_offset: Option<f32>,
+    /// #375: the Network tab (applied on Save only).
+    pub network: NetworkTabState,
+    /// #375: whether `with_network` seeded the tab; only then does Save commit `[network]`.
+    pub(super) network_loaded: bool,
 }
 
 impl TerminalSettingsState {
@@ -206,6 +226,8 @@ impl TerminalSettingsState {
             tab: SettingsTab::Terminal,
             scroll_track_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
             scrollbar_drag_offset: None,
+            network: NetworkTabState::new(&NetworkSettings::default()),
+            network_loaded: false,
         }
     }
 
@@ -287,6 +309,11 @@ impl TerminalSettingsState {
             TerminalSettingsFocus::ThemeTiles => {
                 WidgetId::TerminalSettingsThemeTile(self.app_theme.concept)
             }
+            TerminalSettingsFocus::PeerList => WidgetId::ModalNetworkPeerList,
+            TerminalSettingsFocus::PeerRemove(i) => WidgetId::ModalNetworkPeerRemove(i),
+            TerminalSettingsFocus::PeerField => WidgetId::ModalNetworkPeerField,
+            TerminalSettingsFocus::PeerAdd => WidgetId::ModalNetworkPeerAdd,
+            TerminalSettingsFocus::LookupPort => WidgetId::ModalNetworkLookupPort,
             TerminalSettingsFocus::Cancel => WidgetId::TerminalSettingsCancel,
             TerminalSettingsFocus::Save => WidgetId::TerminalSettingsSave,
         }
@@ -313,6 +340,7 @@ impl TerminalSettingsState {
             matches!(self.focused_control, TerminalSettingsFocus::FontFilter);
         self.font_size_field.focused =
             matches!(self.focused_control, TerminalSettingsFocus::FontSizeField);
+        self.sync_network_focus();
     }
 
     pub fn on_filter_changed(&mut self) {

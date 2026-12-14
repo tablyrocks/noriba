@@ -14,7 +14,7 @@ tests = [
 # macOS "New Terminal spawns the login shell at once" (no picker) is not in this item: it is SESS-007 (Task 14M).
 [[item]]
 id = "MENU-002"
-title = "Clicking each noriba menu item does what its shortcut does (New Terminal, Settings, Close Terminal, Rename / Delete Project, Copy, Paste, Next / Previous Project commit immediately)"
+title = "Clicking each noriba menu item does what its shortcut does (New Terminal, Settings, Close Terminal, Edit / Delete Project, Copy, Paste, Next / Previous Project commit immediately)"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
 kind = "auto"

@@ -271,8 +271,7 @@ impl InputRouter {
         self.dragging
             || app.is_splitter_dragging()
             || app.is_viewer_splitter_dragging()
-            || app.is_font_scrollbar_dragging()
-            || app.is_scheme_scrollbar_dragging()
+            || app.is_settings_scrollbar_dragging()
             || app.is_rail_dragging()
     }
 
@@ -761,15 +760,9 @@ impl InputRouter {
             app.invalidate();
             return;
         }
-        if app.is_font_scrollbar_dragging() {
+        if app.is_settings_scrollbar_dragging() {
             let (_dip_x, dip_y) = Self::physical_to_dip(app, x, y);
-            app.drag_font_scrollbar_to(dip_y);
-            app.invalidate();
-            return;
-        }
-        if app.is_scheme_scrollbar_dragging() {
-            let (_dip_x, dip_y) = Self::physical_to_dip(app, x, y);
-            app.drag_scheme_scrollbar_to(dip_y);
+            app.drag_settings_scrollbar_to(dip_y);
             app.invalidate();
             return;
         }
@@ -894,13 +887,8 @@ impl InputRouter {
             app.invalidate();
             return;
         }
-        if app.is_font_scrollbar_dragging() {
-            app.end_font_scrollbar_drag();
-            app.invalidate();
-            return;
-        }
-        if app.is_scheme_scrollbar_dragging() {
-            app.end_scheme_scrollbar_drag();
+        if app.is_settings_scrollbar_dragging() {
+            app.end_settings_scrollbar_drag();
             app.invalidate();
             return;
         }
