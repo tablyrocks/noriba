@@ -200,6 +200,43 @@ fn a_bare_bad_tag_stops_the_address_and_is_settled_through_the_guard() {
     assert_eq!(r.parts.guard.budgets().0, 63, "the guess was spent");
 }
 
+#[test]
+fn a_failed_handshake_records_a_bad_tag_for_that_address() {
+    use crate::messaging::link_outcomes::OutcomeKind;
+    // The fake holds another passcode: the dial ends in a BadTag, which `DialEnd` folds into `Rejected`.
+    let f = fake_with(
+        PEER,
+        Mode::Normal,
+        Duration::ZERO,
+        MasterKey::derive("p", "other"),
+    );
+    let r = rig();
+    r.see("odd", f.port);
+    wait_until("the recorded outcome", Duration::from_secs(5), || {
+        !r.parts.outcomes.snapshot().is_empty()
+    });
+    let snap = r.parts.outcomes.snapshot();
+    assert_eq!(snap.len(), 1);
+    assert_eq!(snap[0].0, f.addr());
+    assert_eq!(snap[0].1.kind, OutcomeKind::BadTag);
+    assert_eq!(snap[0].1.failures_in_a_row, 1);
+}
+
+#[test]
+fn a_proved_dial_records_proved() {
+    use crate::messaging::link_outcomes::OutcomeKind;
+    let f = fake(PEER);
+    let r = rig();
+    r.see("ok", f.port);
+    wait_until("the Hello", Duration::from_secs(5), || {
+        has_hello_of(&r.inbox, PEER)
+    });
+    let snap = r.parts.outcomes.snapshot();
+    assert_eq!(snap[0].0, f.addr());
+    assert_eq!(snap[0].1.kind, OutcomeKind::Proved);
+    assert_eq!(snap[0].1.failures_in_a_row, 0);
+}
+
 // ---- how a failed dial is told apart ----
 
 #[test]

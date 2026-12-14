@@ -15,6 +15,7 @@ use noriba_messaging::route::{NetView, SystemNetView};
 use super::admission::{Admission, AdmissionLimits};
 use super::directory::Directory;
 use super::guard::{Clock, ProjectGuard, SystemClock};
+use super::link_outcomes::LinkOutcomes;
 use super::named::NamedHub;
 use super::registry::Registry;
 
@@ -27,6 +28,8 @@ pub struct ProjectNet {
     pub net: Arc<dyn NetView>,
     /// The named peers of the process, shared by every project: a disabled hub until `with_named` gives one.
     pub named: Arc<NamedHub>,
+    /// The last handshake outcome of each dialled address; cleared when the project's credentials change.
+    pub outcomes: LinkOutcomes,
     /// A test's connect step (maps a tunnel address to a loopback listener); `None` connects for real.
     #[cfg(feature = "test-support")]
     pub connector: Option<Arc<Connector>>,
@@ -46,6 +49,7 @@ impl ProjectNet {
             directory: Arc::new(Directory::new(clock)),
             net: Arc::new(SystemNetView),
             named: NamedHub::disabled(),
+            outcomes: LinkOutcomes::new(),
             #[cfg(feature = "test-support")]
             connector: None,
         }
@@ -66,6 +70,7 @@ impl ProjectNet {
             directory: self.directory.clone(),
             net: self.net.clone(),
             named: self.named.clone(),
+            outcomes: self.outcomes.clone(),
             registry: Arc::new(Registry::new()),
             #[cfg(feature = "test-support")]
             connector: self.connector.clone(),
@@ -82,6 +87,7 @@ impl ProjectNet {
             directory: Arc::new(Directory::new(Arc::new(SystemClock))),
             net: Arc::new(SystemNetView),
             named: NamedHub::disabled(),
+            outcomes: LinkOutcomes::new(),
             #[cfg(feature = "test-support")]
             connector: None,
         }
@@ -105,6 +111,8 @@ pub struct HostParts {
     pub net: Arc<dyn NetView>,
     /// The named peers: its scope is read at every dial.
     pub named: Arc<NamedHub>,
+    /// The project's outcome table the watcher records into (shared with its `ProjectNet`).
+    pub outcomes: LinkOutcomes,
     /// The registry of this host's credential epoch: every transport of the host registers with it.
     pub registry: Arc<Registry>,
     /// A test's connect step; see `ProjectNet::connector`.

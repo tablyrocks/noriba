@@ -191,6 +191,27 @@ fn a_dialog_save_of_a_new_passcode_advances_the_epoch_once_without_waiting_for_t
 }
 
 #[test]
+fn a_changed_passcode_clears_the_recorded_link_outcomes_but_the_same_pair_keeps_them() {
+    use crate::messaging::link_outcomes::OutcomeKind;
+    let mut f = fixture();
+    let outcomes = f.app.messaging_nets[&f.pid].outcomes.clone();
+    let addr = std::net::SocketAddrV4::new(std::net::Ipv4Addr::new(10, 0, 0, 7), 41100);
+    outcomes.record(addr, OutcomeKind::BadTag, Instant::now());
+    f.sync();
+    assert_eq!(
+        outcomes.snapshot().len(),
+        1,
+        "the same pair is the same epoch"
+    );
+    f.save(Some(SECOND));
+    f.sync();
+    assert!(
+        outcomes.snapshot().is_empty(),
+        "an old BadTag means nothing under a new passcode"
+    );
+}
+
+#[test]
 fn a_rename_advances_the_epoch_and_a_second_rename_a_second_time() {
     let mut f = fixture();
     let before = f.live_epoch();

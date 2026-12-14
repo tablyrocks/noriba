@@ -16,10 +16,12 @@ use std::net::SocketAddrV4;
 use std::time::Instant;
 
 use noriba_messaging::handshake::{HandshakeError, HandshakeFailure, Kind, OfferPlan, SendLease};
+use noriba_messaging::route::DialError;
 
 use super::mirror_watch_client::{Connected, run_session};
 use super::{ClientCtx, lock};
-use crate::messaging::dial_step::{DialEnv, Open, Step, StepFail, bare_step, run_step};
+use crate::messaging::dial_step::{BareDenied, DialEnv, Open, Step, StepFail, bare_step, run_step};
+use crate::messaging::link_outcomes::OutcomeKind;
 use crate::messaging::registry::RegistrationGuard;
 use crate::messaging::watch_targets::Dial;
 
@@ -77,7 +79,20 @@ fn bare(
         None,
         false,
     )
-    .map_err(|_| DialEnd::Rejected)
+    .map_err(|denied| {
+        // Recorded before the denial is folded into `Rejected`.
+        let kind = match denied {
+            BareDenied::NoBudget => OutcomeKind::NoBudget,
+            BareDenied::Paused => OutcomeKind::Paused,
+        };
+        record(ctx, addr, kind);
+        DialEnd::Rejected
+    })
+}
+
+/// Notes how the dial to `addr` ended in the project's outcome table.
+fn record(ctx: &ClientCtx, addr: SocketAddrV4, kind: OutcomeKind) {
+    ctx.parts.outcomes.record(addr, kind, Instant::now());
 }
 
 fn attempt(
@@ -107,6 +122,7 @@ fn attempt(
             session,
             reg,
         }) => {
+            record(ctx, addr, OutcomeKind::Proved);
             lock(&ctx.targets).on_proved(addr);
             // An address a lookup answer named proves its name's instance (#375, spec 5.5).
             if let Some(name) = ctx.parts.named.name_for(addr, &ctx.tag) {
@@ -123,8 +139,26 @@ fn attempt(
             )
         }
         Err(StepFail::Cancelled) => Attempt::Ended(DialEnd::Cancelled),
-        Err(StepFail::Dial(_) | StepFail::Endpoints(_)) => Attempt::Ended(DialEnd::Unreachable),
+        Err(StepFail::Dial(e)) => {
+            record(
+                ctx,
+                addr,
+                match e {
+                    DialError::Route(why) => OutcomeKind::RouteRefused(why),
+                    DialError::Io(_) => OutcomeKind::Unreachable,
+                    DialError::Scope(_) => OutcomeKind::Other,
+                },
+            );
+            Attempt::Ended(DialEnd::Unreachable)
+        }
+        Err(StepFail::Endpoints(_)) => {
+            record(ctx, addr, OutcomeKind::Other);
+            Attempt::Ended(DialEnd::Unreachable)
+        }
         Err(StepFail::Handshake(f)) => {
+            if let Some(kind) = OutcomeKind::of_handshake_error(f.error) {
+                record(ctx, addr, kind);
+            }
             if f.error == HandshakeError::Rejected {
                 Attempt::Refused
             } else {
