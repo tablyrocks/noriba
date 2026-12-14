@@ -709,14 +709,14 @@ Security Review: Required again for Tasks 19–21 (the probe, the responder, the
 - Modify: `mirror_watch_dial.rs` (record before `classify_failure` folds the result into `DialEnd`), `dial_step.rs` if the error kind is needed there, the host's shared state so the App can read a snapshot without blocking
 - Test: `link_outcomes.rs` tests; one watcher-level test
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `BadTag` → `BadTag`, `NoBudget` / `Paused` → their kinds
   - a later success resets the failure count
   - the 257th address evicts the oldest
   - a rebuilt host starts empty
   - no bytes or keys are stored (type-level: only the enums and `Instant`)
-- [ ] **Step 2–4:** Run → fails; implement; run the tests, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(gui): keep the last handshake outcome per address for each project host (#375)`
+- [x] **Step 2–4:** Run → fails; implement; run the tests, check-win / check-mac.
+- [x] **Step 5: Commit, push, post the review.** Commit: `feat(gui): keep the last handshake outcome per address for each project host (#375)`
 
 ### Task 22: Build the per-project peer list (`PeerLink`) and the sidebar mark condition
 
