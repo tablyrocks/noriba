@@ -105,7 +105,7 @@ tests = [
 
 [[item]]
 id = "MSG-007"
-title = "Project modal passcode input: NewProject & RenameProject have 5 focusables (name, passcode, Create / Rename, Cancel and the Generate button), Tab cycles and wraps, the passcode field is drawn as bullets (measured as bullets, raw text kept for editing) and the name field is not, the passcode is never handed to the clipboard by copy / cut except that a value shown by Generate can be read and copied until the field is edited (typing then re-masks it), Create / Rename write the trimmed passcode to Project.passcode (a blank field clears it), and the name-conflict error is laid out below the passcode field and above the footer"
+title = "Project modal passcode input: NewProject has 5 focusables (name, passcode, Create, Cancel and the Generate button) and the Edit project dialog has the same five plus the Other PCs list, Tab cycles and wraps, the passcode field is drawn as bullets (measured as bullets, raw text kept for editing) and the name field is not, the passcode is never handed to the clipboard by copy / cut except that a value shown by Generate can be read and copied until the field is edited (typing then re-masks it), Create / Rename write the trimmed passcode to Project.passcode (a blank field clears it), and the name-conflict error is laid out below the passcode field and above the footer"
 introduced = "v0.5.4"
 os = ["windows", "macos"]
 kind = "auto"
@@ -121,7 +121,7 @@ tests = [
   "noriba-gui[test:modal_render_test]::a_native_name_entry_modal_registers_its_field_and_buttons_in_client_coordinates",
   "noriba-gui[lib]::state::modal::passcode_field::tests::the_generate_button_is_a_fifth_stop_after_cancel",
   "noriba-gui[lib]::state::modal::passcode_field::tests::tab_walks_all_five_stops_and_wraps",
-  "noriba-gui[lib]::state::modal::passcode_field::tests::the_rename_dialog_also_has_five_focus_stops_with_generate_last",
+  "noriba-gui[lib]::state::modal::passcode_field::tests::the_edit_dialog_has_six_focus_stops_the_list_added_and_generate_still_last",
   "noriba-gui[lib]::state::modal::passcode_field::tests::the_generated_value_can_be_read_and_copied_until_it_is_edited",
   "noriba-gui[lib]::state::modal::passcode_field::tests::typing_re_masks_the_field_and_refuses_copy_and_cut",
 ]
@@ -3651,7 +3651,7 @@ tests = [
 
 [[item]]
 id = "MSG-157"
-title = "NamedHub, row states and mirror candidates: a disabled hub has an empty scope, answers are kept per tag with a generation, the scope is a snapshot, lost sessions are queued and taken once, proved instances are recorded per name, a proved dial records the instance for the name and a session end queues the address, the UI wakes only when the states changed and with no hub lock held; a peer row is Connected by instance and not by address (one instance in two projects counts in both), Resolving / No answer / Answered with no usable row are told apart and the Answered note is the route refusal of one of the name's IPs in any order; and a lookup answer becomes a mirror candidate with the Named source that an unprotected mDNS candidate cannot evict, merges with the same mDNS address, skips port 0 and disappears with its answer"
+title = "NamedHub, row states and mirror candidates: a disabled hub has an empty scope, answers are kept per tag with a generation, the scope is a snapshot, lost sessions are queued and taken once, proved instances are recorded per name, a proved dial records the instance for the name and a session end queues the address, the UI wakes only when the states changed and with no hub lock held; a Network row is the PC layer only (Looking up, Name not found, This PC, Not through a tunnel, Checking, No answer, Reachable) decided by the probes whatever the projects are, and never shows a connection even when a tag answered, a PC that ignores one tag is Not there for that tag only and a PC that does not answer probes is never Not there, a PC with no passcode project is still probed and reachable; and a lookup answer becomes a mirror candidate with the Named source that an unprotected mDNS candidate cannot evict, merges with the same mDNS address, skips port 0 and disappears with its answer"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -3777,7 +3777,7 @@ tests = [
 
 [[item]]
 id = "MSG-161"
-title = "Network tab drawing and hit testing: each row shows the state text of its live row with the resolved IPs under the name and Not saved for a new name, a saved name the hub does not know yet is Looking up (one project is singular), the port state line follows the hub, a refused name shows its error under the field, clicks reach the x, Add and the fields, a row body click selects that row and focuses the list while the x still wins, twelve names show eight rows with a scrollbar (none with eight or fewer) whose thumb follows the offset and can be dragged or jumped on the track, the x of a scrolled list maps to the absolute index, a keyboard selection below the window scrolls it into view, Save is drawn disabled with an invalid port, the focus ring and selection follow the focus, and a hub state change repaints only an open Network tab (nothing with no modal or on another tab, not replayed later, the states are not read for a tab that does not draw them), a change of a Connected count repaints an open Network tab and nothing on another tab, and the frame of an empty list is not a hit"
+title = "Network tab drawing and hit testing: each row shows the state text of its live row with the resolved IPs under the name and Not saved for a new name, a saved name the hub does not know yet is Looking up (one project is singular), the port state line follows the hub, a refused name shows its error under the field, clicks reach the x, Add and the fields, a row body click selects that row and focuses the list while the x still wins, twelve names show eight rows with a scrollbar (none with eight or fewer) whose thumb follows the offset and can be dragged or jumped on the track, the x of a scrolled list maps to the absolute index, a keyboard selection below the window scrolls it into view, Save is drawn disabled with an invalid port, the focus ring and selection follow the focus, and a hub state change repaints only an open Network tab (nothing with no modal or on another tab, not replayed later, the states are not read for a tab that does not draw them), a change of a PC's state repaints an open Network tab and nothing on another tab, and the frame of an empty list is not a hit"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -3839,7 +3839,7 @@ tests = [
 
 [[item]]
 id = "MSG-164"
-title = "Over Tailscale between two real PCs: both Network rows turn Connected and msg list, msg send and role sends work both ways without mDNS"
+title = "Over Tailscale between two real PCs: both Network rows turn Reachable, the Edit project list shows the other PC as Connected, and msg list, msg send and role sends work both ways without mDNS"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "manual"
@@ -3858,7 +3858,7 @@ Two PCs A and B on one tailnet (Tailscale up on both), each with a project of th
 3. Run noriba-cli msg list on each side.
 4. From B run: noriba-cli msg send --role worker 'echo hi from B'; then the reverse from A.
 """
-expect = "Each row shows Connected; msg list shows both terminals with role and host; each send is delivered and run on the other PC."
+expect = "Each Network row shows Reachable; Edit project lists the other PC as Connected (via name); msg list shows both terminals with role and host; each send is delivered and run on the other PC."
 
 [[item]]
 id = "MSG-165"
@@ -3876,7 +3876,7 @@ paths = [
 ]
 steps = """
 Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
-1. Reach Connected as in MSG-164.
+1. Reach Reachable and Connected as in MSG-164.
 2. On A open the remote terminal of B from the sidebar.
 3. Run a command in B and look at A; then type in the main area of the remote view on A.
 4. On A open the Type panel, send `echo hi` and press the Ctrl+C key button.
@@ -3899,11 +3899,11 @@ paths = [
 ]
 steps = """
 Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
-1. Reach Connected.
+1. Reach Reachable.
 2. Put B to sleep for over a minute, then wake it.
 3. Watch the Network tab on A.
 """
-expect = "The row leaves Connected while B sleeps and returns to Connected shortly after the wake, with no restart of noriba on either PC."
+expect = "The row leaves Reachable while B sleeps (No answer after two missed probes) and returns to Reachable shortly after the wake, and Edit project shows Connected again, with no restart of noriba on either PC."
 
 [[item]]
 id = "MSG-167"
@@ -3921,15 +3921,15 @@ paths = [
 ]
 steps = """
 Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
-1. Reach Connected.
+1. Reach Reachable.
 2. Quit noriba on B and start it again.
 3. Watch the Network tab on A and time it.
 """
-expect = "A shows Connected to B again within 60 s, without any action on A."
+expect = "A shows B Reachable and Connected in Edit project again within 60 s, without any action on A."
 
 [[item]]
 id = "MSG-168"
-title = "Tailscale stopped then started: the peer row shows Not through a tunnel, then Connected"
+title = "Tailscale stopped then started: the peer row shows Not through a tunnel, then Reachable"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "manual"
@@ -3943,11 +3943,11 @@ paths = [
 ]
 steps = """
 Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
-1. Reach Connected.
+1. Reach Reachable.
 2. Stop Tailscale on A and open Settings > Network.
 3. Start Tailscale on A again and wait.
 """
-expect = "While Tailscale is stopped the row says Not through a tunnel; after the start it becomes Connected again."
+expect = "While Tailscale is stopped the row says Not through a tunnel; after the start it becomes Reachable again."
 
 [[item]]
 id = "MSG-169"
@@ -3966,9 +3966,9 @@ paths = [
 steps = """
 Two PCs A and B on one tailnet (Tailscale up on both), each with a project of the same name and passcode, each listing the other's Tailscale name in Settings > Network (Save), mDNS blocked or not relied on.
 1. On a Mac with a freshly reset Local Network permission for noriba (tccutil reset or a new build), add B's Tailscale name in Settings > Network.
-2. Note whether macOS shows the Local Network prompt and whether the row reaches Connected with the prompt unanswered, allowed and denied.
+2. Note whether macOS shows the Local Network prompt and whether the row reaches Reachable with the prompt unanswered, allowed and denied.
 """
-expect = "The outcome is recorded: if the permission is asked for or needed, the guide and Info.plist wording are updated before release; if not, Connected is reached with no prompt."
+expect = "The outcome is recorded: if the permission is asked for or needed, the guide and Info.plist wording are updated before release; if not, Reachable is reached with no prompt."
 
 [[item]]
 id = "MSG-170"
@@ -3984,4 +3984,159 @@ tests = [
   "noriba-messaging[lib]::route::tests::another_projects_tag_gives_that_projects_port_only",
   "noriba-messaging[lib]::route::tests::own_listener_tags_lists_each_project_once_during_a_handover",
   "noriba-messaging[lib]::route::tests::a_port_leaves_the_set_when_its_registration_drops_and_stays_while_one_is_left",
+]
+
+[[item]]
+id = "MSG-171"
+title = "NRBL probe wire format (v7): the probe is kind 3 of 96 bytes with an all-zero tag and the probe answer is kind 4 of 48 bytes with a zero tag and port (smaller than the probe), a probe that carries a tag or an answer that carries a tag or port is refused, the probe, the query and the two answers never accept each other and every other length is refused"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::lookup::tests::probe_is_96_bytes_kind_3_with_a_zero_tag",
+  "noriba-messaging[lib]::lookup::tests::probe_answer_is_48_bytes_kind_4_with_zero_tag_and_port_and_smaller_than_the_probe",
+  "noriba-messaging[lib]::lookup::tests::probe_and_query_and_the_two_answers_never_accept_each_other",
+  "noriba-messaging[lib]::lookup::tests::probe_refuses_a_tag_and_probe_answer_refuses_a_tag_or_port",
+  "noriba-messaging[lib]::lookup::tests::probe_codecs_accept_only_the_exact_length",
+]
+
+[[item]]
+id = "MSG-172"
+title = "Probe responder and asker (v7): the responder answers a probe only from a source in the scope, with no tag and no port, shares one token bucket with the queries, never tracks an outside source and never answers a probe that carries a tag or a probe answer; the asker probes each IP with no tag, spaces a shared IP, backs off like the queries, is poked and retained like them, accepts a probe answer only from the asked IP and port with its nonce, never lets a probe answer satisfy a query or the reverse, and refuses the nonce of a replaced probe"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::lookup::tests::peer::responder_answers_a_probe_from_the_scope_without_a_tag_or_port",
+  "noriba-messaging[lib]::lookup::tests::peer::responder_is_silent_for_a_probe_outside_the_scope_and_never_tracks_it",
+  "noriba-messaging[lib]::lookup::tests::peer::responder_probes_and_queries_share_one_bucket",
+  "noriba-messaging[lib]::lookup::tests::peer::responder_does_not_answer_a_probe_with_a_tag_or_a_probe_answer",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_probes_each_ip_with_no_tag_targets_and_spaces_a_shared_ip",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_probe_backoff_and_reachable_interval_follow_the_query_rules",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_poke_and_retain_probes_reach_the_probe_schedule",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_retain_keeps_the_pacing_of_an_ip_that_only_has_a_probe",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_accepts_a_probe_answer_only_from_the_asked_ip_and_port_with_the_nonce",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_a_probe_answer_never_satisfies_a_query_and_the_reverse",
+  "noriba-messaging[lib]::lookup::tests::peer::asker_a_replaced_probe_refuses_the_old_nonce",
+]
+
+[[item]]
+id = "MSG-173"
+title = "Link outcome records (v7): the table holds kinds and counts per dialled address (a recorded kind is kept, a record says whether the entry changed, handshake errors map to their kinds, a later success resets the failures in a row, the 257th address evicts the oldest), a bare denial never hides the last verdict and a handshake that ended in no budget is a verdict, a route refusal keeps only its reason, a new epoch forgets everything and a write of an older epoch is dropped, a changed passcode clears the records while the same pair keeps them and a dial of the old epoch writes nothing after the switch, a dial that records an outcome wakes the UI after the write, a bad tag is recorded for its address, a proved dial records Proved, silent and unreachable are told apart, ticket refusals are not recorded and the watcher publishes the LAN PCs of its tag (nothing from an older epoch)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::link_outcomes::tests::a_record_reports_whether_the_entry_changed",
+  "noriba-gui[lib]::messaging::link_outcomes::tests::handshake_errors_map_to_their_kinds",
+  "noriba-gui[lib]::messaging::link_outcomes::tests::a_recorded_kind_is_kept_per_address",
+  "noriba-gui[lib]::messaging::link_outcomes::tests::a_later_success_resets_the_failures_in_a_row",
+  "noriba-gui[lib]::messaging::link_outcomes::tests::the_257th_address_evicts_the_oldest",
+  "noriba-gui[lib]::messaging::link_outcomes::tests::a_new_epoch_forgets_everything_and_a_clone_shares_the_table",
+  "noriba-gui[lib]::messaging::link_outcomes::tests::a_bare_denial_never_hides_the_last_verdict",
+  "noriba-gui[lib]::messaging::link_outcomes::tests::a_denial_alone_has_no_verdict_and_a_handshake_no_budget_is_one",
+  "noriba-gui[lib]::messaging::link_outcomes::tests::a_write_of_an_older_epoch_is_dropped_after_begin_epoch",
+  "noriba-gui[lib]::messaging::link_outcomes::tests::a_route_refusal_keeps_only_its_reason",
+  "noriba-gui[lib]::app::tests::messaging_epoch::a_changed_passcode_clears_the_recorded_link_outcomes_but_the_same_pair_keeps_them",
+  "noriba-gui[lib]::app::tests::messaging_epoch::a_dial_of_the_old_epoch_cannot_write_an_outcome_after_the_switch",
+  "noriba-gui[lib]::messaging::mirror_watch::dial_tests::a_failed_handshake_records_a_bad_tag_for_that_address",
+  "noriba-gui[lib]::messaging::mirror_watch::dial_tests::a_dial_that_records_an_outcome_wakes_the_ui_after_the_write",
+  "noriba-gui[lib]::messaging::mirror_watch::dial_tests::a_proved_dial_records_proved",
+  "noriba-gui[lib]::messaging::mirror_watch::dial_tests::refused_tickets_then_a_proved_bare_try_record_proved_with_no_failures",
+  "noriba-gui[lib]::messaging::mirror_watch::dial_tests::a_silent_connect_and_an_unreachable_one_are_told_apart",
+  "noriba-gui[lib]::messaging::mirror_watch::dial_tests::a_dial_that_ends_after_the_epoch_moved_on_records_nothing_in_the_new_epoch",
+  "noriba-gui[lib]::messaging::mirror_watch::lan_tests::the_watcher_publishes_the_lan_pcs_of_its_tag_and_drops_a_removed_one",
+  "noriba-gui[lib]::messaging::mirror_watch::lan_tests::a_watcher_of_an_older_epoch_publishes_nothing_after_the_credentials_moved_on",
+  "noriba-gui[lib]::messaging::lan_peers::tests::set_reports_a_change_only_when_the_snapshot_differs",
+  "noriba-gui[lib]::messaging::lan_peers::tests::the_snapshot_is_bounded",
+  "noriba-gui[lib]::messaging::lan_peers::tests::a_new_epoch_clears_and_an_older_write_is_dropped",
+]
+
+[[item]]
+id = "MSG-174"
+title = "Project layer (peer_links, v7): a named PC passes its PC-layer state through unless it is reachable, this PC is left out, a reachable PC whose tag is not there says so (even over a live proved instance), a proved live instance is Connected (by instance, never by address), a bad tag at an answered address is a passcode mismatch that survives a pause or a missing budget, the reason of a cannot-connect follows the last event, an answered address with no outcome is Connecting, a newer proof outranks an older failure, a LAN PC is listed by its host and connected by the directory, a named row and a LAN row merge into one Both row once a handshake proves them one (host compared ignoring case) and stay two before, named PCs keep Settings order and LAN PCs follow sorted by host, the mark needs a mismatch or two failures in a row and the count behind it reads singular and plural, and the gatherer reads the project's own snapshots"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::peer_links::tests::a_named_pc_that_is_not_reachable_passes_its_pc_state_through",
+  "noriba-gui[lib]::app::peer_links::tests::this_pc_is_left_out_of_the_list",
+  "noriba-gui[lib]::app::peer_links::tests::a_reachable_pc_whose_tag_is_not_there_says_so",
+  "noriba-gui[lib]::app::peer_links::tests::a_bad_tag_at_an_answered_address_is_a_passcode_mismatch",
+  "noriba-gui[lib]::app::peer_links::tests::a_bad_tag_verdict_survives_a_pause_or_a_missing_budget",
+  "noriba-gui[lib]::app::peer_links::tests::the_reason_of_a_cannot_connect_follows_the_last_event",
+  "noriba-gui[lib]::app::peer_links::tests::an_answered_address_without_an_outcome_is_connecting",
+  "noriba-gui[lib]::app::peer_links::tests::a_proved_live_instance_is_connected",
+  "noriba-gui[lib]::app::peer_links::tests::a_lan_pc_is_listed_by_its_host_and_connected_by_the_directory",
+  "noriba-gui[lib]::app::peer_links::tests::a_named_row_and_a_lan_row_stay_two_until_a_handshake_proves_them_one",
+  "noriba-gui[lib]::app::peer_links::tests::named_pcs_keep_settings_order_and_lan_pcs_follow_sorted_by_host",
+  "noriba-gui[lib]::app::peer_links::tests::a_tag_that_is_not_there_beats_a_live_proved_instance",
+  "noriba-gui[lib]::app::peer_links::tests::a_newer_proof_at_one_address_outranks_an_older_failure_at_another",
+  "noriba-gui[lib]::app::peer_links::tests::lan_records_that_differ_only_in_case_are_one_pc",
+  "noriba-gui[lib]::app::peer_links::tests::the_mark_needs_a_mismatch_or_two_failures_in_a_row",
+  "noriba-gui[lib]::app::peer_links::tests::one_failure_at_the_answered_address_gives_no_mark_and_two_do",
+  "noriba-gui[lib]::app::peer_links::tests::the_gatherer_reads_the_projects_own_snapshots",
+  "noriba-gui[lib]::app::peer_links::tests::attention_count_counts_the_pcs_behind_the_mark_and_the_note_reads_singular_and_plural",
+  "noriba-gui[lib]::app::tests::messaging_epoch::the_apps_peer_links_follow_the_projects_own_snapshots",
+]
+
+[[item]]
+id = "MSG-175"
+title = "Edit project modal and its Other PCs list (v7): the title is Edit project and the frame is wider than New project, New project has no list, rows show how the PC was found (via name, on this LAN) and the state (Connected, Passcode doesn't match?, Can't connect with its reason, Connecting, Not on that PC), a PC-layer state is dimmed and points to Settings > Network, an empty list says so on three lines and has no focus stop, a focused list that empties hands the focus to the next stop, the focus order is name, passcode, list, Cancel, Save (New project is unchanged), more than four rows scroll inside the frame by the wheel, the scrollbar thumb or the arrow keys, new rows keep the scroll and selection valid, a click on a row selects it and focuses the list, hit regions and the scrollbar edge are right, the list sits between the passcode field and the footer, and through the App the open modal is fed the project's rows before each paint, a change of the list (or an outcome recorded for the project's PC) repaints the open modal once, nothing is fed without an Edit modal, and a project with no messaging state shows an empty list"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_project_peers]::the_title_is_edit_project_and_the_frame_is_wider_than_new_project",
+  "noriba-gui[test:modal_project_peers]::the_new_project_modal_has_no_list",
+  "noriba-gui[test:modal_project_peers]::rows_come_from_peer_links_with_their_second_line_and_state",
+  "noriba-gui[test:modal_project_peers]::a_pc_layer_state_is_dimmed_and_points_to_settings_network",
+  "noriba-gui[test:modal_project_peers]::an_empty_list_says_so_on_three_lines_and_has_no_focus_stop",
+  "noriba-gui[test:modal_project_peers]::a_focused_list_that_empties_hands_the_focus_to_the_next_stop",
+  "noriba-gui[test:modal_project_peers]::the_focus_order_is_name_passcode_list_cancel_save",
+  "noriba-gui[test:modal_project_peers]::the_new_project_focus_order_is_unchanged",
+  "noriba-gui[test:modal_project_peers]::more_than_four_rows_scroll_inside_the_frame_with_the_wheel",
+  "noriba-gui[test:modal_project_peers]::the_scrollbar_thumb_drags_the_list",
+  "noriba-gui[test:modal_project_peers]::the_arrow_keys_move_the_selection_and_scroll_it_into_view",
+  "noriba-gui[test:modal_project_peers]::a_new_set_of_rows_keeps_the_scroll_and_selection_valid",
+  "noriba-gui[test:modal_project_peers]::a_click_on_a_row_selects_it_and_focuses_the_list",
+  "noriba-gui[test:modal_project_peers]::drawn_rows_have_hit_regions_and_the_scrollbar_wins_at_the_right_edge",
+  "noriba-gui[test:modal_project_peers]::the_empty_text_is_drawn_and_the_empty_frame_takes_no_click",
+  "noriba-gui[test:modal_project_peers]::the_list_sits_between_the_passcode_field_and_the_footer",
+  "noriba-gui[lib]::app::tests::project_peers_modal::an_open_edit_modal_is_fed_the_projects_rows_before_a_paint",
+  "noriba-gui[lib]::app::tests::project_peers_modal::a_change_of_the_list_repaints_the_open_modal_once",
+  "noriba-gui[lib]::app::tests::project_peers_modal::nothing_is_fed_without_an_edit_modal_and_new_project_has_no_list",
+  "noriba-gui[lib]::app::tests::project_peers_modal::a_project_without_messaging_state_shows_an_empty_list",
+  "noriba-gui[lib]::app::tests::project_peers_modal::an_outcome_recorded_for_the_projects_pc_repaints_the_open_modal",
+  "noriba-gui[lib]::app::tests::project_peers_modal::the_wheel_over_the_list_scrolls_it_and_a_wheel_off_it_does_not",
+  "noriba-gui[lib]::app::tests::project_peers_modal::a_press_on_the_scrollbar_starts_a_drag_that_moves_and_ends_the_list",
+]
+
+[[item]]
+id = "MSG-176"
+title = "Sidebar warning mark (v7): the mark shows on the tile and on the active project's panel heading when a PC cannot connect (a passcode mismatch, or a cannot-connect twice in a row) and not otherwise, it follows the current value at each paint, the tile tooltip keeps the project name first and adds how many PCs cannot connect (a project with nothing to report keeps its plain tooltip), the collapsed sidebar still shows the tile mark and its tooltip, and clicking the heading mark opens Edit project for that project"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::sidebar_attention::the_mark_shows_on_the_tile_and_the_heading_when_a_pc_cannot_connect",
+  "noriba-gui[lib]::app::tests::sidebar_attention::no_mark_without_a_pc_that_needs_attention",
+  "noriba-gui[lib]::app::tests::sidebar_attention::a_cannot_connect_twice_in_a_row_gets_the_mark",
+  "noriba-gui[lib]::app::tests::sidebar_attention::the_mark_follows_the_current_value_at_each_paint",
+  "noriba-gui[lib]::app::tests::sidebar_attention::clicking_the_heading_mark_opens_edit_project_for_that_project",
+  "noriba-gui[lib]::app::tests::sidebar_attention::the_tile_tooltip_keeps_the_name_first_and_counts_the_pcs",
+  "noriba-gui[lib]::app::tests::sidebar_attention::a_project_with_nothing_to_report_keeps_its_plain_tooltip",
+  "noriba-gui[lib]::app::tests::sidebar_attention::the_collapsed_sidebar_still_shows_the_tile_mark_and_its_tooltip",
+]
+
+[[item]]
+id = "MSG-177"
+title = "Per-project peer status end to end over a fake /32 tunnel (v7): two PCs with different passcodes each show a passcode mismatch and mark the project, a project the other PC lacks is Not there and does not mark the project, and a PC with no project passcode is still reachable and is asked no tag"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:named_peers_e2e]::different_passcodes_show_a_mismatch_on_both_sides_and_mark_the_project",
+  "noriba-gui[test:named_peers_e2e]::a_project_the_other_pc_lacks_is_not_there_and_does_not_mark_the_project",
+  "noriba-gui[test:named_peers_e2e]::a_pc_with_no_project_passcode_is_still_reachable_and_asks_no_tag",
 ]

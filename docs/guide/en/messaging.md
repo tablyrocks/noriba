@@ -29,7 +29,7 @@ For example:
 
 Messaging works only in a project that has a passcode.
 
-1. Open the **New Project** or **Rename Project** dialog.
+1. Open the **New Project** or **Edit Project** dialog (the Edit dialog is titled **Edit project**).
 2. Enter a passcode in **Passcode (optional)**. The input method (IME) is off while this field has the focus, so type the passcode in direct input; it shows as dots (since v0.13.1).
 3. Use **the same project name and the same passcode** on every machine that should talk.
 
@@ -354,7 +354,7 @@ mDNS does not cross the Internet, so machines on different networks never find e
 2. On **each** PC open **Settings > Network** and add the name of **every** PC, the PC itself included: the **full MagicDNS name** (`home-pc.<tailnet>.ts.net`) or its `100.x` address (IPv4 only; up to 32 names). Please do not use a short, single-label name such as `home-pc`: on Windows the system can answer it by other means than Tailscale's DNS (LLMNR or NetBIOS on the local network), so the address you get may not be your PC's. Pasting the same list on every PC is fine: a name that resolves to this PC is not queried and shows `This PC`. Press **Save**; the change applies at once, with no restart.
 3. Use **the same lookup port** on every PC (**Lookup port**, default `41100`, UDP, 1024 or higher). A PC with another port is not found by the others.
 4. Give the project **the same name and passcode** on every PC, as in "2. Before you start".
-5. Open the Network tab again: a PC that is running noriba shows `● Connected (1 project)` within about a minute. Then `msg list` shows its terminals.
+5. Open the Network tab again: a PC that is running noriba shows `● Reachable` within about a minute (its noriba answered). Then open **Edit Project**: under **Other PCs** the PC shows `● Connected` once the passcode matches (see "9.3 Where to see a project's status"). Then `msg list` shows its terminals.
 
 noriba binds the lookup port only while the list has a name; with an empty list nothing is opened. A PC answers lookups only from the addresses its own list resolves to, so every PC has to list the others (and the others have to list it).
 
@@ -363,17 +363,17 @@ noriba binds the lookup port only while the list has a name; with an empty list 
 
 ### 9.2 What the Network tab shows
 
-Each saved name shows one state; the addresses it resolved to are shown small under the name. A name that is not saved yet shows `Not saved`.
+Each saved name shows one state of the **PC**; the addresses it resolved to are shown small under the name. A name that is not saved yet shows `Not saved`. The tab answers one question: does the noriba on that PC answer? It never says that a project is connected; that is shown per project (see "9.3 Where to see a project's status").
 
 | Text in the tab | Meaning | What to do |
 |---|---|---|
-| `◌ Looking up…` | The name is still being resolved and no lookup has a result yet | Wait a few seconds. If it stays, check that the project has a passcode: a PC where no project has a passcode asks nothing, so the row never moves on |
+| `◌ Looking up…` | The name is still being resolved, or noriba has not yet judged it | Wait a few seconds. If it stays, check that Tailscale is running and the name is spelled right |
 | `✕ Name not found` | The name does not resolve to an IPv4 address | Check the spelling, and that Tailscale is running (MagicDNS names resolve only then) |
 | `This PC` | The name resolves to this PC's own address | Nothing; it is skipped on purpose |
 | `✕ Not through a tunnel` | The OS would send to that address outside the Tailscale tunnel (Tailscale is stopped, or has not come up yet), so noriba sends nothing | Start Tailscale; the row changes by itself |
-| `○ No answer` | No project got a lookup answer | See the "No answer" checklist in "11. Troubleshooting" |
-| `◐ Found, not connected` | The other PC answered, but no authenticated row is usable. A small note can give the reason, such as `route leaves the tunnel` | Check that the project name and passcode are the same on both PCs; see `msg status` (`Route-Refused:` lines) and "11. Troubleshooting" |
-| `● Connected (n project[s])` | In `n` projects an authenticated terminal list of that PC is in use | Nothing |
+| `◌ Checking…` | The name resolved and noriba sent its check (a small question that every noriba on your list answers), but no answer has come yet | Wait a few seconds |
+| `○ No answer` | Two checks in a row got no answer | See the "No answer" checklist in "11. Troubleshooting" |
+| `● Reachable` | The noriba on that PC answered the check. This says only that the PC is there and lists this PC; it does not say that any project is connected | Nothing. Open **Edit Project** to see the projects |
 | `Not saved` | The name is in the list but not saved yet | Press Save |
 
 The line beside **Lookup port** shows the state of this PC's own lookup port:
@@ -386,14 +386,29 @@ The line beside **Lookup port** shows the state of this PC's own lookup port:
 
 The red line under the name field says why **Add** refused a name: `Enter a host name or IPv4 address`, `That name is too long`, `Not a host name or IPv4 address`, `IPv6 addresses are not supported`, `Already in the list` or `The list is full (32 names)`.
 
-### 9.3 What is not supported
+### 9.3 Where to see a project's status
+
+Open **Edit Project** (the project's menu item; its dialog is titled **Edit project**). Under **Other PCs** every PC the project can see is listed, 4 rows at a time (the list scrolls): the PCs named in Settings > Network (second line `via name`), the PCs found on this LAN (`on this LAN`), and one row `via name · on this LAN` once noriba has proved that the two are the same PC. A project with no PC shows `No other PC yet. Add PCs in Settings > Network, or run noriba on the same LAN.`
+
+| Text in the list | Meaning | What to do |
+|---|---|---|
+| `● Connected` | The PC's authenticated terminal list is in use | Nothing |
+| `✕ Passcode doesn't match?` | The PC answered, but the passcode check failed (see "11. Troubleshooting") | Check the project name and the passcode on both PCs |
+| `○ Can't connect` and a small reason line | The last try failed. The reason is one of `waiting after too many tries`, `no response`, `route leaves the tunnel`, `route leaves the LAN`, `route changed`, `network unavailable`, `refused`, `connection failed` | See "11. Troubleshooting" |
+| `◌ Connecting…` | The PC was found and noriba has no result yet | Wait a few seconds |
+| `— Not on that PC` | That PC is reachable and answers, but it has no project with this name | Create the project, with the same name and passcode, on that PC |
+| A grey row with the PC's Network text and `see Settings > Network` | The PC itself is not reachable (not found, no answer, not through a tunnel, ...) | Look at the Network tab |
+
+The sidebar warns you without opening the dialog. A small `⚠` appears on the project's tile (and beside the project name in the panel heading) only when a PC shows `Passcode doesn't match?`, or `Can't connect` twice in a row. It does not appear for `Connecting…`, `Not on that PC` or a PC that is not reachable. Hovering the tile adds `1 PC can't connect — open the project to see why` (`N PCs can't connect — ...`). Clicking the mark in the heading opens **Edit Project**.
+
+### 9.4 What is not supported
 
 - **Subnet routers**, and VPNs that rewrite the source address or end the TCP connection (NAT): the other PC must itself be a Tailscale node. noriba sends to a named address through a point-to-point (`/32`) tunnel interface, which is how Tailscale and plain WireGuard work; an address in `100.64.0.0/10` goes only through a tunnel address that is itself in `100.64.0.0/10` (Tailscale's own), so another VPN's `/32` adapter never carries it; the one exception is a non-`100.64.0.0/10` address inside this PC's own subnet, which follows the LAN rule. A VPN that hands out a `/24` works only for addresses inside your own subnet and outside `100.64.0.0/10`, as on a LAN.
 - **IPv6** names and addresses.
 - A different lookup port per PC: use one port everywhere.
 - Finding the PCs automatically from Tailscale's own list: you type the names.
 
-### 9.4 Developer note
+### 9.5 Developer note
 
 A debug build started with `NORIBA_DEV_PROFILE` has its own settings. If its lookup port is not the one the other PCs use, they do not find it (and it does not find them). Give both the same port in the Network tab.
 
@@ -432,9 +447,9 @@ A debug build started with `NORIBA_DEV_PROFILE` has its own settings. If its loo
 | `run this inside a noriba terminal (...)` | You ran it outside noriba. Run it in a noriba terminal |
 | `no passcode configured for this project` | The project has no passcode. Set one as described in "2. Before you start" |
 | `waiting for the passcode from the OS credential store (answer the keychain dialog), retry` | noriba is still reading the passcode. Answer the keychain dialog, then retry |
-| `the passcode could not be read from the OS credential store; enter it again in the project settings` | The read was denied or failed. Open the project settings (Rename Project) and enter the passcode again. The passcode field shows a hint as its placeholder. An empty field keeps the unreadable passcode; to turn messaging off, enter any passcode, confirm, then clear it |
-| `the project passcode does not meet the requirements (10+ characters, not a common password, not the project name); change it in the project settings` | The passcode stored for the project fails the passcode rules (for example, an older noriba allowed it). noriba keeps it but runs no messaging for the project, shows one notification per project per run (when OS notifications are on), and `msg leave` still works. Open the project settings (Rename Project) and enter one that meets the rules (the Generate button makes one); the terminals' saved joins come back by themselves |
-| `the project name matches another project's name once case and Unicode forms are ignored; rename one of them in the project settings` | Another project has the same name once letter case and composed / decomposed characters are ignored, so messaging runs for none of the colliding projects. noriba tells you once per run with an OS notification (when OS notifications are on). Rename one of them in the project settings (Rename Project); the terminals' saved joins come back by themselves, and `msg leave` still works |
+| `the passcode could not be read from the OS credential store; enter it again in the project settings` | The read was denied or failed. Open the project settings (Edit Project) and enter the passcode again. The passcode field shows a hint as its placeholder. An empty field keeps the unreadable passcode; to turn messaging off, enter any passcode, confirm, then clear it |
+| `the project passcode does not meet the requirements (10+ characters, not a common password, not the project name); change it in the project settings` | The passcode stored for the project fails the passcode rules (for example, an older noriba allowed it). noriba keeps it but runs no messaging for the project, shows one notification per project per run (when OS notifications are on), and `msg leave` still works. Open the project settings (Edit Project) and enter one that meets the rules (the Generate button makes one); the terminals' saved joins come back by themselves |
+| `the project name matches another project's name once case and Unicode forms are ignored; rename one of them in the project settings` | Another project has the same name once letter case and composed / decomposed characters are ignored, so messaging runs for none of the colliding projects. noriba tells you once per run with an OS notification (when OS notifications are on). Rename one of them in the project settings (Edit Project); the terminals' saved joins come back by themselves, and `msg leave` still works |
 | `failed to send message: no matching destination terminals found` | No destination was found: the other side has not joined, the role or ID is wrong, or the ID prefix matches more than one terminal. Check with `msg list`. If the terminal is listed but the message does not arrive, send again with `--wait 3` |
 | `failed to send message: failed to deliver message to target terminals` | A destination was found but did not accept the message: a different passcode, the other noriba quit, or a firewall in the way |
 | `failed to send message: address paused after an authentication failure; retrying after HH:MM` | The destination's address is paused after a failed authentication, usually a different passcode on that machine. Nothing was sent. Check the passcode there; noriba tries again after the time shown |
@@ -456,9 +471,17 @@ A debug build started with `NORIBA_DEV_PROFILE` has its own settings. If its loo
 
 ### `Route-Refused: route leaves the tunnel`
 
-This is the reason shown (in the `msg status` line, and as the note under `Found, not connected` in the Network tab) when the route to a peer you named in the Network tab is refused. A named address goes out only when the OS sends to it **from the address of a `/32` point-to-point tunnel interface** (Tailscale, for example). The exception is a named address outside `100.64.0.0/10` that lies inside this PC's own subnet (a home-LAN address typed by name): it follows the LAN rule and needs no tunnel. If Tailscale is stopped or has not come up yet, the OS would use the default route (Wi-Fi, for example), so noriba sends nothing. A `100.64.0.0/10` address never goes out over Wi-Fi: on that side it may belong to someone else (an ISP's carrier-grade NAT). Start Tailscale and noriba connects again by itself. Machines behind a subnet router, and PCs behind a VPN that translates addresses or ends the TCP connection, are not supported ("9.3 What is not supported").
+This is the reason shown (in the `msg status` line, and as the reason under `Can't connect` in the project's **Other PCs** list in Edit Project) when the route to a peer you named in the Network tab is refused. A named address goes out only when the OS sends to it **from the address of a `/32` point-to-point tunnel interface** (Tailscale, for example). The exception is a named address outside `100.64.0.0/10` that lies inside this PC's own subnet (a home-LAN address typed by name): it follows the LAN rule and needs no tunnel. If Tailscale is stopped or has not come up yet, the OS would use the default route (Wi-Fi, for example), so noriba sends nothing. A `100.64.0.0/10` address never goes out over Wi-Fi: on that side it may belong to someone else (an ISP's carrier-grade NAT). Start Tailscale and noriba connects again by itself. Machines behind a subnet router, and PCs behind a VPN that translates addresses or ends the TCP connection, are not supported ("9.3 What is not supported").
 
 A `100.64.0.0/10` address needs more than any `/32` tunnel: the tunnel address the OS sends from must be in `100.64.0.0/10` too, which Tailscale's is. With Tailscale down, a different `/32` adapter (Cloudflare WARP, a PPP / PPPoE link, a full-tunnel VPN) may hold the default route, and its network could hand the same `100.x` address to a stranger, so noriba shows this reason and sends nothing. Known limit: a cellular (WWAN) adapter that itself holds a `100.x/32` address looks like Tailscale to noriba and is not refused; if you use one, turn it off or keep Tailscale running. What is exposed in that case is only the lookup (a hash of the project name) and a CPace attempt that a stranger cannot complete without the passcode.
+
+### `Passcode doesn't match?`
+
+**Edit Project** shows `✕ Passcode doesn't match?` when that PC answered and the last passcode check failed. The question mark is on purpose: on the wire a wrong passcode and a wrong project name look the same, so noriba cannot tell you which one is wrong. Check on both PCs that the project name is spelled the same (letter case counts) and that the passcode is the same, then wait: noriba tries again by itself (after repeated failures it waits for a while; see `msg status`).
+
+### The `⚠` mark in the sidebar
+
+A project's tile shows `⚠` when a PC in its **Other PCs** list says `Passcode doesn't match?`, or `Can't connect` twice in a row. Click the mark in the panel heading (or open **Edit Project**) and read the list: each row names the PC and the reason. The mark goes away by itself when the PC connects or leaves the list. It never shows for `Connecting…`, `Not on that PC` or a PC that is not reachable; those are not a problem of the project.
 
 ### `Cannot use this port`
 
@@ -471,7 +494,7 @@ The Network tab shows this next to the Lookup port when noriba could not bind th
 3. Check that the lookup port (Lookup port) is the same on both PCs.
 4. Check that the firewall on Windows allows noriba on **Private** networks too (the Tailscale network is Private).
 5. Check that the port line on the other PC does not say `Cannot use this port`.
-6. Check that the project has the same name on the other PC and has a passcode (a project without a passcode has no host to answer).
+6. The check does not need a project on the other PC: a PC with no project, or no passcode, still answers it. Whether the project exists there is shown in **Edit Project** (`— Not on that PC`).
 7. On macOS, security software such as ESET may block a self-built (unsigned) noriba; see "9.1 Set it up".
 
 ### `msg list` does not show the other terminal

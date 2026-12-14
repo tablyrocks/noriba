@@ -128,7 +128,8 @@ peer ─→ listener thread (port 0, IPv4; never waits: Admission decides from a
                                                            → exact terminal id → format_sender_header + LF + text
                                                               (bare text for a --raw join) → enqueue_delivery
                                                            → sync_deliveries (per-terminal TerminalQueue, #288)
-                                                              → paste_into, then  as its own write enter_delay(text) later
+                                                              → paste_into, then 
+ as its own write enter_delay(text) later
 ```
 
 Named peers (#375, ADR 0040): the `App` owns one `NamedPeers` (one per process, not per project; the code is
@@ -136,9 +137,10 @@ Named peers (#375, ADR 0040): the `App` owns one `NamedPeers` (one per process, 
 The resolve thread (`service.rs`) turns the names of Settings > Network into the `NamedScope` (name -> IPv4s); it is the
 single writer and wakes every 5 s to see the 5-minute refresh, a sleep jump or an interface change. The lookup thread
 (`lookup_thread.rs`) binds one UDP socket on the lookup port (default 41100), answers only source IPs in the scope with
-the tag's listening port (token bucket per IP), and asks each scope IP for each project's tag. An answer goes to the
+the tag's listening port (token bucket per IP), probes each routable scope IP (no tag, so a PC with no project still
+answers) and asks it for each project's tag. An answer goes to the
 project's watcher as a `NAMED` dial candidate (`watch_targets`), and the state of each name wakes the UI through
-`WakeFn`. Neither thread blocks the UI thread; the Network tab computes `Connected` on the UI thread from the directory.
+`WakeFn`. Neither thread blocks the UI thread; the Network tab shows only the PC layer (the probe's answer: `Reachable`, `No answer`, ...), and `peer_links` builds the per-project layer (the Edit project "Other PCs" list and the sidebar ⚠ mark) on the UI thread from short-locked copies of the hub, the directory, the LAN snapshot and the outcome records.
 
 ```
 resolve thread ─→ NamedScope ─→ lookup thread ─→ watcher (watch_targets NAMED) ─→ CPace dial

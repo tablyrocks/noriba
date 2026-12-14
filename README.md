@@ -309,7 +309,7 @@ noriba-cli view close            # close it (--web / --file picks one when both 
 
 ### Terminal messaging
 
-1. Give the project a passcode: **Passcode (optional)** in the New Project / Rename Project
+1. Give the project a passcode: **Passcode (optional)** in the New Project / Edit Project
    dialog. Use the same project name and passcode on every machine that should talk. The
    passcode needs 10 or more characters and must not be a common password or contain the
    project name; **Generate** makes a random one. `msg list` shows only terminals whose
