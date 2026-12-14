@@ -393,7 +393,7 @@ mDNS はインターネットを越えないので、別々のネットワーク
 | 一覧の表示 | 意味 | すること |
 |---|---|---|
 | `● Connected` | その PC の認証済みのターミナル一覧を使えている | 何もしない |
-| `✕ Passcode doesn't match?` | その PC は答えたが、パスコードの確認が通らなかった (「11. 困ったとき」を見る) | 両方の PC でパスコードを確かめる (プロジェクト名が違う場合はここではなく `— Not on that PC` と出る) |
+| `✕ Passcode doesn't match?` | その PC は答えたが、パスコードの確認が通らなかった (「11. 困ったとき」を見る) | 両方の PC でパスコードを確かめる (プロジェクト名が違う場合はここではなく `— Not on that PC` と出る。同じ LAN で見つかっただけの PC は、名前が違うと一覧に出ない) |
 | `○ Can't connect` と、小さな理由の行 | 直前の接続に失敗した。理由は `waiting after too many tries`、`no response`、`route leaves the tunnel`、`route leaves the LAN`、`route changed`、`network unavailable`、`refused`、`connection failed` のどれか | 「11. 困ったとき」を見る |
 | `◌ Connecting…` | PC は見つかったが、まだ結果がない | 数秒待つ |
 | `— Not on that PC` | その PC には届いて答えるが、この名前のプロジェクトがない | その PC に、同じ名前・同じパスコードのプロジェクトを作る |
@@ -477,7 +477,7 @@ mDNS はインターネットを越えないので、別々のネットワーク
 
 ### `Passcode doesn't match?`
 
-**Edit Project** に `✕ Passcode doesn't match?` と出るのは、その PC が答えたのに、直前のパスコードの確認が通らなかったときです。疑問符が付いているのはわざとです。パスコードの確認が通らないのは、そのアドレスで別のもの (別の noriba や、その PC になりすました相手) が答えたときにも起きるので、noriba はパスコードが違うとは言い切りません。プロジェクト名が違う PC はここには出ず、`— Not on that PC` と出ます。両方の PC でパスコードが同じかを確かめてから、少し待ってください。noriba が自動でやり直します (失敗が続くとしばらく待ちます。`msg status` を見てください)。
+**Edit Project** に `✕ Passcode doesn't match?` と出るのは、その PC が答えたのに、直前のパスコードの確認が通らなかったときです。疑問符が付いているのはわざとです。パスコードの確認が通らないのは、そのアドレスで別のもの (別の noriba や、その PC になりすました相手) が答えたときにも起きるので、noriba はパスコードが違うとは言い切りません。プロジェクト名が違う PC はここには出ません。Settings > Network に名前を載せた PC は `— Not on that PC` と出て、同じ LAN で見つかっただけの PC は一覧にまったく出ません。両方の PC でパスコードが同じかを確かめてから、少し待ってください。noriba が自動でやり直します (失敗が続くとしばらく待ちます。`msg status` を見てください)。
 
 ### サイドバーの `⚠` のマーク
 
