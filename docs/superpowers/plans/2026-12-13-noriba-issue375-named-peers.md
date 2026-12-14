@@ -678,14 +678,14 @@ Security Review: Required again for Tasks 19–21 (the probe, the responder, the
 - Modify: `crates/noriba-messaging/src/lookup.rs` (`KIND_PROBE` 0x03 / `KIND_PROBE_ANSWER` 0x04, encode / decode, a `kind_of(&[u8])` helper), `crates/noriba-messaging/src/lookup_peer.rs` (`Responder::decide` answers a probe; `Asker` tracks probe nonces; `AskerEvent::ProbeAnswered`)
 - Test: in the same files' test modules
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - probe = 96 bytes, kind 0x03, the tag all zero
   - probe answer = 48 bytes, kind 0x04, the tag and the port all zero, smaller than the probe
   - a probe answer is not accepted as an answer, and vice versa
   - the responder answers a probe only from a `NamedScope` IP, spends the same token bucket and needs no own tag
   - the asker accepts a probe answer only from the asked IP:lookup port with the matching nonce
-- [ ] **Step 2: Run** → fails. **Step 3: Implement.** **Step 4: Run** `cargo test -p noriba-messaging`, check-win / check-mac.
-- [ ] **Step 5: Commit, push, post the review.** Commit: `feat(messaging): add a tagless lookup probe and its answer (#375)`
+- [x] **Step 2: Run** → fails. **Step 3: Implement.** **Step 4: Run** `cargo test -p noriba-messaging`, check-win / check-mac.
+- [x] **Step 5: Commit, push, post the review.** Commit: `feat(messaging): add a tagless lookup probe and its answer (#375)`
 
 ### Task 20: The lookup thread probes every named IP and publishes the PC and per-tag states 🔐
 
