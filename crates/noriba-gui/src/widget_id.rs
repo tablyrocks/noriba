@@ -42,6 +42,8 @@ pub enum WidgetId {
     SidebarExpandButton,
     NewProjectButton,
     SidebarProject(ProjectId),
+    /// #375: the warning mark after the panel heading of the project; a click opens its Edit project modal.
+    SidebarHeadingAttention(ProjectId),
     TerminalListItem(TerminalId),
     /// #298: the body of row `index` of the list pane, for list revision `rev`.
     SidebarListRow(u64, u16),

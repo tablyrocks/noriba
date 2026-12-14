@@ -152,6 +152,15 @@ impl SidebarPanel {
         ))
     }
 
+    /// #375: where `draw` puts a section's warning mark (scroll applied); `None` without the section or
+    /// without its `attention` flag. The host's hit region for the mark reads the same rect, so the two
+    /// never disagree.
+    pub fn heading_mark_rect(&self, elsewhere: bool, measure: &impl TextMeasure) -> Option<Rect> {
+        let section = self.section(elsewhere)?;
+        let band = self.heading_rect(elsewhere)?;
+        heading_layout(band, &section.heading, section.attention, measure).1
+    }
+
     /// A row's rect with the scroll applied; rows outside `rect` are still
     /// listed and are clipped by `draw`.
     pub fn item_rect(&self, hit: SidebarPanelHit) -> Option<Rect> {
@@ -468,6 +477,23 @@ mod tests {
         // Without the mark the same heading gets 16 px more.
         let plain = middle_truncate(&heading, band.width, |c| m.measure(TextStyle::LabelSm, c));
         assert!(plain.chars().count() > shown.chars().count());
+    }
+
+    #[test]
+    fn heading_mark_rect_is_the_rect_draw_uses_and_absent_without_the_flag() {
+        let m = PerChar(7.0);
+        let mut flagged = section("noriba", 1);
+        flagged.attention = true;
+        let p = SidebarPanel::new(Rect::new(49.0, 0.0, 239.0, 300.0))
+            .with_current(flagged)
+            .with_elsewhere(section("ELSEWHERE", 1));
+        let band = p.heading_rect(false).expect("band");
+        let (_, expected) = heading_layout(band, "NORIBA · 1", true, &m);
+        assert_eq!(p.heading_mark_rect(false, &m), expected);
+        assert!(p.heading_mark_rect(false, &m).is_some());
+        assert_eq!(p.heading_mark_rect(true, &m), None, "unflagged section");
+        let none = SidebarPanel::new(Rect::new(49.0, 0.0, 239.0, 300.0));
+        assert_eq!(none.heading_mark_rect(false, &m), None, "no section");
     }
 
     #[test]

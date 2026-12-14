@@ -43,6 +43,9 @@ pub struct RailTileRow {
     pub done: usize,
     /// #140: a terminal of this project asks for attention (spec §3.3).
     pub appeal: bool,
+    /// #375: one of the project's PCs cannot connect (`App::project_needs_attention`); `false` at build, filled
+    /// by `App::mark_peer_attention` from the current peer state.
+    pub needs_attention: bool,
 }
 
 impl RailTileRow {
@@ -59,8 +62,7 @@ impl RailTileRow {
             done: self.done,
             errors: self.errors,
             appeal: self.appeal,
-            // #375: Task 24 sets it from the project's peer links.
-            attention: false,
+            attention: self.needs_attention,
         }
     }
 }
@@ -269,6 +271,9 @@ pub enum WidgetNode {
         panel_scroll_y: f32,
         /// `None` while collapsed or when the active project shows no rows.
         current_heading: Option<String>,
+        /// #375: the project of `current_heading` while it needs attention (a warning mark follows the
+        /// heading and opens its Edit project modal); `None` otherwise. Filled by `App::mark_peer_attention`.
+        current_attention: Option<ProjectId>,
         /// `None` while collapsed or when ELSEWHERE is empty.
         elsewhere_heading: Option<String>,
         /// #239: the reorder drag to draw, set by `App` after the build;

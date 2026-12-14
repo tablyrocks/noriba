@@ -410,3 +410,21 @@ fn the_gatherer_reads_the_projects_own_snapshots() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].state, PeerLink::PasscodeMismatch);
 }
+
+#[test]
+fn attention_count_counts_the_pcs_behind_the_mark_and_the_note_reads_singular_and_plural() {
+    let mut rows = rows_of(PeerLink::PasscodeMismatch, 0);
+    rows.extend(rows_of(PeerLink::CannotConnect("Timed out"), 2));
+    rows.extend(rows_of(PeerLink::CannotConnect("Timed out"), 1));
+    rows.extend(rows_of(PeerLink::NotThere, 0));
+    assert_eq!(attention_count(&rows), 2);
+    assert_eq!(attention_tooltip_note(0), None);
+    assert_eq!(
+        attention_tooltip_note(1).as_deref(),
+        Some("1 PC can't connect — open the project to see why")
+    );
+    assert_eq!(
+        attention_tooltip_note(3).as_deref(),
+        Some("3 PCs can't connect — open the project to see why")
+    );
+}

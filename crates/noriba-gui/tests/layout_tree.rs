@@ -216,6 +216,7 @@ fn sidebar_project_tile_has_no_action_icon_slots() {
             done: _,
             errors: _,
             appeal: _,
+            needs_attention: _,
         } = tile;
     }
 

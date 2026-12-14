@@ -500,6 +500,7 @@ impl App {
             &self.messaging,
             &self.state.remote,
         );
+        self.mark_peer_attention(&mut tree);
         self.resize_all_project_sessions_to_layout(&tree);
 
         // A page this frame cannot show must not keep the keys: drop its

@@ -205,11 +205,29 @@ pub fn peer_links(inputs: &PeerLinkInputs<'_>) -> Vec<PeerLinkRow> {
 /// Whether the project's sidebar entry carries the ⚠ mark: a PC whose passcode does not match, or one that could not
 /// be reached twice in a row. Never for `NotThere`, `Connecting` or a PC-layer state (not the project's problem).
 pub fn needs_attention(rows: &[PeerLinkRow]) -> bool {
-    rows.iter().any(|r| match r.state {
-        PeerLink::PasscodeMismatch => true,
-        PeerLink::CannotConnect(_) => r.failures_in_a_row >= 2,
-        _ => false,
-    })
+    attention_count(rows) > 0
+}
+
+/// How many PCs of the list make `needs_attention` true (the rail tooltip says "N PCs can't connect").
+pub fn attention_count(rows: &[PeerLinkRow]) -> usize {
+    rows.iter()
+        .filter(|r| match r.state {
+            PeerLink::PasscodeMismatch => true,
+            PeerLink::CannotConnect(_) => r.failures_in_a_row >= 2,
+            _ => false,
+        })
+        .count()
+}
+
+/// The rail tooltip's second part for a project with `n` PCs that cannot connect; `None` for none.
+pub fn attention_tooltip_note(n: usize) -> Option<String> {
+    match n {
+        0 => None,
+        1 => Some("1 PC can't connect — open the project to see why".to_string()),
+        n => Some(format!(
+            "{n} PCs can't connect — open the project to see why"
+        )),
+    }
 }
 
 /// Copies the project's state (each under its own short lock) and builds its list. A name that does not hash to a
@@ -256,6 +274,31 @@ impl App {
     /// Whether the project carries the sidebar's ⚠ mark.
     pub fn project_needs_attention(&self, pid: ProjectId) -> bool {
         needs_attention(&self.peer_links_of(pid))
+    }
+
+    /// Puts the ⚠ mark on the rail tiles and the active project's panel heading of a freshly built tree, from the
+    /// peer state as it is now. Called at every paint, so no cached value can miss a change.
+    pub(crate) fn mark_peer_attention(&self, tree: &mut crate::widget_tree::WidgetTree) {
+        use crate::widget_tree::WidgetNode;
+        for node in &mut tree.nodes {
+            let WidgetNode::Sidebar {
+                tiles,
+                current_heading,
+                current_attention,
+                ..
+            } = node
+            else {
+                continue;
+            };
+            for tile in tiles.iter_mut() {
+                tile.needs_attention = self.project_needs_attention(tile.pid);
+            }
+            *current_attention = self
+                .state
+                .active_project
+                .filter(|_| current_heading.is_some())
+                .filter(|&pid| tiles.iter().any(|t| t.pid == pid && t.needs_attention));
+        }
     }
 
     /// Hands every open Edit project modal its project's current list (spec 5.9). Returns whether any list changed.

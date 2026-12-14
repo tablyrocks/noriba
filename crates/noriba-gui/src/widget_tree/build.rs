@@ -386,7 +386,7 @@ fn build_sidebar_node(
                 done,
                 errors,
                 appeal: false,
-                // #375: Task 24 sets it from the project's peer links.
+                // #375: `App::mark_peer_attention` sets it after the build.
                 attention: false,
             }
         })
@@ -492,6 +492,7 @@ fn build_sidebar_node(
             done: tile.done,
             errors: tile.errors,
             appeal: false,
+            needs_attention: false,
         })
         .collect();
 
@@ -521,6 +522,7 @@ fn build_sidebar_node(
         elsewhere,
         panel_scroll_y: sidebar.panel.as_ref().map_or(0.0, |p| p.scroll_y),
         current_heading,
+        current_attention: None,
         elsewhere_heading,
         drag: None,
         list,

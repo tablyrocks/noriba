@@ -436,6 +436,24 @@ fn scene_sidebar_list(app: &mut App) {
         .lists
         .set(tid, Some("Open issues".into()), rows);
 }
+/// #375: a PC whose passcode does not match: the active project's rail tile and its panel heading carry the
+/// warning mark (spec 5.9, "The sidebar mark").
+fn scene_sidebar_attention(app: &mut App) {
+    scene_base(app);
+    app.test_override_peer_rows(vec![peer_row(
+        "macbook.tail1a2b.ts.net",
+        FoundVia::Name,
+        PeerLink::PasscodeMismatch,
+    )]);
+}
+fn scene_sidebar_attention_dark(app: &mut App) {
+    scene_base_sky_dark(app);
+    app.test_override_peer_rows(vec![peer_row(
+        "macbook.tail1a2b.ts.net",
+        FoundVia::Name,
+        PeerLink::PasscodeMismatch,
+    )]);
+}
 /// v0.5.1: the collapsed rail with a viewer open — the situation the
 /// feature exists for; the right side takes the freed width.
 fn scene_sidebar_collapsed(app: &mut App) {
@@ -560,6 +578,8 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("sidebar-expanded", scene_sidebar_expanded, None),
     ("sidebar-list", scene_sidebar_list, None),
     ("sidebar-collapsed", scene_sidebar_collapsed, None),
+    ("sidebar-attention", scene_sidebar_attention, None),
+    ("sidebar-attention-dark", scene_sidebar_attention_dark, None),
     (
         "partial-clip",
         scene_base,

@@ -239,6 +239,7 @@ pub fn widget_id_to_action(
         }
         WidgetId::NewProjectButton => Some(WidgetAction::NewProject),
         WidgetId::SidebarProject(pid) => Some(WidgetAction::SelectProject(pid)),
+        WidgetId::SidebarHeadingAttention(pid) => Some(WidgetAction::EditProject(pid)),
         WidgetId::TerminalListItem(tid) => Some(WidgetAction::SelectTerminal(tid)),
         WidgetId::SidebarListRow(rev, index) => Some(WidgetAction::ListOpenRow {
             rev,
