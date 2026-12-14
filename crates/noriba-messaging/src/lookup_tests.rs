@@ -777,6 +777,26 @@ mod peer {
     }
 
     #[test]
+    fn asker_retain_keeps_the_pacing_of_an_ip_that_only_has_a_probe() {
+        let mut a = Asker::new();
+        let mut n = counter();
+        let t0 = Instant::now();
+        assert_eq!(a.due_probes_with(t0, &[A], &unreachable, &mut n).len(), 1);
+        // No tag target names A, but its probe schedule does: its 50 ms spacing must survive the retain.
+        a.retain(&[]);
+        a.poke(Some(A));
+        assert!(
+            a.due_probes_with(t0 + ms(10), &[A], &unreachable, &mut n)
+                .is_empty()
+        );
+        assert_eq!(
+            a.due_probes_with(t0 + ms(50), &[A], &unreachable, &mut n)
+                .len(),
+            1
+        );
+    }
+
+    #[test]
     fn asker_accepts_a_probe_answer_only_from_the_asked_ip_and_port_with_the_nonce() {
         let mut a = Asker::new();
         let mut n = counter();

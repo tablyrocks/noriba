@@ -124,7 +124,7 @@ fn scene_settings_web_browser(app: &mut App) {
 fn scene_settings_network_with(app: &mut App, n: usize, scroll_top: usize) {
     scene_base(app);
     let ip = |d: u8| Ipv4Addr::new(100, 120, 19, d);
-    // Every look of the spec's 5.5 in turn: Connected and Answered (with its route note) included.
+    // Every look of the PC layer (spec 5.5, v7) in turn.
     let rows: Vec<NamedRowView> = (0..n.saturating_sub(1))
         .map(|i| {
             let (ips, state) = match i % 7 {
@@ -132,14 +132,9 @@ fn scene_settings_network_with(app: &mut App, n: usize, scroll_top: usize) {
                 1 => (vec![], NamedRowState::NotFound),
                 2 => (vec![], NamedRowState::ThisPc),
                 3 => (vec![ip(3)], NamedRowState::NoTunnel),
-                4 => (vec![ip(4)], NamedRowState::NoAnswer),
-                5 => (
-                    vec![ip(5), ip(6)],
-                    NamedRowState::Answered {
-                        note: Some("route leaves the tunnel".into()),
-                    },
-                ),
-                _ => (vec![ip(7)], NamedRowState::Connected(2)),
+                4 => (vec![ip(4)], NamedRowState::Probing),
+                5 => (vec![ip(5), ip(6)], NamedRowState::NoAnswer),
+                _ => (vec![ip(7)], NamedRowState::Reachable),
             };
             NamedRowView {
                 name: format!("pc-{i}.tail1a2b.ts.net"),

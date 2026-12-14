@@ -8,6 +8,8 @@ mod hub_tests;
 mod lookup_thread;
 mod service;
 #[cfg(test)]
+mod service_probe_tests;
+#[cfg(test)]
 mod service_restart_tests;
 #[cfg(test)]
 mod service_tests;
@@ -15,7 +17,7 @@ mod service_tests;
 pub mod test_net;
 
 pub use datagram::{Bind, Datagram, UdpBind, UdpDatagram};
-pub use hub::{LookupNameState, NameStatus, NamedHub, PortState};
+pub use hub::{LookupNameState, NameStatus, NamedHub, PortState, TagLookup};
 pub use service::{Intervals, NamedConfig, NamedPeers, NamedSeams, OwnTags, PortOf};
 
 /// Resolves nothing and binds nothing: what the headless test apps run the service on, so a named peer in a

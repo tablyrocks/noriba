@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use noriba_messaging::named::{NameState, NamedScope};
 
-use super::{LookupNameState, NameStatus, NamedHub, PortState};
+use super::{LookupNameState, NameStatus, NamedHub, PortState, TagLookup};
 
 fn ip(d: u8) -> Ipv4Addr {
     Ipv4Addr::new(100, 120, 19, d)
@@ -31,6 +31,7 @@ fn status(name: &str) -> NameStatus {
         name: name.into(),
         state: NameState::Resolved(vec![ip(84)]),
         lookup: LookupNameState::Pending,
+        tags: Vec::new(),
     }
 }
 
@@ -128,9 +129,13 @@ fn set_states_wakes_the_ui_only_when_the_value_changed() {
     hub.set_states(vec![status("a")], PortState::Unavailable);
     assert_eq!(wakes.load(Ordering::SeqCst), 2, "the port changed");
     let mut other = status("a");
-    other.lookup = LookupNameState::Answered;
+    other.lookup = LookupNameState::Reachable;
     hub.set_states(vec![other.clone()], PortState::Unavailable);
-    assert_eq!(wakes.load(Ordering::SeqCst), 3, "a lookup state changed");
+    assert_eq!(wakes.load(Ordering::SeqCst), 3, "a PC state changed");
+    assert_eq!(hub.states(), (vec![other.clone()], PortState::Unavailable));
+    other.tags = vec![([1u8; 32], TagLookup::NotThere)];
+    hub.set_states(vec![other.clone()], PortState::Unavailable);
+    assert_eq!(wakes.load(Ordering::SeqCst), 4, "a tag state changed");
     assert_eq!(hub.states(), (vec![other], PortState::Unavailable));
 }
 

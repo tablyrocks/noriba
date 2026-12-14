@@ -30,6 +30,7 @@ fn change_states(app: &App, n: usize) {
             name: format!("pc-{i}"),
             state: NameState::NotFound,
             lookup: LookupNameState::Pending,
+            tags: Vec::new(),
         })
         .collect();
     app.named_hub.set_states(states, PortState::Listening);
@@ -171,43 +172,40 @@ fn the_hubs_states_are_not_read_for_a_tab_that_does_not_draw_them() {
     assert_eq!(live, Some(0), "nothing was fed to a tab that is not shown");
 }
 
-fn connected_rows(counts: &[usize]) -> Vec<crate::app::NamedRowView> {
-    counts
-        .iter()
-        .enumerate()
-        .map(|(i, n)| crate::app::NamedRowView {
-            name: format!("pc-{i}"),
-            ips: Vec::new(),
-            state: if *n == 0 {
-                crate::app::NamedRowState::NoAnswer
-            } else {
-                crate::app::NamedRowState::Connected(*n)
-            },
-        })
-        .collect()
+/// One resolved name whose PC layer is `lookup`, as the lookup thread publishes it after a probe.
+fn pc_state(app: &App, lookup: LookupNameState) {
+    app.named_hub.set_states(
+        vec![NameStatus {
+            name: "pc-0".into(),
+            state: NameState::Resolved(vec![std::net::Ipv4Addr::new(100, 120, 19, 84)]),
+            lookup,
+            tags: Vec::new(),
+        }],
+        PortState::Listening,
+    );
 }
 
-/// `Connected (n)` comes from the proved instances and the directories, neither of which moves the hub's states
-/// version: a change of it must still repaint the open Network tab.
+/// A probe that is answered (or missed) changes the PC layer, which is the one place the Network tab reads: it
+/// must repaint the open tab, once per change.
 #[test]
-fn a_change_of_the_connected_count_repaints_the_network_tab() {
+fn a_change_of_the_pc_state_repaints_the_network_tab() {
     let mut app = App::new_test_app().unwrap();
     app.push_modal(settings_modal_on(SettingsTab::Network));
-    assert_silent(&mut app, "nothing connected yet");
-    app.test_override_named_rows(connected_rows(&[1]));
-    assert_repainted(&mut app, "a session came up");
+    assert_silent(&mut app, "nothing published yet");
+    pc_state(&app, LookupNameState::Probing);
+    assert_repainted(&mut app, "the name is being probed");
     assert_silent(&mut app, "one repaint per change");
-    app.test_override_named_rows(connected_rows(&[2]));
-    assert_repainted(&mut app, "a second project connected");
-    app.test_override_named_rows(connected_rows(&[0]));
-    assert_repainted(&mut app, "the session ended");
+    pc_state(&app, LookupNameState::Reachable);
+    assert_repainted(&mut app, "a probe was answered");
+    pc_state(&app, LookupNameState::NoAnswer);
+    assert_repainted(&mut app, "two probes in a row went unanswered");
     assert_silent(&mut app, "no change");
 }
 
 #[test]
-fn a_connected_count_change_does_nothing_visible_off_the_network_tab() {
+fn a_pc_state_change_does_nothing_visible_off_the_network_tab() {
     let mut app = App::new_test_app().unwrap();
     app.push_modal(settings_modal_on(SettingsTab::Terminal));
-    app.test_override_named_rows(connected_rows(&[1]));
+    pc_state(&app, LookupNameState::Reachable);
     assert_silent(&mut app, "another tab");
 }

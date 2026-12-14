@@ -150,15 +150,9 @@ fn each_row_shows_the_state_text_of_its_live_row_and_not_saved_when_the_name_is_
                 row_state("b", &[], NamedRowState::NotFound),
                 row_state("c", &[], NamedRowState::ThisPc),
                 row_state("d", &[ip(3)], NamedRowState::NoTunnel),
-                row_state("e", &[ip(4)], NamedRowState::NoAnswer),
-                row_state(
-                    "f",
-                    &[ip(5), ip(6)],
-                    NamedRowState::Answered {
-                        note: Some("route leaves the tunnel".into()),
-                    },
-                ),
-                row_state("g", &[ip(7)], NamedRowState::Connected(2)),
+                row_state("e", &[ip(4)], NamedRowState::Probing),
+                row_state("f", &[ip(5), ip(6)], NamedRowState::NoAnswer),
+                row_state("g", &[ip(7)], NamedRowState::Reachable),
             ],
             PortState::Listening,
         );
@@ -173,9 +167,9 @@ fn each_row_shows_the_state_text_of_its_live_row_and_not_saved_when_the_name_is_
             "\u{2715} Name not found",
             "This PC",
             "\u{2715} Not through a tunnel",
+            "\u{25CC} Checking\u{2026}",
             "\u{25CB} No answer",
-            "\u{25D0} Found, not connected",
-            "\u{25CF} Connected (2 projects)",
+            "\u{25CF} Reachable",
             "Not saved",
         ]
     );
@@ -184,33 +178,24 @@ fn each_row_shows_the_state_text_of_its_live_row_and_not_saved_when_the_name_is_
         looks[5].ips, "100.120.19.5, 100.120.19.6",
         "the IPs go under the name"
     );
-    assert_eq!(
-        looks[5].note.as_deref(),
-        Some("route leaves the tunnel"),
-        "the Answered note"
-    );
+    assert_eq!(looks[5].note, None, "the PC layer carries no note");
     let texts = drawn.texts();
-    for expected in [
-        "Not saved",
-        "Listening",
-        "100.120.19.5, 100.120.19.6",
-        "route leaves the tunnel",
-    ] {
+    for expected in ["Not saved", "Listening", "100.120.19.5, 100.120.19.6"] {
         assert!(texts.iter().any(|t| t == expected), "not drawn: {expected}");
     }
 }
 
 #[test]
-fn a_saved_name_the_hub_does_not_know_yet_is_looking_up_and_one_project_is_singular() {
+fn a_saved_name_the_hub_does_not_know_yet_is_looking_up_and_a_reachable_one_is_shown_so() {
     let mut modal = modal_with(2);
     state_of(&mut modal).network.set_live(
-        vec![row_state("pc-1", &[], NamedRowState::Connected(1))],
+        vec![row_state("pc-1", &[], NamedRowState::Reachable)],
         PortState::Off,
     );
     let drawn = draw(&mut modal);
     let rows = &drawn.network().rows;
     assert_eq!(rows[0].look.state, "\u{25CC} Looking up\u{2026}");
-    assert_eq!(rows[1].look.state, "\u{25CF} Connected (1 project)");
+    assert_eq!(rows[1].look.state, "\u{25CF} Reachable");
 }
 
 #[test]

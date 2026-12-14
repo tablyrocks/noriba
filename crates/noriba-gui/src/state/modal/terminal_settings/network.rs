@@ -139,20 +139,13 @@ impl NetworkTabState {
                 PeerTone::Error,
                 None,
             ),
-            NamedRowState::NoAnswer => ("\u{25CB} No answer".to_string(), PeerTone::Warning, None),
-            NamedRowState::Answered { note } => (
-                "\u{25D0} Found, not connected".to_string(),
-                PeerTone::Warning,
-                note.clone(),
-            ),
-            NamedRowState::Connected(n) => (
-                format!(
-                    "\u{25CF} Connected ({n} project{})",
-                    if *n == 1 { "" } else { "s" }
-                ),
-                PeerTone::Success,
+            NamedRowState::Probing => (
+                "\u{25CC} Checking\u{2026}".to_string(),
+                PeerTone::Normal,
                 None,
             ),
+            NamedRowState::NoAnswer => ("\u{25CB} No answer".to_string(), PeerTone::Warning, None),
+            NamedRowState::Reachable => ("\u{25CF} Reachable".to_string(), PeerTone::Success, None),
         };
         PeerLook {
             state,

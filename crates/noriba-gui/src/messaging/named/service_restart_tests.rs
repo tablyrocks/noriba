@@ -2,9 +2,8 @@
 
 use noriba_messaging::lookup::Answer;
 
-use super::LookupNameState;
 use super::service_tests::{
-    A_IP, A_LISTENER, B_IP, PORT, TAG, endpoint, lookup_of, recv_query, sa, side, wait_for,
+    A_IP, A_LISTENER, B_IP, PORT, TAG, endpoint, recv_query, sa, side, wait_for,
 };
 use super::test_net::{FakeResolver, Net};
 
@@ -32,9 +31,7 @@ fn a_peer_that_restarts_is_found_on_its_new_port_by_the_short_back_off() {
         .encode()
     };
     net.deliver(sa(B_IP, PORT), sa(A_IP, PORT), &answer(asked.nonce, 5555));
-    wait_for("answered", || {
-        lookup_of(&a) == Some(LookupNameState::Answered)
-    });
+    wait_for("answered", || !a.hub.answers_for(&TAG).1.is_empty());
     assert_eq!(a.hub.answers_for(&TAG).1[0].0, sa(B_IP, 5555));
 
     // The session to the old port ends; B is down, so the poked ask goes unanswered.

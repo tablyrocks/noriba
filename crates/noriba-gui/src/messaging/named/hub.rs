@@ -14,17 +14,32 @@ use noriba_messaging::lookup::Tag;
 use noriba_messaging::named::{NameState, NamedScope};
 use noriba_pty::WakeFn;
 
-/// What the lookup of one name has done (shown next to its resolution).
+/// The PC layer of one name (spec 5.5, v7): whether that PC's lookup responder can be reached. It is decided by the
+/// tagless probe, so it does not depend on any project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LookupNameState {
-    /// No query has been answered or given up yet.
+    /// The name has no address to probe (not resolved yet, not found, or this PC).
     Pending,
-    /// No usable tunnel route to the name's addresses, so no query was sent.
+    /// No usable tunnel route to the name's addresses, so no probe was sent.
     NoTunnel,
-    /// Queries went out and nothing answered.
+    /// Probes went out and fewer than `NO_ANSWER_AFTER` in a row went unanswered.
+    Probing,
+    /// Probes went out and nothing answered.
     NoAnswer,
-    /// A peer of this project answered.
+    /// A probe was answered: the lookup responder of that PC runs.
+    Reachable,
+}
+
+/// One project tag on one name (spec 5.3, v7): what the tag's query has found on that PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TagLookup {
+    /// No answer yet, or the PC does not answer probes either (so the tag says nothing).
+    Pending,
+    /// The PC answered the tag's query with a listener port.
     Answered,
+    /// The PC answers probes but the tag's query went unanswered `NO_ANSWER_AFTER` times in a row: no project of
+    /// that tag runs there.
+    NotThere,
 }
 
 /// Whether the lookup port is bound.
@@ -42,7 +57,10 @@ pub enum PortState {
 pub struct NameStatus {
     pub name: String,
     pub state: NameState,
+    /// The PC layer: decided by the probe.
     pub lookup: LookupNameState,
+    /// The project layer: one entry per tag this PC serves, empty while the name has no routable address.
+    pub tags: Vec<(Tag, TagLookup)>,
 }
 
 /// The answers of one tag with a generation number that a watcher compares to know whether it has seen them.

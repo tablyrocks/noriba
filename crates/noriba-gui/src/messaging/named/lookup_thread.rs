@@ -1,8 +1,9 @@
 //! The lookup thread of the named-peer service (#375, spec 5.3 / 4): it owns the UDP socket, answers the queries
-//! of named peers, asks them for the listener port of this PC's projects and publishes the answers and the states.
+//! and probes of named peers, probes every named PC and asks it for the listener port of this PC's projects, and
+//! publishes the answers and the states (the PC layer from the probes, the per-tag layer from the queries).
 //!
-//! Security rules kept here: a datagram is only ever a query (handed to the responder) or an answer (handed to the
-//! asker), nothing is forwarded and an answer is never answered; names go to no log; no lock is held across a
+//! Security rules kept here: a datagram is only ever a query or probe (handed to the responder) or an answer or
+//! probe answer (handed to the asker), nothing is forwarded and an answer is never answered; names go to no log; no lock is held across a
 //! socket call; a failed bind is retried on a back-off and never blocks.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -11,12 +12,14 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use noriba_messaging::lookup::{ANSWER_LEN, Asker, AskerEvent, QUERY_LEN, Query, Responder, Tag};
+use noriba_messaging::lookup::{
+    Asker, AskerEvent, Kind, QUERY_LEN, Query, Responder, Tag, kind_of,
+};
 use noriba_messaging::named::{NameState, NamedScope};
 use noriba_messaging::route::{DialTarget, IfaceV4, NetView, check_route, named_route};
 
 use super::datagram::Datagram;
-use super::hub::{LookupNameState, NameStatus, PortState, lock};
+use super::hub::{LookupNameState, NameStatus, PortState, TagLookup, lock};
 use super::service::Shared;
 
 /// The least time between two tails (target / send / publish work) while datagrams keep arriving.
@@ -25,7 +28,8 @@ const BUSY_TAIL_GAP: Duration = Duration::from_millis(10);
 /// Receive errors in a row after which the socket is dropped and bound again.
 const MAX_RECV_ERRORS: u32 = 5;
 
-/// A query that goes unanswered this many times in a row makes the name's lookup state `NoAnswer`.
+/// A query or probe that goes unanswered this many times in a row ages an answer out and, for a probe, makes the
+/// name's PC state `NoAnswer` (for a query on a reachable PC, the tag `NotThere`).
 const NO_ANSWER_AFTER: u32 = 2;
 
 type Key = (Ipv4Addr, Tag);
@@ -62,9 +66,16 @@ struct Lookup {
     answers: BTreeMap<Key, u16>,
     /// Queries sent to an (ip, tag) since it last answered.
     unanswered: HashMap<Key, u32>,
-    /// The (ip, tag) pairs that are asked, and the IPs among them (`NoTunnel` is every other resolved IP).
+    /// The (ip, tag) pairs that are asked, and the IPs among them (`NoTunnel` is every other resolved IP). Every
+    /// routable IP is probed (`probe_ips`, in order) whether or not this PC has a tag.
     targets: Vec<Key>,
     routable: HashSet<Ipv4Addr>,
+    probe_ips: Vec<Ipv4Addr>,
+    /// This PC's tags at the last refresh, for the per-tag states.
+    tags: Vec<Tag>,
+    /// The IPs whose last probe was answered, and the probes sent to an IP since it last answered one.
+    reachable: HashSet<Ipv4Addr>,
+    probe_missed: HashMap<Ipv4Addr, u32>,
     /// The names the resolve thread last published.
     names: Vec<(String, NameState)>,
     /// Consecutive failed receives; a socket that keeps failing is dropped so the bind back-off takes over.
@@ -100,6 +111,10 @@ impl Lookup {
             unanswered: HashMap::new(),
             targets: Vec::new(),
             routable: HashSet::new(),
+            probe_ips: Vec::new(),
+            tags: Vec::new(),
+            reachable: HashSet::new(),
+            probe_missed: HashMap::new(),
             names: Vec::new(),
             recv_errors: 0,
             seen_config: 0,
@@ -129,6 +144,11 @@ impl Lookup {
                 .filter(|(answer_ip, _)| *answer_ip == ip)
             {
                 let missed = self.unanswered.entry(*key).or_default();
+                *missed = (*missed).max(NO_ANSWER_AFTER - 1);
+            }
+            // The same for the probe: a PC that was reachable is probed at once, and ages out if it stays silent.
+            if self.reachable.contains(&ip) {
+                let missed = self.probe_missed.entry(ip).or_default();
                 *missed = (*missed).max(NO_ANSWER_AFTER - 1);
             }
             self.asker.poke(Some(ip));
@@ -181,6 +201,10 @@ impl Lookup {
         self.unanswered.clear();
         self.targets.clear();
         self.routable.clear();
+        self.probe_ips.clear();
+        self.tags.clear();
+        self.reachable.clear();
+        self.probe_missed.clear();
         self.last_targets = None;
         self.seen_config = 0;
         self.dirty = true;
@@ -264,7 +288,7 @@ impl Lookup {
         }
     }
 
-    /// A query goes to the responder, an answer to the asker, anything else is dropped.
+    /// A query or probe goes to the responder, an answer or probe answer to the asker, anything else is dropped.
     fn handle(
         &mut self,
         dgram: &dyn Datagram,
@@ -273,8 +297,8 @@ impl Lookup {
         port: u16,
         now: Instant,
     ) {
-        match datagram.len() {
-            QUERY_LEN => {
+        match kind_of(datagram) {
+            Some(Kind::Query | Kind::Probe) => {
                 let scope = self.shared.hub.scope();
                 let port_of = &*self.shared.seams.port_of;
                 if let Some(answer) =
@@ -292,20 +316,26 @@ impl Lookup {
                     }
                 }
             }
-            ANSWER_LEN => {
-                if let Some(AskerEvent::Answered {
-                    ip,
-                    tag,
-                    port: peer_port,
-                }) = self.asker.accept(src, port, datagram)
-                    && peer_port != 0
-                {
-                    self.answers.insert((ip, tag), peer_port);
-                    self.unanswered.remove(&(ip, tag));
-                    self.dirty = true;
+            Some(Kind::Answer | Kind::ProbeAnswer) => {
+                match self.asker.accept(src, port, datagram) {
+                    Some(AskerEvent::Answered {
+                        ip,
+                        tag,
+                        port: peer_port,
+                    }) if peer_port != 0 => {
+                        self.answers.insert((ip, tag), peer_port);
+                        self.unanswered.remove(&(ip, tag));
+                        self.dirty = true;
+                    }
+                    Some(AskerEvent::ProbeAnswered { ip }) => {
+                        self.reachable.insert(ip);
+                        self.probe_missed.remove(&ip);
+                        self.dirty = true;
+                    }
+                    _ => {}
                 }
             }
-            _ => {}
+            None => {}
         }
     }
 
@@ -324,22 +354,30 @@ impl Lookup {
         }
         if let Some(dgram) = self.socket.as_ref().map(|b| b.dgram.clone()) {
             let (answers, unanswered) = (&self.answers, &self.unanswered);
+            let (reachable, probe_missed) = (&self.reachable, &self.probe_missed);
+            // The probe goes first, so a PC with many tags is not left without its state while the queries wait out
+            // the 50 ms spacing. Like the query, the one that will age the state out is scheduled as not answered.
+            let mut due = self.asker.due_probes(now, &self.probe_ips, &|ip| {
+                let missed = probe_missed.get(&ip).copied().unwrap_or(0);
+                reachable.contains(&ip) && missed + 1 < NO_ANSWER_AFTER
+            });
             // The ask that will age an answer out (it is the NO_ANSWER_AFTER-th unanswered one) is scheduled as
             // not connected, so once the answer drops the next ask already follows the short back-off.
-            let due = self.asker.due(now, &self.targets, &|ip, tag| {
+            due.extend(self.asker.due(now, &self.targets, &|ip, tag| {
                 let missed = unanswered.get(&(ip, *tag)).copied().unwrap_or(0);
                 answers.contains_key(&(ip, *tag)) && missed + 1 < NO_ANSWER_AFTER
-            });
+            }));
             // The route is judged again right before each send: the target table below can be 500 ms old, and
             // older after a sleep. One read of the interfaces serves the whole tail; unreadable means no send.
-            let scope = self.shared.hub.scope();
-            let net = &*self.shared.seams.net;
+            let shared = self.shared.clone();
+            let scope = shared.hub.scope();
+            let net = &*shared.seams.net;
             let ifaces = if due.is_empty() {
                 None
             } else {
                 net.interfaces().ok()
             };
-            for (ip, query) in due {
+            for (ip, datagram) in due {
                 if !ifaces
                     .as_ref()
                     .is_some_and(|i| named_send_ok(ip, port, i, net, &scope))
@@ -348,7 +386,19 @@ impl Lookup {
                     self.dirty = true;
                     continue;
                 }
-                if let Some(q) = Query::decode(&query) {
+                self.count_sent(ip, &datagram);
+                let _ = dgram.send_to(&datagram, SocketAddrV4::new(ip, port));
+                self.dirty = true;
+            }
+        }
+        self.last_tail = Some(now);
+    }
+
+    /// Counts a query or probe that is about to leave as unanswered until its answer comes.
+    fn count_sent(&mut self, ip: Ipv4Addr, datagram: &[u8]) {
+        match kind_of(datagram) {
+            Some(Kind::Query) => {
+                if let Some(q) = Query::decode(datagram) {
                     let key = (ip, q.tag);
                     let missed = self.unanswered.entry(key).or_default();
                     *missed += 1;
@@ -358,33 +408,48 @@ impl Lookup {
                         self.answers.remove(&key);
                     }
                 }
-                let _ = dgram.send_to(&query, SocketAddrV4::new(ip, port));
-                self.dirty = true;
             }
+            Some(Kind::Probe) => {
+                let missed = self.probe_missed.entry(ip).or_default();
+                *missed += 1;
+                // A PC that stopped answering probes is no longer reachable, and its probe falls back to the
+                // short back-off.
+                if *missed >= NO_ANSWER_AFTER {
+                    self.reachable.remove(&ip);
+                }
+            }
+            _ => {}
         }
-        self.last_tail = Some(now);
     }
 
-    /// The IPs of the configured, resolved names that a tunnel (or the own LAN) reaches, times this PC's tags.
+    /// The IPs of the configured, resolved names that a tunnel (or the own LAN) reaches: each is probed, and asked
+    /// once per tag of this PC.
     fn refresh_targets(&mut self, peers: &[String], port: u16) {
         let scope = self.shared.hub.scope();
         let net = &*self.shared.seams.net;
         let ifaces = net.interfaces().unwrap_or_default();
         let tags = (self.shared.seams.own_tags)();
         let mut routable = HashSet::new();
+        let mut probe_ips = Vec::new();
         let mut targets = Vec::new();
         for ip in self.name_ips(peers) {
             if named_send_ok(ip, port, &ifaces, net, &scope) && routable.insert(ip) {
+                probe_ips.push(ip);
                 targets.extend(tags.iter().map(|t| (ip, *t)));
             }
         }
         let keep: HashSet<Key> = targets.iter().copied().collect();
         self.asker.retain(&targets);
+        self.asker.retain_probes(&probe_ips);
         self.responder.retain(&scope);
         self.answers.retain(|k, _| keep.contains(k));
         self.unanswered.retain(|k, _| keep.contains(k));
+        self.reachable.retain(|ip| routable.contains(ip));
+        self.probe_missed.retain(|ip, _| routable.contains(ip));
         self.targets = targets;
         self.routable = routable;
+        self.probe_ips = probe_ips;
+        self.tags = tags;
     }
 
     /// The resolved addresses of the names that are still configured, in order and without repeats.
@@ -421,10 +486,12 @@ impl Lookup {
                     .find(|(n, _)| n == name)
                     .map_or(NameState::Resolving, |(_, s)| s.clone());
                 let lookup = self.lookup_state(&state);
+                let tags = self.tag_states(&state);
                 NameStatus {
                     name: name.clone(),
                     state,
                     lookup,
+                    tags,
                 }
             })
             .collect();
@@ -446,25 +513,70 @@ impl Lookup {
         })
     }
 
+    /// The PC layer of a name: decided by the probes of its routable addresses, whatever the projects are.
     fn lookup_state(&self, state: &NameState) -> LookupNameState {
         let NameState::Resolved(ips) = state else {
             return LookupNameState::Pending;
         };
-        if !ips.iter().any(|ip| self.routable.contains(ip)) {
+        let routable: Vec<Ipv4Addr> = ips
+            .iter()
+            .copied()
+            .filter(|ip| self.routable.contains(ip))
+            .collect();
+        if routable.is_empty() {
             return LookupNameState::NoTunnel;
         }
-        if self.answers.keys().any(|(ip, _)| ips.contains(ip)) {
-            return LookupNameState::Answered;
+        if routable.iter().any(|ip| self.reachable.contains(ip)) {
+            return LookupNameState::Reachable;
         }
-        let silent = self
-            .unanswered
-            .iter()
-            .any(|((ip, _), n)| ips.contains(ip) && *n >= NO_ANSWER_AFTER);
+        let silent = routable.iter().any(|ip| {
+            self.probe_missed
+                .get(ip)
+                .is_some_and(|n| *n >= NO_ANSWER_AFTER)
+        });
         if silent {
             LookupNameState::NoAnswer
         } else {
-            LookupNameState::Pending
+            LookupNameState::Probing
         }
+    }
+
+    /// The project layer of a name: per tag of this PC, `Answered` when an address answered the tag, `NotThere`
+    /// when a reachable address left the tag's query unanswered `NO_ANSWER_AFTER` times, else `Pending`.
+    fn tag_states(&self, state: &NameState) -> Vec<(Tag, TagLookup)> {
+        let NameState::Resolved(ips) = state else {
+            return Vec::new();
+        };
+        let routable: Vec<Ipv4Addr> = ips
+            .iter()
+            .copied()
+            .filter(|ip| self.routable.contains(ip))
+            .collect();
+        if routable.is_empty() {
+            return Vec::new();
+        }
+        self.tags
+            .iter()
+            .map(|tag| {
+                let lookup = if routable
+                    .iter()
+                    .any(|ip| self.answers.contains_key(&(*ip, *tag)))
+                {
+                    TagLookup::Answered
+                } else if routable.iter().any(|ip| {
+                    self.reachable.contains(ip)
+                        && self
+                            .unanswered
+                            .get(&(*ip, *tag))
+                            .is_some_and(|n| *n >= NO_ANSWER_AFTER)
+                }) {
+                    TagLookup::NotThere
+                } else {
+                    TagLookup::Pending
+                };
+                (*tag, lookup)
+            })
+            .collect()
     }
 
     /// Writes the answers of each tag to the hub, only where they changed; a tag that has no answer left is emptied.

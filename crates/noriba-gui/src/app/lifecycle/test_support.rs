@@ -380,8 +380,8 @@ impl App {
         self.named_hub.set_states(states, port);
     }
 
-    /// Test-only (#375): the Network tab shows these rows instead of the hub's, so a pixel scene can hold a
-    /// `Connected` row and an `Answered` one with a route note (both need live sessions and a route refusal).
+    /// Test-only (#375): the Network tab shows these rows instead of the hub's, so a pixel scene can hold
+    /// every PC state at once without the lookup thread.
     #[doc(hidden)]
     pub fn test_override_named_rows(&mut self, rows: Vec<crate::app::NamedRowView>) {
         self.named_rows_override = Some(rows);

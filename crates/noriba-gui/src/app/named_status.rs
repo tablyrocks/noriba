@@ -1,17 +1,15 @@
-//! The rows of the Network tab (#375, spec 5.5): the hub's name states combined with what the projects'
-//! directories hold. `combine` is pure so it can be tested without an `App` (which `cargo test` cannot build).
+//! The rows of the Network tab (#375, spec 5.5, v7): the PC layer only, "does that PC's lookup responder answer".
+//! What a project has with a PC (connected, wrong passcode, not on that PC) is the project layer, built per
+//! project from the same hub states. `combine` is pure so it can be tested without an `App` (which `cargo test`
+//! cannot build).
 
-use std::collections::{HashMap, HashSet};
-use std::net::{Ipv4Addr, SocketAddrV4};
+use std::net::Ipv4Addr;
 
-use noriba_messaging::handshake::InstanceId;
 use noriba_messaging::named::NameState;
-use noriba_messaging::route::RouteError;
 
 use noriba_config::network::NetworkSettings;
 
 use crate::messaging::named::{LookupNameState, NameStatus};
-use crate::messaging::status_view::route_reason;
 
 use super::App;
 use crate::state::modal::ModalForm;
@@ -25,30 +23,23 @@ pub struct NamedRowView {
     pub state: NamedRowState,
 }
 
+/// The PC layer of one name (spec 5.5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NamedRowState {
     Resolving,
     NotFound,
     ThisPc,
     NoTunnel,
+    /// Resolved and routable; the probe has not been answered yet, nor missed twice.
+    Probing,
+    /// Two probes in a row went unanswered.
     NoAnswer,
-    /// A peer answered but no session is up; `note` is a route refusal of one of its addresses (the lowest address wins).
-    Answered {
-        note: Option<String>,
-    },
-    /// Connected through this name, in this many projects.
-    Connected(usize),
+    /// A probe was answered.
+    Reachable,
 }
 
-/// Combines the hub's states with the directories. `usable_by_project` holds, per project, the instances of its
-/// `Usable` directory rows. A row is `Connected(n)` when `n >= 1` projects hold an instance proved for the name
-/// (matched by instance, never by address).
-pub fn combine(
-    states: &[NameStatus],
-    proved: &HashMap<String, HashSet<InstanceId>>,
-    usable_by_project: &[HashSet<InstanceId>],
-    route_refusals: &[(SocketAddrV4, RouteError)],
-) -> Vec<NamedRowView> {
+/// The Network tab's rows for the hub's name states.
+pub fn combine(states: &[NameStatus]) -> Vec<NamedRowView> {
     states
         .iter()
         .map(|s| {
@@ -59,12 +50,11 @@ pub fn combine(
                 NameState::Resolved(ips) => {
                     let state = match s.lookup {
                         LookupNameState::NoTunnel => NamedRowState::NoTunnel,
-                        // No query has a result yet: the name is still being looked up.
+                        // The lookup thread has not judged the name yet: it is still being looked up.
                         LookupNameState::Pending => NamedRowState::Resolving,
+                        LookupNameState::Probing => NamedRowState::Probing,
                         LookupNameState::NoAnswer => NamedRowState::NoAnswer,
-                        LookupNameState::Answered => {
-                            answered(&s.name, ips, proved, usable_by_project, route_refusals)
-                        }
+                        LookupNameState::Reachable => NamedRowState::Reachable,
                     };
                     (ips.clone(), state)
                 }
@@ -78,60 +68,14 @@ pub fn combine(
         .collect()
 }
 
-/// `Connected(n)` when `n >= 1` projects hold a `Usable` row of an instance proved for `name`, else `Answered`
-/// with a route refusal of one of the name's addresses (the lowest address, then the lowest reason) as its note.
-fn answered(
-    name: &str,
-    ips: &[Ipv4Addr],
-    proved: &HashMap<String, HashSet<InstanceId>>,
-    usable_by_project: &[HashSet<InstanceId>],
-    route_refusals: &[(SocketAddrV4, RouteError)],
-) -> NamedRowState {
-    if let Some(instances) = proved.get(name) {
-        let n = usable_by_project
-            .iter()
-            .filter(|usable| !usable.is_disjoint(instances))
-            .count();
-        if n >= 1 {
-            return NamedRowState::Connected(n);
-        }
-    }
-    // Deterministic whatever the project order: the refusal with the lowest address, then the lowest reason text.
-    let note = route_refusals
-        .iter()
-        .filter(|(addr, _)| ips.contains(addr.ip()))
-        .map(|(addr, why)| (*addr, route_reason(*why)))
-        .min()
-        .map(|(_, reason)| reason.to_string());
-    NamedRowState::Answered { note }
-}
-
 impl App {
-    /// The Network tab's rows, for the current hub state and every project's directory.
+    /// The Network tab's rows, for the current hub state.
     pub fn named_status_view(&self) -> Vec<NamedRowView> {
         if let Some(rows) = &self.named_rows_override {
             return rows.clone();
         }
         let (states, _port) = self.named_hub.states();
-        let proved = self.named_hub.proved();
-        let usable: Vec<HashSet<InstanceId>> = self
-            .messaging_nets
-            .values()
-            .map(|net| {
-                net.directory
-                    .snapshot()
-                    .into_iter()
-                    .filter(|row| row.live)
-                    .map(|row| row.instance)
-                    .collect()
-            })
-            .collect();
-        let refusals: Vec<(SocketAddrV4, RouteError)> = self
-            .messaging_nets
-            .values()
-            .flat_map(|net| net.guard.status().route_refusals)
-            .collect();
-        combine(&states, &proved, &usable, &refusals)
+        combine(&states)
     }
 
     /// The hub's wake narrowed to what is visible: a change of the named-peer states repaints the Settings modal
@@ -148,23 +92,10 @@ impl App {
         if !on_network_tab {
             return false;
         }
-        // `Connected (n)` follows the proved instances and the directories, which do not move the states version
-        // (a session coming up or ending does not change what the lookup thread publishes).
-        let connected: Vec<(usize, usize)> = self
-            .named_status_view()
-            .iter()
-            .enumerate()
-            .filter_map(|(i, row)| match row.state {
-                NamedRowState::Connected(n) => Some((i, n)),
-                _ => None,
-            })
-            .collect();
-        let connected_changed = connected != self.named_connected_seen;
-        self.named_connected_seen = connected;
-        if states_changed || connected_changed {
+        if states_changed {
             self.invalidate();
         }
-        states_changed || connected_changed
+        states_changed
     }
 
     /// Hands the Network tab the current states of its names and of the lookup port, for the paint that follows.
@@ -213,6 +144,7 @@ mod tests {
             name: name.into(),
             state,
             lookup,
+            tags: Vec::new(),
         }
     }
 
@@ -220,52 +152,14 @@ mod tests {
         status(name, NameState::Resolved(ips.to_vec()), lookup)
     }
 
-    fn proved(name: &str, instances: &[InstanceId]) -> HashMap<String, HashSet<InstanceId>> {
-        HashMap::from([(name.to_owned(), instances.iter().copied().collect())])
-    }
-
-    fn set(instances: &[InstanceId]) -> HashSet<InstanceId> {
-        instances.iter().copied().collect()
-    }
-
-    #[test]
-    fn a_proved_instance_usable_in_two_projects_is_connected_in_2() {
-        let a = [1u8; 16];
-        let rows = combine(
-            &[resolved("box", &[ip(84)], LookupNameState::Answered)],
-            &proved("box", &[a]),
-            &[set(&[a]), set(&[a]), set(&[])],
-            &[],
-        );
-        assert_eq!(rows[0].state, NamedRowState::Connected(2));
-        assert_eq!(rows[0].ips, vec![ip(84)]);
-    }
-
-    #[test]
-    fn answered_with_no_usable_row_stays_answered() {
-        let a = [1u8; 16];
-        let rows = combine(
-            &[resolved("box", &[ip(84)], LookupNameState::Answered)],
-            &proved("box", &[a]),
-            &[set(&[])],
-            &[],
-        );
-        assert_eq!(rows[0].state, NamedRowState::Answered { note: None });
-    }
-
     #[test]
     fn this_pc_not_found_and_no_tunnel_pass_through() {
-        let rows = combine(
-            &[
-                status("me", NameState::ThisPc, LookupNameState::Pending),
-                status("gone", NameState::NotFound, LookupNameState::Pending),
-                resolved("far", &[ip(9)], LookupNameState::NoTunnel),
-                status("wait", NameState::Resolving, LookupNameState::Pending),
-            ],
-            &HashMap::new(),
-            &[],
-            &[],
-        );
+        let rows = combine(&[
+            status("me", NameState::ThisPc, LookupNameState::Pending),
+            status("gone", NameState::NotFound, LookupNameState::Pending),
+            resolved("far", &[ip(9)], LookupNameState::NoTunnel),
+            status("wait", NameState::Resolving, LookupNameState::Pending),
+        ]);
         let states: Vec<_> = rows.iter().map(|r| r.state.clone()).collect();
         assert_eq!(
             states,
@@ -280,97 +174,34 @@ mod tests {
     }
 
     #[test]
-    fn resolved_with_no_query_result_yet_is_resolving() {
-        let rows = combine(
-            &[resolved("box", &[ip(84)], LookupNameState::Pending)],
-            &HashMap::new(),
-            &[],
-            &[],
-        );
-        assert_eq!(rows[0].state, NamedRowState::Resolving);
-    }
-
-    #[test]
-    fn resolved_with_no_answer_is_no_answer() {
-        let rows = combine(
-            &[resolved("box", &[ip(84)], LookupNameState::NoAnswer)],
-            &HashMap::new(),
-            &[],
-            &[],
-        );
-        assert_eq!(rows[0].state, NamedRowState::NoAnswer);
-    }
-
-    #[test]
-    fn connected_matches_by_instance_not_by_address() {
-        // Another instance is Usable (it could even sit at the same IP); the proved one is not.
-        let proved_instance = [1u8; 16];
-        let other = [2u8; 16];
-        let rows = combine(
-            &[resolved("box", &[ip(84)], LookupNameState::Answered)],
-            &proved("box", &[proved_instance]),
-            &[set(&[other])],
-            &[],
-        );
-        assert_eq!(rows[0].state, NamedRowState::Answered { note: None });
-    }
-
-    #[test]
-    fn the_answered_note_is_the_route_refusal_of_one_of_the_names_ips() {
-        let refused = SocketAddrV4::new(ip(84), 7000);
-        let elsewhere = SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 6), 7000);
-        let rows = combine(
-            &[resolved("box", &[ip(84)], LookupNameState::Answered)],
-            &HashMap::new(),
-            &[],
-            &[
-                (elsewhere, RouteError::LeavesLan),
-                (refused, RouteError::LeavesTunnel),
-            ],
-        );
+    fn a_resolved_name_shows_the_probe_result_with_its_addresses() {
+        let rows = combine(&[
+            resolved("a", &[ip(84)], LookupNameState::Probing),
+            resolved("b", &[ip(85)], LookupNameState::NoAnswer),
+            resolved("c", &[ip(86)], LookupNameState::Reachable),
+            resolved("d", &[ip(87)], LookupNameState::Pending),
+        ]);
+        let states: Vec<_> = rows.iter().map(|r| r.state.clone()).collect();
         assert_eq!(
-            rows[0].state,
-            NamedRowState::Answered {
-                note: Some("route leaves the tunnel".into())
-            }
+            states,
+            vec![
+                NamedRowState::Probing,
+                NamedRowState::NoAnswer,
+                NamedRowState::Reachable,
+                NamedRowState::Resolving,
+            ]
         );
-        assert_eq!(
-            route_reason(RouteError::LeavesTunnel),
-            "route leaves the tunnel"
-        );
+        assert_eq!(rows[2].ips, vec![ip(86)]);
     }
 
     #[test]
-    fn a_refusal_of_an_address_that_is_not_the_names_gives_no_note() {
-        let elsewhere = SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 6), 7000);
-        let rows = combine(
-            &[resolved("box", &[ip(84)], LookupNameState::Answered)],
-            &HashMap::new(),
-            &[],
-            &[(elsewhere, RouteError::LeavesLan)],
-        );
-        assert_eq!(rows[0].state, NamedRowState::Answered { note: None });
-    }
-
-    #[test]
-    fn the_answered_note_does_not_depend_on_the_order_of_the_refusals() {
-        let lan = SocketAddrV4::new(ip(84), 7000);
-        let tun = SocketAddrV4::new(ip(84), 7001);
-        let states = [resolved("box", &[ip(84)], LookupNameState::Answered)];
-        let a = [
-            (tun, RouteError::LeavesTunnel),
-            (lan, RouteError::SourceChanged),
-        ];
-        let b = [a[1], a[0]];
-        let note = |r: &[(SocketAddrV4, RouteError)]| {
-            combine(&states, &HashMap::new(), &[], r)[0].state.clone()
-        };
-        assert_eq!(note(&a), note(&b));
-        assert_eq!(
-            note(&a),
-            NamedRowState::Answered {
-                note: Some("connection source address changed".into())
-            }
-        );
+    fn the_rows_never_show_a_connection_even_when_a_tag_answered() {
+        // A tag that answered is the project layer; the Network tab's row stays the PC's.
+        let mut name = resolved("box", &[ip(84)], LookupNameState::Reachable);
+        name.tags = vec![([7u8; 32], crate::messaging::named::TagLookup::Answered)];
+        let rows = combine(&[name]);
+        assert_eq!(rows[0].state, NamedRowState::Reachable);
+        let shown = format!("{:?}", rows[0].state);
+        assert!(!shown.contains("Connected") && !shown.contains("Answered"));
     }
 }

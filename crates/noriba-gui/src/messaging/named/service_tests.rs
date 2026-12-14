@@ -30,7 +30,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn fast() -> Intervals {
+pub(super) fn fast() -> Intervals {
     Intervals {
         resolve_tick: Duration::from_millis(20),
         re_resolve: Duration::from_millis(150),
@@ -51,7 +51,7 @@ pub(super) fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
 }
 
 /// Asserts that `f` keeps being true for `ms` milliseconds.
-fn holds_for(ms: u64, what: &str, mut f: impl FnMut() -> bool) {
+pub(super) fn holds_for(ms: u64, what: &str, mut f: impl FnMut() -> bool) {
     let until = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < until {
         assert!(f(), "did not hold: {what}");
@@ -60,9 +60,9 @@ fn holds_for(ms: u64, what: &str, mut f: impl FnMut() -> bool) {
 }
 
 /// An interface table with one address; `source_for` refuses loopback so no dial looks like an own-PC one.
-struct FakeView {
-    own: Ipv4Addr,
-    prefix: u8,
+pub(super) struct FakeView {
+    pub(super) own: Ipv4Addr,
+    pub(super) prefix: u8,
 }
 
 impl NetView for FakeView {
@@ -89,7 +89,7 @@ pub(super) struct Side {
     peers: NamedPeers,
 }
 
-fn config(names: &[&str], port: u16) -> NamedConfig {
+pub(super) fn config(names: &[&str], port: u16) -> NamedConfig {
     NamedConfig {
         peers: names.iter().map(|n| (*n).to_owned()).collect(),
         lookup_port: port,
@@ -179,9 +179,17 @@ pub(super) fn endpoint(net: &Arc<Net>, addr: SocketAddrV4) -> Receiver<Packet> {
     net.register(addr)
 }
 
+/// The next query that arrives within 5 s; a probe (or anything else) before it is skipped.
 pub(super) fn recv_query(rx: &Receiver<Packet>) -> Option<(Query, SocketAddrV4)> {
-    let (data, from) = rx.recv_timeout(Duration::from_secs(5)).ok()?;
-    Some((Query::decode(&data)?, from))
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let (data, from) = rx
+            .recv_timeout(until.saturating_duration_since(Instant::now()))
+            .ok()?;
+        if let Some(q) = Query::decode(&data) {
+            return Some((q, from));
+        }
+    }
 }
 
 fn query(nonce: u8) -> Vec<u8> {
@@ -236,8 +244,8 @@ fn two_services_that_name_each_other_exchange_answers() {
     wait_for("B hears A", || {
         b.hub.answers_for(&TAG).1 == vec![(sa(A_IP, A_LISTENER), "a.example".to_owned())]
     });
-    wait_for("A shows Answered", || {
-        lookup_of(&a) == Some(LookupNameState::Answered)
+    wait_for("A shows Reachable", || {
+        lookup_of(&a) == Some(LookupNameState::Reachable)
     });
     assert_eq!(a.hub.states().1, PortState::Listening);
     assert_eq!(a.bind.ports.lock().unwrap().as_slice(), &[PORT]);
@@ -642,9 +650,7 @@ fn a_peer_that_stops_answering_loses_its_answer() {
     }
     .encode();
     net.deliver(sa(B_IP, PORT), sa(A_IP, PORT), &answer);
-    wait_for("answered", || {
-        lookup_of(&a) == Some(LookupNameState::Answered)
-    });
+    wait_for("answered", || !a.hub.answers_for(&TAG).1.is_empty());
     // Two asks that nobody answers (each reconfigure asks at once).
     for _ in 0..2 {
         a.peers.reconfigure(config(&["b.example"], PORT));
@@ -688,9 +694,7 @@ fn the_ask_after_an_answer_aged_out_follows_the_short_back_off() {
     }
     .encode();
     net.deliver(sa(B_IP, PORT), sa(A_IP, PORT), &answer);
-    wait_for("answered", || {
-        lookup_of(&a) == Some(LookupNameState::Answered)
-    });
+    wait_for("answered", || !a.hub.answers_for(&TAG).1.is_empty());
     // Two asks that nobody answers; the second one ages the answer out.
     for _ in 0..2 {
         a.peers.reconfigure(config(&["b.example"], PORT));

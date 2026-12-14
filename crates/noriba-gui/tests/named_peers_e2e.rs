@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use noriba_gui::messaging::guard::MismatchNotice;
 use noriba_gui::messaging::named::test_net::{FakeBind, FakeResolver, Net};
 use noriba_gui::messaging::named::{
-    Intervals, LookupNameState, NamedConfig, NamedHub, NamedPeers, NamedSeams, PortState,
+    Intervals, LookupNameState, NamedConfig, NamedHub, NamedPeers, NamedSeams, PortState, TagLookup,
 };
 use noriba_gui::messaging::status_view::diagnostic_lines;
 use noriba_gui::messaging::{MessagingHost, ProjectNet};
@@ -198,6 +198,15 @@ fn lookup_state(p: &Pc) -> Option<LookupNameState> {
     p.hub.states().0.first().map(|n| n.lookup.clone())
 }
 
+/// What the lookup found for the project's tag on the first name.
+fn tag_state(p: &Pc) -> Option<TagLookup> {
+    p.hub
+        .states()
+        .0
+        .first()
+        .and_then(|n| n.tags.iter().find(|(t, _)| *t == tag()).map(|(_, l)| *l))
+}
+
 /// Whether `a`'s directory has a `Usable` row for `b`'s instance.
 fn usable_row(a: &MessagingHost, b: &MessagingHost) -> bool {
     let instance = b.instance();
@@ -282,7 +291,7 @@ fn a_wrong_passcode_is_answered_but_never_becomes_a_row() {
     let (a, b) = pair(&net, "another passcode entirely", true, None);
     let b_addr = SocketAddrV4::new(B_IP, b.host.listener_port());
     wait_until("A answered by B and its guess recorded", || {
-        lookup_state(&a) == Some(LookupNameState::Answered)
+        tag_state(&a) == Some(TagLookup::Answered)
             && a.host
                 .guard()
                 .status()
@@ -302,7 +311,8 @@ fn a_wrong_passcode_is_answered_but_never_becomes_a_row() {
         Some(MismatchNotice::Verified { ip: B_IP, count: 1 }),
         "exactly one bare BadTag, as the initiator, at B's named address"
     );
-    assert_eq!(lookup_state(&a), Some(LookupNameState::Answered));
+    assert_eq!(tag_state(&a), Some(TagLookup::Answered));
+    assert_eq!(lookup_state(&a), Some(LookupNameState::Reachable));
     assert!(a.hub.proved().is_empty());
 }
 
