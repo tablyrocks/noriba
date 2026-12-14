@@ -33,10 +33,11 @@ pub struct LanPeer {
 /// no port, one with no dialable IPv4 address and one whose tag is not `tag` are left out. The TXT host is cleaned
 /// of control and hidden format characters first (a peer's text, shown in the Edit project list).
 ///
-/// The list is ordered so that the caps keep what matters when a LAN advertiser floods the record set (outcomes
-/// come free to an advertiser, so an outcome alone must not outrank a real host): hosts with a `BadTag` verdict on
-/// an address first, then hosts that are one of `live_hosts` (case-insensitive), then hosts with any other outcome,
-/// then the rest, each tier by host; within a host an address with a `BadTag` verdict comes first, then any other
+/// The list is ordered so that the caps keep what matters when a LAN advertiser floods the record set: hosts that
+/// are one of `live_hosts` (case-insensitive; authenticated, so no advertiser can reach this tier) first, then hosts
+/// with a `BadTag` verdict on an address, then hosts with any other outcome, then the rest, each tier by host. Other
+/// outcomes come free to an advertiser, so they rank below a real `BadTag`; a `BadTag` costs a counted guess per
+/// address (up to 16 records, so 16 hosts, may share one address), which is why it ranks below a live host; within a host an address with a `BadTag` verdict comes first, then any other
 /// address with an outcome, then the rest in mDNS order, before the cut to [`MAX_LAN_ADDRS`].
 pub fn lan_peers_of(
     mdns: &[DiscoveredPeer],
@@ -91,11 +92,10 @@ pub fn lan_peers_of(
         }
         // A stable sort keeps the mDNS order inside a group.
         addrs.sort_by_key(rank);
-        let tier = match rank(&addrs[0]) {
-            0 => 0,
-            _ if live_hosts.iter().any(|h| h.eq_ignore_ascii_case(&key)) => 1,
-            1 => 2,
-            _ => 3,
+        let tier = if live_hosts.iter().any(|h| h.eq_ignore_ascii_case(&key)) {
+            0
+        } else {
+            rank(&addrs[0]) + 1
         };
         addrs.truncate(MAX_LAN_ADDRS);
         tiered.push((tier, LanPeer { host, addrs }));
@@ -319,7 +319,7 @@ mod tests {
         let hosts: Vec<&str> = got.iter().map(|p| p.host.as_str()).collect();
         assert!(hosts.contains(&"macbook"), "a host with an outcome stays");
         assert!(hosts.contains(&"Livebox"), "a live directory host stays");
-        assert_eq!(hosts[..2], ["macbook", "Livebox"], "BadTag, then live");
+        assert_eq!(hosts[..2], ["Livebox", "macbook"], "live, then BadTag");
     }
 
     /// 64 fake hosts named `!a..`, each with a non-BadTag outcome on its address (free for an advertiser).
@@ -370,17 +370,44 @@ mod tests {
         let mdns = vec![
             record("a-plain", &hex, 4000, &[v4(1)]),
             record("b-other", &hex, 4000, &[v4(2)]),
-            record("c-live", &hex, 4000, &[v4(3)]),
-            record("d-badtag", &hex, 4000, &[v4(4)]),
+            record("c-badtag", &hex, 4000, &[v4(3)]),
+            record("d-live", &hex, 4000, &[v4(4)]),
         ];
         let at = |d: u8| SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, d), 4000);
         let outcomes = [
             (at(2), outcome(Some(OutcomeKind::Unreachable))),
-            (at(4), outcome(Some(OutcomeKind::BadTag))),
+            (at(3), outcome(Some(OutcomeKind::BadTag))),
         ];
-        let got = lan_peers_of(&mdns, &tag, "me", &outcomes, &["C-LIVE"]);
+        let got = lan_peers_of(&mdns, &tag, "me", &outcomes, &["D-LIVE"]);
         let hosts: Vec<&str> = got.iter().map(|p| p.host.as_str()).collect();
-        assert_eq!(hosts, ["d-badtag", "c-live", "b-other", "a-plain"]);
+        assert_eq!(hosts, ["d-live", "c-badtag", "b-other", "a-plain"]);
+    }
+
+    /// A BadTag is kept per address and 16 records may share one IP, so 4 bare guesses put 64 fake hosts in the
+    /// BadTag tier; a live (authenticated) host must still stay.
+    #[test]
+    fn a_flood_of_badtag_hosts_does_not_push_a_live_host_out() {
+        let (hex, tag) = tag_of("proj");
+        let mut mdns = Vec::new();
+        let mut outcomes = Vec::new();
+        for ip in 0..4u8 {
+            let addr = Ipv4Addr::new(10, 0, 0, ip + 10);
+            outcomes.push((
+                SocketAddrV4::new(addr, 4000),
+                outcome(Some(OutcomeKind::BadTag)),
+            ));
+            for n in 0..16u8 {
+                let name = format!("!b{ip}{n:02}");
+                mdns.push(record(&name, &hex, 4000, &[IpAddr::V4(addr)]));
+            }
+        }
+        mdns.push(record("Livebox", &hex, 4000, &[v4(2)]));
+        let mut got = lan_peers_of(&mdns, &tag, "me", &outcomes, &["livebox"]);
+        got.truncate(MAX_LAN_PEERS);
+        assert_eq!(
+            got[0].host, "Livebox",
+            "a live host outranks any BadTag host"
+        );
     }
 
     #[test]
