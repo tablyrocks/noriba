@@ -2,6 +2,94 @@ use super::*;
 
 const _: () = assert!(ANSWER_LEN < QUERY_LEN);
 
+#[test]
+fn probe_is_96_bytes_kind_3_with_a_zero_tag() {
+    let b = Probe { nonce: [7; 8] }.encode();
+    assert_eq!(b.len(), 96);
+    assert_eq!(&b[..4], b"NRBL");
+    assert_eq!((b[4], b[5]), (1, 0x03));
+    assert_eq!(&b[6..14], &[7u8; 8]);
+    assert!(b[14..].iter().all(|x| *x == 0));
+    assert_eq!(Probe::decode(&b), Some(Probe { nonce: [7; 8] }));
+}
+
+#[test]
+fn probe_answer_is_48_bytes_kind_4_with_zero_tag_and_port_and_smaller_than_the_probe() {
+    let b = ProbeAnswer { nonce: [7; 8] }.encode();
+    assert_eq!(b.len(), 48);
+    assert!(b.len() < Probe { nonce: [7; 8] }.encode().len());
+    assert_eq!((b[4], b[5]), (1, 0x04));
+    assert_eq!(&b[6..14], &[7u8; 8]);
+    assert!(b[14..].iter().all(|x| *x == 0));
+    assert_eq!(ProbeAnswer::decode(&b), Some(ProbeAnswer { nonce: [7; 8] }));
+}
+
+#[test]
+fn probe_and_query_and_the_two_answers_never_accept_each_other() {
+    let probe = Probe { nonce: [7; 8] }.encode();
+    let query = query().encode();
+    assert!(Query::decode(&probe).is_none());
+    assert!(Probe::decode(&query).is_none());
+    let pa = ProbeAnswer { nonce: [7; 8] }.encode();
+    let a = answer().encode();
+    assert!(Answer::decode(&pa).is_none());
+    assert!(ProbeAnswer::decode(&a).is_none());
+}
+
+#[test]
+fn probe_refuses_a_tag_and_probe_answer_refuses_a_tag_or_port() {
+    let mut p = Probe { nonce: [7; 8] }.encode();
+    p[20] = 1;
+    assert!(Probe::decode(&p).is_none());
+    let mut pa = ProbeAnswer { nonce: [7; 8] }.encode();
+    pa[20] = 1;
+    assert!(ProbeAnswer::decode(&pa).is_none());
+    let mut pa = ProbeAnswer { nonce: [7; 8] }.encode();
+    pa[47] = 1;
+    assert!(ProbeAnswer::decode(&pa).is_none());
+}
+
+#[test]
+fn probe_codecs_accept_only_the_exact_length() {
+    let p = Probe { nonce: [7; 8] }.encode();
+    let pa = ProbeAnswer { nonce: [7; 8] }.encode();
+    for n in 0..=130 {
+        let mut b = p.to_vec();
+        b.resize(n, 0);
+        assert_eq!(Probe::decode(&b).is_some(), n == QUERY_LEN, "probe {n}");
+        let mut b = pa.to_vec();
+        b.resize(n, 0);
+        assert_eq!(ProbeAnswer::decode(&b).is_some(), n == ANSWER_LEN, "pa {n}");
+    }
+}
+
+#[test]
+fn kind_of_reads_the_four_kinds_and_nothing_else() {
+    assert_eq!(kind_of(&query().encode()), Some(Kind::Query));
+    assert_eq!(kind_of(&answer().encode()), Some(Kind::Answer));
+    assert_eq!(
+        kind_of(&Probe { nonce: [0; 8] }.encode()),
+        Some(Kind::Probe)
+    );
+    assert_eq!(
+        kind_of(&ProbeAnswer { nonce: [0; 8] }.encode()),
+        Some(Kind::ProbeAnswer)
+    );
+    assert_eq!(kind_of(&[]), None);
+    assert_eq!(kind_of(b"NRBL"), None);
+    // A right kind at the wrong length, and a wrong magic / version.
+    assert_eq!(kind_of(&query().encode()[..95]), None);
+    let mut b = query().encode();
+    b[5] = 0x02;
+    assert_eq!(kind_of(&b), None);
+    let mut b = query().encode();
+    b[4] = 2;
+    assert_eq!(kind_of(&b), None);
+    let mut b = query().encode();
+    b[0] = b'X';
+    assert_eq!(kind_of(&b), None);
+}
+
 fn query() -> Query {
     Query {
         nonce: [1, 2, 3, 4, 5, 6, 7, 8],
@@ -521,5 +609,222 @@ mod peer {
         let out = a.due(Instant::now(), &[(A, TAG1), (B, TAG1)], &offline);
         assert_eq!(out.len(), 2);
         assert_ne!(nonce_of(&out[0].1), nonce_of(&out[1].1));
+    }
+
+    // ---- Probe (spec v7) ----
+
+    fn probe_of(nonce: [u8; 8]) -> [u8; QUERY_LEN] {
+        Probe { nonce }.encode()
+    }
+    fn no_port(_: &Tag) -> Option<u16> {
+        panic!("a probe must not look up a port");
+    }
+    fn reachable(_: Ipv4Addr) -> bool {
+        true
+    }
+    fn unreachable(_: Ipv4Addr) -> bool {
+        false
+    }
+    fn probe_nonce_of(d: &[u8; QUERY_LEN]) -> [u8; 8] {
+        Probe::decode(d).unwrap().nonce
+    }
+    fn pans(nonce: [u8; 8]) -> [u8; ANSWER_LEN] {
+        ProbeAnswer { nonce }.encode()
+    }
+
+    #[test]
+    fn responder_answers_a_probe_from_the_scope_without_a_tag_or_port() {
+        let mut r = Responder::new();
+        let scope = NamedScope::new([A]);
+        let out = r
+            .decide(A, &probe_of([9; 8]), &scope, &no_port, Instant::now())
+            .expect("probe answer");
+        assert!(out.len() < QUERY_LEN);
+        assert_eq!(
+            ProbeAnswer::decode(&out),
+            Some(ProbeAnswer { nonce: [9; 8] })
+        );
+    }
+
+    #[test]
+    fn responder_is_silent_for_a_probe_outside_the_scope_and_never_tracks_it() {
+        let mut r = Responder::new();
+        let scope = NamedScope::new([A]);
+        assert!(
+            r.decide(B, &probe_of([9; 8]), &scope, &no_port, Instant::now())
+                .is_none()
+        );
+        assert_eq!(r.bucket_count(), 0);
+    }
+
+    #[test]
+    fn responder_probes_and_queries_share_one_bucket() {
+        let mut r = Responder::new();
+        let scope = NamedScope::new([A]);
+        let t0 = Instant::now();
+        for i in 0..32 {
+            let d = if i % 2 == 0 {
+                probe_of([1; 8]).to_vec()
+            } else {
+                q(TAG1).to_vec()
+            };
+            assert!(r.decide(A, &d, &scope, &known, t0).is_some(), "{i}");
+        }
+        assert!(r.decide(A, &probe_of([1; 8]), &scope, &known, t0).is_none());
+        assert!(r.decide(A, &q(TAG1), &scope, &known, t0).is_none());
+        // A refill of 8 per second gives a probe a token back.
+        assert!(
+            r.decide(A, &probe_of([1; 8]), &scope, &known, t0 + ms(125))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn responder_does_not_answer_a_probe_with_a_tag_or_a_probe_answer() {
+        let mut r = Responder::new();
+        let scope = NamedScope::new([A]);
+        let mut p = probe_of([1; 8]);
+        p[30] = 1;
+        assert!(r.decide(A, &p, &scope, &known, Instant::now()).is_none());
+        assert!(
+            r.decide(A, &pans([1; 8]), &scope, &known, Instant::now())
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn asker_probes_each_ip_with_no_tag_targets_and_spaces_a_shared_ip() {
+        let mut a = Asker::new();
+        let mut n = counter();
+        let t0 = Instant::now();
+        let out = a.due_probes_with(t0, &[A, B], &unreachable, &mut n);
+        assert_eq!(ips(&out), vec![A, B]);
+        // The same IP is not probed again before its back-off ends.
+        assert!(
+            a.due_probes_with(t0 + secs(1), &[A, B], &unreachable, &mut n)
+                .is_empty()
+        );
+        let out = a.due_probes_with(t0 + secs(2), &[A, B], &unreachable, &mut n);
+        assert_eq!(ips(&out), vec![A, B]);
+        // A query to the same IP waits out the 50 ms spacing the probe set.
+        let mut a = Asker::new();
+        a.due_probes_with(t0, &[A], &unreachable, &mut n);
+        assert!(
+            a.due_with(t0 + ms(49), &[(A, TAG1)], &offline, &mut n)
+                .is_empty()
+        );
+        assert_eq!(
+            ips(&a.due_with(t0 + ms(50), &[(A, TAG1)], &offline, &mut n)),
+            vec![A]
+        );
+    }
+
+    #[test]
+    fn asker_probe_backoff_and_reachable_interval_follow_the_query_rules() {
+        let mut a = Asker::new();
+        let mut n = counter();
+        let t0 = Instant::now();
+        let mut t = t0;
+        for step in [2u64, 4, 8, 16, 32, 60, 60] {
+            assert_eq!(a.due_probes_with(t, &[A], &unreachable, &mut n).len(), 1);
+            assert!(
+                a.due_probes_with(t + secs(step) - ms(1), &[A], &unreachable, &mut n)
+                    .is_empty()
+            );
+            t += secs(step);
+        }
+        let mut a = Asker::new();
+        assert_eq!(a.due_probes_with(t0, &[A], &reachable, &mut n).len(), 1);
+        assert!(
+            a.due_probes_with(t0 + secs(299), &[A], &reachable, &mut n)
+                .is_empty()
+        );
+        assert_eq!(
+            a.due_probes_with(t0 + secs(300), &[A], &reachable, &mut n)
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn asker_poke_and_retain_probes_reach_the_probe_schedule() {
+        let mut a = Asker::new();
+        let mut n = counter();
+        let t0 = Instant::now();
+        a.due_probes_with(t0, &[A, B], &unreachable, &mut n);
+        a.poke(Some(A));
+        assert_eq!(
+            ips(&a.due_probes_with(t0 + ms(60), &[A, B], &unreachable, &mut n)),
+            vec![A]
+        );
+        a.poke(None);
+        assert_eq!(
+            ips(&a.due_probes_with(t0 + ms(120), &[A, B], &unreachable, &mut n)),
+            vec![A, B]
+        );
+        // Retaining the tag targets leaves the probes alone; retain_probes drops the IP that left.
+        let d = a.due_probes_with(t0 + secs(3), &[A, B], &unreachable, &mut n);
+        a.retain(&[]);
+        assert_eq!(
+            a.accept(sa(A, PORT), PORT, &pans(probe_nonce_of(&d[0].1))),
+            Some(AskerEvent::ProbeAnswered { ip: A })
+        );
+        a.retain_probes(&[A]);
+        assert_eq!(
+            a.accept(sa(B, PORT), PORT, &pans(probe_nonce_of(&d[1].1))),
+            None
+        );
+    }
+
+    #[test]
+    fn asker_accepts_a_probe_answer_only_from_the_asked_ip_and_port_with_the_nonce() {
+        let mut a = Asker::new();
+        let mut n = counter();
+        let t0 = Instant::now();
+        let d = a.due_probes_with(t0, &[A], &unreachable, &mut n);
+        let nonce = probe_nonce_of(&d[0].1);
+        // Wrong IP, wrong port, wrong nonce, and an ordinary answer or junk in its place.
+        assert_eq!(a.accept(sa(B, PORT), PORT, &pans(nonce)), None);
+        assert_eq!(a.accept(sa(A, PORT + 1), PORT, &pans(nonce)), None);
+        assert_eq!(a.accept(sa(A, PORT), PORT, &pans([0xee; 8])), None);
+        assert_eq!(a.accept(sa(A, PORT), PORT, &ans(nonce, [0; 32])), None);
+        assert_eq!(a.accept(sa(A, PORT), PORT, b"junk"), None);
+        // The match works once; the pending probe is then cleared.
+        assert_eq!(
+            a.accept(sa(A, PORT), PORT, &pans(nonce)),
+            Some(AskerEvent::ProbeAnswered { ip: A })
+        );
+        assert_eq!(a.accept(sa(A, PORT), PORT, &pans(nonce)), None);
+    }
+
+    #[test]
+    fn asker_a_probe_answer_never_satisfies_a_query_and_the_reverse() {
+        let mut a = Asker::new();
+        let mut n = counter();
+        let t0 = Instant::now();
+        let q_out = a.due_with(t0, &[(A, TAG1)], &offline, &mut n);
+        let q_nonce = nonce_of(&q_out[0].1);
+        // No probe is pending, so a probe answer with the query's nonce is refused.
+        assert_eq!(a.accept(sa(A, PORT), PORT, &pans(q_nonce)), None);
+        let p_out = a.due_probes_with(t0 + ms(60), &[A], &unreachable, &mut n);
+        let p_nonce = probe_nonce_of(&p_out[0].1);
+        // An answer carrying the probe's nonce does not clear the query, and the query's nonce still works.
+        assert_eq!(a.accept(sa(A, PORT), PORT, &ans(p_nonce, TAG1)), None);
+        assert!(matches!(
+            a.accept(sa(A, PORT), PORT, &ans(q_nonce, TAG1)),
+            Some(AskerEvent::Answered { .. })
+        ));
+    }
+
+    #[test]
+    fn asker_a_replaced_probe_refuses_the_old_nonce() {
+        let mut a = Asker::new();
+        let mut n = counter();
+        let t0 = Instant::now();
+        let first = probe_nonce_of(&a.due_probes_with(t0, &[A], &unreachable, &mut n)[0].1);
+        let second =
+            probe_nonce_of(&a.due_probes_with(t0 + secs(2), &[A], &unreachable, &mut n)[0].1);
+        assert_eq!(a.accept(sa(A, PORT), PORT, &pans(first)), None);
+        assert!(a.accept(sa(A, PORT), PORT, &pans(second)).is_some());
     }
 }

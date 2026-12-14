@@ -8,6 +8,10 @@
 //! larger than the query that caused it, so the responder cannot be used to amplify traffic
 //! toward a spoofed source address.
 //!
+//! A [`Probe`] is a query with no tag (spec v7): it asks only "is the lookup responder of this PC
+//! running?". Its [`ProbeAnswer`] is an answer with no tag and no port, so it reveals nothing about any
+//! project and is as small as an answer.
+//!
 //! The tag is `crypto::project_tag`, a hash of the project NAME only (never of the passcode). It is
 //! already public in the mDNS TXT record, so putting it on the wire reveals nothing new, and an
 //! answer is never trusted: the CPace handshake that follows still authenticates the peer.
@@ -23,6 +27,8 @@ pub const ANSWER_LEN: usize = 48;
 
 const KIND_QUERY: u8 = 0x01;
 const KIND_ANSWER: u8 = 0x02;
+const KIND_PROBE: u8 = 0x03;
+const KIND_PROBE_ANSWER: u8 = 0x04;
 
 /// Header bytes before the nonce: magic, version, kind.
 const NONCE_AT: usize = 6;
@@ -127,6 +133,83 @@ impl Answer {
         }
         let (nonce, tag) = read_body(b);
         Some(Self { nonce, tag, port })
+    }
+}
+
+/// A tagless "is your lookup responder running?" (spec v7). Same size and layout as a [`Query`], with the tag
+/// all zero, so a probe can never draw a larger reply than the datagram that caused it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Probe {
+    pub nonce: [u8; 8],
+}
+
+impl Probe {
+    /// Encodes the probe: kind 0x03, the tag and the padding written as zeros.
+    pub fn encode(&self) -> [u8; QUERY_LEN] {
+        let mut out = [0u8; QUERY_LEN];
+        fill_body(&mut out, KIND_PROBE, &self.nonce, &[0u8; 32]);
+        out
+    }
+
+    /// Decodes a probe. Only the exact length and kind 0x03 are accepted, and the tag must be all zero; the
+    /// padding may hold any bytes.
+    pub fn decode(b: &[u8]) -> Option<Self> {
+        if b.len() != QUERY_LEN || !header_ok(b, KIND_PROBE) {
+            return None;
+        }
+        let (nonce, tag) = read_body(b);
+        (tag == [0u8; 32]).then_some(Self { nonce })
+    }
+}
+
+/// The answer to a [`Probe`]: the nonce echoed, with the tag and the port all zero. Same size as an
+/// [`Answer`], so it is smaller than the probe it answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProbeAnswer {
+    pub nonce: [u8; 8],
+}
+
+impl ProbeAnswer {
+    /// Encodes the probe answer: kind 0x04, the tag and the port written as zeros.
+    pub fn encode(&self) -> [u8; ANSWER_LEN] {
+        let mut out = [0u8; ANSWER_LEN];
+        fill_body(&mut out, KIND_PROBE_ANSWER, &self.nonce, &[0u8; 32]);
+        out
+    }
+
+    /// Decodes a probe answer. Only the exact length and kind 0x04 are accepted, and the tag and the port must
+    /// be zero, so an [`Answer`] (kind 0x02, port never 0) is never taken for one.
+    pub fn decode(b: &[u8]) -> Option<Self> {
+        if b.len() != ANSWER_LEN || !header_ok(b, KIND_PROBE_ANSWER) {
+            return None;
+        }
+        let (nonce, tag) = read_body(b);
+        let port = u16::from_be_bytes([b[BODY_END], b[BODY_END + 1]]);
+        (tag == [0u8; 32] && port == 0).then_some(Self { nonce })
+    }
+}
+
+/// Which of the four lookup datagrams a buffer is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Query,
+    Answer,
+    Probe,
+    ProbeAnswer,
+}
+
+/// Reads the kind of a datagram from its magic, version, kind byte and exact length, without decoding the
+/// body. `None` for anything that is not one of the four, so a caller can switch on the kind first.
+pub fn kind_of(b: &[u8]) -> Option<Kind> {
+    if b.len() < 6 || &b[..4] != LOOKUP_MAGIC || b[4] != LOOKUP_VERSION {
+        return None;
+    }
+    match (b[5], b.len()) {
+        (KIND_QUERY, QUERY_LEN) => Some(Kind::Query),
+        (KIND_ANSWER, ANSWER_LEN) => Some(Kind::Answer),
+        (KIND_PROBE, QUERY_LEN) => Some(Kind::Probe),
+        (KIND_PROBE_ANSWER, ANSWER_LEN) => Some(Kind::ProbeAnswer),
+        _ => None,
     }
 }
 
