@@ -215,6 +215,6 @@ fn section_list_contains_edit_project_other_pcs() {
 fn the_scrolled_edit_project_preview_holds_a_fifth_row_below_its_four() {
     // 5 PCs, a 4-row frame: the fifth row is below the frame, so its name is not drawn.
     let texts = drawn_page_texts();
-    assert!(!texts.iter().any(|t| t == "build-pc.tail0e5b8f.ts.net"));
-    assert!(texts.iter().any(|t| t == "dandy-old.tail0e5b8f.ts.net"));
+    assert!(!texts.iter().any(|t| t == "ci-runner.tail1a2b.ts.net"));
+    assert!(texts.iter().any(|t| t == "dandy-old.tail1a2b.ts.net"));
 }

@@ -174,6 +174,27 @@ fn an_empty_list_says_so_on_three_lines_and_has_no_focus_stop() {
 }
 
 #[test]
+fn a_focused_list_that_empties_hands_the_focus_to_the_next_stop() {
+    let mut m = edit_modal(many(2));
+    m.focus_next();
+    m.focus_next();
+    assert_eq!(m.focused_widget_id(), WidgetId::ModalProjectPeerList);
+    m.set_project_peers(Vec::new());
+    assert_eq!(
+        m.focused_widget_id(),
+        WidgetId::ModalSecondaryButton,
+        "the stop is gone: focus moves on to Cancel, as Tab would"
+    );
+    m.focus_next();
+    assert_eq!(m.focused_widget_id(), WidgetId::ModalPrimaryButton);
+    // A list that was not focused leaves the focus alone.
+    let mut m = edit_modal(many(2));
+    m.focus_next();
+    m.set_project_peers(Vec::new());
+    assert_eq!(m.focused_widget_id(), WidgetId::ModalPasscodeField);
+}
+
+#[test]
 fn the_focus_order_is_name_passcode_list_cancel_save() {
     let mut m = edit_modal(many(2));
     let stops = tab_stops(&mut m, 6);

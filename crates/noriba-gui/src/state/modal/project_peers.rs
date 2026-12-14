@@ -244,8 +244,15 @@ impl Modal {
     /// Hands the Edit project modal the project's current rows; returns whether they changed. False for any other
     /// form.
     pub fn set_project_peers(&mut self, rows: Vec<PeerLinkRow>) -> bool {
-        self.project_peers_mut()
-            .is_some_and(|peers| peers.set_rows(rows))
+        let emptied = rows.is_empty();
+        let changed = self
+            .project_peers_mut()
+            .is_some_and(|peers| peers.set_rows(rows));
+        // The list's focus stop goes with its last row: the focus moves on to the next stop (Cancel).
+        if changed && emptied && self.focused_ordinal == PEER_LIST_ORDINAL {
+            self.step_project_focus(true);
+        }
+        changed
     }
 
     /// Whether the keyboard focus is on the Edit project list.
@@ -260,21 +267,24 @@ impl Modal {
             return false;
         };
         let has_rows = !peers.rows.is_empty();
-        let ring: Vec<usize> = FOCUS_RING
-            .iter()
-            .copied()
-            .filter(|&o| o != PEER_LIST_ORDINAL || has_rows)
-            .collect();
-        let at = ring
+        // Walk the whole ring from where the focus is (even from a stop that is gone, an emptied list's) to the
+        // next stop that exists.
+        let n = FOCUS_RING.len();
+        let mut at = FOCUS_RING
             .iter()
             .position(|&o| o == self.focused_ordinal)
             .unwrap_or(0);
-        let n = ring.len();
-        self.focused_ordinal = ring[if forward {
-            (at + 1) % n
-        } else {
-            (at + n - 1) % n
-        }];
+        loop {
+            at = if forward {
+                (at + 1) % n
+            } else {
+                (at + n - 1) % n
+            };
+            if FOCUS_RING[at] != PEER_LIST_ORDINAL || has_rows {
+                break;
+            }
+        }
+        self.focused_ordinal = FOCUS_RING[at];
         if self.focused_ordinal == PEER_LIST_ORDINAL
             && let Some(peers) = self.project_peers_mut()
         {

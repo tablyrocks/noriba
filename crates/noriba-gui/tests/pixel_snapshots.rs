@@ -211,12 +211,12 @@ fn scene_edit_project(app: &mut App) {
         app,
         vec![
             peer_row(
-                "yoichiromacbook-pro.tail0e5b8f.ts.net",
+                "macbook.tail1a2b.ts.net",
                 FoundVia::Name,
                 PeerLink::Connected,
             ),
             peer_row(
-                "akichi.tail0e5b8f.ts.net",
+                "akichi.tail1a2b.ts.net",
                 FoundVia::Name,
                 PeerLink::PasscodeMismatch,
             ),
@@ -226,12 +226,12 @@ fn scene_edit_project(app: &mut App) {
                 PeerLink::CannotConnect("waiting after too many tries"),
             ),
             peer_row(
-                "dandy-old.tail0e5b8f.ts.net",
+                "dandy-old.tail1a2b.ts.net",
                 FoundVia::Name,
                 PeerLink::NotThere,
             ),
             peer_row(
-                "build-pc.tail0e5b8f.ts.net",
+                "ci-runner.tail1a2b.ts.net",
                 FoundVia::Name,
                 PeerLink::Connecting,
             ),
@@ -251,7 +251,7 @@ fn scene_edit_project_pc_layer(app: &mut App) {
         app,
         vec![
             peer_row(
-                "yoichiromacbook-pro.tail0e5b8f.ts.net",
+                "macbook.tail1a2b.ts.net",
                 FoundVia::Both,
                 PeerLink::Connected,
             ),
@@ -262,7 +262,7 @@ fn scene_edit_project_pc_layer(app: &mut App) {
             ),
             peer_row("penkichi-7190", FoundVia::Lan, PeerLink::Connecting),
             peer_row(
-                "dandy-old.tail0e5b8f.ts.net",
+                "dandy-old.tail1a2b.ts.net",
                 FoundVia::Name,
                 PeerLink::NotThere,
             ),

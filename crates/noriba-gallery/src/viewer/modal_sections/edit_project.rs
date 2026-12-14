@@ -53,14 +53,14 @@ struct PcRow {
 }
 
 const CONNECTED: PcRow = PcRow {
-    name: "yoichiromacbook-pro.tail0e5b8f.ts.net",
+    name: "macbook.tail1a2b.ts.net",
     found_via: "via name",
     state: "● Connected",
     tone: Tone::Success,
     reason: "",
 };
 const MISMATCH: PcRow = PcRow {
-    name: "akichi.tail0e5b8f.ts.net",
+    name: "akichi.tail1a2b.ts.net",
     found_via: "via name",
     state: "✕ Passcode doesn't match?",
     tone: Tone::Error,
@@ -74,14 +74,14 @@ const CANNOT_CONNECT: PcRow = PcRow {
     reason: "waiting after too many tries",
 };
 const NOT_THERE: PcRow = PcRow {
-    name: "dandy-old.tail0e5b8f.ts.net",
+    name: "dandy-old.tail1a2b.ts.net",
     found_via: "via name",
     state: "— Not on that PC",
     tone: Tone::Normal,
     reason: "",
 };
 const CONNECTING: PcRow = PcRow {
-    name: "build-pc.tail0e5b8f.ts.net",
+    name: "ci-runner.tail1a2b.ts.net",
     found_via: "via name",
     state: "◌ Connecting…",
     tone: Tone::Normal,
@@ -89,7 +89,7 @@ const CONNECTING: PcRow = PcRow {
 };
 /// One PC found both ways, merged after the handshake (spec 5.9).
 const MERGED: PcRow = PcRow {
-    name: "yoichiromacbook-pro.tail0e5b8f.ts.net",
+    name: "macbook.tail1a2b.ts.net",
     found_via: "via name · on this LAN",
     state: "● Connected",
     tone: Tone::Success,
