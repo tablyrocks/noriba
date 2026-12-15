@@ -173,7 +173,7 @@ GUI・IPC・暗号は変えない。新しいコマンドがすることは次�
 | `terminals.txt` | `<TID> <role>`（今と同じ形）。追記も削除も一時ファイル + rename で行う |
 | `handoffs.tsv`（新規） | `<file>\t<length>\t<hash>\t<unix-time>`。受け渡しの起点（§5.2） |
 | `progress-list.tsv`（新規） | 進捗リストの状態。`<label>\t<state>\t<url>\t<reason>`。進捗リストの表示はこのファイルが正。タスクの記録は今までどおり `progress.md` の ledger が正 |
-| `environment.md` | `- idle_minutes: <N>`（ない場合は 10）と `- wake: wait\|message` を読む。Project Profile はプロジェクトの資料から写すものなので、ここには置かない |
+| `environment.md` | `- idle_minutes: <N>`（ない場合は 10）を読む（CLI が読むのはこれだけ）。`- wake: wait\|message` は CLI ではなく skill が読んで、`sdd wait` を使うかどうかを決める。Project Profile はプロジェクトの資料から写すものなので、ここには置かない |
 | `sdd.lock`（新規） | 状態を読み書きする間だけ `create_new` で作り、終わったら消す。最大 5 秒待つ |
 
 **ラベルと URL の検証:** `noriba_viewer::list` の規則に合わせる。
@@ -186,7 +186,7 @@ GUI・IPC・暗号は変えない。新しいコマンドがすることは次�
 
 | コマンド | 動き | 結果 |
 |---|---|---|
-| `sdd open --dir D --role R [--desc T] [--item N --stage S] [--handoff F [--fresh]] (--message-file M \| -) -- <launch...>` | (1) `terminal open --background --role R [--desc T] -- <launch>` で開く。(2) `terminals.txt` に登録する。(3) `--handoff` があれば受け渡しの起点を記録する。`--fresh` なら、先に既存の F を `F.<n>` に退避する（新しいレビュアーが前の回の findings に書くのを防ぐ）。(4) `msg send <TID> -` で指示を送る。(5) `--item` があれば、進捗の N 行目を `work:S` にする | TID を 1 行出して exit 0。開けたが送れなかった（`msg send` が失敗か「不確か」）場合も TID を出し、exit 5。送り直しはしない |
+| `sdd open --dir D --role R [--desc T] [--item N --stage S] [--handoff F [--fresh]] (--message-file M \| -) -- <launch...>` | (1) `--fresh` なら、先に既存の F を `F.<n>` に退避する（新しいレビュアーが前の回の findings に書くのを防ぐ）。(2) `--handoff` があれば受け渡しの起点を記録する（タブを開く前に記録するので、起点より後に書かれた行だけが完了になる）。(3) `terminal open --background --role R [--desc T] -- <launch>` で開く。(4) `terminals.txt` に登録する。(5) `msg send <TID> -` で指示を送る。(6) `--item` があれば、進捗の N 行目を `work:S` にする | TID を 1 行出して exit 0。開けたが送れなかった（`msg send` が失敗か「不確か」）場合も TID を出し、exit 5。送り直しはしない |
 | `sdd send --dir D --tid T [--handoff F] (--message-file M \| -)` | 修正の回の指示を送る。送る前に `--handoff` の起点を記録し直す | exit 0。送れなければ exit 1、不確かなら 3（`msg send` と同じ） |
 | `sdd close --dir D (<TID> \| --all)` | `terminal close` で閉じる（`terminal not found` は閉じたものとみなす）。`terminals.txt` から外す。`--all` は登録されたものを全部閉じる | exit 0。閉じられないものが残れば、それを表示して exit 1 |
 | `sdd wait --dir D --file F --status <prefix> --tid T [--idle M] [--max-minutes H]` | §5.2 | 0 = 完了（Status 行を出す）。3 = タブがない。4 = 止まった（理由と最後の 20 行を出す）。1 / 2 = エラー / usage |

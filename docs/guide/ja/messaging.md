@@ -288,6 +288,26 @@ noriba-cli demo sdd --timeout 300        # 結果が出るまで 300 秒まで�
 - **中断。** 実行したターミナルで Ctrl+C を押すか、そのタブを閉じると、デモのタブがすべて閉じます。コマンドが強制終了されたときも、controller が数秒で気づいて、ほかのデモのタブを閉じ、失敗の結果を書いて、自分も閉じます。結果が表示されたあとの Ctrl+C は controller タブを閉じるだけで、終了コードは結果のままです。Ctrl+C のあと、controller タブのサイドバーのリストは最後の段階のまま残ることがありますが、そのタブが閉じれば消えます。
 - **同じ PC だけ。** リハーサルが相手にするのは、この PC の noriba だけです。ほかのマシンのターミナルには触れません。
 
+### 6.4 SDD ヘルパー (`noriba-cli sdd`)
+
+[`noriba-subagent-driven-development`](../../../skills/noriba-subagent-driven-development/SKILL.md) スキルは、実装役とレビュー役をそれぞれ別のタブで動かします。`noriba-cli sdd` は、そのために使う小さなコマンドの集まりです。controller のエージェントが、毎回 `terminal open`・`msg send`・`terminal peek` を組み合わせて作らなくて済みます。自分で打つことはあまりありません。AI モデルも git も使わず、この PC の noriba とだけやりとりします。どのコマンドも `--dir` で渡した作業用フォルダーの中で動き、フラグは `noriba-cli sdd <コマンド> --help` で見られます。
+
+```sh
+noriba-cli sdd open --dir D --role worker --handoff D/h.md --message-file D/m.txt -- claude --permission-mode auto
+noriba-cli sdd send --dir D --tid <ID> --handoff D/h.md -
+noriba-cli sdd wait --dir D --file D/h.md --status "Status: DONE" --tid <ID> --idle 60 --max-minutes 240
+noriba-cli sdd close --dir D --all
+printf 'Task 1: parser\nTask 2: tests\n' | noriba-cli sdd plan --dir D
+noriba-cli sdd progress --dir D 1 work:worker
+noriba-cli sdd hosts
+```
+
+- **`open` / `send` / `close`。** `open` は役割を付けたタブをバックグラウンドで開き、受け渡しファイルの長さとハッシュを記録して、最初のメッセージを送ります。タブの ID が出力されます。`send` は追加のメッセージを 1 通送り、`close` は 1 つのタブか、その実行で開いたタブすべてを閉じます。送り直しはしません。届いたかどうか分からないときはそう表示されるので、タブを見て確かめてください。
+- **`wait`。** 受け渡しファイルに、記録した起点より後で、指定した状態で始まる行が書かれるまで待ち、その行を出力します。60 秒ごとにタブの画面も見るので、まだ作業中なのか止まっているのかを区別できます。終了コードは、`0` が状態の行が届いた、`3` がタブがなくなった、`4` が止まった (`--idle` の分数のあいだ動きがない、または `--max-minutes` に達した。最後の画面の行が出力されます) です。`1` はエラー、`2` は使い方の誤りです。git は実行しません。
+- **画面の動きを見るには `terminal peek` が必要です。** 画面を読むには、`terminal peek` のある noriba (v0.14.0 以降) が必要です。ない場合は、受け渡しファイルだけで判断します。
+- **`plan` / `progress`。** 実行した端末のサイドバーに、その実行の進捗リスト (表示だけのリスト) を出します。
+- **`hosts`。** `msg list` をもとに、この端末から見える、ほかの noriba のホストを一覧にします。そのホストには何も送りません。
+
 ## 7. 素のシェルにコマンドを配る
 
 エージェントではなく、普通のシェルに届いたコマンドをそのまま実行させたいときは、受信側を `--raw` と `--auto-enter` で参加させます。
