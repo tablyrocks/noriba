@@ -261,7 +261,7 @@ Choose the weight and record `Task <N>: weight <full|combined|inline> - <reason>
 | `combined` | Docs only, new tests only, or a mechanical change outside production code (rename, move, generated file) | Worker, then ONE fresh reviewer tab that runs the Spec contract and then the Quality contract, with one findings file (Step 1.4) |
 | `inline` | A few lines of docs or configuration the controller can write and check in one sitting (a link, a ticked box, a version string) | The controller makes the change and commits it; no worker and no task reviewer; the whole-branch review checks it (Step 1.2) |
 
-Which host: a task whose verification needs an OS other than this PC's goes to a chosen host with that `os=` ([peer-hosts.md](references/peer-hosts.md) §6); otherwise it runs here.
+Which host: with chosen hosts (a `host:` line in `environment.md`), a task whose verification needs an OS other than this PC's goes to one with that `os=` ([peer-hosts.md](references/peer-hosts.md) §6); otherwise it runs here.
 
 When unsure, take the heavier weight. A task that turns out bigger than its weight (an `inline` change that grows past a few lines or touches production code or a test, a `combined` task that touches production code) moves up, with a new weight line.
 
@@ -303,7 +303,7 @@ The same cycle with `--role reviewer-quality-<id>`, stage `Stage 2 review, round
 #### Step 1.6: Task Completion, PR Commenting & Tab Teardown
 1. `noriba-cli sdd close --dir <DIR> <TID>` for the worker and for any other tab of this task still open (look at `terminals.txt` for this task's roles). Never `--all` here: it would also close an Area Lead; `--all` is for Step 3.1 and Abort.
 2. Append `Task <N>: complete (commits <base7>..<head7>, review clean)` (a `combined` task: `review clean, combined`) to `progress.md`, mark the task `- [x]` in the plan, and commit that tick at once with a message in the Project Profile's commit convention (e.g. `docs: tick Task <N> in the plan`), so the controller's own edit never sits in the next worker's check.
-3. Push (with a test-runner host, then send it the task's commit: [peer-hosts.md](references/peer-hosts.md) §7), and when the repository is on GitHub with `gh` available: create the draft PR after Task 1 if none exists (`gh pr create --draft`, title and body from `pr_conventions`; when the plan names an Issue, the body links it the way `pr_conventions` says, for example `Closes #<N>.` or `Part of #<N>.`), push task commits, and post the verdict once. Write the body to `<DIR>/pr-comment-<N>.md` with a file tool (never in double quotes: a task name can hold a backtick or `$`; and no heredoc inside `$(...)`). Its content (a `combined` task writes `- **Combined review**: PASS` in place of the two stage lines):
+3. Push (with a test-runner host, then send it the pushed HEAD: [peer-hosts.md](references/peer-hosts.md) §7), and when the repository is on GitHub with `gh` available: create the draft PR after Task 1 if none exists (`gh pr create --draft`, title and body from `pr_conventions`; when the plan names an Issue, the body links it the way `pr_conventions` says, for example `Closes #<N>.` or `Part of #<N>.`), push task commits, and post the verdict once. Write the body to `<DIR>/pr-comment-<N>.md` with a file tool (never in double quotes: a task name can hold a backtick or `$`; and no heredoc inside `$(...)`). Its content (a `combined` task writes `- **Combined review**: PASS` in place of the two stage lines):
    ```markdown
    ### Task <N> Review Complete: <Title>
    - **Spec Compliance**: PASS

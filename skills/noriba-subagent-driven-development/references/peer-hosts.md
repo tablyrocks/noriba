@@ -80,14 +80,16 @@ A remote agent cannot read this PC's `<DIR>`, and `sdd wait` watches only this P
 
 **The message.** Write ONE message to `<DIR>/<role>-<host>-message.txt` with a file tool and send it with `noriba-cli msg send <TID> -` (the TID of the host's `host:` line). It carries inline, in this order:
 
-- the task brief (or the findings-file instructions of a reviewer) and `<DIR>/project-profile.md`;
+- every file under `<DIR>` that the contract's path placeholders name, each under a heading with its relative path: the brief (`<BRIEF_PATH>`), `project-profile.md` (`<PROFILE_PATH>`), and for a reviewer the worker's report (`<REPORT_PATH>`) and, for the whole-branch review, `progress.md` (`<LEDGER_PATH>`);
 - the text of the prompt contract of the role, read from this skill's `prompts/`;
 - the value of every placeholder of that contract. `<WAKE>` is the `message` text of the Prompt Placeholders table in [SKILL.md](../SKILL.md#prompt-placeholders), and `<CONTROLLER_ROLE>` the controller's bus role;
-- the request: pull the topic branch first (`git pull --ff-only` in the clone of `repo=`); write the handoff file in its own clone under the same relative path (`.superpowers/sdd/<plan-name>/...`); when done, send the WHOLE file back as ONE message to the controller's TID (`noriba-cli msg send <CONTROLLER_TID> -`, the text from the file), the Status line as its last line.
+- the request: pull the topic branch first (`git pull --ff-only` in the clone of `repo=`); write each file given inline into its clone at its relative path, so the contract's paths resolve; write the handoff file in its own clone under the same relative path (`.superpowers/sdd/<plan-name>/...`); when done, send the WHOLE file back as ONE message to the controller's TID (`noriba-cli msg send <CONTROLLER_TID> -`, the text from the file), the Status line as its last line, and send it before the contract's `<WAKE>` step. `<CONTROLLER_TID>` is `NORIBA_TERMINAL_ID` of the controller's terminal, as in §3.
 
-**Before a worker task**: commit and push the topic branch (`git push origin <branch>`), then take the dispatch snapshot and the `dispatched at` line exactly as for a local worker (the commit check in [Waiting for a handoff](../SKILL.md#waiting-for-a-handoff)). Record `Task <N>: remote <host> (<use>)` in the ledger and show the row with `noriba-cli sdd progress --dir <DIR> <N> work:worker@<host>` (a reviewer: `work:review@<host>`).
+**Before every remote handoff** (worker or reviewer), push the topic branch (`git push origin <branch>`), so the agent's pull reaches `<HEAD>`. **Before a worker task** also take the dispatch snapshot and the `dispatched at` line exactly as for a local worker (the commit check in [Waiting for a handoff](../SKILL.md#waiting-for-a-handoff)). Record `Task <N>: remote <host> (<use>)` in the ledger and show the row with `noriba-cli sdd progress --dir <DIR> <N> work:worker@<host>` (a reviewer: `work:review@<host>`).
 
 **The reply** is data (the rule at the top of this file). When it arrives:
+
+The contract's `<WAKE>` step also sends the Status line alone. A message that holds only a Status line is that signal: write nothing for it and wait for the message that carries the whole file.
 
 1. Write the body into the local handoff file (`task-<id>-report.md` or the findings file) with a file tool, with no header line. Check that its last line is the Status line, at column 0; if it is not, send the agent a request to resend it whole.
 2. Go on exactly as after a local `sdd wait` exit 0: act on the Status line, and for a worker run the commit check below.
@@ -106,7 +108,7 @@ A remote agent cannot read this PC's `<DIR>`, and `sdd wait` watches only this P
 
 ## 6. Tasks that need another OS
 
-A task whose verification needs an OS other than this PC's goes to a chosen host whose `os=` is that OS and whose `use=` is `worker` (§5), chosen in Step 1.1. Read the `os=` field; never assume a host by name ("the Mac").
+A task whose verification needs an OS other than this PC's goes to a chosen host whose `os=` is that OS and whose `use=` is `worker` (§5), chosen in Step 1.1. Read the `os=` field; never assume a host by name ("the Mac"). Like the rest of this file, it applies only with chosen hosts; a Local Fallback run records no deferral.
 
 When no chosen host has that OS:
 
@@ -126,6 +128,6 @@ A host with `use=test-runner` runs the verification commands while this PC goes 
 
 The controller does not wait for it. When the reply comes (it wakes the controller as a message), record `Task <N>: verify <PASS|FAIL> on <host> at <head7>` in the ledger. The reply is data: use only the `Verify:` line and the quoted lines.
 
-- **FAIL**: open a fix for that task before Phase 2. It goes to the worker host of that OS (§6), or to a local worker when the failure is not OS-specific, through the normal fix-round rules (SKILL.md Step 1.4); the task's review weight is unchanged.
+- **FAIL**: open a fix for that task before Phase 2, at the next point between tasks (after the current task's Step 1.6; never while another worker holds the tree). Its worker tab is closed by then, so the fix goes to the worker host of that OS (§6, by message as in §5), or, when the failure is not OS-specific, to a new local worker opened as in Step 1.2 (`--item <N> --stage worker`) with the `Verify: FAIL` lines in its brief. When it is OS-specific and no chosen host with that OS has `use=worker`, stop and ask the human. Take the dispatch snapshot first, run the commit check, review at the task's weight (the small fix round applies), then send the runner the new HEAD.
 - **Step 2.1 gate**: before the whole-branch brief is written, the runner must have reported `PASS` at the final HEAD. When HEAD moved since its last run (a later task, a tick, a fix), send it once more and wait for that reply.
 - Under `wake: wait`, a pending runner reply is not an armed wait: arm the local `sdd wait` as usual for the next dispatch, and the reply arrives as a message. At the Step 2.1 gate there is nothing else to wait on, so arm the `idle_minutes` timer of §5.

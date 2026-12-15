@@ -22,7 +22,7 @@ While a plan runs, the controller shows its progress in the lower part of the no
 | Not started | `⬜ Task <N>: <name>` |
 | Stopped | `⛔ Task <N>: <name> — stopped: <reason>` |
 
-`<stage>` is `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>`, `Combined review, round <R>` (a `combined` task), `inline` (an `inline` task, set with `sdd progress <N> work:inline`) (the fixed rows use `review`, `fix`, `re-review` or `finish`). A task on a remote host shows `worker@<host>` or `review@<host>` instead of `worker` or the review stage, set with `sdd progress <N> work:worker@<host>` because no `sdd open` ran ([peer-hosts.md](peer-hosts.md) §5).
+`<stage>` is `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>`, `Combined review, round <R>` (a `combined` task), `inline` (an `inline` task, set with `sdd progress <N> work:inline`) (the fixed rows use `review`, `fix`, `re-review` or `finish`). A task on a remote host shows `worker@<host>` or `review@<host>` instead of `worker` or the review stage, set with `sdd progress <N> work:worker@<host>` because no `sdd open` ran, and a fix round sets it back to `work:worker@<host>` ([peer-hosts.md](peer-hosts.md) §5).
 
 ### Rules for labels
 
