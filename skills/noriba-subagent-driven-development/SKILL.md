@@ -104,7 +104,7 @@ Each bootstrap message names the prompt contract and gives the value of every pl
 | `<FINDINGS_PATH>` | `task-<id>-review-findings.md`, `final-review-findings.md`, `security-review-findings.md`, or `final-rereview-findings.md` for the scoped re-review |
 | `<LEDGER_PATH>` | `progress.md` |
 | `<TASK_ID>` / `<ROUND>` | The task id and the review round |
-| `<MERGE_BASE>` / `<HEAD>` | The commits recorded in `final-review-brief.md` |
+| `<MERGE_BASE>` / `<HEAD>` | `<MERGE_BASE>`: the `Merge base:` line of the ledger for task prompts; the commit in `final-review-brief.md` for the whole-branch and security reviews. `<HEAD>`: the commit recorded in `final-review-brief.md` |
 | `<CONTROLLER_ROLE>` | The controller's bus role (`controller`, or `controller-<area>`) |
 | `<WAKE>` | By `wake` in `environment.md`. `wait`: "The controller watches this file and needs no message: write the Status line as the last line of the file and run no `noriba-cli msg send`." `message`: "After writing the Status line, run `noriba-cli msg send --role <CONTROLLER_ROLE> "<the Status line>"`." A tab on another PC, and a Sub-Controller, always get the `message` text. |
 
@@ -226,7 +226,7 @@ Choose `wake: wait` only when this controller can run a command in the backgroun
 - Never invent a command. If the project documents none, or two sources disagree, ask the human partner which are authoritative before any dispatch.
 
 #### Step 0.3: Initialize Workspace & Progress
-- Start the ledger `<DIR>/progress.md` with `# SDD Ledger — plan: <plan-file-path>`.
+- Start the ledger `<DIR>/progress.md` with `# SDD Ledger — plan: <plan-file-path>`. Record once per run `Merge base: <sha>` from `git merge-base "origin/<base_branch>" HEAD` (falling back to `git merge-base <base_branch> HEAD`); on resume read it back instead of recomputing.
 - Show the progress list with `sdd plan` (see [references/progress-list.md](references/progress-list.md)). `terminals.txt` is created by `sdd open`; keep it when resuming, since it lists the tabs still open.
 - **Compaction Recovery**: read `environment.md`, `project-profile.md`, `progress.md` and `terminals.txt`. Completed tasks are not re-dispatched. Record controller decisions that override an ambiguity or defect as `Task <N>: Ruling: <decision> — <reason> — <cost if wrong>`.
 
@@ -252,7 +252,7 @@ For each task in the plan:
 Write `<DIR>/task-<id>-brief.md`: id and title, exact file paths, requirements and interfaces, test scenarios, links to the spec sections and invariants, the Project Profile path and which of its verification commands apply. Keep task names short, because `sdd plan` labels are limited (see the progress list reference).
 
 #### Step 1.2: Dispatch Worker Subagent
-Record the dispatch snapshot and the `dispatched at` line (see the commit check in [Waiting](#waiting-for-a-handoff)), write the bootstrap (the [Implementer Prompt Contract](prompts/implementer-prompt.md) and its placeholder values) to `<DIR>/worker-<id>-message.txt`, then:
+Record the dispatch snapshot and the `dispatched at` line (see the commit check in [Waiting](#waiting-for-a-handoff)), write the bootstrap (the [Implementer Prompt Contract](prompts/implementer-prompt.md) and its placeholder values, including `MERGE_BASE` from the ledger's `Merge base:` line) to `<DIR>/worker-<id>-message.txt`, then:
 
 - **Local**: `noriba-cli sdd open --dir <DIR> --role worker-<id> --desc "Worker Task <id>" --item <N> --stage worker --handoff <DIR>/task-<id>-report.md --message-file <DIR>/worker-<id>-message.txt -- <WORKER_LAUNCH>`. The tab stays open for fix loops. Keep the printed TID. Then arm the wait.
 - **Remote Swarm**: commit and push the topic branch (`git push origin <branch>`), then `noriba-cli msg send --role "<remote-worker-role>" "Start Task <id>: brief at <DIR>/task-<id>-brief.md on branch <branch>. Pull before starting."` and wait by message; `sdd wait` does not cover another PC.
