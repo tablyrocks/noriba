@@ -251,7 +251,7 @@ For each task in the plan:
 #### Step 1.1: Choose the Review Weight & Generate the Task Brief
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Review weight".
 
-Choose the weight and record `Task <N>: weight <full|combined|inline> - <reason>` in the ledger before the dispatch. A weight the plan names for a task wins; otherwise:
+Choose the weight and record `Task <N>: weight <full|combined|inline> - <reason>` in the ledger before the dispatch. A weight the plan names for a task wins, except that a task that changes production code or the behaviour a test pins always takes `full`; otherwise:
 
 | Weight | When | Path |
 | :--- | :--- | :--- |
@@ -259,7 +259,7 @@ Choose the weight and record `Task <N>: weight <full|combined|inline> - <reason>
 | `combined` | Docs only, tests only, or a mechanical change (rename, move, generated file) | Worker, then ONE fresh reviewer tab that runs the Spec contract and then the Quality contract, with one findings file (Step 1.4) |
 | `inline` | A few lines of docs or configuration the controller can write and check in one sitting (a link, a ticked box, a version string) | The controller makes the change and commits it; no worker and no task reviewer; the whole-branch review checks it (Step 1.2) |
 
-When unsure, take the heavier weight. A task that turns out bigger than its weight (an `inline` change that grows past a few lines, a `combined` task that touches production code) moves up, with a new weight line.
+When unsure, take the heavier weight. A task that turns out bigger than its weight (an `inline` change that grows past a few lines or touches production code or a test, a `combined` task that touches production code) moves up, with a new weight line.
 
 Then write `<DIR>/task-<id>-brief.md` (not for `inline`): id and title, exact file paths, requirements and interfaces, test scenarios, links to the spec sections and invariants, the Project Profile path and which of its verification commands apply. Keep task names short, because `sdd plan` labels are limited (see the progress list reference).
 
