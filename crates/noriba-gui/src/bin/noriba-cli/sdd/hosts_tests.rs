@@ -189,3 +189,68 @@ fn a_missing_own_row_is_exit_1_with_the_join_hint() {
     assert_eq!(code, 1);
     assert!(stderr.contains("has not joined messaging"), "{stderr}");
 }
+
+const LOCAL2: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+#[test]
+fn other_terminals_of_this_noriba_are_self_wherever_they_sit() {
+    // The own row comes last: no reliance on local rows coming first.
+    let text = table(&[
+        row(LOCAL2, "worker-1", "DANDY", 41100),
+        row(B1, "impl", "AKICHI", 41100),
+        row(SELF_ID, "controller", "DANDY", 41100),
+    ]);
+    let groups = group_hosts(&text, SELF_ID).unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].host, "AKICHI");
+    let only_local = table(&[
+        row(SELF_ID, "controller", "DANDY", 41100),
+        row(LOCAL2, "worker-1", "DANDY", 41100),
+    ]);
+    let groups = group_hosts(&only_local, SELF_ID).unwrap();
+    assert_eq!(groups, vec![]);
+    assert_eq!(
+        render_hosts(&groups),
+        "no other host is listed (a host still connecting is not listed yet)\n"
+    );
+}
+
+#[test]
+fn the_same_host_on_another_port_is_a_normal_peer() {
+    let text = table(&[
+        row(SELF_ID, "controller", "DANDY", 41100),
+        row(LOCAL2, "worker-1", "DANDY", 41100),
+        row(B1, "impl", "DANDY", 41101),
+    ]);
+    let groups = group_hosts(&text, SELF_ID).unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(
+        (groups[0].host.as_str(), groups[0].port.as_str()),
+        ("DANDY", "41101")
+    );
+    assert_eq!(groups[0].members, vec![m(B1, "impl")]);
+}
+
+#[test]
+fn a_starred_row_with_the_own_id_is_a_remote_terminal_not_self() {
+    let text = table(&[
+        row(SELF_ID, "controller", "DANDY", 41100),
+        row(SELF_ID, "impostor", "*AKICHI", 41100),
+    ]);
+    let groups = group_hosts(&text, SELF_ID).unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].host, "AKICHI");
+    assert_eq!(groups[0].members, vec![m(SELF_ID, "impostor")]);
+    // Found first, the starred row must not set the own (HOST, PORT) either.
+    let starred_first = table(&[
+        row(SELF_ID, "impostor", "*AKICHI", 41100),
+        row(SELF_ID, "controller", "DANDY", 41100),
+        row(B1, "impl", "DANDY", 41100),
+    ]);
+    let groups = group_hosts(&starred_first, SELF_ID).unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].host, "AKICHI");
+    // With only a starred row there is no own row.
+    let only_starred = table(&[row(SELF_ID, "impostor", "*AKICHI", 41100)]);
+    assert!(group_hosts(&only_starred, SELF_ID).is_err());
+}

@@ -11,8 +11,9 @@ pub(super) static COMMANDS: &[CommandSpec] = &[CommandSpec {
     flags: &[],
     notes: &[
         "It runs `msg list` and groups the other rows by host and port, one",
-        "block per host, with each terminal's ID and role. This terminal's own",
-        "row is left out; it sends nothing to any host.",
+        "block per host, with each terminal's ID and role. The rows at this",
+        "terminal's own host and port (its own noriba) are left out. It sends",
+        "nothing to any host.",
         "Beware: stale rows look like live ones; check a host before using it.",
     ],
     usage_notes: &[],

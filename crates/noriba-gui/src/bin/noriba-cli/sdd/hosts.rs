@@ -17,13 +17,25 @@ pub(super) struct HostGroup {
     pub(super) members: Vec<(String, String)>,
 }
 
+/// One parsed table row.
+struct Row {
+    tid: String,
+    role: String,
+    host: String,
+    port: String,
+    /// `*` in front of HOST: a remote terminal whose ID is also one of this
+    /// noriba's, so it is never "this terminal".
+    shadowed: bool,
+}
+
 /// Group the rows of a `msg list` table (`format_peer_table`: ID, ROLE, HOST,
 /// PORT; a `*` in front of HOST marks a shadowed row; footers follow a blank
-/// line) by (HOST, PORT), leaving out the row of `own_tid`.
+/// line) by (HOST, PORT). The unstarred row of `own_tid` gives this noriba's
+/// (HOST, PORT); every row at it is this noriba and is left out, wherever it
+/// sits in the list. A row with the same host on another port is a normal peer.
 pub(super) fn group_hosts(list_output: &str, own_tid: &str) -> Result<Vec<HostGroup>, String> {
     let own = normalise_tid(own_tid);
-    let mut saw_self = false;
-    let mut groups: Vec<HostGroup> = Vec::new();
+    let mut rows: Vec<Row> = Vec::new();
     // The table ends at the first blank line; the footers after it are text.
     for line in list_output.lines().take_while(|l| !l.trim().is_empty()) {
         let mut cols = line.split_whitespace();
@@ -36,25 +48,38 @@ pub(super) fn group_hosts(list_output: &str, own_tid: &str) -> Result<Vec<HostGr
         let Some(tid) = normalise_tid(id) else {
             continue;
         };
-        if own.as_deref() == Some(tid.as_str()) {
-            saw_self = true;
+        rows.push(Row {
+            tid,
+            role: role.to_string(),
+            shadowed: host.starts_with('*'),
+            host: host.strip_prefix('*').unwrap_or(host).to_string(),
+            port: port.to_string(),
+        });
+    }
+    let own_at = rows
+        .iter()
+        .find(|r| !r.shadowed && own.as_deref() == Some(r.tid.as_str()))
+        .map(|r| (r.host.clone(), r.port.clone()))
+        .ok_or_else(|| "sdd hosts: this terminal has not joined messaging".to_string())?;
+    let mut groups: Vec<HostGroup> = Vec::new();
+    for r in rows {
+        if (r.host.as_str(), r.port.as_str()) == (own_at.0.as_str(), own_at.1.as_str()) {
             continue;
         }
-        let host = host.strip_prefix('*').unwrap_or(host);
-        match groups.iter_mut().find(|g| g.host == host && g.port == port) {
-            Some(g) => g.members.push((tid, role.to_string())),
+        let member = (r.tid, r.role);
+        match groups
+            .iter_mut()
+            .find(|g| g.host == r.host && g.port == r.port)
+        {
+            Some(g) => g.members.push(member),
             None => groups.push(HostGroup {
-                host: host.to_string(),
-                port: port.to_string(),
-                members: vec![(tid, role.to_string())],
+                host: r.host,
+                port: r.port,
+                members: vec![member],
             }),
         }
     }
-    if saw_self {
-        Ok(groups)
-    } else {
-        Err("sdd hosts: this terminal has not joined messaging".to_string())
-    }
+    Ok(groups)
 }
 
 /// One block per host; a line saying so when there is none.
