@@ -143,6 +143,30 @@ fn an_ambiguous_prefix_is_refused() {
 }
 
 #[test]
+fn a_terminal_without_a_session_has_no_screen() {
+    let (mut app, caller, _) = two_terminals();
+    let pid = app.state().active_project.unwrap();
+    let tid: TerminalId = "bbbbbbbb-1111-4000-8000-000000000001".parse().unwrap();
+    app.state_mut()
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .unwrap()
+        .terminals
+        .push(TerminalSpec::plant_with_id(
+            tid,
+            ShellChoice::PowerShell7,
+            None,
+        ));
+    let r = peek(&mut app, caller, &tid.to_string(), None);
+    assert!(!r.ok);
+    assert_eq!(
+        r.error.as_deref(),
+        Some(format!("terminal has no screen: {tid}").as_str())
+    );
+}
+
+#[test]
 fn a_no_screen_join_is_refused_and_a_shared_join_is_read() {
     let (mut app, caller, private) = two_terminals();
     let (shared, _) = app.test_seed_fake_session();
