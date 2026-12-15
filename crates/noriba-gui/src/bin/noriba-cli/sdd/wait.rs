@@ -60,7 +60,8 @@ pub(super) struct WaitState {
 /// One reading of the world.
 pub(super) enum Probe {
     File {
-        content: Option<String>,
+        /// The raw bytes of the file; `None` when it could not be read.
+        content: Option<Vec<u8>>,
         len: u64,
         mtime: Option<SystemTime>,
     },
@@ -102,10 +103,10 @@ pub(super) enum Verdict {
 /// never a line start. A line is matched by its start, as written.
 pub(super) fn new_status_line(
     baseline: Option<&Baseline>,
-    content: &str,
+    content: impl AsRef<[u8]>,
     prefix: &str,
 ) -> Option<String> {
-    let bytes = content.as_bytes();
+    let bytes = content.as_ref();
     let mut from = 0;
     let mut skip_partial = false;
     if let Some(b) = baseline {
@@ -159,8 +160,7 @@ impl WaitState {
                 mtime,
             } => {
                 if let Some(c) = content
-                    && let Some(line) =
-                        new_status_line(self.baseline.as_ref(), &c, &self.cfg.prefix)
+                    && let Some(line) = new_status_line(self.baseline.as_ref(), c, &self.cfg.prefix)
                 {
                     return Verdict::Done(line);
                 }
@@ -311,11 +311,10 @@ fn read_file(path: &Path) -> Probe {
         .map(|m| (m.len(), m.modified().ok()))
         .unwrap_or((0, None));
     Probe::File {
-        // Bytes, lossy: a stray non-UTF-8 byte must not hide a valid status
-        // line (a UTF-16 file still never matches).
-        content: std::fs::read(path)
-            .ok()
-            .map(|b| String::from_utf8_lossy(&b).into_owned()),
+        // Raw bytes: the baseline is compared on them, and only the part
+        // that is searched is turned into text (lossily, so a stray
+        // non-UTF-8 byte does not hide a status line; UTF-16 never matches).
+        content: std::fs::read(path).ok(),
         len,
         mtime,
     }

@@ -122,7 +122,7 @@ impl T {
 
 fn file(content: &str) -> Probe {
     Probe::File {
-        content: Some(content.to_string()),
+        content: Some(content.as_bytes().to_vec()),
         len: content.len() as u64,
         mtime: None,
     }
@@ -238,7 +238,7 @@ fn a_file_growing_or_touched_keeps_it_alive() {
     let t = T::new();
     let mut s = t.state(10, None, None);
     let grow = |n: usize| Probe::File {
-        content: Some("x".repeat(n)),
+        content: Some(vec![b'x'; n]),
         len: n as u64,
         mtime: None,
     };
@@ -247,7 +247,7 @@ fn a_file_growing_or_touched_keeps_it_alive() {
     assert_eq!(s.step(t.at(1000), grow(2)), Verdict::Continue);
     // Same length, new mtime.
     let touched = Probe::File {
-        content: Some("xx".into()),
+        content: Some(b"xx".to_vec()),
         len: 2,
         mtime: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(9)),
     };
@@ -846,7 +846,7 @@ fn a_non_utf8_byte_in_the_handoff_file_does_not_hide_a_status_line() {
         panic!("not a file probe");
     };
     assert_eq!(
-        new_status_line(None, &content.expect("read"), PREFIX),
+        new_status_line(None, content.expect("read"), PREFIX),
         Some("Status: DONE - x".to_string())
     );
     // UTF-16 (a PowerShell 5 `>` file) still never matches.
@@ -858,5 +858,28 @@ fn a_non_utf8_byte_in_the_handoff_file_does_not_hide_a_status_line() {
     let Probe::File { content, .. } = read_file(&f) else {
         panic!("not a file probe");
     };
-    assert_eq!(new_status_line(None, &content.unwrap(), PREFIX), None);
+    assert_eq!(new_status_line(None, content.unwrap(), PREFIX), None);
+}
+
+#[test]
+fn a_baseline_is_compared_on_raw_bytes_so_a_bad_byte_does_not_revive_an_old_status_line() {
+    let (t, d) = dir();
+    let f = t.path().join("r.md");
+    let mut old = vec![0xff, b'\n'];
+    old.extend_from_slice(b"Status: DONE - old\n");
+    fs::write(&f, &old).unwrap();
+    handoff::record_baseline(&d, &f).unwrap();
+    let text = fs::read_to_string(t.path().join("handoffs.tsv")).unwrap();
+    let b = handoff::parse(&text).unwrap().remove(0);
+    // Unchanged, then a non-status line appended: no Done.
+    assert_eq!(new_status_line(Some(&b), &old, PREFIX), None);
+    let mut more = old.clone();
+    more.extend_from_slice(b"just notes\n");
+    assert_eq!(new_status_line(Some(&b), &more, PREFIX), None);
+    // A new status line appended: Done with the new line, not the old one.
+    more.extend_from_slice(b"Status: DONE - new\n");
+    assert_eq!(
+        new_status_line(Some(&b), &more, PREFIX),
+        Some("Status: DONE - new".to_string())
+    );
 }
