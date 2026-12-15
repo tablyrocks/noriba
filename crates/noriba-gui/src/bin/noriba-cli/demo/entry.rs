@@ -46,8 +46,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use super::cli_ops::{
-    CliRunner, CloseOutcome, OpenSpec, close_terminal, listed_ids, messaging_ready, open_terminal,
-    path_arg,
+    CliRunner, CloseOutcome, OpenSpec, close_terminal, listed_ids, messaging_ready, native_shell,
+    open_terminal, path_arg,
 };
 use super::clock::{Clock, SystemClock};
 use super::interrupt;
@@ -300,6 +300,9 @@ impl Entry<'_> {
             role: CONTROLLER_ROLE.to_string(),
             background: self.cfg.check,
             command,
+            close_on_exit: true,
+            shell: Some(native_shell().to_string()),
+            desc: None,
         })
     }
 

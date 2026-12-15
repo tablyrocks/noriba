@@ -288,6 +288,26 @@ noriba-cli demo sdd --timeout 300        # wait up to 300 s for the result
 - **Interrupting.** Ctrl+C in the terminal where you ran it, or closing that terminal's tab, closes every demo tab. If the command is killed outright, the controller notices within seconds, closes the other demo tabs, writes a failed result and closes itself. Once the result is printed, Ctrl+C only closes the controller tab and the exit code stays the result's. After Ctrl+C the sidebar list of the controller tab may stay on its last step; it goes away with that tab.
 - **Same PC only.** The rehearsal talks to the noriba on this PC. It does not touch terminals on other machines.
 
+### 6.4 SDD helpers (`noriba-cli sdd`)
+
+The [`noriba-subagent-driven-development`](../../../skills/noriba-subagent-driven-development/SKILL.md) skill runs workers and reviewers in their own tabs. `noriba-cli sdd` is the set of small commands it uses for that, so the controller agent does not have to build them from `terminal open`, `msg send` and `terminal peek` each time. You rarely type them yourself; they never run git and call no AI model themselves (an `open` tab runs the `<launch>` command you give it), and they only talk to the noriba on this PC. Each one except `hosts` works in a scratch folder given with `--dir`, and `noriba-cli sdd <command> --help` lists the flags.
+
+```sh
+noriba-cli sdd open --dir D --role worker --handoff D/h.md --message-file D/m.txt -- claude --permission-mode auto
+noriba-cli sdd send --dir D --tid <ID> --handoff D/h.md -
+noriba-cli sdd wait --dir D --file D/h.md --status "Status: DONE" --tid <ID> --idle 60 --max-minutes 240
+noriba-cli sdd close --dir D --all
+printf 'Task 1: parser\nTask 2: tests\n' | noriba-cli sdd plan --dir D
+noriba-cli sdd progress --dir D 1 work:worker
+noriba-cli sdd hosts
+```
+
+- **`open` / `send` / `close`.** `open` records the length and hash of the handoff file, opens a background tab with a role and sends the first message; it prints the tab ID. `send` sends one more message, `close` closes one tab or every tab of the run. Nothing is resent: if a send may or may not have arrived, the command says so and you check the tab.
+- **`wait`.** It waits until the handoff file gets a line starting with the given status, written after the recorded baseline, and prints that line. Every 60 seconds it also looks at the tab's screen, so a worker that is still busy is told from one that has stopped. Exit codes: `0` the status line arrived, `3` the tab is gone, `4` stalled (no activity for `--idle` minutes, or `--max-minutes` reached; the last screen lines are printed). `1` is an error and `2` a usage error. It never runs git.
+- **Screen activity needs `terminal peek`.** Reading the screen needs a noriba with `terminal peek` (v0.14.0 or later). Without it, the wait judges by the handoff file alone.
+- **`plan` / `progress`.** They keep the display-only progress list of the run in the sidebar of the terminal that runs them.
+- **`hosts`.** It lists the other noriba hosts whose terminals this one can see, from `msg list`. It sends nothing to them.
+
 ## 7. Sending commands to a plain shell
 
 To have an ordinary shell, rather than an agent, run delivered commands as they are, join the receiver with `--raw` and `--auto-enter`:

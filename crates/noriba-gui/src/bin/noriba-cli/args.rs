@@ -14,7 +14,9 @@ use crate::usage::{
 use crate::web::is_url_arg;
 
 mod demo;
+mod sdd;
 use demo::parse_demo;
+use sdd::parse_sdd;
 
 /// Which help text was asked for.
 #[derive(Debug, PartialEq, Eq)]
@@ -42,6 +44,33 @@ pub(crate) enum AgentKind {
     Reviewer,
 }
 
+/// The state `sdd progress` gives a row of the progress list (#382).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SddState {
+    Todo,
+    /// Working, with the stage shown after the label.
+    Work(String),
+    Done,
+    Stopped,
+}
+
+/// Where `sdd open` / `sdd send` read their message from (#382).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SddMessage {
+    File(PathBuf),
+    /// `-`: standard input.
+    Stdin,
+}
+
+/// What `sdd close` closes (#382).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SddCloseTarget {
+    /// One terminal ID, normalised.
+    Tid(String),
+    /// Every tab in the registry.
+    All,
+}
+
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Cli {
@@ -66,6 +95,53 @@ pub(crate) enum Cli {
         run_dir: PathBuf,
         controller: String,
         check: bool,
+    },
+    /// `sdd hosts` (#382): the hosts this terminal can see, grouped.
+    SddHosts,
+    /// `sdd plan` (#382): the task labels on stdin become the progress list.
+    SddPlan {
+        dir: PathBuf,
+    },
+    /// `sdd progress` (#382): set the state of row `n` (1-based) and redraw.
+    SddProgress {
+        dir: PathBuf,
+        n: usize,
+        state: SddState,
+        url: Option<String>,
+        reason: Option<String>,
+    },
+    /// `sdd open` (#382): a background tab for one agent, registered, with its first message.
+    SddOpen {
+        dir: PathBuf,
+        role: String,
+        desc: Option<String>,
+        item: Option<usize>,
+        stage: Option<String>,
+        handoff: Option<PathBuf>,
+        fresh: bool,
+        message: SddMessage,
+        launch: Vec<String>,
+    },
+    /// `sdd send` (#382): one more message to a registered tab.
+    SddSend {
+        dir: PathBuf,
+        tid: String,
+        handoff: Option<PathBuf>,
+        message: SddMessage,
+    },
+    /// `sdd close` (#382): close one registered tab, or all of them.
+    SddClose {
+        dir: PathBuf,
+        target: SddCloseTarget,
+    },
+    /// `sdd wait` (#382): the watchdog over one handoff file and one tab.
+    SddWait {
+        dir: PathBuf,
+        file: PathBuf,
+        status: String,
+        tid: String,
+        idle: Option<u32>,
+        max_minutes: Option<u32>,
     },
     Open {
         path: OsString,
@@ -649,6 +725,7 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
         [Some("terminal" | "term"), Some("--help" | "-h"), ..] => group_help(Group::Terminal),
         [Some("list"), Some("--help" | "-h"), ..] => group_help(Group::List),
         [Some("demo"), Some("--help" | "-h"), ..] => group_help(Group::Demo),
+        [Some("sdd"), Some("--help" | "-h"), ..] => group_help(Group::Sdd),
         [Some("view"), Some("open"), ..] => parse_view_open(&args[2..]),
         [Some("view"), Some(sub), ..] => parse_view(sub, &args[2..]),
         [Some("terminal"), Some(sub), rest @ ..] | [Some("term"), Some(sub), rest @ ..] => {
@@ -657,12 +734,14 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
         [Some("msg"), Some(sub), rest @ ..] => parse_msg(sub, &utf8_words(rest, Group::Msg)?),
         [Some("list"), Some(sub), rest @ ..] => parse_list(sub, &utf8_words(rest, Group::List)?),
         [Some("demo"), Some(sub), rest @ ..] => parse_demo(sub, &utf8_words(rest, Group::Demo)?),
+        [Some("sdd"), Some(sub), rest @ ..] => parse_sdd(sub, &utf8_words(rest, Group::Sdd)?),
         // A bare group names its children on stderr (exit 2).
         [Some("view")] => bare_group(Group::View),
         [Some("msg")] => bare_group(Group::Msg),
         [Some("terminal")] | [Some("term")] => bare_group(Group::Terminal),
         [Some("list")] => bare_group(Group::List),
         [Some("demo")] => bare_group(Group::Demo),
+        [Some("sdd")] => bare_group(Group::Sdd),
         _ => Err(Stop::Usage(UsageError(render_usage()))),
     }
 }
@@ -671,5 +750,7 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
 mod demo_tests;
 #[cfg(test)]
 mod help_tests;
+#[cfg(test)]
+mod sdd_tests;
 #[cfg(test)]
 mod tests;

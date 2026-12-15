@@ -24,12 +24,13 @@ fn err(line: &[&str]) -> String {
     err_of(parse(line))
 }
 
-const GROUPS: [Group; 5] = [
+const GROUPS: [Group; 6] = [
     Group::View,
     Group::Msg,
     Group::Terminal,
     Group::List,
     Group::Demo,
+    Group::Sdd,
 ];
 
 #[test]

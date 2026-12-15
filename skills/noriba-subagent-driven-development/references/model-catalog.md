@@ -85,7 +85,7 @@ Token economics dictate where compute is spent:
 - **Workers** consume ~80–90% of total plan tokens through multi-turn tool loops, test runs, and compiler error cycles. Fast, cost-effective models with low reasoning effort maximize speed while preventing cost explosion.
 - **Reviewers** consume <15% of total tokens in a single read-only turn. Capable models with high reasoning effort maximize bug detection ROI.
 
-Step 0.1 copies the three lines of the chosen engine into `environment.md`, and every `noriba-cli terminal open ... -- <..._LAUNCH>` in `SKILL.md` runs them verbatim.
+Step 0.1 copies the three lines of the chosen engine into `environment.md`, and every `noriba-cli sdd open ... -- <..._LAUNCH>` in `SKILL.md` runs them verbatim.
 
 | Launch line | Roles |
 | :--- | :--- |
@@ -123,7 +123,7 @@ Step 0.1 copies the three lines of the chosen engine into `environment.md`, and 
 > **Mandatory Model Flag Rule**: Subagents must NEVER be spawned without an explicit model flag (`--model <MODEL>`, or `-m <MODEL>` for Codex). Omitting it falls back to the host machine's default model (often the most expensive one, e.g. Opus 5.5), violating cost control invariants.
 
 > [!IMPORTANT]
-> **Pure Messaging Invariant**: Subagents are NEVER given prompt strings or initial instruction flags as CLI arguments (such as positional `<prompt>` or `-i "<prompt>"`). Instead, subagents are launched bare and interactively, awaiting their initial bootstrap instructions delivered exclusively via `noriba-cli msg send`.
+> **Pure Messaging Invariant**: Subagents are NEVER given prompt strings or initial instruction flags as CLI arguments (such as positional `<prompt>` or `-i "<prompt>"`). Instead, subagents are launched bare and interactively, awaiting their initial bootstrap instructions delivered exclusively as a message (`noriba-cli sdd open` / `sdd send`, which use `msg send` underneath).
 
 ---
 

@@ -22,7 +22,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 use super::cli_ops::{
-    CliRunner, CloseOutcome, OpenSpec, close_terminal, listed_ids, open_terminal, path_arg, send,
+    CliRunner, CloseOutcome, OpenSpec, close_terminal, listed_ids, native_shell, open_terminal,
+    path_arg, send,
 };
 use super::clock::{Clock, SystemClock};
 use super::message::{DemoRequest, display_safe, render_request, split_delivery};
@@ -167,6 +168,9 @@ impl Stage for CliStage<'_> {
             role: role.to_string(),
             background: self.cfg.check,
             command: self.agent_command(kind)?,
+            close_on_exit: true,
+            shell: Some(native_shell().to_string()),
+            desc: None,
         };
         let tid = open_terminal(self.runner, &spec)?;
         // The terminal is open: a registry that cannot be written must not

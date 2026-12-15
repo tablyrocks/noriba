@@ -15,13 +15,12 @@ Your role: implement a single task according to its brief, verify with tests, an
    - Run tests to confirm failure.
    - Implement minimal production code to satisfy the tests.
    - Run tests to confirm clean pass.
-5. Run the Project Profile's verification commands that the brief marks as applying to this task (all of them when the brief does not say), and record their results in the report.
+5. Run the Project Profile's verification commands that the brief marks as applying to this task (all of them when the brief does not say), and record their results in the report. Then commit your work before you write the Status line: the controller checks that HEAD moved since the dispatch and that no new change is left uncommitted.
 6. Write your execution report to: `<REPORT_PATH>`.
    **MANDATORY**: You MUST append your definitive completion status line at the very end of this report file:
-   ```markdown
+   ```
    Status: READY_FOR_REVIEW - <TASK_ID>
    ```
-   (This disk status line serves as the primary source of truth, enabling the controller's active watchdog to auto-detect completion even if messaging notifications are delayed or lost).
-7. When complete, notify the controller by running:
-   `noriba-cli msg send --role <CONTROLLER_ROLE> "Status: READY_FOR_REVIEW - <TASK_ID>"`
+   (The real line is plain text at column 0: no backticks, bold or list marker; indent any quote of a Status line, by four spaces or `> `. This disk status line is the source of truth: the controller's `sdd wait` detects completion from it. Write it last, after the commit; no other line of the file may start with `Status: `. In a fix round, only APPEND to the report: a new `## Fix round <ROUND>` section and a new Status line at the end. If you must rewrite the report, first delete every older Status line anywhere in the file, because the controller's wait would otherwise end at once on the old line.)
+7. Hand off to the controller. <WAKE>
 8. **DO NOT EXIT**. Remain at the interactive prompt waiting for review results or fix requests.

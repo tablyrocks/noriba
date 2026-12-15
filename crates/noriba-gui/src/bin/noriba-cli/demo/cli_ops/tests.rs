@@ -22,6 +22,9 @@ fn spec(background: bool) -> OpenSpec {
         role: "impl".into(),
         background,
         command: argv(&["noriba-cli", "demo", "x"]),
+        close_on_exit: true,
+        shell: Some(native_shell().to_string()),
+        desc: None,
     }
 }
 
@@ -41,6 +44,51 @@ fn open_argv(background: bool) -> Vec<&'static str> {
     }
     v.extend(["--", "noriba-cli", "demo", "x"]);
     v
+}
+
+#[test]
+fn open_terminal_argv_of_the_new_options() {
+    // sdd's spec: no --close-on-exit, no --shell, a description.
+    let mut sdd = spec(true);
+    sdd.close_on_exit = false;
+    sdd.shell = None;
+    sdd.desc = Some("task 3".into());
+    let r = one(
+        &[
+            "terminal",
+            "open",
+            "--role",
+            "impl",
+            "--desc",
+            "task 3",
+            "--background",
+            "--",
+            "noriba-cli",
+            "demo",
+            "x",
+        ],
+        None,
+        out(0, &format!("{A}\n"), ""),
+    );
+    assert_eq!(open_terminal(&r, &sdd), Ok(A.to_string()));
+}
+
+#[test]
+fn open_terminal_shell_and_close_on_exit_are_independent() {
+    let mut only_shell = spec(false);
+    only_shell.close_on_exit = false;
+    let want = [
+        "terminal",
+        "open",
+        "--role",
+        "impl",
+        "--shell",
+        native_shell(),
+    ];
+    let mut args: Vec<&str> = want.to_vec();
+    args.extend(["--", "noriba-cli", "demo", "x"]);
+    let r = one(&args, None, out(0, &format!("{A}\n"), ""));
+    assert_eq!(open_terminal(&r, &only_shell), Ok(A.to_string()));
 }
 
 const A: &str = "35b404f4-b951-425d-9ccf-9c5edd03a6d7";

@@ -1,6 +1,6 @@
 # ADR 0033: SDD runs in visible noriba tabs over the messaging bus (the controller owns and closes the tabs, the model is specified every time, and merging is left to a person)
 
-**Status:** Accepted
+**Status:** Accepted (partly narrowed by [ADR 0042](0042-sdd-helpers-live-in-noriba-cli-and-wait-wakes-the-controller.md); see "Later changes")
 **Date:** 2026-11-09
 **Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
 **Deciders:** Yoichiro
@@ -56,3 +56,7 @@ noriba already had `noriba-cli terminal open` / `close` to open and close tabs, 
 - Spikes [`2026-11-08-noriba-subagent-driven-development-spike.md`](../superpowers/spikes/2026-11-08-noriba-subagent-driven-development-spike.md), [`2026-11-09-cross-machine-subagent-spike.md`](../superpowers/spikes/2026-11-09-cross-machine-subagent-spike.md)
 - Design spec [`2026-12-01-noriba-issue302-bugfix-autopilot-design.md`](../superpowers/specs/2026-12-01-noriba-issue302-bugfix-autopilot-design.md) (§5.6, D15, D18)
 - `skills/noriba-subagent-driven-development/` (`SKILL.md`, `references/model-catalog.md`), v0.5.37, v0.5.38, v0.7.1 and v0.9.0 in `docs/history.md`
+
+## Later changes
+
+- [ADR 0042](0042-sdd-helpers-live-in-noriba-cli-and-wait-wakes-the-controller.md) (#382) replaced the 60-second / 5-minute watchdog with `noriba-cli sdd wait` (a change of the handoff file or of the tab's screen counts as activity) and, under `wake: wait`, the child's message as the way to wake the controller. The rest of this decision stands.

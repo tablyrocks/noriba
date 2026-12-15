@@ -16,11 +16,10 @@ Your role: verify code structure, test rigor, naming conventions, architectural 
    - Does the change respect the file size and structure guidelines the rules state, without bloated files?
    - Does it keep the invariants and architectural boundaries the rule files define?
 4. Verdict:
-   **MANDATORY**: You MUST record your definitive status line at `<FINDINGS_PATH>` so the controller's active watchdog can detect completion from disk:
+   **MANDATORY**: You MUST record your definitive status line at `<FINDINGS_PATH>` so the controller's `sdd wait` can detect completion from disk (write the line last, as the last line of the file; no other line of the file may start with `Status: `, so indent any quote of an earlier Status line, for example with four spaces or `> `; the real line is plain text at column 0, with no backticks, bold or list marker):
    - If **PASSED**:
-     Write `Status: PASS - <TASK_ID> (Code Quality)` to `<FINDINGS_PATH>` and run:
-     `noriba-cli msg send --role <CONTROLLER_ROLE> "Status: PASS - <TASK_ID> (Code Quality)"`
+     Write `Status: PASS - <TASK_ID> (Code Quality)` to `<FINDINGS_PATH>`.
    - If **FAILED**:
-     Write your detailed quality findings along with `Status: CHANGES_REQUESTED - <TASK_ID> (Code Quality, Round <ROUND>)` to `<FINDINGS_PATH>` and run:
-     `noriba-cli msg send --role <CONTROLLER_ROLE> "Status: CHANGES_REQUESTED - <TASK_ID> (Code Quality, Round <ROUND>)"`
-5. Exit immediately when complete. (The controller will close this tab upon reading your verdict).
+     Write your detailed quality findings along with `Status: CHANGES_REQUESTED - <TASK_ID> (Code Quality, Round <ROUND>)` to `<FINDINGS_PATH>`.
+5. Hand off to the controller. <WAKE>
+6. Exit immediately when complete. (The controller will close this tab upon reading your verdict).

@@ -121,6 +121,12 @@ pub(crate) struct OpenSpec {
     pub role: String,
     pub background: bool,
     pub command: Vec<String>,
+    /// `--close-on-exit`: noriba closes the tab when its command exits 0.
+    pub close_on_exit: bool,
+    /// `--shell <s>` when set; `None` opens the caller's own shell.
+    pub shell: Option<String>,
+    /// `--desc <d>` when set.
+    pub desc: Option<String>,
 }
 
 pub(crate) fn native_shell() -> &'static str {
@@ -129,15 +135,16 @@ pub(crate) fn native_shell() -> &'static str {
 
 /// TID on success (stdout parsed as a UUID, returned hyphenated lowercase); Err(stderr trimmed, or "exit <code>" when stderr is empty) otherwise.
 pub(crate) fn open_terminal(r: &dyn CliRunner, spec: &OpenSpec) -> Result<String, String> {
-    let mut args = argv(&[
-        "terminal",
-        "open",
-        "--role",
-        &spec.role,
-        "--close-on-exit",
-        "--shell",
-        native_shell(),
-    ]);
+    let mut args = argv(&["terminal", "open", "--role", &spec.role]);
+    if spec.close_on_exit {
+        args.push("--close-on-exit".to_string());
+    }
+    if let Some(shell) = &spec.shell {
+        args.extend(["--shell".to_string(), shell.clone()]);
+    }
+    if let Some(desc) = &spec.desc {
+        args.extend(["--desc".to_string(), desc.clone()]);
+    }
     if spec.background {
         args.push("--background".to_string());
     }
@@ -178,9 +185,23 @@ pub(crate) fn close_terminal(r: &dyn CliRunner, tid: &str) -> CloseOutcome {
     }
 }
 
+/// Why a `msg send` did not go through: the child's exit code (-1 when no child ran or it left no code) and the text for the controller.
+pub(crate) struct SendFailure {
+    pub code: i32,
+    pub text: String,
+}
+
 /// `msg send <tid> -` with the text on stdin; Err on ANY non-zero code; never retries.
 pub(crate) fn send(r: &dyn CliRunner, tid: &str, text: &str) -> Result<(), String> {
-    let tid = checked_tid(tid)?;
+    send_coded(r, tid, text).map_err(|f| f.text)
+}
+
+/// `send`, keeping the exit code: 3 is `msg send`'s "delivery uncertain".
+pub(crate) fn send_coded(r: &dyn CliRunner, tid: &str, text: &str) -> Result<(), SendFailure> {
+    // Code -1 is both "no child ran" (the ID was refused, or the spawn failed) and a child that
+    // died without an exit code after it took stdin; the second may have delivered, and is rare
+    // because every child runs in its own process group.
+    let tid = checked_tid(tid).map_err(|text| SendFailure { code: -1, text })?;
     // A non-zero code may mean "uncertain", so the caller never resends.
     let o = r.run(&argv(&["msg", "send", &tid, "-"]), Some(text));
     if o.code == 0 {
@@ -188,10 +209,13 @@ pub(crate) fn send(r: &dyn CliRunner, tid: &str, text: &str) -> Result<(), Strin
     }
     // The controller records this text, so it keeps the exit code too.
     let e = failure_text(&o);
-    Err(if o.stderr.trim().is_empty() {
-        e
-    } else {
-        format!("exit {}: {e}", o.code)
+    Err(SendFailure {
+        code: o.code,
+        text: if o.stderr.trim().is_empty() {
+            e
+        } else {
+            format!("exit {}: {e}", o.code)
+        },
     })
 }
 
@@ -233,7 +257,7 @@ fn argv(a: &[&str]) -> Vec<String> {
 }
 
 /// Trimmed stderr, or `exit <code>` when the child said nothing.
-fn failure_text(o: &CliOutput) -> String {
+pub(crate) fn failure_text(o: &CliOutput) -> String {
     let e = o.stderr.trim();
     if e.is_empty() {
         format!("exit {}", o.code)

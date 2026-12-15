@@ -18,6 +18,7 @@ mod demo;
 mod ipc;
 mod list_input;
 mod paths;
+mod sdd;
 mod send_result;
 mod stdin_message;
 mod usage;
@@ -142,6 +143,19 @@ fn main() -> ExitCode {
     ) {
         return demo::run(cli, &terminal);
     }
+    // The SDD helpers (#382) also drive child `noriba-cli` processes.
+    if matches!(
+        cli,
+        Cli::SddHosts
+            | Cli::SddPlan { .. }
+            | Cli::SddProgress { .. }
+            | Cli::SddOpen { .. }
+            | Cli::SddSend { .. }
+            | Cli::SddClose { .. }
+            | Cli::SddWait { .. }
+    ) {
+        return sdd::run(cli, &terminal);
+    }
 
     // The viewer subcommand as typed, for naming it when an older noriba
     // rejects the op; and whether a location was asked for on `open`.
@@ -175,6 +189,15 @@ fn main() -> ExitCode {
     let request = match cli {
         Cli::Help(_) | Cli::Version => unreachable!("answered above"),
         Cli::DemoSdd { .. } | Cli::DemoController { .. } | Cli::DemoAgent { .. } => {
+            unreachable!("dispatched above")
+        }
+        Cli::SddHosts
+        | Cli::SddPlan { .. }
+        | Cli::SddProgress { .. }
+        | Cli::SddOpen { .. }
+        | Cli::SddSend { .. }
+        | Cli::SddClose { .. }
+        | Cli::SddWait { .. } => {
             unreachable!("dispatched above")
         }
         // #169: a URL is checked here, before anything is sent; it is never

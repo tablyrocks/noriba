@@ -342,6 +342,7 @@ noriba-cli msg leave
 - On macOS, noriba needs the Local Network permission (System Settings ▸ Privacy & Security ▸
   Local Network); without it `msg list` stays empty.
 - `noriba-cli demo sdd` rehearses the multi-terminal agent workflow with scripted agents and no AI (`--check` for a quick pass / fail, `--json` for the result); it needs messaging with a passcode and never joins the terminal you run it in. See [Rehearse the workflow](docs/guide/en/messaging.md#63-rehearse-the-workflow).
+- `noriba-cli sdd` is the set of helpers the `noriba-subagent-driven-development` skill uses (`open` / `send` / `close` for worker tabs, `wait` for a worker's status line, `plan` / `progress` for the sidebar progress list, `hosts`); it never runs git and calls no AI model itself (an `open` tab runs the `<launch>` command you give it). See [SDD helpers](docs/guide/en/messaging.md#64-sdd-helpers-noriba-cli-sdd).
 - Full guide: [`docs/guide/en/messaging.md`](docs/guide/en/messaging.md)
   (日本語: [`docs/guide/ja/messaging.md`](docs/guide/ja/messaging.md)).
 
