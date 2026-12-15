@@ -146,7 +146,11 @@ fn main() -> ExitCode {
     // The SDD helpers (#382) also drive child `noriba-cli` processes.
     if matches!(
         cli,
-        Cli::SddHosts | Cli::SddPlan { .. } | Cli::SddProgress { .. }
+        Cli::SddHosts
+            | Cli::SddPlan { .. }
+            | Cli::SddProgress { .. }
+            | Cli::SddOpen { .. }
+            | Cli::SddSend { .. }
     ) {
         return sdd::run(cli, &terminal);
     }
@@ -185,7 +189,11 @@ fn main() -> ExitCode {
         Cli::DemoSdd { .. } | Cli::DemoController { .. } | Cli::DemoAgent { .. } => {
             unreachable!("dispatched above")
         }
-        Cli::SddHosts | Cli::SddPlan { .. } | Cli::SddProgress { .. } => {
+        Cli::SddHosts
+        | Cli::SddPlan { .. }
+        | Cli::SddProgress { .. }
+        | Cli::SddOpen { .. }
+        | Cli::SddSend { .. } => {
             unreachable!("dispatched above")
         }
         // #169: a URL is checked here, before anything is sent; it is never

@@ -2,7 +2,12 @@
 
 use std::path::PathBuf;
 
-use super::{Cli, SddState, Stop, Tokens, no_positionals, spec, stop_err, tokenize, unknown_sub};
+use noriba_messaging::discovery::validate_role;
+
+use super::{
+    Cli, SddMessage, SddState, Stop, Tokens, no_positionals, spec, stop_err, tokenize, unknown_sub,
+};
+use crate::demo::tid::normalise_tid;
 use crate::usage::Group;
 
 /// `--dir <DIR>`, required by `plan` and `progress`.
@@ -15,19 +20,152 @@ fn dir_of(sub: &str, t: &Tokens) -> Result<PathBuf, Stop> {
     }
 }
 
-/// `todo`, `done`, `stopped` or `work:<stage>`.
-fn parse_state(word: &str) -> Result<SddState, Stop> {
-    match word {
-        "todo" => Ok(SddState::Todo),
-        "done" => Ok(SddState::Done),
-        "stopped" => Ok(SddState::Stopped),
-        _ => match word.strip_prefix("work:") {
-            Some(stage) if !stage.trim().is_empty() => Ok(SddState::Work(stage.trim().to_string())),
-            _ => Err(stop_err(format!(
-                "sdd progress: unknown state {word:?} (todo, work:<stage>, done, stopped)"
-            ))),
-        },
+impl SddState {
+    /// `todo`, `done`, `stopped` or `work:<stage>`; the one reading of the
+    /// words, shared by the command line and the stored rows. A stage is
+    /// trimmed and not empty.
+    pub(crate) fn from_word(word: &str) -> Option<SddState> {
+        match word {
+            "todo" => Some(SddState::Todo),
+            "done" => Some(SddState::Done),
+            "stopped" => Some(SddState::Stopped),
+            _ => match word.strip_prefix("work:") {
+                Some(stage) if !stage.trim().is_empty() => {
+                    Some(SddState::Work(stage.trim().to_string()))
+                }
+                _ => None,
+            },
+        }
     }
+
+    /// The word `from_word` reads back.
+    pub(crate) fn word(&self) -> String {
+        match self {
+            SddState::Todo => "todo".to_string(),
+            SddState::Work(stage) => format!("work:{stage}"),
+            SddState::Done => "done".to_string(),
+            SddState::Stopped => "stopped".to_string(),
+        }
+    }
+}
+
+fn parse_state(word: &str) -> Result<SddState, Stop> {
+    SddState::from_word(word).ok_or_else(|| {
+        stop_err(format!(
+            "sdd progress: unknown state {word:?} (todo, work:<stage>, done, stopped)"
+        ))
+    })
+}
+
+/// `--message-file <FILE>` or a lone `-`, exactly one of them. The positionals
+/// of `t` may hold nothing else.
+fn message_of(sub: &str, t: &Tokens) -> Result<SddMessage, Stop> {
+    if let Some(extra) = t.positionals.iter().find(|p| *p != "-") {
+        return Err(stop_err(format!(
+            "sdd {sub}: unexpected argument {extra:?}"
+        )));
+    }
+    let stdin = t.positionals.len();
+    match (t.value("--message-file"), stdin) {
+        (Some(f), 0) if !f.trim().is_empty() => Ok(SddMessage::File(PathBuf::from(f))),
+        (None, 1) => Ok(SddMessage::Stdin),
+        (None, 0) => Err(stop_err(format!(
+            "sdd {sub}: give the message as --message-file <FILE> or - (stdin)"
+        ))),
+        _ => Err(stop_err(format!(
+            "sdd {sub}: give the message once, as --message-file <FILE> or - (stdin)"
+        ))),
+    }
+}
+
+/// `--handoff <FILE>` when given.
+fn handoff_of(t: &Tokens) -> Option<PathBuf> {
+    t.value("--handoff").map(PathBuf::from)
+}
+
+fn parse_open(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
+    // The first bare `--` starts the launch command, which is kept word for
+    // word and never read as flags.
+    let (head, launch) = match rest.iter().position(|w| w == "--") {
+        Some(i) => (&rest[..i], Some(rest[i + 1..].to_vec())),
+        None => (rest, None),
+    };
+    let t = tokenize(spec(Group::Sdd, sub), head)?;
+    let dir = dir_of(sub, &t)?;
+    let role = match t.value("--role") {
+        Some(r) => r.to_string(),
+        None => return Err(stop_err("sdd open: missing required flag --role <ROLE>")),
+    };
+    if let Err(reason) = validate_role(&role) {
+        return Err(stop_err(format!("sdd open: invalid --role: {reason}")));
+    }
+    let message = message_of(sub, &t)?;
+    let launch = match launch {
+        None => {
+            return Err(stop_err(
+                "sdd open: the launch command goes after `--`: sdd open ... -- <launch>...",
+            ));
+        }
+        Some(l) if l.is_empty() => {
+            return Err(stop_err("sdd open: `--` needs a launch command after it"));
+        }
+        Some(l) => l,
+    };
+    let item = match t.value("--item") {
+        None => None,
+        Some(v) => match v.parse::<usize>() {
+            Ok(n) if n >= 1 => Some(n),
+            _ => {
+                return Err(stop_err(format!(
+                    "sdd open: --item must be a row number of 1 or more, not {v:?}"
+                )));
+            }
+        },
+    };
+    let stage = t.value("--stage").map(|s| s.trim().to_string());
+    match (&item, &stage) {
+        (Some(_), None) => return Err(stop_err("sdd open: --item needs --stage <STAGE>")),
+        (None, Some(_)) => return Err(stop_err("sdd open: --stage needs --item <N>")),
+        (Some(_), Some(s)) if s.is_empty() => {
+            return Err(stop_err("sdd open: --stage must not be empty"));
+        }
+        _ => {}
+    }
+    let handoff = handoff_of(&t);
+    let fresh = t.switch("--fresh");
+    if fresh && handoff.is_none() {
+        return Err(stop_err("sdd open: --fresh needs --handoff <FILE>"));
+    }
+    Ok(Cli::SddOpen {
+        dir,
+        role,
+        desc: t.value("--desc").map(str::to_string),
+        item,
+        stage,
+        handoff,
+        fresh,
+        message,
+        launch,
+    })
+}
+
+fn parse_send(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
+    let t = tokenize(spec(Group::Sdd, sub), rest)?;
+    let dir = dir_of(sub, &t)?;
+    let Some(raw) = t.value("--tid") else {
+        return Err(stop_err("sdd send: missing required flag --tid <ID>"));
+    };
+    let Some(tid) = normalise_tid(raw) else {
+        return Err(stop_err(format!(
+            "sdd send: --tid must be a terminal ID, not {raw:?}"
+        )));
+    };
+    Ok(Cli::SddSend {
+        dir,
+        tid,
+        handoff: handoff_of(&t),
+        message: message_of(sub, &t)?,
+    })
 }
 
 pub(super) fn parse_sdd(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
@@ -81,6 +219,8 @@ pub(super) fn parse_sdd(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
                 reason,
             })
         }
+        "open" => parse_open(sub, rest),
+        "send" => parse_send(sub, rest),
         other => Err(unknown_sub(Group::Sdd, other)),
     }
 }

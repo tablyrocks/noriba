@@ -54,6 +54,14 @@ pub(crate) enum SddState {
     Stopped,
 }
 
+/// Where `sdd open` / `sdd send` read their message from (#382).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SddMessage {
+    File(PathBuf),
+    /// `-`: standard input.
+    Stdin,
+}
+
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Cli {
@@ -92,6 +100,25 @@ pub(crate) enum Cli {
         state: SddState,
         url: Option<String>,
         reason: Option<String>,
+    },
+    /// `sdd open` (#382): a background tab for one agent, registered, with its first message.
+    SddOpen {
+        dir: PathBuf,
+        role: String,
+        desc: Option<String>,
+        item: Option<usize>,
+        stage: Option<String>,
+        handoff: Option<PathBuf>,
+        fresh: bool,
+        message: SddMessage,
+        launch: Vec<String>,
+    },
+    /// `sdd send` (#382): one more message to a registered tab.
+    SddSend {
+        dir: PathBuf,
+        tid: String,
+        handoff: Option<PathBuf>,
+        message: SddMessage,
     },
     Open {
         path: OsString,

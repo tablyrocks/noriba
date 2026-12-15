@@ -108,3 +108,70 @@ fn a_fresh_lock_is_not_taken_over() {
     assert!(d.lock_with(SHORT, POLL, NEVER_STALE).is_err());
     assert!(t.path().join("sdd.lock").exists());
 }
+
+#[test]
+fn a_guard_whose_lock_was_taken_over_does_not_delete_the_new_holders_file() {
+    let (t, d) = dir();
+    let first = d.lock_with(SHORT, POLL, NEVER_STALE).unwrap();
+    // A waiter judged the first holder stale and replaced the file.
+    let lock = t.path().join("sdd.lock");
+    fs::remove_file(&lock).unwrap();
+    let second = d.lock_with(SHORT, POLL, NEVER_STALE).unwrap();
+    drop(first);
+    assert!(
+        lock.exists(),
+        "the first guard removed the second holder's lock"
+    );
+    drop(second);
+    assert!(!lock.exists());
+}
+
+#[test]
+fn the_lock_file_holds_the_pid_and_a_nonce() {
+    let (t, d) = dir();
+    let _g = d.lock_with(SHORT, POLL, NEVER_STALE).unwrap();
+    let text = fs::read_to_string(t.path().join("sdd.lock")).unwrap();
+    let mut words = text.split_whitespace();
+    assert_eq!(words.next(), Some(std::process::id().to_string().as_str()));
+    assert!(
+        words.next().is_some_and(|n| n.parse::<u128>().is_ok()),
+        "{text}"
+    );
+}
+
+#[test]
+fn two_locks_of_one_process_hold_different_tokens() {
+    let (t, d) = dir();
+    let g1 = d.lock_with(SHORT, POLL, NEVER_STALE).unwrap();
+    let first = fs::read_to_string(t.path().join("sdd.lock")).unwrap();
+    drop(g1);
+    let _g2 = d.lock_with(SHORT, POLL, NEVER_STALE).unwrap();
+    let second = fs::read_to_string(t.path().join("sdd.lock")).unwrap();
+    assert_ne!(first, second);
+}
+
+#[test]
+fn register_appends_and_registered_reads_back() {
+    let (t, d) = dir();
+    assert_eq!(d.registered().unwrap(), Vec::<(String, String)>::new());
+    d.register("tid-1", "worker").unwrap();
+    d.register("tid-2", "reviewer").unwrap();
+    assert_eq!(
+        fs::read_to_string(t.path().join("terminals.txt")).unwrap(),
+        "tid-1 worker\ntid-2 reviewer\n"
+    );
+    assert_eq!(
+        d.registered().unwrap(),
+        vec![
+            ("tid-1".to_string(), "worker".to_string()),
+            ("tid-2".to_string(), "reviewer".to_string())
+        ]
+    );
+    // The lock is released and no temp file is left.
+    assert!(!t.path().join("sdd.lock").exists());
+    let names: Vec<String> = fs::read_dir(t.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, vec!["terminals.txt".to_string()]);
+}

@@ -166,3 +166,199 @@ fn plan_and_progress_help_forms() {
         }
     }
 }
+
+use super::SddMessage;
+
+const TID: &str = "35b404f4-b951-425d-9ccf-9c5edd03a6d7";
+
+fn open_line<'a>(extra: &[&'a str]) -> Vec<&'a str> {
+    let mut v = vec!["sdd", "open", "--dir", "D", "--role", "worker"];
+    v.extend_from_slice(extra);
+    v
+}
+
+#[test]
+fn open_parses_the_minimal_form_with_a_message_file() {
+    let line = open_line(&["--message-file", "m.txt", "--", "claude", "--model", "x"]);
+    assert_eq!(
+        parse(&line),
+        Ok(Cli::SddOpen {
+            dir: PathBuf::from("D"),
+            role: "worker".into(),
+            desc: None,
+            item: None,
+            stage: None,
+            handoff: None,
+            fresh: false,
+            message: SddMessage::File(PathBuf::from("m.txt")),
+            launch: vec!["claude".into(), "--model".into(), "x".into()],
+        })
+    );
+}
+
+#[test]
+fn open_parses_every_option_and_stdin() {
+    let line = open_line(&[
+        "--desc",
+        "Task 1 worker",
+        "--item",
+        "2",
+        "--stage",
+        "worker",
+        "--handoff",
+        "h.md",
+        "--fresh",
+        "-",
+        "--",
+        "pwsh",
+    ]);
+    assert_eq!(
+        parse(&line),
+        Ok(Cli::SddOpen {
+            dir: PathBuf::from("D"),
+            role: "worker".into(),
+            desc: Some("Task 1 worker".into()),
+            item: Some(2),
+            stage: Some("worker".into()),
+            handoff: Some(PathBuf::from("h.md")),
+            fresh: true,
+            message: SddMessage::Stdin,
+            launch: vec!["pwsh".into()],
+        })
+    );
+}
+
+#[test]
+fn open_launch_words_that_look_like_flags_stay_in_the_launch() {
+    let line = open_line(&["-", "--", "tool", "--dir", "x", "--fresh", "-"]);
+    match parse(&line) {
+        Ok(Cli::SddOpen {
+            launch,
+            fresh,
+            dir,
+            message,
+            ..
+        }) => {
+            assert_eq!(launch, ["tool", "--dir", "x", "--fresh", "-"]);
+            assert!(!fresh);
+            assert_eq!(dir, PathBuf::from("D"));
+            assert_eq!(message, SddMessage::Stdin);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn open_refuses_every_bad_form() {
+    let bad = |extra: &[&str], needle: &str| {
+        let e = err(&open_line(extra));
+        assert!(e.contains(needle), "{extra:?}: {e}");
+    };
+    // No launch command.
+    bad(&["-m"], "unknown flag");
+    bad(&["--message-file", "m"], "--");
+    bad(&["--message-file", "m", "--"], "launch");
+    // No message, or two.
+    bad(&["--", "x"], "message");
+    bad(&["--message-file", "m", "-", "--", "x"], "message");
+    // The option pairs.
+    bad(&["--fresh", "-", "--", "x"], "--handoff");
+    bad(&["--item", "1", "-", "--", "x"], "--stage");
+    bad(&["--stage", "s", "-", "--", "x"], "--item");
+    bad(
+        &["--item", "0", "--stage", "s", "-", "--", "x"],
+        "1 or more",
+    );
+    bad(
+        &["--item", "z", "--stage", "s", "-", "--", "x"],
+        "1 or more",
+    );
+    bad(&["--item", "1", "--stage", "  ", "-", "--", "x"], "--stage");
+    // Stray words.
+    bad(&["extra", "-", "--", "x"], "unexpected argument");
+}
+
+#[test]
+fn open_needs_dir_and_a_valid_role() {
+    assert!(err(&["sdd", "open", "--role", "r", "-", "--", "x"]).contains("--dir"));
+    assert!(err(&["sdd", "open", "--dir", "D", "-", "--", "x"]).contains("--role"));
+    let e = err(&[
+        "sdd",
+        "open",
+        "--dir",
+        "D",
+        "--role",
+        "bad role!",
+        "-",
+        "--",
+        "x",
+    ]);
+    assert!(e.contains("invalid --role"), "{e}");
+}
+
+#[test]
+fn send_parses_with_and_without_a_handoff() {
+    assert_eq!(
+        parse(&["sdd", "send", "--dir", "D", "--tid", TID, "-"]),
+        Ok(Cli::SddSend {
+            dir: PathBuf::from("D"),
+            tid: TID.into(),
+            handoff: None,
+            message: SddMessage::Stdin,
+        })
+    );
+    assert_eq!(
+        parse(&[
+            "sdd",
+            "send",
+            "--dir",
+            "D",
+            "--tid",
+            &TID.to_uppercase(),
+            "--handoff",
+            "h.md",
+            "--message-file",
+            "m.txt"
+        ]),
+        Ok(Cli::SddSend {
+            dir: PathBuf::from("D"),
+            tid: TID.into(),
+            handoff: Some(PathBuf::from("h.md")),
+            message: SddMessage::File(PathBuf::from("m.txt")),
+        })
+    );
+}
+
+#[test]
+fn send_refuses_every_bad_form() {
+    assert!(err(&["sdd", "send", "--tid", TID, "-"]).contains("--dir"));
+    assert!(err(&["sdd", "send", "--dir", "D", "-"]).contains("--tid"));
+    assert!(err(&["sdd", "send", "--dir", "D", "--tid", "--all", "-"]).contains("--tid"));
+    assert!(err(&["sdd", "send", "--dir", "D", "--tid", "nope", "-"]).contains("terminal ID"));
+    assert!(err(&["sdd", "send", "--dir", "D", "--tid", TID]).contains("message"));
+    assert!(
+        err(&[
+            "sdd",
+            "send",
+            "--dir",
+            "D",
+            "--tid",
+            TID,
+            "-",
+            "--message-file",
+            "m"
+        ])
+        .contains("message")
+    );
+    assert!(err(&["sdd", "send", "--dir", "D", "--tid", TID, "-", "extra"]).contains("unexpected"));
+}
+
+#[test]
+fn open_and_send_help_forms() {
+    for sub in ["open", "send"] {
+        assert_eq!(
+            parse(&["sdd", sub, "--help"]),
+            Ok(Cli::Help(HelpTopic::Command(Group::Sdd, sub)))
+        );
+    }
+}

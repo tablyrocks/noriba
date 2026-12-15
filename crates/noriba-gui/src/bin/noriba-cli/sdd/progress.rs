@@ -34,37 +34,9 @@ struct Row {
     reason: String,
 }
 
-fn state_word(state: &SddState) -> String {
-    match state {
-        SddState::Todo => "todo".to_string(),
-        SddState::Work(stage) => format!("work:{stage}"),
-        SddState::Done => "done".to_string(),
-        SddState::Stopped => "stopped".to_string(),
-    }
-}
-
-fn parse_state_word(word: &str) -> Option<SddState> {
-    match word {
-        "todo" => Some(SddState::Todo),
-        "done" => Some(SddState::Done),
-        "stopped" => Some(SddState::Stopped),
-        _ => word
-            .strip_prefix("work:")
-            .map(|stage| SddState::Work(stage.to_string())),
-    }
-}
-
 fn to_tsv(rows: &[Row]) -> String {
     rows.iter()
-        .map(|r| {
-            format!(
-                "{}\t{}\t{}\t{}\n",
-                r.label,
-                state_word(&r.state),
-                r.url,
-                r.reason
-            )
-        })
+        .map(|r| format!("{}\t{}\t{}\t{}\n", r.label, r.state.word(), r.url, r.reason))
         .collect()
 }
 
@@ -76,7 +48,7 @@ fn from_tsv(text: &str) -> Result<Vec<Row>, String> {
         let (Some(label), Some(state)) = (cols.next(), cols.next()) else {
             return Err(corrupt(i + 1));
         };
-        let state = parse_state_word(state).ok_or_else(|| corrupt(i + 1))?;
+        let state = SddState::from_word(state).ok_or_else(|| corrupt(i + 1))?;
         rows.push(Row {
             label: label.to_string(),
             state,
@@ -126,11 +98,23 @@ fn title_of(dir: &SddDir) -> String {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    format!("SDD {name}")
+    title_from_name(&name)
+}
+
+/// `SDD <folder name>` cut to `TITLE_CHARS`; the title `SDD` when that text
+/// is not one `list set --title` accepts (a control or hidden character in
+/// the folder name), so the list still shows.
+fn title_from_name(name: &str) -> String {
+    let title: String = format!("SDD {name}")
         .trim_end()
         .chars()
         .take(TITLE_CHARS)
-        .collect()
+        .collect();
+    if check_text(&title, TITLE_CHARS).is_ok() {
+        title
+    } else {
+        "SDD".to_string()
+    }
 }
 
 /// Send the rows to the sidebar. A failure is only a note: the rows are

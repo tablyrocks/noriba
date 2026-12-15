@@ -3,7 +3,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How long `lock` waits for another holder before it gives up.
 const LOCK_WAIT: Duration = Duration::from_secs(5);
@@ -22,7 +22,14 @@ pub(crate) struct SddDir {
 /// Held while a file of the folder is read, changed and written back.
 pub(crate) struct SddLock {
     path: PathBuf,
+    /// What this holder wrote into the lock file (`<pid> <nanos>`). The guard
+    /// removes the file only while it still holds this text, so a holder whose
+    /// lock was taken over as stale never deletes the new holder's lock.
+    token: String,
 }
+
+/// The registry of the tabs a run has opened: `<TID> <role>` per line.
+const TERMINALS_FILE: &str = "terminals.txt";
 
 impl SddDir {
     /// The folder the caller named with `--dir`. A symlink is refused (the
@@ -61,10 +68,11 @@ impl SddDir {
     ///
     /// The lock is a file made with `create_new`, so two holders never both
     /// get one. A file older than `stale` is a crashed holder's and is
-    /// removed; two waiters that both see it stale can in theory both remove
-    /// and one then removes the other's fresh lock, which needs a holder that
-    /// died more than a minute ago and two commands starting in the same
-    /// instant, and costs one lost progress-row update at worst.
+    /// removed. Two waiters that both see it stale can both remove it, and
+    /// one then removes the other's fresh lock; both would hold a lock for a
+    /// while. The worst case is one lost state write. The file holds its
+    /// holder's token, and a guard removes the file only while the token is
+    /// still its own, so a late guard never removes a lock that is not its.
     fn lock_with(&self, wait: Duration, poll: Duration, stale: Duration) -> io::Result<SddLock> {
         let path = self.path.join(LOCK_FILE);
         let started = Instant::now();
@@ -72,11 +80,16 @@ impl SddDir {
             match OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(mut f) => {
                     // The pid helps whoever finds a leftover lock; a failed
-                    // write does not make the lock any less held.
-                    let _ = write!(f, "{}", std::process::id());
-                    return Ok(SddLock { path });
+                    // write does not make the lock any less held, but the
+                    // guard then finds another text and leaves the file.
+                    let token = new_token();
+                    let _ = f.write_all(token.as_bytes());
+                    return Ok(SddLock { path, token });
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                // Windows answers a create that races a delete of the same
+                // name (the other holder's release) with access denied: busy.
+                Err(e) if cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied => {}
                 Err(e) => return Err(e),
             }
             let age = fs::metadata(&path)
@@ -114,6 +127,30 @@ impl SddDir {
         })
     }
 
+    /// Add `<tid> <role>` to the registry of opened tabs. The read, the
+    /// append and the write back run under the lock, through `replace`.
+    pub(crate) fn register(&self, tid: &str, role: &str) -> io::Result<()> {
+        let _lock = self.lock()?;
+        let mut text = self.read(TERMINALS_FILE)?.unwrap_or_default();
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&format!("{tid} {role}\n"));
+        self.replace(TERMINALS_FILE, &text)
+    }
+
+    /// The tabs `register` stored, as `(TID, role)` in the order they were opened.
+    #[cfg(test)]
+    pub(crate) fn registered(&self) -> io::Result<Vec<(String, String)>> {
+        Ok(self
+            .read(TERMINALS_FILE)?
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| l.split_once(' '))
+            .map(|(tid, role)| (tid.to_string(), role.to_string()))
+            .collect())
+    }
+
     /// The text of `name`, or `None` when the file does not exist.
     pub(crate) fn read(&self, name: &str) -> io::Result<Option<String>> {
         match fs::read_to_string(self.path.join(name)) {
@@ -124,9 +161,20 @@ impl SddDir {
     }
 }
 
+/// `<pid> <nanos since the epoch>`: no other holder writes the same text.
+fn new_token() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("{} {nanos}", std::process::id())
+}
+
 impl Drop for SddLock {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        // A lock taken over as stale is another holder's now.
+        if fs::read_to_string(&self.path).is_ok_and(|text| text == self.token) {
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 

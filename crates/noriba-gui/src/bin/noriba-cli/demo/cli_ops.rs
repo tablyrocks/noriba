@@ -185,9 +185,20 @@ pub(crate) fn close_terminal(r: &dyn CliRunner, tid: &str) -> CloseOutcome {
     }
 }
 
+/// Why a `msg send` did not go through: the child's exit code (-1 when no child ran or it left no code) and the text for the controller.
+pub(crate) struct SendFailure {
+    pub code: i32,
+    pub text: String,
+}
+
 /// `msg send <tid> -` with the text on stdin; Err on ANY non-zero code; never retries.
 pub(crate) fn send(r: &dyn CliRunner, tid: &str, text: &str) -> Result<(), String> {
-    let tid = checked_tid(tid)?;
+    send_coded(r, tid, text).map_err(|f| f.text)
+}
+
+/// `send`, keeping the exit code: 3 is `msg send`'s "delivery uncertain".
+pub(crate) fn send_coded(r: &dyn CliRunner, tid: &str, text: &str) -> Result<(), SendFailure> {
+    let tid = checked_tid(tid).map_err(|text| SendFailure { code: -1, text })?;
     // A non-zero code may mean "uncertain", so the caller never resends.
     let o = r.run(&argv(&["msg", "send", &tid, "-"]), Some(text));
     if o.code == 0 {
@@ -195,10 +206,13 @@ pub(crate) fn send(r: &dyn CliRunner, tid: &str, text: &str) -> Result<(), Strin
     }
     // The controller records this text, so it keeps the exit code too.
     let e = failure_text(&o);
-    Err(if o.stderr.trim().is_empty() {
-        e
-    } else {
-        format!("exit {}: {e}", o.code)
+    Err(SendFailure {
+        code: o.code,
+        text: if o.stderr.trim().is_empty() {
+            e
+        } else {
+            format!("exit {}: {e}", o.code)
+        },
     })
 }
 

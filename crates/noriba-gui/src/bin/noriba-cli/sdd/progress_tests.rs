@@ -340,3 +340,41 @@ fn two_updates_through_the_lock_both_land() {
     assert!(!path.join("sdd.lock").exists());
     drop(t);
 }
+
+#[test]
+fn a_folder_name_that_is_not_a_valid_title_falls_back_to_sdd() {
+    assert_eq!(title_from_name("demo-plan"), "SDD demo-plan");
+    assert_eq!(title_from_name("bad\u{7}name"), "SDD");
+    assert_eq!(title_from_name(""), "SDD");
+    // A zero-width character is hidden text too.
+    assert_eq!(title_from_name("a\u{200b}b"), "SDD");
+}
+
+#[test]
+fn the_state_words_round_trip_through_the_shared_parser() {
+    for s in [
+        SddState::Todo,
+        SddState::Done,
+        SddState::Stopped,
+        SddState::Work("worker".to_string()),
+    ] {
+        assert_eq!(SddState::from_word(&s.word()), Some(s));
+    }
+    // The stricter rule: a stage is trimmed and not empty.
+    assert_eq!(SddState::from_word("work:"), None);
+    assert_eq!(SddState::from_word("work:  "), None);
+    assert_eq!(
+        SddState::from_word("work: review "),
+        Some(SddState::Work("review".to_string()))
+    );
+    assert_eq!(SddState::from_word("nonsense"), None);
+}
+
+#[test]
+fn a_stored_row_with_a_blank_stage_is_corrupt() {
+    let (_t, d) = dir();
+    d.replace(FILE, "Task 1\twork:  \t\t\n").unwrap();
+    let (code, err) = progress(&runner(), &d, 1, &SddState::Done, None, None);
+    assert_eq!(code, 1);
+    assert!(err.contains("not a progress row"), "{err}");
+}
