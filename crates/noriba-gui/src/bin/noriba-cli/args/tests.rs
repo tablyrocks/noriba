@@ -543,6 +543,20 @@ fn terminal_peek_parses_its_id_and_lines() {
             lines: Some(u16::MAX)
         }
     );
+    // All digits but too big for u64 still clamps.
+    assert_eq!(
+        ok(&[
+            "terminal",
+            "peek",
+            "abcdef12",
+            "--lines",
+            "999999999999999999999999"
+        ]),
+        Cli::TerminalPeek {
+            target_id: "abcdef12".into(),
+            lines: Some(u16::MAX)
+        }
+    );
 }
 
 #[test]
@@ -551,6 +565,7 @@ fn terminal_peek_rejects_bad_lines_and_a_missing_id() {
         &["terminal", "peek"][..],
         &["terminal", "peek", "a", "b"],
         &["terminal", "peek", "abcdef12", "--lines", "0"],
+        &["terminal", "peek", "abcdef12", "--lines", "000"],
         &["terminal", "peek", "abcdef12", "--lines", "-1"],
         &["terminal", "peek", "abcdef12", "--lines", "x"],
         &["terminal", "peek", "abcdef12", "--lines"],

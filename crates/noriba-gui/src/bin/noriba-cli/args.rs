@@ -564,6 +564,13 @@ fn parse_terminal(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
                 None => None,
                 Some(v) => match v.parse::<u64>() {
                     Ok(n) if n > 0 => Some(n.min(u64::from(u16::MAX)) as u16),
+                    // All digits but too big for u64 (and not all zeros): clamp too.
+                    Err(_)
+                        if v.bytes().all(|b| b.is_ascii_digit())
+                            && v.bytes().any(|b| b != b'0') =>
+                    {
+                        Some(u16::MAX)
+                    }
                     _ => return Err(stop_err("terminal peek: --lines needs a positive number")),
                 },
             };
