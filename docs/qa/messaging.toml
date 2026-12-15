@@ -4154,3 +4154,286 @@ tests = [
   "noriba-gui[test:named_peers_e2e]::a_project_the_other_pc_lacks_is_not_there_and_does_not_mark_the_project",
   "noriba-gui[test:named_peers_e2e]::a_pc_with_no_project_passcode_is_still_reachable_and_asks_no_tag",
 ]
+
+[[item]]
+id = "MSG-178"
+title = "noriba-cli sdd hosts lists the other hosts of msg list grouped by host and port, leaves this noriba's own terminals out (a starred row with the own id is a remote terminal), says when none is listed, runs only msg list, and exits 1 with the join hint or the list's stderr when its own row is missing or the list fails; the real binary sends nothing (#382)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::a_failed_list_gives_its_stderr_and_exit_1",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::a_missing_own_row_is_exit_1_with_the_join_hint",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::a_shadowed_star_is_dropped_from_the_host",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::a_starred_row_with_the_own_id_is_a_remote_terminal_not_self",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::an_uppercase_or_simple_own_id_still_matches",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::footers_after_the_blank_line_are_ignored",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::no_own_row_is_an_error",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::only_self_listed_gives_no_groups",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::other_terminals_of_this_noriba_are_self_wherever_they_sit",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::rendering_names_each_host_and_says_when_none_is_listed",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::self_is_left_out_and_the_rest_group_by_host_and_port",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::the_command_runs_msg_list_only",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::the_same_host_on_another_port_is_a_normal_peer",
+  "noriba-gui[bin:noriba-cli]::sdd::hosts::tests::the_same_host_on_two_ports_is_two_groups",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::hosts_help_says_it_sends_nothing_and_that_rows_may_be_stale",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::hosts_parses_with_no_arguments",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::hosts_refuses_extra_words_and_flags",
+  "noriba-gui[test:noriba_cli_sdd]::hosts_leaves_out_this_noribas_own_host_and_port_and_sends_nothing",
+]
+
+[[item]]
+id = "MSG-179"
+title = "noriba-cli sdd plan stores the task rows with the two fixed rows and sdd progress renders each state (a done row with a URL opens it), refuses a bad row number, label, URL or reason before storing anything, keeps the update when the list set fails, and two updates through the lock both land (#382)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::a_201_char_label_is_refused_and_nothing_is_written",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::a_bad_url_label_or_reason_is_refused_before_anything_is_stored",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::a_done_row_with_a_url_opens_it_and_without_one_has_no_tab",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::a_folder_name_that_is_not_a_valid_title_falls_back_to_sdd",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::a_label_with_a_control_character_is_refused",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::a_list_set_failure_is_a_note_and_the_exit_stays_0",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::a_list_set_failure_on_progress_keeps_the_update_and_exits_0",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::a_row_number_out_of_range_is_refused",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::a_stopped_row_without_a_reason_says_only_stopped",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::a_stored_row_with_a_blank_stage_is_corrupt",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::at_most_200_rows_so_198_tasks_fit_and_199_do_not",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::each_state_renders_its_row",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::going_back_to_work_drops_the_url_and_the_reason",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::plan_keeps_backticks_dollars_and_quotes_and_strips_tabs",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::plan_stores_the_rows_with_the_two_fixed_rows_and_renders_them",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::plan_with_no_label_is_a_usage_error_and_stores_nothing",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::progress_before_plan_says_to_run_plan_first",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::the_state_words_round_trip_through_the_shared_parser",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::the_title_is_cut_to_60_chars_not_bytes",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::the_whole_row_label_counts_the_mark_toward_200",
+  "noriba-gui[bin:noriba-cli]::sdd::progress::tests::two_updates_through_the_lock_both_land",
+]
+
+[[item]]
+id = "MSG-180"
+title = "The sdd state folder: a lock file holding the pid and a nonce is taken with a timeout, a fresh lock is not taken over and a stale one is, a guard whose lock was taken over never deletes the new holder's file, files are replaced atomically with a leftover tmp removed, the terminal registry registers and unregisters one line at a time, and idle_minutes comes from environment.md with a fallback of 10 (on macOS the folder may not be a symlink and a symlink planted at the tmp name is not followed) (#382)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::a_fresh_lock_is_not_taken_over",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::a_guard_whose_lock_was_taken_over_does_not_delete_the_new_holders_file",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::a_second_lock_fails_after_the_timeout_and_the_first_stays",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::a_stale_lock_is_taken_over",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::an_invalid_idle_minutes_falls_back_to_10",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::dropping_the_guard_removes_the_lock_file",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::idle_minutes_defaults_to_10_without_an_environment_file",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::idle_minutes_is_read_from_environment_md",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::open_accepts_a_directory_and_keeps_its_path",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::open_refuses_a_file",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::open_refuses_a_missing_path",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::read_of_a_missing_file_is_none",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::register_appends_and_registered_reads_back",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::replace_removes_a_leftover_tmp_of_its_name_and_writes_a_fresh_file",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::replace_writes_overwrites_and_leaves_no_tmp",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::the_lock_file_holds_the_pid_and_a_nonce",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::two_locks_of_one_process_hold_different_tokens",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::unregister_drops_only_its_line_and_keeps_the_others",
+]
+tests_macos = [
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::open_refuses_a_symlink",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::replace_does_not_follow_a_symlink_planted_at_its_tmp_name",
+]
+
+[[item]]
+id = "MSG-181"
+title = "Handoff baselines record the length and an FNV-1a hash of the handoff file as raw bytes per terminal, replace one row and keep the others, record zero for a missing file, refuse a path with a tab or newline, a directory or a corrupt store without overwriting it, and a recorded baseline matches its own file and what was appended to it (#382)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::sdd::handoff::tests::a_corrupt_store_is_reported_not_overwritten",
+  "noriba-gui[bin:noriba-cli]::sdd::handoff::tests::a_directory_in_place_of_the_file_is_an_error_and_writes_nothing",
+  "noriba-gui[bin:noriba-cli]::sdd::handoff::tests::a_missing_file_records_zero_and_an_empty_hash",
+  "noriba-gui[bin:noriba-cli]::sdd::handoff::tests::a_path_with_a_tab_or_newline_is_refused",
+  "noriba-gui[bin:noriba-cli]::sdd::handoff::tests::a_recorded_baseline_matches_its_own_file_and_what_was_appended_to_it",
+  "noriba-gui[bin:noriba-cli]::sdd::handoff::tests::an_empty_baseline_is_a_prefix_of_nothing",
+  "noriba-gui[bin:noriba-cli]::sdd::handoff::tests::an_existing_file_records_its_length_and_hash",
+  "noriba-gui[bin:noriba-cli]::sdd::handoff::tests::fnv1a_matches_the_published_vectors",
+  "noriba-gui[bin:noriba-cli]::sdd::handoff::tests::recording_again_replaces_the_row_and_keeps_the_others",
+  "noriba-gui[bin:noriba-cli]::sdd::handoff::tests::the_lock_is_released_afterwards",
+]
+
+[[item]]
+id = "MSG-182"
+title = "noriba-cli sdd open registers the tab and records the baseline before it sends, runs the exact terminal open argv, exits 1 on a failed open or a failed register (closing the tab first), exits 5 with the terminal id on a failed or uncertain send and never sends twice, treats a progress failure as a note, and sdd send exits 0, 1 or 3 and refuses a non-UUID terminal id without spawning; the new open options keep the demo mode's terminal open argv (#382)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::a_corrupt_baseline_store_makes_open_spawn_nothing",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::a_failed_open_is_exit_1_and_registers_nothing",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::a_failed_send_is_exit_5_with_the_tid_and_no_second_send",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::a_failed_send_skips_the_progress_row",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::a_progress_failure_is_a_note_and_the_open_still_succeeds",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::a_register_failure_closes_the_tab_before_any_message_and_exits_1",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::a_register_failure_with_a_failed_close_keeps_the_tid_and_the_hint",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::an_open_that_prints_no_id_is_a_failure",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::an_uncertain_send_is_also_exit_5_and_not_resent",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::fresh_moves_an_existing_handoff_to_the_first_free_number",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::item_sets_the_progress_row_after_the_send",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::open_registers_and_records_the_baseline_before_it_sends",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::open_runs_the_exact_terminal_open_argv_and_prints_the_tid",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::open_without_a_desc_has_neither_desc_nor_close_on_exit_nor_shell",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::send_does_not_send_when_the_baseline_cannot_be_recorded",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::send_exit_codes_are_0_1_and_3",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::send_records_the_baseline_again_and_sends",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::send_refuses_a_non_uuid_tid_without_spawning",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::send_without_a_handoff_writes_no_baseline",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::without_a_handoff_no_baseline_file_is_written",
+  "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::without_fresh_an_existing_handoff_stays_and_is_the_baseline",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_argv_of_the_new_options",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_shell_and_close_on_exit_are_independent",
+]
+
+[[item]]
+id = "MSG-183"
+title = "noriba-cli sdd close closes one tab or all registered tabs, unregisters a tab that closed or is already gone, keeps the entry of a failed close, still closes a terminal id that is not in the registry, and holds no lock while a close runs (#382)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::sdd::close::tests::a_failed_close_keeps_the_entry_and_exits_1",
+  "noriba-gui[bin:noriba-cli]::sdd::close::tests::a_tab_that_is_already_gone_is_unregistered_and_exits_0",
+  "noriba-gui[bin:noriba-cli]::sdd::close::tests::a_tid_not_in_the_registry_is_still_closed_and_exits_by_the_result",
+  "noriba-gui[bin:noriba-cli]::sdd::close::tests::all_on_an_empty_registry_exits_0_and_runs_nothing",
+  "noriba-gui[bin:noriba-cli]::sdd::close::tests::all_that_closes_everything_exits_0_with_an_empty_registry",
+  "noriba-gui[bin:noriba-cli]::sdd::close::tests::all_with_a_mix_keeps_only_what_failed",
+  "noriba-gui[bin:noriba-cli]::sdd::close::tests::closed_tab_is_unregistered_and_exits_0",
+  "noriba-gui[bin:noriba-cli]::sdd::close::tests::the_lock_is_free_while_a_close_runs",
+]
+
+[[item]]
+id = "MSG-184"
+title = "noriba-cli sdd wait finishes when the status line is appended after the recorded baseline (an old status line alone never does, the comparison is on raw bytes, a replaced file is searched whole, the last match wins), prints the status line cleaned of control characters while matching it raw, notes a missing baseline on stderr and goes on, and fails on a corrupt handoffs file (#382)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::a_corrupt_handoffs_file_is_an_error_not_a_silent_whole_file_search",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::a_missing_baseline_row_is_noted_on_stderr_and_the_wait_goes_on",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::done_written_at_the_gone_tick_still_wins_over_gone",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::no_handoffs_file_at_all_prints_no_baseline_note",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::the_loop_finishes_as_soon_as_the_status_line_appears",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::the_loop_prints_a_cleaned_status_line_end_to_end",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_baseline_is_compared_on_raw_bytes_so_a_bad_byte_does_not_revive_an_old_status_line",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_carriage_return_is_not_part_of_the_status_line",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_file_growing_or_touched_keeps_it_alive",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_missing_file_is_no_status_line_yet",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_non_utf8_byte_in_the_handoff_file_does_not_hide_a_status_line",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_prefix_in_the_middle_of_a_line_does_not_match",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_replaced_file_is_searched_whole",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_replaced_findings_file_finishes_the_wait",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::an_empty_baseline_means_the_whole_file",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::an_old_status_line_alone_never_finishes_the_wait",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::appended_status_line_is_found_after_a_baseline_and_the_old_one_is_ignored",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::done_when_the_status_line_is_appended_after_the_baseline",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::done_wins_over_a_gone_tab",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::no_baseline_searches_the_whole_file_and_the_last_match_wins",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::text_glued_to_an_unterminated_baseline_line_is_not_a_line_start",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::the_printed_status_line_is_cleaned_but_matched_raw",
+]
+
+[[item]]
+id = "MSG-185"
+title = "noriba-cli sdd wait ends with a stall reason when the file and the screen stay idle past the idle limit or max-minutes (with the last 20 screen lines, a refused or failed peek reason kept), stays alive while the file or the screen changes, reports a gone tab after two checks a minute apart, never counts a failed msg list or peek as gone, lets done win over gone and gone over an idle stall, and peeks every 60 seconds with 40 lines; the integration test of a gone tab takes about 60 s (#382)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::a_msg_list_that_fails_never_makes_the_loop_say_gone",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::a_screen_change_seen_at_the_stall_tick_keeps_the_wait_alive",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::an_idle_stall_prints_the_reason_and_the_last_screen_lines",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::done_written_at_the_gone_tick_still_wins_over_gone",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::gone_at_the_same_tick_wins_over_an_idle_stall",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::idle_comes_from_environment_md_when_the_flag_is_absent",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::the_loop_peeks_every_60_seconds_with_40_lines",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::the_loop_prints_why_the_screen_was_not_read_on_a_stall",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::loop_tests::the_loop_reports_a_gone_tab_after_two_checks_a_minute_apart",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_failed_peek_is_not_gone_and_resets_nothing",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_failed_peek_reason_is_kept_for_the_stall_and_a_readable_screen_supersedes_it",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_failure_is_forgotten_when_the_screen_is_refused_or_gone_later",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_msg_list_failure_is_no_information_and_resets_nothing",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_readable_screen_resets_the_gone_streak",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_tab_still_listed_is_not_gone_and_resets_the_streak",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::a_tab_without_a_screen_is_judged_by_the_file_alone",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::an_idle_stall_without_a_readable_screen_has_no_last_lines",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::done_wins_over_a_gone_tab",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::gone_after_two_not_found_and_not_listed_checks",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::idle_stall_reports_the_last_20_lines_of_the_screen",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::max_minutes_stalls_despite_activity",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::peek_answers_are_classified",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::peeked_text_loses_control_and_invisible_format_characters",
+  "noriba-gui[bin:noriba-cli]::sdd::wait::tests::screen_changes_keep_it_alive_past_the_idle_limit",
+  "noriba-gui[test:noriba_cli_sdd]::a_tab_noriba_does_not_know_is_gone_after_two_checks_and_the_wait_exits_three",
+]
+
+[[item]]
+id = "MSG-186"
+title = "The sdd command line: the group, hosts, plan, progress, open, send, wait and close parse every documented form and refuse every bad one with a usage error, the help forms and the top-level and group help rows state flags, exit codes and what hosts and wait never do and fit in 80 columns, and demo sdd keeps its own flags and help (#382)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::an_unknown_sdd_subcommand_names_the_known_ones",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::bare_sdd_prints_the_group_help_on_stderr",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::close_parses_one_tid_or_all",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::close_refuses_every_bad_form",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::message_file_dash_is_refused_with_a_stdin_hint",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::open_and_send_help_forms",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::open_launch_words_that_look_like_flags_stay_in_the_launch",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::open_needs_dir_and_a_valid_role",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::open_parses_every_option_and_stdin",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::open_parses_the_minimal_form_with_a_message_file",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::open_refuses_every_bad_form",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::plan_and_progress_help_forms",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::plan_parses_with_a_dir_and_needs_it",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::progress_parses_every_state",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::progress_refuses_every_bad_form",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::sdd_help_forms",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::send_parses_with_and_without_a_handoff",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::send_refuses_every_bad_form",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::wait_help_says_how_it_ends_and_what_it_never_does",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::wait_parses_idle_and_max_minutes_and_normalises_the_tid",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::wait_parses_the_required_flags",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::wait_refuses_every_bad_form",
+  "noriba-gui[bin:noriba-cli]::usage::tests::a_hidden_row_still_renders_its_own_help",
+  "noriba-gui[bin:noriba-cli]::usage::tests::child_help_layout_follows_the_spec",
+  "noriba-gui[bin:noriba-cli]::usage::tests::command_lookup_finds_every_row_and_nothing_else",
+  "noriba-gui[bin:noriba-cli]::usage::tests::demo_group_help_lists_sdd_only",
+  "noriba-gui[bin:noriba-cli]::usage::tests::demo_sdd_help_states_flags_exit_codes_and_the_passcode_note",
+  "noriba-gui[bin:noriba-cli]::usage::tests::every_command_help_names_its_args_flags_and_examples",
+  "noriba-gui[bin:noriba-cli]::usage::tests::group_help_lists_every_child_with_its_summary",
+  "noriba-gui[bin:noriba-cli]::usage::tests::help_lines_fit_in_80_columns",
+  "noriba-gui[bin:noriba-cli]::usage::tests::hiding_is_a_demo_only_exception",
+  "noriba-gui[bin:noriba-cli]::usage::tests::list_set_help_explains_the_row_format_and_the_stdin_wait",
+  "noriba-gui[bin:noriba-cli]::usage::tests::no_flag_is_listed_twice_in_a_command",
+  "noriba-gui[bin:noriba-cli]::usage::tests::peek_child_help_states_its_scope_and_the_no_screen_refusal",
+  "noriba-gui[bin:noriba-cli]::usage::tests::send_help_lists_exit_code_three_for_an_uncertain_delivery",
+  "noriba-gui[bin:noriba-cli]::usage::tests::send_help_tells_about_the_stdin_wait_and_the_dash",
+  "noriba-gui[bin:noriba-cli]::usage::tests::top_level_help_lists_demo_sdd_with_its_summary_and_hides_the_internal_rows",
+  "noriba-gui[bin:noriba-cli]::usage::tests::top_level_usage_keeps_every_synopsis_and_points_at_per_command_help",
+  "noriba-gui[bin:noriba-cli]::usage::tests::usage_notes_appear_only_in_the_top_level_help",
+  "noriba-gui[bin:noriba-cli]::usage::tests::web_page_forms_of_view_are_in_the_table",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::sdd_defaults_and_flags",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::sdd_switches_are_independent",
+  "noriba-gui[bin:noriba-cli]::args::demo_tests::sdd_timeout_range_is_10_to_600",
+]
+
+[[item]]
+id = "MSG-187"
+title = "noriba-cli sdd plan, open, send, wait and close run end to end against the real binary and an in-process noriba server, through child noriba-cli processes with their environment, stdin and exit codes (#382)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:noriba_cli_sdd]::plan_open_wait_and_close_run_end_to_end",
+]
