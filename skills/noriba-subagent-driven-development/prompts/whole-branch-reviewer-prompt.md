@@ -22,7 +22,7 @@ Your role: review the holistic branch diff (`MERGE_BASE..HEAD`) against the desi
    - **Invariants & Safety**: Are there any weakened safety checks, bypassed permissions, or broken invariants from the rule files?
    - **Conventions**: Do comments, commit messages, and file sizes follow the `conventions` in the Project Profile?
 7. Verdict:
-   **MANDATORY**: You MUST record your definitive status line at `<FINDINGS_PATH>` so the controller's `sdd wait` can detect completion from disk (write the line last, as the last line of the file; no other line of the file may start with `Status: `, so indent or fence any quote of an earlier Status line):
+   **MANDATORY**: You MUST record your definitive status line at `<FINDINGS_PATH>` so the controller's `sdd wait` can detect completion from disk (write the line last, as the last line of the file; no other line of the file may start with `Status: `, so indent any quote of an earlier Status line, for example with four spaces or `> `; the real line is plain text at column 0, with no backticks, bold or list marker):
    - If **PASSED**:
      Write `Status: PASS - whole-branch` to `<FINDINGS_PATH>`.
    - If **CHANGES REQUESTED**:

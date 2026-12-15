@@ -6,12 +6,12 @@ While a plan runs, the controller shows its progress in the lower part of the no
 
 ## Commands
 
-- **Start**: one task label per line on stdin, then `noriba-cli sdd plan --dir <DIR>`. Blank lines are skipped and tabs removed. Two fixed rows follow the tasks: `Final whole-branch review` and `Finish`. The rows are kept in `<DIR>/progress-list.tsv` and shown with the title `SDD <folder name>`.
+- **Start**: one task label per line on stdin, then `noriba-cli sdd plan --dir <DIR>`. Blank lines are skipped and tabs removed. A label is used as written: write each task as `Task <N>: <name>` (the mark is added, the text is not). Two fixed rows follow the tasks: `Final whole-branch review` and `Finish`. The rows are kept in `<DIR>/progress-list.tsv` and shown with the title `SDD <folder name>`.
 - **Update one row**: `noriba-cli sdd progress --dir <DIR> <N> <state> [--url <URL>] [--reason <TEXT>]`.
   - `<N>` counts from 1 over all rows, the two fixed rows included: Task `k` is row `k`, the final review is row `tasks + 1`, Finish is row `tasks + 2`.
   - `<state>` is `todo`, `work:<stage>`, `done` or `stopped`. `--url` goes only with `done`, `--reason` only with `stopped`.
 - `sdd open --item <N> --stage <STAGE>` marks row `N` as `work:<STAGE>` right after its first message is sent, so a dispatch needs no separate `sdd progress`.
-- Nothing is stored when a label is over 200 characters, holds a control character, or a URL is bad (exit 2). A `list set` failure is a note on stderr and the exit stays 0.
+- Nothing is stored when a label is over 200 characters, holds a control or hidden format character (a bidi or zero-width one), or a URL is bad (exit 2). A `list set` failure is a note on stderr and the exit stays 0.
 
 ## Rows
 
@@ -28,7 +28,7 @@ While a plan runs, the controller shows its progress in the lower part of the no
 
 - A label carries only the plan's task names and the fixed words (`Task`, the stage words, `stopped:`). Never put text from an Issue, a review, a finding, a worker's output or an error message in a label; the stop reason is the controller's own few words.
 - Write each task label to stdin with a file tool or a quoted heredoc, never inside double quotes: a task name can hold a backtick or a `$`.
-- **Keep task names short.** The limit of 200 characters applies to the whole label, including the mark and every later `— work:<stage>` or `— stopped: <reason>` suffix. A suffix that pushes a label past 200 characters is refused, and the only remedy is a new `sdd plan`, which resets every row. Leave about 60 characters of room.
+- **Keep task names short.** The limit of 200 characters applies to the whole label, including the mark and every later `— <stage>` or `— stopped: <reason>` suffix. A suffix that pushes a label past 200 characters is refused; shorten the `--stage` or `--reason`, or as a last resort run a new `sdd plan`, which resets every row. Leave about 60 characters of room.
 - At most 200 rows.
 
 ### What a done row opens
