@@ -153,15 +153,16 @@ It reads the file every 5 s and peeks at the screen every 60 s; a change of eith
 **The wake rule** (the one place it is written; Step 0.1, Principle 12, Invariant 11, the unattended Stall row and the messaging protocol link here). The choice of `wake` is in Step 0.1.
 
 - **`wake: wait`**: run `sdd wait` as a **background command** and end no turn without one armed. The worker only writes the Status line and sends no message, so the end of the wait is the only wake; one handoff wakes the controller once.
-- **`wake: message`**: the child also sends its Status line as a message, but the controller still watches: run `sdd wait` in the **foreground** right after each dispatch or send, with `--max-minutes` set below the per-call time limit of your shell tool (pick it from that limit, e.g. 9 for a 10-minute limit). The wait ends when the Status line is in the file, so a message that arrives meanwhile is the same handoff. When it ends with exit 4 and the text `stalled: --max-minutes reached (<M> minutes in all)`, only the call's budget ran out: run the same command again (the baseline is kept). `stalled: no activity for <M> minute(s)` is a real stall.
-- **Unattended**: use `--idle 60` and a 240-minute total (`--max-minutes 240` under `wait`; under `message` add up the minutes of the re-runs and stop at 240). Exit 3 and a real stall 4 are the Stall row of [unattended-mode.md](references/unattended-mode.md).
+- **`wake: message`**: the child also sends its Status line as a message, but the controller still watches: run `sdd wait` in the **foreground** right after each dispatch or send, with `--max-minutes` set below the per-call time limit of your shell tool (pick it from that limit, e.g. 9 for a 10-minute limit). The wait ends when the Status line is in the file, so a message that arrives meanwhile is the same handoff. `stalled: no activity for <M> minute(s)` is a real stall. `stalled: --max-minutes reached (<M> minutes in all)` only means the call's budget ran out, and each re-run starts its idle clock at zero, so the controller carries idle across slices itself: compare the printed `--- last 20 lines ---` (or the `screen: not read` line) and the handoff file's length with those of the previous slice, then run the same command again (the baseline is kept). Changed: the worker is active, so count from this slice. Unchanged across slices that add up to `idle_minutes` (60 when unattended): a real stall, handled like exit 4. Record `Task <N>: wait slice <k>, unchanged|changed` in the ledger so the count survives a compaction.
+- **Unattended**: use `--idle 60` and a 240-minute total (`--max-minutes 240` under `wait`; under `message` add up the minutes of the slices, and let the last slice use `--max-minutes <240 minus the minutes used>` when that is below the slice, so 240 is a true total). Exit 3 and a real stall 4 are the Stall row of [unattended-mode.md](references/unattended-mode.md).
 - `sdd wait` needs a noriba with `terminal peek` (v0.14.0+) for screen activity and for gone. With an older noriba it judges by the file alone, a closed tab ends as stalled, and the stall prints `screen: not read (... update noriba)`: tell the human partner.
 - It watches only this PC's tabs. Wait for a remote worker by message.
-- **The commit check** (a worker's exit 0; reviewers need none). A worker leaves the tree clean, even when it inherited uncommitted changes from a replaced worker: it commits them.
-  1. At EVERY handoff to a worker (the open, each fix-round `sdd send`, the Phase 2 fix wave), record `Task <N>: dispatched at <head7>` in the ledger (`git rev-parse --short HEAD`).
+- **The commit check** (a worker's exit 0; reviewers need none). It looks only at what is new since the dispatch, because an unrelated file already in the tree is not the worker's to commit.
+  1. At EVERY handoff to a worker (the open, each fix-round `sdd send`, the Phase 2 fix wave), in your own shell write `git status --porcelain` to `<DIR>/task-<N>-dispatch-tree.txt` (the dispatch snapshot) and record `Task <N>: dispatched at <head7>` in the ledger (`git rev-parse --short HEAD`). A stall replacement keeps the interrupted round's snapshot and takes no new one, so the replacement still has to commit the changes it inherited.
   2. After exit 0, in your own shell and the same turn, run `git log -1` and `git status --porcelain`.
-  3. The work counts as complete when HEAD is past the latest `dispatched at` line and `git status --porcelain` prints nothing.
+  3. The work counts as complete when HEAD is past the latest `dispatched at` commit and every current `git status --porcelain` line is also in the snapshot.
   4. Otherwise send "commit, then write Status" back with `sdd send`.
+  Known limit: a file that was already modified at dispatch and is edited again keeps the same porcelain line, so that edit passes even if it is uncommitted.
 
 For transport details see the [Messaging Protocol](references/messaging-protocol.md).
 
@@ -246,7 +247,7 @@ For each task in the plan:
 Write `<DIR>/task-<id>-brief.md`: id and title, exact file paths, requirements and interfaces, test scenarios, links to the spec sections and invariants, the Project Profile path and which of its verification commands apply. Keep task names short, because `sdd plan` labels are limited (see the progress list reference).
 
 #### Step 1.2: Dispatch Worker Subagent
-Record the `dispatched at` line (see the commit check in [Waiting](#waiting-for-a-handoff)), write the bootstrap (the [Implementer Prompt Contract](prompts/implementer-prompt.md) and its placeholder values) to `<DIR>/worker-<id>-message.txt`, then:
+Record the dispatch snapshot and the `dispatched at` line (see the commit check in [Waiting](#waiting-for-a-handoff)), write the bootstrap (the [Implementer Prompt Contract](prompts/implementer-prompt.md) and its placeholder values) to `<DIR>/worker-<id>-message.txt`, then:
 
 - **Local**: `noriba-cli sdd open --dir <DIR> --role worker-<id> --desc "Worker Task <id>" --item <N> --stage worker --handoff <DIR>/task-<id>-report.md --message-file <DIR>/worker-<id>-message.txt -- <WORKER_LAUNCH>`. The tab stays open for fix loops. Keep the printed TID. Then arm the wait.
 - **Remote Swarm**: commit and push the topic branch (`git push origin <branch>`), then `noriba-cli msg send --role "<remote-worker-role>" "Start Task <id>: brief at <DIR>/task-<id>-brief.md on branch <branch>. Pull before starting."` and wait by message; `sdd wait` does not cover another PC.
@@ -262,7 +263,7 @@ Wait as in [Waiting](#waiting-for-a-handoff). On `Status: READY_FOR_REVIEW - <id
 1. Open a fresh tab with `sdd open --role reviewer-spec-<id> --desc "Spec Reviewer Task <id>" --item <N> --stage "Stage 1 review, round <R>" --handoff <DIR>/task-<id>-review-findings.md --fresh ... -- <REVIEWER_LAUNCH>`; its bootstrap names the [Spec Reviewer Prompt Contract](prompts/spec-reviewer-prompt.md). Arm the wait.
 2. On the verdict, `sdd close` the reviewer tab at once, then:
    - **PASS - <id> (Spec Compliance)**: go to Stage 2.
-   - **CHANGES_REQUESTED** at round `R` ≤ 3: read `task-<id>-review-findings.md`, `sdd send` the fix directive to the worker (`--handoff <DIR>/task-<id>-report.md`): "Fix Round <R>: findings are in <DIR>/task-<id>-review-findings.md. Apply the fixes, re-test and commit. In the report only APPEND: a new `## Fix round <R>` section and a new Status line at the end. If you must rewrite the report, first delete every older Status line anywhere in the file." Record the `dispatched at` line before the send, set the row back with `noriba-cli sdd progress --dir <DIR> <N> work:worker`, wait, run the commit check, and re-review with a fresh tab.
+   - **CHANGES_REQUESTED** at round `R` ≤ 3: read `task-<id>-review-findings.md`, `sdd send` the fix directive to the worker (`--handoff <DIR>/task-<id>-report.md`): "Fix Round <R>: findings are in <DIR>/task-<id>-review-findings.md. Apply the fixes, re-test and commit. In the report only APPEND: a new `## Fix round <R>` section and a new Status line at the end. If you must rewrite the report, first delete every older Status line anywhere in the file." Record the dispatch snapshot and the `dispatched at` line before the send, set the row back with `noriba-cli sdd progress --dir <DIR> <N> work:worker`, wait, run the commit check, and re-review with a fresh tab.
    - Round `R` > 3: decide whether the plan is defective, or escalate to the human partner.
 
 #### Step 1.5: Stage 2 Review - Code Quality
@@ -272,7 +273,7 @@ The same cycle with `--role reviewer-quality-<id>`, stage `Stage 2 review, round
 
 #### Step 1.6: Task Completion, PR Commenting & Tab Teardown
 1. `noriba-cli sdd close --dir <DIR> <TID>` for the worker and for any other tab of this task still open (look at `terminals.txt` for this task's roles). Never `--all` here: it would also close an Area Lead; `--all` is for Step 3.1 and Abort.
-2. Append `Task <N>: complete (commits <base7>..<head7>, review clean)` to `progress.md`, and mark the task `- [x]` in the plan.
+2. Append `Task <N>: complete (commits <base7>..<head7>, review clean)` to `progress.md`, mark the task `- [x]` in the plan, and commit that tick at once (`docs: tick Task <N> in the plan`), so the controller's own edit never sits in the next worker's check.
 3. Push, and when the repository is on GitHub with `gh` available: create the draft PR after Task 1 if none exists (`gh pr create --draft`, title and body from `pr_conventions`), push task commits, and post the verdict once. Write the body to `<DIR>/pr-comment-<N>.md` with a file tool (never in double quotes: a task name can hold a backtick or `$`; and no heredoc inside `$(...)`), then keep the printed URL in the ledger only when one came back:
    ```bash
    URL=$(gh pr comment <PR_NUMBER> --body-file <DIR>/pr-comment-<N>.md) && [ -n "$URL" ] && echo "Task <N>: review comment $URL" >> <DIR>/progress.md
@@ -305,7 +306,7 @@ Open `--role reviewer-final` with `--handoff <DIR>/final-review-findings.md --fr
 
 On the verdict, `sdd close` the tab.
 - **PASS - whole-branch**: post `### Whole-Branch Review: APPROVED` to the PR, mark row `tasks + 1` done (`sdd progress`), then Phase 3.
-- **CHANGES_REQUESTED - whole-branch**: read `final-review-findings.md`, record the `dispatched at` line and dispatch at most ONE consolidated fix wave to a worker tab (the same append-only report rule applies), verify with a scoped re-review tab, and record residual non-load-bearing findings as rulings in `progress.md`.
+- **CHANGES_REQUESTED - whole-branch**: read `final-review-findings.md`, record the dispatch snapshot and the `dispatched at` line, and dispatch at most ONE consolidated fix wave to a worker tab (the same append-only report rule applies), verify with a scoped re-review tab, and record residual non-load-bearing findings as rulings in `progress.md`.
 
 ---
 
