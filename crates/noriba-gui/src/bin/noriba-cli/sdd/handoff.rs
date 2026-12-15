@@ -32,6 +32,23 @@ pub(super) fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
+/// The hash text a baseline stores: `fnv1a` as 16 hex digits.
+pub(super) fn hash_hex(bytes: &[u8]) -> String {
+    format!("{:016x}", fnv1a(bytes))
+}
+
+impl Baseline {
+    /// Whether `bytes` starts with the content this baseline recorded (same
+    /// length, same hash), that is, the file was only appended to since. An
+    /// empty baseline has nothing to skip and is a prefix of nothing. Kept
+    /// here, beside `record_baseline`, so the writer and the reader of the
+    /// hash cannot drift apart.
+    pub(super) fn is_prefix_of(&self, bytes: &[u8]) -> bool {
+        let len = usize::try_from(self.len).unwrap_or(usize::MAX);
+        len > 0 && len <= bytes.len() && hash_hex(&bytes[..len]) == self.hash
+    }
+}
+
 fn to_tsv(rows: &[Baseline]) -> String {
     rows.iter()
         .map(|r| format!("{}\t{}\t{}\t{}\n", r.file, r.len, r.hash, r.time))
@@ -70,7 +87,7 @@ pub(super) fn record_baseline(dir: &SddDir, file: &Path) -> io::Result<()> {
         )));
     }
     let (len, hash) = match std::fs::read(file) {
-        Ok(bytes) => (bytes.len() as u64, format!("{:016x}", fnv1a(&bytes))),
+        Ok(bytes) => (bytes.len() as u64, hash_hex(&bytes)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => (0, String::new()),
         Err(e) => return Err(e),
     };

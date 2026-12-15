@@ -1,17 +1,15 @@
 use super::*;
-use crate::demo::test_support::ScriptedRunner;
-use crate::sdd::handoff::{self, fnv1a};
-use std::cell::{Cell, RefCell};
+use crate::sdd::handoff;
 use std::fs;
 
-const PREFIX: &str = "Status: DONE";
-const TID: &str = "35b404f4-b951-425d-9ccf-9c5edd03a6d7";
+pub(super) const PREFIX: &str = "Status: DONE";
+pub(super) const TID: &str = "35b404f4-b951-425d-9ccf-9c5edd03a6d7";
 
 fn baseline_of(content: &str) -> Baseline {
     Baseline {
         file: "f".into(),
         len: content.len() as u64,
-        hash: format!("{:016x}", fnv1a(content.as_bytes())),
+        hash: handoff::hash_hex(content.as_bytes()),
         time: 0,
     }
 }
@@ -92,6 +90,56 @@ fn a_carriage_return_is_not_part_of_the_status_line() {
         new_status_line(None, "Status: DONE - x\r\n", PREFIX),
         Some("Status: DONE - x".to_string())
     );
+}
+
+#[test]
+fn a_baseline_is_compared_on_raw_bytes_so_a_bad_byte_does_not_revive_an_old_status_line() {
+    let t = tempfile::tempdir().unwrap();
+    let d = SddDir::open(t.path()).unwrap();
+    let f = &t.path().join("r.md");
+    let mut old = vec![0xff, b'\n'];
+    old.extend_from_slice(b"Status: DONE - old\n");
+    fs::write(f, &old).unwrap();
+    handoff::record_baseline(&d, f).unwrap();
+    let text = fs::read_to_string(t.path().join("handoffs.tsv")).unwrap();
+    let b = handoff::parse(&text).unwrap().remove(0);
+    // Unchanged, then a non-status line appended: no Done.
+    assert_eq!(new_status_line(Some(&b), &old, PREFIX), None);
+    let mut more = old.clone();
+    more.extend_from_slice(b"just notes\n");
+    assert_eq!(new_status_line(Some(&b), &more, PREFIX), None);
+    // A new status line appended: Done with the new line, not the old one.
+    more.extend_from_slice(b"Status: DONE - new\n");
+    assert_eq!(
+        new_status_line(Some(&b), &more, PREFIX),
+        Some("Status: DONE - new".to_string())
+    );
+}
+
+#[test]
+fn a_non_utf8_byte_in_the_handoff_file_does_not_hide_a_status_line() {
+    let t = tempfile::tempdir().unwrap();
+    let f = t.path().join("r.md");
+    let mut bytes = vec![0xff, 0xfe, b'\n'];
+    bytes.extend_from_slice(b"Status: DONE - x\n");
+    fs::write(&f, &bytes).unwrap();
+    let Probe::File { content, .. } = read_file(&f) else {
+        panic!("not a file probe");
+    };
+    assert_eq!(
+        new_status_line(None, content.expect("read"), PREFIX),
+        Some("Status: DONE - x".to_string())
+    );
+    // UTF-16 (a PowerShell 5 `>` file) still never matches.
+    let utf16: Vec<u8> = "Status: DONE - x\n"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    fs::write(&f, utf16).unwrap();
+    let Probe::File { content, .. } = read_file(&f) else {
+        panic!("not a file probe");
+    };
+    assert_eq!(new_status_line(None, content.unwrap(), PREFIX), None);
 }
 
 // ---- the step function ----------------------------------------------------
@@ -376,6 +424,55 @@ fn done_wins_over_a_gone_tab() {
     );
 }
 
+#[test]
+fn a_failed_peek_reason_is_kept_for_the_stall_and_a_readable_screen_supersedes_it() {
+    let t = T::new();
+    let why = "noriba-cli: this noriba does not support `terminal peek` (update noriba)";
+    let mut s = t.state(1, None, None);
+    s.step(t.at(0), Probe::Screen(ScreenRead::Failed(why.into())));
+    let Verdict::Stalled {
+        last_lines,
+        screen_failure,
+        ..
+    } = s.step(t.at(60), file(""))
+    else {
+        panic!("not stalled");
+    };
+    assert_eq!(last_lines, None);
+    assert_eq!(screen_failure.as_deref(), Some(why));
+    // A later readable screen replaces the failure.
+    let mut s = t.state(1, None, None);
+    s.step(t.at(0), Probe::Screen(ScreenRead::Failed(why.into())));
+    s.step(t.at(10), screen("hello\n"));
+    let Verdict::Stalled {
+        last_lines,
+        screen_failure,
+        ..
+    } = s.step(t.at(70), file(""))
+    else {
+        panic!("not stalled");
+    };
+    assert_eq!(last_lines.as_deref(), Some("hello"));
+    assert_eq!(screen_failure, None);
+}
+
+#[test]
+fn a_failure_is_forgotten_when_the_screen_is_refused_or_gone_later() {
+    let t = T::new();
+    for later in [ScreenRead::NoScreen, ScreenRead::NotFound] {
+        let mut s = t.state(1, None, None);
+        s.step(
+            t.at(0),
+            Probe::Screen(ScreenRead::Failed("update noriba".into())),
+        );
+        s.step(t.at(10), Probe::Screen(later));
+        let Verdict::Stalled { screen_failure, .. } = s.step(t.at(60), file("")) else {
+            panic!("not stalled");
+        };
+        assert_eq!(screen_failure, None);
+    }
+}
+
 // ---- peeked text: one reading of the child's answer ----------------------------
 
 fn peek(code: i32, stdout: &str, stderr: &str) -> CliOutput {
@@ -422,530 +519,4 @@ fn peeked_text_loses_control_and_invisible_format_characters() {
     };
     assert_eq!(t, "ok\t1[31mred[0m\nbell c1x rtlz\n");
     assert!(t.chars().all(|c| c == '\n' || c == '\t' || !c.is_control()));
-}
-
-// ---- the loop ---------------------------------------------------------------
-
-/// A clock that only moves when the loop sleeps.
-struct Virtual {
-    now: Cell<Instant>,
-    start: Instant,
-}
-
-impl Virtual {
-    fn new() -> Virtual {
-        let start = Instant::now();
-        Virtual {
-            now: Cell::new(start),
-            start,
-        }
-    }
-    fn elapsed(&self) -> Duration {
-        self.now.get() - self.start
-    }
-}
-
-impl Clock for Virtual {
-    fn now(&self) -> Instant {
-        self.now.get()
-    }
-}
-
-fn dir() -> (tempfile::TempDir, SddDir) {
-    let t = tempfile::tempdir().unwrap();
-    let d = SddDir::open(t.path()).unwrap();
-    (t, d)
-}
-
-fn ok(stdout: &str) -> CliOutput {
-    CliOutput {
-        code: 0,
-        stdout: stdout.into(),
-        stderr: String::new(),
-    }
-}
-
-fn fail(stderr: &str) -> CliOutput {
-    CliOutput {
-        code: 1,
-        stdout: String::new(),
-        stderr: stderr.into(),
-    }
-}
-
-#[test]
-fn the_loop_finishes_as_soon_as_the_status_line_appears() {
-    let (t, d) = dir();
-    let f = t.path().join("r.md");
-    fs::write(&f, "Status: DONE - old round\n").unwrap();
-    handoff::record_baseline(&d, &f).unwrap();
-    let clock = Virtual::new();
-    let runner = ScriptedRunner::new(|_, _| ok("working\n"));
-    let sleep = |dur: Duration| {
-        clock.now.set(clock.now.get() + dur);
-        if clock.elapsed() >= Duration::from_secs(10) {
-            fs::write(&f, "Status: DONE - old round\nStatus: DONE - round 2\n").unwrap();
-        }
-    };
-    let req = Req {
-        dir: &d,
-        file: &f,
-        status: PREFIX,
-        tid: TID,
-        idle: None,
-        max_minutes: None,
-    };
-    let o = wait(
-        &Seams {
-            runner: &runner,
-            clock: &clock,
-            sleep: &sleep,
-        },
-        &req,
-    );
-    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
-    assert_eq!(o.stdout, "Status: DONE - round 2\n");
-    // Files are read every 5 s: caught on the first read after the write.
-    assert_eq!(clock.elapsed(), Duration::from_secs(10));
-}
-
-#[test]
-fn the_loop_peeks_every_60_seconds_with_40_lines() {
-    let (t, d) = dir();
-    let f = t.path().join("r.md");
-    let clock = Virtual::new();
-    let n = Cell::new(0u32);
-    let runner = ScriptedRunner::new(|_, _| {
-        n.set(n.get() + 1);
-        ok(&format!("frame {}\n", n.get()))
-    });
-    let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
-    let req = Req {
-        dir: &d,
-        file: &f,
-        status: PREFIX,
-        tid: TID,
-        idle: Some(100),
-        max_minutes: Some(3),
-    };
-    let o = wait(
-        &Seams {
-            runner: &runner,
-            clock: &clock,
-            sleep: &sleep,
-        },
-        &req,
-    );
-    assert_eq!(o.code, 4, "{}{}", o.stdout, o.stderr);
-    assert!(o.stdout.starts_with("stalled: "), "{}", o.stdout);
-    assert!(o.stdout.contains("--max-minutes"), "{}", o.stdout);
-    assert_eq!(clock.elapsed(), Duration::from_secs(180));
-    let calls = runner.calls();
-    let want: Vec<String> = ["terminal", "peek", TID, "--lines", "40"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-    assert!(calls.iter().all(|(a, _)| *a == want), "{calls:?}");
-    // At 0, 60, 120 and 180 s: a due screen check runs before a stall is
-    // reported at the same tick, so a gone tab can win.
-    assert_eq!(calls.len(), 4);
-}
-
-#[test]
-fn an_idle_stall_prints_the_reason_and_the_last_screen_lines() {
-    let (t, d) = dir();
-    let f = t.path().join("r.md");
-    let clock = Virtual::new();
-    let runner = ScriptedRunner::new(|_, _| ok("thinking...\nprompt> \n"));
-    let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
-    let req = Req {
-        dir: &d,
-        file: &f,
-        status: PREFIX,
-        tid: TID,
-        idle: Some(1),
-        max_minutes: None,
-    };
-    let o = wait(
-        &Seams {
-            runner: &runner,
-            clock: &clock,
-            sleep: &sleep,
-        },
-        &req,
-    );
-    assert_eq!(o.code, 4);
-    assert!(o.stdout.starts_with("stalled: "), "{}", o.stdout);
-    assert!(
-        o.stdout
-            .contains("--- last 20 lines ---\nthinking...\nprompt> \n"),
-        "{}",
-        o.stdout
-    );
-    assert_eq!(clock.elapsed(), Duration::from_secs(60));
-}
-
-#[test]
-fn idle_comes_from_environment_md_when_the_flag_is_absent() {
-    let (t, d) = dir();
-    fs::write(t.path().join("environment.md"), "- idle_minutes: 2\n").unwrap();
-    let f = t.path().join("r.md");
-    let clock = Virtual::new();
-    let runner = ScriptedRunner::new(|_, _| ok("same\n"));
-    let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
-    let mut req = Req {
-        dir: &d,
-        file: &f,
-        status: PREFIX,
-        tid: TID,
-        idle: None,
-        max_minutes: None,
-    };
-    let seams = Seams {
-        runner: &runner,
-        clock: &clock,
-        sleep: &sleep,
-    };
-    assert_eq!(wait(&seams, &req).code, 4);
-    assert_eq!(clock.elapsed(), Duration::from_secs(120));
-    // The flag wins over the file.
-    req.idle = Some(1);
-    let before = clock.elapsed();
-    assert_eq!(wait(&seams, &req).code, 4);
-    assert_eq!(clock.elapsed() - before, Duration::from_secs(60));
-}
-
-#[test]
-fn the_loop_reports_a_gone_tab_after_two_checks_a_minute_apart() {
-    let (t, d) = dir();
-    let f = t.path().join("r.md");
-    let clock = Virtual::new();
-    let seen: RefCell<Vec<String>> = RefCell::new(Vec::new());
-    let runner = ScriptedRunner::new(|args, _| {
-        seen.borrow_mut().push(args[..2].join(" "));
-        match args[0].as_str() {
-            "terminal" => fail("noriba-cli: terminal not found: x\n"),
-            // `msg list`: other tabs, not this one.
-            _ => ok("11111111-2222-4333-8444-555555555555  worker\n"),
-        }
-    });
-    let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
-    let req = Req {
-        dir: &d,
-        file: &f,
-        status: PREFIX,
-        tid: TID,
-        idle: Some(100),
-        max_minutes: None,
-    };
-    let o = wait(
-        &Seams {
-            runner: &runner,
-            clock: &clock,
-            sleep: &sleep,
-        },
-        &req,
-    );
-    assert_eq!(o.code, 3, "{}{}", o.stdout, o.stderr);
-    assert!(o.stdout.starts_with("gone: "), "{}", o.stdout);
-    assert!(o.stdout.contains(TID), "{}", o.stdout);
-    assert_eq!(clock.elapsed(), Duration::from_secs(60));
-    assert_eq!(
-        *seen.borrow(),
-        ["terminal peek", "msg list", "terminal peek", "msg list"]
-    );
-}
-
-#[test]
-fn a_msg_list_that_fails_never_makes_the_loop_say_gone() {
-    let (t, d) = dir();
-    let f = t.path().join("r.md");
-    let clock = Virtual::new();
-    let runner = ScriptedRunner::new(|args, _| match args[0].as_str() {
-        "terminal" => fail("terminal not found: x\n"),
-        _ => fail("messaging is not joined\n"),
-    });
-    let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
-    let req = Req {
-        dir: &d,
-        file: &f,
-        status: PREFIX,
-        tid: TID,
-        idle: Some(5),
-        max_minutes: None,
-    };
-    let o = wait(
-        &Seams {
-            runner: &runner,
-            clock: &clock,
-            sleep: &sleep,
-        },
-        &req,
-    );
-    assert_eq!(o.code, 4, "{}{}", o.stdout, o.stderr);
-}
-
-#[test]
-fn a_corrupt_handoffs_file_is_an_error_not_a_silent_whole_file_search() {
-    let (t, d) = dir();
-    fs::write(t.path().join("handoffs.tsv"), "not a row\n").unwrap();
-    let f = t.path().join("r.md");
-    let clock = Virtual::new();
-    let runner = ScriptedRunner::new(|_, _| ok("x\n"));
-    let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
-    let req = Req {
-        dir: &d,
-        file: &f,
-        status: PREFIX,
-        tid: TID,
-        idle: Some(1),
-        max_minutes: None,
-    };
-    let o = wait(
-        &Seams {
-            runner: &runner,
-            clock: &clock,
-            sleep: &sleep,
-        },
-        &req,
-    );
-    assert_eq!(o.code, 1);
-    assert!(o.stderr.contains("handoffs.tsv"), "{}", o.stderr);
-    assert!(runner.calls().is_empty());
-}
-
-#[test]
-fn a_failed_peek_reason_is_kept_for_the_stall_and_a_readable_screen_supersedes_it() {
-    let t = T::new();
-    let why = "noriba-cli: this noriba does not support `terminal peek` (update noriba)";
-    let mut s = t.state(1, None, None);
-    s.step(t.at(0), Probe::Screen(ScreenRead::Failed(why.into())));
-    let Verdict::Stalled {
-        last_lines,
-        screen_failure,
-        ..
-    } = s.step(t.at(60), file(""))
-    else {
-        panic!("not stalled");
-    };
-    assert_eq!(last_lines, None);
-    assert_eq!(screen_failure.as_deref(), Some(why));
-    // A later readable screen replaces the failure.
-    let mut s = t.state(1, None, None);
-    s.step(t.at(0), Probe::Screen(ScreenRead::Failed(why.into())));
-    s.step(t.at(10), screen("hello\n"));
-    let Verdict::Stalled {
-        last_lines,
-        screen_failure,
-        ..
-    } = s.step(t.at(70), file(""))
-    else {
-        panic!("not stalled");
-    };
-    assert_eq!(last_lines.as_deref(), Some("hello"));
-    assert_eq!(screen_failure, None);
-}
-
-#[test]
-fn the_loop_prints_why_the_screen_was_not_read_on_a_stall() {
-    let (t, d) = dir();
-    let f = t.path().join("r.md");
-    let clock = Virtual::new();
-    let runner = ScriptedRunner::new(|_, _| {
-        fail("noriba-cli: this noriba does not support `terminal peek` (update noriba)\n")
-    });
-    let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
-    let req = Req {
-        dir: &d,
-        file: &f,
-        status: PREFIX,
-        tid: TID,
-        idle: Some(1),
-        max_minutes: None,
-    };
-    let o = wait(
-        &Seams {
-            runner: &runner,
-            clock: &clock,
-            sleep: &sleep,
-        },
-        &req,
-    );
-    assert_eq!(o.code, 4);
-    assert_eq!(
-        o.stdout,
-        "stalled: no activity for 1 minute\nscreen: not read (noriba-cli: this noriba does not support `terminal peek` (update noriba))\n"
-    );
-}
-
-#[test]
-fn gone_at_the_same_tick_wins_over_an_idle_stall() {
-    let (t, d) = dir();
-    let f = t.path().join("r.md");
-    let clock = Virtual::new();
-    let runner = ScriptedRunner::new(|args, _| match args[0].as_str() {
-        "terminal" => fail("terminal not found: x\n"),
-        _ => ok("11111111-2222-4333-8444-555555555555  worker\n"),
-    });
-    let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
-    let req = Req {
-        dir: &d,
-        file: &f,
-        status: PREFIX,
-        tid: TID,
-        idle: Some(1),
-        max_minutes: None,
-    };
-    let o = wait(
-        &Seams {
-            runner: &runner,
-            clock: &clock,
-            sleep: &sleep,
-        },
-        &req,
-    );
-    assert_eq!(o.code, 3, "{}{}", o.stdout, o.stderr);
-    assert_eq!(clock.elapsed(), Duration::from_secs(60));
-}
-
-#[test]
-fn done_written_at_the_gone_tick_still_wins_over_gone() {
-    let (t, d) = dir();
-    let f = t.path().join("r.md");
-    let clock = Virtual::new();
-    // At 60 s the tab is gone for the second time (not found, not listed) ...
-    let runner = ScriptedRunner::new(|args, _| match args[0].as_str() {
-        "terminal" => fail("terminal not found: x\n"),
-        _ => ok("11111111-2222-4333-8444-555555555555  worker\n"),
-    });
-    // ... and the worker wrote its status line just before that tick.
-    let sleep = |dur: Duration| {
-        clock.now.set(clock.now.get() + dur);
-        if clock.elapsed() >= Duration::from_secs(60) {
-            fs::write(&f, "Status: DONE - x\n").unwrap();
-        }
-    };
-    let req = Req {
-        dir: &d,
-        file: &f,
-        status: PREFIX,
-        tid: TID,
-        idle: Some(100),
-        max_minutes: None,
-    };
-    let o = wait(
-        &Seams {
-            runner: &runner,
-            clock: &clock,
-            sleep: &sleep,
-        },
-        &req,
-    );
-    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
-    assert_eq!(o.stdout, "Status: DONE - x\n");
-    assert_eq!(clock.elapsed(), Duration::from_secs(60));
-}
-
-#[test]
-fn a_screen_change_seen_at_the_stall_tick_keeps_the_wait_alive() {
-    let (t, d) = dir();
-    let f = t.path().join("r.md");
-    let clock = Virtual::new();
-    let n = Cell::new(0u32);
-    // "a" at 0 s, then "b" from the peek at 60 s on.
-    let runner = ScriptedRunner::new(|_, _| {
-        n.set(n.get() + 1);
-        ok(if n.get() == 1 { "a\n" } else { "b\n" })
-    });
-    let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
-    let req = Req {
-        dir: &d,
-        file: &f,
-        status: PREFIX,
-        tid: TID,
-        idle: Some(1),
-        max_minutes: None,
-    };
-    let o = wait(
-        &Seams {
-            runner: &runner,
-            clock: &clock,
-            sleep: &sleep,
-        },
-        &req,
-    );
-    assert_eq!(o.code, 4);
-    // The change at 60 s is activity: the first stall is a minute later.
-    assert_eq!(clock.elapsed(), Duration::from_secs(120));
-    assert!(
-        o.stdout.contains("--- last 20 lines ---\nb\n"),
-        "{}",
-        o.stdout
-    );
-}
-
-#[test]
-fn a_failure_is_forgotten_when_the_screen_is_refused_or_gone_later() {
-    let t = T::new();
-    for later in [ScreenRead::NoScreen, ScreenRead::NotFound] {
-        let mut s = t.state(1, None, None);
-        s.step(
-            t.at(0),
-            Probe::Screen(ScreenRead::Failed("update noriba".into())),
-        );
-        s.step(t.at(10), Probe::Screen(later));
-        let Verdict::Stalled { screen_failure, .. } = s.step(t.at(60), file("")) else {
-            panic!("not stalled");
-        };
-        assert_eq!(screen_failure, None);
-    }
-}
-
-#[test]
-fn a_non_utf8_byte_in_the_handoff_file_does_not_hide_a_status_line() {
-    let (t, _d) = dir();
-    let f = t.path().join("r.md");
-    let mut bytes = vec![0xff, 0xfe, b'\n'];
-    bytes.extend_from_slice(b"Status: DONE - x\n");
-    fs::write(&f, &bytes).unwrap();
-    let Probe::File { content, .. } = read_file(&f) else {
-        panic!("not a file probe");
-    };
-    assert_eq!(
-        new_status_line(None, content.expect("read"), PREFIX),
-        Some("Status: DONE - x".to_string())
-    );
-    // UTF-16 (a PowerShell 5 `>` file) still never matches.
-    let utf16: Vec<u8> = "Status: DONE - x\n"
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    fs::write(&f, utf16).unwrap();
-    let Probe::File { content, .. } = read_file(&f) else {
-        panic!("not a file probe");
-    };
-    assert_eq!(new_status_line(None, content.unwrap(), PREFIX), None);
-}
-
-#[test]
-fn a_baseline_is_compared_on_raw_bytes_so_a_bad_byte_does_not_revive_an_old_status_line() {
-    let (t, d) = dir();
-    let f = t.path().join("r.md");
-    let mut old = vec![0xff, b'\n'];
-    old.extend_from_slice(b"Status: DONE - old\n");
-    fs::write(&f, &old).unwrap();
-    handoff::record_baseline(&d, &f).unwrap();
-    let text = fs::read_to_string(t.path().join("handoffs.tsv")).unwrap();
-    let b = handoff::parse(&text).unwrap().remove(0);
-    // Unchanged, then a non-status line appended: no Done.
-    assert_eq!(new_status_line(Some(&b), &old, PREFIX), None);
-    let mut more = old.clone();
-    more.extend_from_slice(b"just notes\n");
-    assert_eq!(new_status_line(Some(&b), &more, PREFIX), None);
-    // A new status line appended: Done with the new line, not the old one.
-    more.extend_from_slice(b"Status: DONE - new\n");
-    assert_eq!(
-        new_status_line(Some(&b), &more, PREFIX),
-        Some("Status: DONE - new".to_string())
-    );
 }

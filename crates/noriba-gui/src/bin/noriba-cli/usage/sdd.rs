@@ -321,8 +321,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 name: "--idle",
                 aliases: &[],
                 value: Some("<M>"),
-                help: "minutes without activity before it is stalled
-(default: idle_minutes in <DIR>/environment.md, else 10)",
+                help: "minutes without activity before it is stalled\n(default: idle_minutes in <DIR>/environment.md, else 10)",
             },
             FlagSpec {
                 name: "--max-minutes",

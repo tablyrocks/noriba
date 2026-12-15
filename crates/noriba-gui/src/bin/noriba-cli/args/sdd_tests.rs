@@ -428,6 +428,17 @@ fn wait_line<'a>(extra: &[&'a str]) -> Vec<&'a str> {
     v
 }
 
+/// `wait_line` with the value of `flag` replaced.
+fn wait_line_with<'a>(flag: &str, value: &'a str) -> Vec<&'a str> {
+    let mut line = wait_line(&[]);
+    let i = line
+        .iter()
+        .position(|w| *w == flag)
+        .expect("a flag of the line");
+    line[i + 1] = value;
+    line
+}
+
 #[test]
 fn wait_parses_the_required_flags() {
     assert_eq!(
@@ -446,8 +457,8 @@ fn wait_parses_the_required_flags() {
 #[test]
 fn wait_parses_idle_and_max_minutes_and_normalises_the_tid() {
     let upper = TID.to_uppercase();
-    let mut line = wait_line(&["--idle", "60", "--max-minutes", "240"]);
-    line[9] = &upper;
+    let mut line = wait_line_with("--tid", &upper);
+    line.extend(["--idle", "60", "--max-minutes", "240"]);
     let Ok(Cli::SddWait {
         idle,
         max_minutes,
@@ -480,12 +491,8 @@ fn wait_refuses_every_bad_form() {
             "max {bad:?}"
         );
     }
-    let mut blank = wait_line(&[]);
-    blank[7] = " ";
-    assert!(err(&blank).contains("--status"));
-    let mut tid = wait_line(&[]);
-    tid[9] = "nope";
-    assert!(err(&tid).contains("terminal ID"));
+    assert!(err(&wait_line_with("--status", " ")).contains("--status"));
+    assert!(err(&wait_line_with("--tid", "nope")).contains("terminal ID"));
 }
 
 #[test]

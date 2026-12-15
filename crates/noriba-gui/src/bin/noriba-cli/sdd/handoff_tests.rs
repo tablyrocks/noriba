@@ -101,3 +101,31 @@ fn the_lock_is_released_afterwards() {
     record_baseline(&d, &t.path().join("h.md")).unwrap();
     assert!(!t.path().join("sdd.lock").exists());
 }
+
+#[test]
+fn a_recorded_baseline_matches_its_own_file_and_what_was_appended_to_it() {
+    let (t, d) = dir();
+    let f = t.path().join("h.md");
+    let mut bytes = vec![0xff, b'\n'];
+    bytes.extend_from_slice(b"Status: DONE - old\n");
+    fs::write(&f, &bytes).unwrap();
+    record_baseline(&d, &f).unwrap();
+    let b = rows(&d).remove(0);
+    assert!(b.is_prefix_of(&bytes));
+    bytes.extend_from_slice(b"more\n");
+    assert!(b.is_prefix_of(&bytes));
+    // Changed content, or a shorter file, is not an append.
+    bytes[2] = b'X';
+    assert!(!b.is_prefix_of(&bytes));
+    assert!(!b.is_prefix_of(b"short"));
+}
+
+#[test]
+fn an_empty_baseline_is_a_prefix_of_nothing() {
+    let (t, d) = dir();
+    let f = t.path().join("missing.md");
+    record_baseline(&d, &f).unwrap();
+    let b = rows(&d).remove(0);
+    assert!(!b.is_prefix_of(b""));
+    assert!(!b.is_prefix_of(b"anything\n"));
+}

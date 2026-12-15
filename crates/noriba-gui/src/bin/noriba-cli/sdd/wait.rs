@@ -109,12 +109,9 @@ pub(super) fn new_status_line(
     let bytes = content.as_ref();
     let mut from = 0;
     let mut skip_partial = false;
-    if let Some(b) = baseline {
-        let len = usize::try_from(b.len).unwrap_or(usize::MAX);
-        if len > 0 && len <= bytes.len() && format!("{:016x}", fnv1a(&bytes[..len])) == b.hash {
-            from = len;
-            skip_partial = bytes[len - 1] != b'\n';
-        }
+    if let Some(b) = baseline.filter(|b| b.is_prefix_of(bytes)) {
+        from = usize::try_from(b.len).unwrap_or(usize::MAX);
+        skip_partial = bytes[from - 1] != b'\n';
     }
     let tail = String::from_utf8_lossy(&bytes[from..]);
     let mut lines = tail.lines();
@@ -382,45 +379,42 @@ pub(super) fn wait(s: &Seams, req: &Req) -> Out {
     let mut next_screen = start;
     loop {
         let now = s.clock.now();
-        // Done wins; a stall is held while a due screen check runs, so a
-        // gone verdict reached at the same tick wins over it.
-        let mut held = match state.step(now, read_file(req.file)) {
-            Verdict::Continue => None,
-            v @ Verdict::Stalled { .. } => Some(v),
-            v => return outcome(v, req.tid).expect("not Continue"),
-        };
-        if now >= next_screen {
+        // Done is decided by the file first; a due screen check then re-judges
+        // gone / idle / max at the same `now`, so its verdict replaces the file's.
+        let mut v = state.step(now, read_file(req.file));
+        if !matches!(v, Verdict::Done(_)) && now >= next_screen {
             next_screen = now + SCREEN_EVERY;
-            let peek = s.runner.run(
-                &[
-                    "terminal".to_string(),
-                    "peek".to_string(),
-                    req.tid.to_string(),
-                    "--lines".to_string(),
-                    PEEK_LINES.to_string(),
-                ],
-                None,
-            );
-            let read = classify_peek(&peek);
-            let missing = read == ScreenRead::NotFound;
-            let mut last = state.step(now, Probe::Screen(read));
-            if missing {
-                let listed = listed_ids(s.runner).map(|ids| ids.iter().any(|i| i == req.tid));
-                last = state.step(now, Probe::List(listed));
-            }
-            // The last step of the check decides: it judged idle / max again
-            // at this same tick, so Continue means a change was just seen.
-            match last {
-                Verdict::Gone => return outcome(last, req.tid).expect("not Continue"),
-                Verdict::Stalled { .. } => held = Some(last),
-                _ => held = None,
-            }
+            v = check_screen(s, req, &mut state, now);
         }
-        if let Some(v) = held {
-            return outcome(v, req.tid).expect("not Continue");
+        if let Some(out) = outcome(v, req.tid) {
+            return out;
         }
         (s.sleep)(FILE_EVERY);
     }
+}
+
+/// One screen check: the peek, and `msg list` when the peek found no tab.
+/// The verdict of its last step decides: it judged idle / max again at `now`,
+/// so `Continue` means a change was just seen.
+fn check_screen(s: &Seams, req: &Req, state: &mut WaitState, now: Instant) -> Verdict {
+    let peek = s.runner.run(
+        &[
+            "terminal".to_string(),
+            "peek".to_string(),
+            req.tid.to_string(),
+            "--lines".to_string(),
+            PEEK_LINES.to_string(),
+        ],
+        None,
+    );
+    let read = classify_peek(&peek);
+    let missing = read == ScreenRead::NotFound;
+    let v = state.step(now, Probe::Screen(read));
+    if !missing {
+        return v;
+    }
+    let listed = listed_ids(s.runner).map(|ids| ids.iter().any(|i| i == req.tid));
+    state.step(now, Probe::List(listed))
 }
 
 /// `wait` with the real clock and real sleeping.
@@ -438,3 +432,7 @@ pub(super) fn wait_real(runner: &dyn CliRunner, req: &Req) -> Out {
 #[cfg(test)]
 #[path = "wait_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "wait_loop_tests.rs"]
+mod loop_tests;
