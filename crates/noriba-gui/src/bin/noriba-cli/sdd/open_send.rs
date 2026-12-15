@@ -10,7 +10,9 @@ use std::io;
 use std::path::Path;
 
 use crate::args::SddState;
-use crate::demo::cli_ops::{CliRunner, OpenSpec, open_terminal, send_coded};
+use crate::demo::cli_ops::{
+    CliRunner, CloseOutcome, OpenSpec, close_terminal, open_terminal, send_coded,
+};
 use crate::sdd::handoff::record_baseline;
 use crate::sdd::progress;
 use crate::sdd::state::SddDir;
@@ -102,12 +104,22 @@ pub(super) fn open(r: &dyn CliRunner, dir: &SddDir, req: &OpenReq, message: &str
     };
     let tid_line = format!("{tid}\n");
     if let Err(e) = dir.register(&tid, req.role) {
-        return Out {
-            code: 1,
-            stdout: tid_line,
-            stderr: format!(
-                "noriba-cli: sdd open: opened {tid} but cannot register it: {e}; close it with `noriba-cli terminal close {tid}`\n"
+        // No message has gone out yet, so the tab is closed again: exit 1 then
+        // means "no tab, nothing registered", as for a failed open.
+        return match close_terminal(r, &tid) {
+            CloseOutcome::Closed | CloseOutcome::AlreadyGone => Out::failed(
+                1,
+                format!(
+                    "noriba-cli: sdd open: cannot register the new tab: {e}; the tab was closed again"
+                ),
             ),
+            CloseOutcome::Failed(why) => Out {
+                code: 1,
+                stdout: tid_line,
+                stderr: format!(
+                    "noriba-cli: sdd open: opened {tid} but cannot register it: {e}; closing it failed ({why}); close it with `noriba-cli terminal close {tid}`\n"
+                ),
+            },
         };
     }
     if let Err(f) = send_coded(r, &tid, message) {

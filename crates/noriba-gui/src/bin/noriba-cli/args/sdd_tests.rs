@@ -362,3 +362,20 @@ fn open_and_send_help_forms() {
         );
     }
 }
+
+#[test]
+fn message_file_dash_is_refused_with_a_stdin_hint() {
+    let e = err(&open_line(&["--message-file", "-", "--", "x"]));
+    assert!(e.contains("use a lone - for stdin"), "{e}");
+    let e = err(&[
+        "sdd",
+        "send",
+        "--dir",
+        "D",
+        "--tid",
+        TID,
+        "--message-file",
+        "-",
+    ]);
+    assert!(e.contains("use a lone - for stdin"), "{e}");
+}

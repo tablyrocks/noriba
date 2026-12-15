@@ -67,6 +67,9 @@ fn message_of(sub: &str, t: &Tokens) -> Result<SddMessage, Stop> {
     }
     let stdin = t.positionals.len();
     match (t.value("--message-file"), stdin) {
+        (Some("-"), _) => Err(stop_err(format!(
+            "sdd {sub}: --message-file - is a file named -; use a lone - for stdin"
+        ))),
         (Some(f), 0) if !f.trim().is_empty() => Ok(SddMessage::File(PathBuf::from(f))),
         (None, 1) => Ok(SddMessage::Stdin),
         (None, 0) => Err(stop_err(format!(

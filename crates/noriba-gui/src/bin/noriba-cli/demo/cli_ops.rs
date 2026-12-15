@@ -198,6 +198,9 @@ pub(crate) fn send(r: &dyn CliRunner, tid: &str, text: &str) -> Result<(), Strin
 
 /// `send`, keeping the exit code: 3 is `msg send`'s "delivery uncertain".
 pub(crate) fn send_coded(r: &dyn CliRunner, tid: &str, text: &str) -> Result<(), SendFailure> {
+    // Code -1 is both "no child ran" (the ID was refused, or the spawn failed) and a child that
+    // died without an exit code after it took stdin; the second may have delivered, and is rare
+    // because every child runs in its own process group.
     let tid = checked_tid(tid).map_err(|text| SendFailure { code: -1, text })?;
     // A non-zero code may mean "uncertain", so the caller never resends.
     let o = r.run(&argv(&["msg", "send", &tid, "-"]), Some(text));

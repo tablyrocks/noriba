@@ -360,3 +360,70 @@ fn send_does_not_send_when_the_baseline_cannot_be_recorded() {
     assert_eq!(o.code, 1);
     assert!(r.calls().is_empty());
 }
+
+/// `terminal open` answers with `TID`; `terminal close` with `close`; anything else is a test failure.
+fn closing_runner(
+    close: CliOutput,
+) -> ScriptedRunner<impl Fn(&[String], Option<&str>) -> CliOutput> {
+    ScriptedRunner::new(move |args, _| match (args[0].as_str(), args[1].as_str()) {
+        ("terminal", "open") => out(0, &format!("{TID}\n"), ""),
+        ("terminal", "close") => close.clone(),
+        _ => panic!("unexpected call: {args:?}"),
+    })
+}
+
+/// `register` fails: `terminals.txt` is a directory.
+fn unregisterable() -> (tempfile::TempDir, SddDir) {
+    let (t, d) = dir();
+    fs::create_dir(d.path().join("terminals.txt")).unwrap();
+    (t, d)
+}
+
+#[test]
+fn a_register_failure_closes_the_tab_before_any_message_and_exits_1() {
+    let (_t, d) = unregisterable();
+    let l = launch();
+    let r = closing_runner(out(0, "", ""));
+    let o = open(&r, &d, &req(&l), "m");
+    assert_eq!(o.code, 1);
+    assert_eq!(o.stdout, "");
+    assert!(o.stderr.contains("closed again"), "{}", o.stderr);
+    let calls = r.calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(calls[1].0, argv(&["terminal", "close", TID]));
+    assert!(msg_calls(&r).is_empty());
+}
+
+#[test]
+fn a_register_failure_with_a_failed_close_keeps_the_tid_and_the_hint() {
+    let (_t, d) = unregisterable();
+    let l = launch();
+    let r = closing_runner(out(1, "", "close refused"));
+    let o = open(&r, &d, &req(&l), "m");
+    assert_eq!(o.code, 1);
+    assert_eq!(o.stdout, format!("{TID}\n"));
+    assert!(o.stderr.contains("close refused"), "{}", o.stderr);
+    assert!(
+        o.stderr
+            .contains(&format!("noriba-cli terminal close {TID}")),
+        "{}",
+        o.stderr
+    );
+    assert_eq!(r.calls()[1].0, argv(&["terminal", "close", TID]));
+    assert!(msg_calls(&r).is_empty());
+}
+
+#[test]
+fn a_corrupt_baseline_store_makes_open_spawn_nothing() {
+    let (t, d) = dir();
+    d.replace(handoff::FILE, "garbage\n").unwrap();
+    let l = launch();
+    let h = t.path().join("h.md");
+    let mut q = req(&l);
+    q.handoff = Some(&h);
+    let r = runner(0);
+    let o = open(&r, &d, &q, "m");
+    assert_eq!(o.code, 1);
+    assert!(r.calls().is_empty());
+    assert_eq!(d.read("terminals.txt").unwrap(), None);
+}
