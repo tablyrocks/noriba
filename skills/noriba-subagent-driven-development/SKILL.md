@@ -104,7 +104,7 @@ Each bootstrap message names the prompt contract and gives the value of every pl
 | `<FINDINGS_PATH>` | `task-<id>-review-findings.md`, `final-review-findings.md`, `security-review-findings.md`, or `final-rereview-findings.md` for the scoped re-review |
 | `<LEDGER_PATH>` | `progress.md` |
 | `<TASK_ID>` / `<ROUND>` | The task id and the review round |
-| `<MERGE_BASE>` / `<HEAD>` | `<MERGE_BASE>`: the `Merge base:` line of the ledger for task prompts; the commit in `final-review-brief.md` for the whole-branch and security reviews. `<HEAD>`: the commit recorded in `final-review-brief.md` |
+| `<MERGE_BASE>` / `<HEAD>` | `<MERGE_BASE>`: the `Merge base:` line of the ledger for task prompts; the commit in `final-review-brief.md` for the whole-branch and security reviews. `<HEAD>`: the commit recorded in `final-review-brief.md` for those two; for task reviews, `git rev-parse HEAD` at dispatch |
 | `<CONTROLLER_ROLE>` | The controller's bus role (`controller`, or `controller-<area>`) |
 | `<WAKE>` | By `wake` in `environment.md`. `wait`: "The controller watches this file and needs no message: write the Status line as the last line of the file and run no `noriba-cli msg send`." `message`: "After writing the Status line, run `noriba-cli msg send --role <CONTROLLER_ROLE> "<the Status line>"`." A tab on another PC, and a Sub-Controller, always get the `message` text. |
 
@@ -265,7 +265,7 @@ Wait as in [Waiting](#waiting-for-a-handoff). On `Status: READY_FOR_REVIEW - <id
 #### Step 1.4: Stage 1 Review - Spec Compliance
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Fix loop".
 
-1. Open a fresh tab with `sdd open --dir <DIR> --role reviewer-spec-<id> --desc "Spec Reviewer Task <id>" --item <N> --stage "Stage 1 review, round <R>" --handoff <DIR>/task-<id>-review-findings.md --fresh ... -- <REVIEWER_LAUNCH>`; its bootstrap names the [Spec Reviewer Prompt Contract](prompts/spec-reviewer-prompt.md). Arm the wait.
+1. Open a fresh tab with `sdd open --dir <DIR> --role reviewer-spec-<id> --desc "Spec Reviewer Task <id>" --item <N> --stage "Stage 1 review, round <R>" --handoff <DIR>/task-<id>-review-findings.md --fresh ... -- <REVIEWER_LAUNCH>`; its bootstrap names the [Spec Reviewer Prompt Contract](prompts/spec-reviewer-prompt.md) and passes `MERGE_BASE` (the ledger's `Merge base:` line) and `HEAD` (`git rev-parse HEAD` at dispatch) with the other values. Arm the wait.
 2. On the verdict, `sdd close` the reviewer tab at once, then:
    - **PASS - <id> (Spec Compliance)**: go to Stage 2.
    - **CHANGES_REQUESTED** at round `R` ≤ 3: read `task-<id>-review-findings.md`, `sdd send` the fix directive to the worker (`--handoff <DIR>/task-<id>-report.md`): "Fix Round <R>: findings are in <DIR>/task-<id>-review-findings.md. Apply the fixes, re-test and commit. In the report only APPEND: a new `## Fix round <R>` section and a new Status line at the end. If you must rewrite the report, first delete every older Status line anywhere in the file." Record the dispatch snapshot and the `dispatched at` line before the send, set the row back with `noriba-cli sdd progress --dir <DIR> <N> work:worker`, wait, run the commit check, and re-review with a fresh tab.
@@ -274,7 +274,7 @@ Wait as in [Waiting](#waiting-for-a-handoff). On `Status: READY_FOR_REVIEW - <id
 #### Step 1.5: Stage 2 Review - Code Quality
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Fix loop".
 
-The same cycle with `--role reviewer-quality-<id>`, stage `Stage 2 review, round <R>` and the [Quality Reviewer Prompt Contract](prompts/quality-reviewer-prompt.md). `PASS - <id> (Code Quality)` completes the task; `CHANGES_REQUESTED` sends a fix directive to the worker as above.
+The same cycle with `--role reviewer-quality-<id>`, stage `Stage 2 review, round <R>` and the [Quality Reviewer Prompt Contract](prompts/quality-reviewer-prompt.md), passing `MERGE_BASE` and `HEAD` as in Step 1.4. `PASS - <id> (Code Quality)` completes the task; `CHANGES_REQUESTED` sends a fix directive to the worker as above.
 
 #### Step 1.6: Task Completion, PR Commenting & Tab Teardown
 1. `noriba-cli sdd close --dir <DIR> <TID>` for the worker and for any other tab of this task still open (look at `terminals.txt` for this task's roles). Never `--all` here: it would also close an Area Lead; `--all` is for Step 3.1 and Abort.
