@@ -152,6 +152,11 @@ fn a_no_screen_join_is_refused_and_a_shared_join_is_read() {
     assert!(j.ok, "{j:?}");
     let j = join(&mut app, shared, true);
     assert!(j.ok, "{j:?}");
+    // MsgJoin also saved the join; clear it so only the live join table says no-screen.
+    app.state_mut()
+        .find_terminal_mut(private)
+        .unwrap()
+        .messaging = None;
     app.test_push_session_bytes(private, b"secret");
     app.test_push_session_bytes(shared, b"open");
     let r = peek(&mut app, caller, &private.to_string(), None);
