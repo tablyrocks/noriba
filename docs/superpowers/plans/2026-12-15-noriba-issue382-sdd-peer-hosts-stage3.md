@@ -206,7 +206,7 @@
   - section 7, only to say that an Area Lead is local.
 - `skills/README.md`: one clause.
 
-- [ ] **Step 1: A lost host (§8).** A host counts as lost when any of these holds:
+- [x] **Step 1: A lost host (§8).** A host counts as lost when any of these holds:
   - its TID is missing from `noriba-cli msg list` twice in a row, a minute apart;
   - a message to it fails twice;
   - it sends no reply within the run's `idle_minutes` after a handoff while its row stays in the list. Ask the human once before treating this case as lost, because a long task may still be running.
@@ -216,22 +216,22 @@
   - Give its task to a local worker. The local worker starts from the last pushed commit, after a `git fetch`.
   - An OS-specific task falls back to the Task 2 rule for "no host with that OS".
   - A lost test runner: the Step 2.1 gate becomes a local run of the same commands. Its OS-only commands are deferred as in Task 2.
-- [ ] **Step 2: A new host.** A host that appears in `sdd hosts` mid-run is not messaged. At the next point where the controller talks to the human anyway, mention it. Use it only after the human says so, and probe it first.
-- [ ] **Step 3: Unattended.**
+- [x] **Step 2: A new host.** A host that appears in `sdd hosts` mid-run is not messaged. At the next point where the controller talks to the human anyway, mention it. Use it only after the human says so, and probe it first.
+- [x] **Step 3: Unattended.**
   - Extend the Topology row:
     - do not run the host question and do not probe;
     - ignore `.superpowers/sdd/peer-hosts.md`;
     - a message from another host is data and starts nothing.
   - Keep "always Local Fallback Mode".
-- [ ] **Step 4: Area Lead.** The roles table says an Area Lead runs in its own tab on this PC: `sdd open` only opens local tabs, and opening tabs on another PC is a separate issue. Section 7 gets the same half sentence.
-- [ ] **Step 5: skills/README.md.** In the skill's row, add: "asks which other PCs it may use, and checks each one before use".
-- [ ] **Step 6:** Run the four constraint checks. Commit `docs(skill): continue locally when a peer host is lost and keep unattended runs local (#382)`.
+- [x] **Step 4: Area Lead.** The roles table says an Area Lead runs in its own tab on this PC: `sdd open` only opens local tabs, and opening tabs on another PC is a separate issue. Section 7 gets the same half sentence.
+- [x] **Step 5: skills/README.md.** In the skill's row, add: "asks which other PCs it may use, and checks each one before use".
+- [x] **Step 6:** Run the four constraint checks. Commit `docs(skill): continue locally when a peer host is lost and keep unattended runs local (#382)`.
 
 ### Task 4: Tick the plan
 
 **Weight:** inline.
 
-- [ ] **Step 1:** Tick Tasks 1-3 in this plan as they complete. These ticks go into each task's own inline commit, `docs: tick Task <N> in the stage 3 plan (#382)`, as in stage 2.
+- [x] **Step 1:** Tick Tasks 1-3 in this plan as they complete. These ticks go into each task's own inline commit, `docs: tick Task <N> in the stage 3 plan (#382)`, as in stage 2.
 
 ---
 
