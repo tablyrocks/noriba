@@ -809,12 +809,54 @@ fn gone_at_the_same_tick_wins_over_an_idle_stall() {
 }
 
 #[test]
-fn done_at_the_same_tick_still_wins_over_everything() {
+fn done_written_at_the_gone_tick_still_wins_over_gone() {
     let (t, d) = dir();
     let f = t.path().join("r.md");
-    fs::write(&f, "Status: DONE - x\n").unwrap();
     let clock = Virtual::new();
-    let runner = ScriptedRunner::new(|_, _| fail("terminal not found: x\n"));
+    // At 60 s the tab is gone for the second time (not found, not listed) ...
+    let runner = ScriptedRunner::new(|args, _| match args[0].as_str() {
+        "terminal" => fail("terminal not found: x\n"),
+        _ => ok("11111111-2222-4333-8444-555555555555  worker\n"),
+    });
+    // ... and the worker wrote its status line just before that tick.
+    let sleep = |dur: Duration| {
+        clock.now.set(clock.now.get() + dur);
+        if clock.elapsed() >= Duration::from_secs(60) {
+            fs::write(&f, "Status: DONE - x\n").unwrap();
+        }
+    };
+    let req = Req {
+        dir: &d,
+        file: &f,
+        status: PREFIX,
+        tid: TID,
+        idle: Some(100),
+        max_minutes: None,
+    };
+    let o = wait(
+        &Seams {
+            runner: &runner,
+            clock: &clock,
+            sleep: &sleep,
+        },
+        &req,
+    );
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    assert_eq!(o.stdout, "Status: DONE - x\n");
+    assert_eq!(clock.elapsed(), Duration::from_secs(60));
+}
+
+#[test]
+fn a_screen_change_seen_at_the_stall_tick_keeps_the_wait_alive() {
+    let (t, d) = dir();
+    let f = t.path().join("r.md");
+    let clock = Virtual::new();
+    let n = Cell::new(0u32);
+    // "a" at 0 s, then "b" from the peek at 60 s on.
+    let runner = ScriptedRunner::new(|_, _| {
+        n.set(n.get() + 1);
+        ok(if n.get() == 1 { "a\n" } else { "b\n" })
+    });
     let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
     let req = Req {
         dir: &d,
@@ -832,7 +874,31 @@ fn done_at_the_same_tick_still_wins_over_everything() {
         },
         &req,
     );
-    assert_eq!(o.code, 0);
+    assert_eq!(o.code, 4);
+    // The change at 60 s is activity: the first stall is a minute later.
+    assert_eq!(clock.elapsed(), Duration::from_secs(120));
+    assert!(
+        o.stdout.contains("--- last 20 lines ---\nb\n"),
+        "{}",
+        o.stdout
+    );
+}
+
+#[test]
+fn a_failure_is_forgotten_when_the_screen_is_refused_or_gone_later() {
+    let t = T::new();
+    for later in [ScreenRead::NoScreen, ScreenRead::NotFound] {
+        let mut s = t.state(1, None, None);
+        s.step(
+            t.at(0),
+            Probe::Screen(ScreenRead::Failed("update noriba".into())),
+        );
+        s.step(t.at(10), Probe::Screen(later));
+        let Verdict::Stalled { screen_failure, .. } = s.step(t.at(60), file("")) else {
+            panic!("not stalled");
+        };
+        assert_eq!(screen_failure, None);
+    }
 }
 
 #[test]

@@ -183,8 +183,14 @@ impl WaitState {
                         self.last_text = Some(text);
                         self.last_failure = None;
                     }
-                    ScreenRead::NotFound => self.missing_pending = true,
-                    ScreenRead::NoScreen => self.gone_streak = 0,
+                    ScreenRead::NotFound => {
+                        self.missing_pending = true;
+                        self.last_failure = None;
+                    }
+                    ScreenRead::NoScreen => {
+                        self.gone_streak = 0;
+                        self.last_failure = None;
+                    }
                     ScreenRead::Failed(why) => self.last_failure = Some(why),
                 }
             }
@@ -397,18 +403,17 @@ pub(super) fn wait(s: &Seams, req: &Req) -> Out {
             );
             let read = classify_peek(&peek);
             let missing = read == ScreenRead::NotFound;
-            let mut verdicts = vec![state.step(now, Probe::Screen(read))];
+            let mut last = state.step(now, Probe::Screen(read));
             if missing {
                 let listed = listed_ids(s.runner).map(|ids| ids.iter().any(|i| i == req.tid));
-                verdicts.push(state.step(now, Probe::List(listed)));
+                last = state.step(now, Probe::List(listed));
             }
-            for v in verdicts {
-                match v {
-                    Verdict::Gone => return outcome(v, req.tid).expect("not Continue"),
-                    // The later stall carries the fresher screen.
-                    Verdict::Stalled { .. } => held = Some(v),
-                    _ => {}
-                }
+            // The last step of the check decides: it judged idle / max again
+            // at this same tick, so Continue means a change was just seen.
+            match last {
+                Verdict::Gone => return outcome(last, req.tid).expect("not Continue"),
+                Verdict::Stalled { .. } => held = Some(last),
+                _ => held = None,
             }
         }
         if let Some(v) = held {
