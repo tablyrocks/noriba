@@ -47,7 +47,7 @@ Because interactive AI CLI engines (Claude Code, Antigravity CLI, OpenAI Codex) 
 1. **Immediate Reviewer Teardown**:
    The controller must execute `noriba-cli sdd close --dir <DIR> <REVIEWER_TID>` immediately upon receiving ANY reviewer verdict (`PASS` or `CHANGES_REQUESTED`). Reviewer tabs must never accumulate.
 2. **Worker Teardown**:
-   The controller must execute `noriba-cli sdd close --dir <DIR> <WORKER_TID>` immediately upon passing Stage 2 (Code Quality) review.
+   The controller must execute `noriba-cli sdd close --dir <DIR> <WORKER_TID>` immediately when its task completes (Step 1.6: Stage 2 passed, or the combined review passed).
 3. **Whole-Branch Reviewer Teardown**:
    The controller must execute `noriba-cli sdd close --dir <DIR> <FINAL_REVIEWER_TID>` immediately upon receiving the whole-branch review verdict.
 4. **Sub-Controller Teardown**:

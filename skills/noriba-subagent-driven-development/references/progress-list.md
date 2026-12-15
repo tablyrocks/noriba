@@ -22,7 +22,7 @@ While a plan runs, the controller shows its progress in the lower part of the no
 | Not started | `⬜ Task <N>: <name>` |
 | Stopped | `⛔ Task <N>: <name> — stopped: <reason>` |
 
-`<stage>` is `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>` (the fixed rows use `review`, `fix`, `re-review` or `finish`).
+`<stage>` is `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>`, `Combined review, round <R>` (a `combined` task), `inline` (an `inline` task, set with `sdd progress <N> work:inline`) (the fixed rows use `review`, `fix`, `re-review` or `finish`).
 
 ### Rules for labels
 
@@ -41,7 +41,8 @@ The Step 1.6 `gh pr comment` prints the URL of the review comment it created; pa
 | :--- | :--- |
 | Step 0.3 | `sdd plan` (all rows `⬜`) |
 | Step 1.2 | `sdd open --item <N> --stage worker` |
-| Steps 1.4 and 1.5 | `sdd open --item <N> --stage "Stage <S> review, round <R>"`; back to `work:worker` while a fix round runs |
+| Step 1.2, `inline` task | `sdd progress <N> work:inline`, then `done` (no `--url`) |
+| Steps 1.4 and 1.5 | `sdd open --item <N> --stage "Stage <S> review, round <R>"` (`"Combined review, round <R>"` for a `combined` task); back to `work:worker` while a fix round runs |
 | Step 1.6 | `done --url <comment URL>` |
 | Steps 2.1 to 2.4 | final review row `work:review`; `work:fix` / `work:re-review` during a Step 2.4 fix wave; then `done` |
 | Step 3.3, first line | Finish `work:finish`, before the options are shown |
