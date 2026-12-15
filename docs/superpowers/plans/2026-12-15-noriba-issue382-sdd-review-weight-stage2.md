@@ -69,7 +69,7 @@
 
 **Files:** `SKILL.md` (Step 1.1, Steps 1.2-1.6, Normalized Status Strings, Step 2.1 brief), `prompts/whole-branch-reviewer-prompt.md`, `references/progress-list.md`, `references/unattended-mode.md`.
 
-- [ ] **Step 1:** In Step 1.1, choose the weight and record `Task <N>: weight <full|combined|inline> - <reason>` before the dispatch. A weight the plan names for a task wins; otherwise:
+- [x] **Step 1:** In Step 1.1, choose the weight and record `Task <N>: weight <full|combined|inline> - <reason>` before the dispatch. A weight the plan names for a task wins; otherwise:
 
   | Weight | When | Path |
   |---|---|---|
@@ -78,10 +78,10 @@
   | `inline` | A few lines of docs or configuration the controller can write and check in one sitting (a link, a ticked box, a version string) | The controller does the change and commits it; no worker and no task reviewer; the whole-branch review checks it |
 
   When unsure, take the heavier weight. A task that turns out bigger than its weight (an `inline` change that grows past a few lines, a `combined` task that touches production code) moves up, with a new weight line.
-- [ ] **Step 2:** The `combined` path: role `reviewer-combined-<id>`, stage `Combined review, round <R>`, findings file `task-<id>-review-findings.md` with a `## Spec compliance` and a `## Code quality` section, and one status line at the end: `Status: PASS - <id> (Combined)` or `Status: CHANGES_REQUESTED - <id> (Combined, Round <R>)`. Add both to Normalized Status Strings, and the stage name to `references/progress-list.md`. The fix loop is the same as Stage 1's.
-- [ ] **Step 3:** The `inline` path: the controller makes the change, runs the verification commands that apply, commits, and records `Task <N>: inline (commit <head7>)`. Step 2.1's brief lists every `inline` task with its commit; `whole-branch-reviewer-prompt.md` says to review each listed commit as a task of its own and name it in `## Checked`.
-- [ ] **Step 4:** In `references/unattended-mode.md`, add a row "Review weight" (Step 1.1): the same rule, the reason recorded; `inline` is allowed only for a task the plan marks `inline`, because nobody can question the controller's own change before the whole-branch review.
-- [ ] **Step 5:** Run the four constraint checks. Commit `docs(skill): give each task a review weight (#382)`.
+- [x] **Step 2:** The `combined` path: role `reviewer-combined-<id>`, stage `Combined review, round <R>`, findings file `task-<id>-review-findings.md` with a `## Spec compliance` and a `## Code quality` section, and one status line at the end: `Status: PASS - <id> (Combined)` or `Status: CHANGES_REQUESTED - <id> (Combined, Round <R>)`. Add both to Normalized Status Strings, and the stage name to `references/progress-list.md`. The fix loop is the same as Stage 1's.
+- [x] **Step 3:** The `inline` path: the controller makes the change, runs the verification commands that apply, commits, and records `Task <N>: inline (commit <head7>)`. Step 2.1's brief lists every `inline` task with its commit; `whole-branch-reviewer-prompt.md` says to review each listed commit as a task of its own and name it in `## Checked`.
+- [x] **Step 4:** In `references/unattended-mode.md`, add a row "Review weight" (Step 1.1): the same rule, the reason recorded; `inline` is allowed only for a task the plan marks `inline`, because nobody can question the controller's own change before the whole-branch review.
+- [x] **Step 5:** Run the four constraint checks. Commit `docs(skill): give each task a review weight (#382)`.
 
 ### Task 4: Small fix rounds and the extra round (item 12, second part)
 
