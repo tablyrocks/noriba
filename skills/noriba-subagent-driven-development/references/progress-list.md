@@ -22,7 +22,7 @@ While a plan runs, the controller shows its progress in the lower part of the no
 | Not started | `⬜ Task <N>: <name>` |
 | Stopped | `⛔ Task <N>: <name> — stopped: <reason>` |
 
-`<stage>` is `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>` (the fixed rows use `review` or `finish`).
+`<stage>` is `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>` (the fixed rows use `review`, `fix`, `re-review` or `finish`).
 
 ### Rules for labels
 
@@ -43,7 +43,7 @@ The Step 1.6 `gh pr comment` prints the URL of the review comment it created; pa
 | Step 1.2 | `sdd open --item <N> --stage worker` |
 | Steps 1.4 and 1.5 | `sdd open --item <N> --stage "Stage <S> review, round <R>"`; back to `work:worker` while a fix round runs |
 | Step 1.6 | `done --url <comment URL>` |
-| Steps 2.1 to 2.4 | final review row `work:review`, then `done` |
+| Steps 2.1 to 2.4 | final review row `work:review`; `work:fix` / `work:re-review` during a Step 2.4 fix wave; then `done` |
 | Step 3.3, first line | Finish `work:finish`, before the options are shown |
 | Step 3.3, after the human's choice and before the scratch folder is removed | Finish `done` |
 | Any stopping condition | the row in progress becomes `stopped --reason "<few words>"` |
