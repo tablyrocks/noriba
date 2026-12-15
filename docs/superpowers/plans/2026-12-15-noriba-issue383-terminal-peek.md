@@ -45,7 +45,7 @@
 **Interfaces:**
 - Produces: `pub fn live_text_tail(&self, lines: u16) -> Vec<String>` on `Terminal`.
 
-- [ ] **Step 1: Write failing unit tests** in `terminal/tests/peek.rs`:
+- [x] **Step 1: Write failing unit tests** in `terminal/tests/peek.rs`:
 
 ```rust
 //! #383: `Terminal::live_text_tail`, the live screen as text for `terminal peek`.
@@ -118,9 +118,9 @@ fn a_soft_wrapped_line_stays_one_string_per_screen_row() {
 }
 ```
 
-- [ ] **Step 2: Run to verify failure**: `cargo test -p noriba-terminal peek` → compile error (`no method named live_text_tail`).
+- [x] **Step 2: Run to verify failure**: `cargo test -p noriba-terminal peek` → compile error (`no method named live_text_tail`).
 
-- [ ] **Step 3: Implement** `terminal/peek.rs`:
+- [x] **Step 3: Implement** `terminal/peek.rs`:
 
 ```rust
 //! #383: the live screen as text, for `noriba-cli terminal peek`.
@@ -153,9 +153,9 @@ impl Terminal {
 }
 ```
 
-- [ ] **Step 4: Run** `cargo test -p noriba-terminal peek` (all pass), then `cargo test -p noriba-terminal`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 4: Run** `cargo test -p noriba-terminal peek` (all pass), then `cargo test -p noriba-terminal`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
 
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
   Commit: `feat(terminal): add Terminal::live_text_tail for terminal peek (#383)`
   Push: `git fetch origin && git push -u origin feature/issue-383-terminal-peek`
   Draft PR: `gh pr create --draft --title "Terminal: noriba-cli terminal peek prints the screen of another terminal in the same project" --body-file -` with a body starting `Closes #383.`, a short summary, the spec / plan links and the Security Review line.
@@ -198,7 +198,7 @@ impl App {
 pub(super) fn clean_row(row: &str) -> String;
 ```
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - `protocol/tests.rs`:
 
 ```rust
@@ -284,9 +284,9 @@ fn the_caller_may_peek_itself() {
 }
 ```
 
-- [ ] **Step 2: Run to verify failure**: `cargo test -p noriba-viewer terminal_peek` and `cargo test -p noriba-gui --lib terminal_peek` → compile errors (no variant).
+- [x] **Step 2: Run to verify failure**: `cargo test -p noriba-viewer terminal_peek` and `cargo test -p noriba-gui --lib terminal_peek` → compile errors (no variant).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
   1. Add the variant to `protocol.rs`; add it to the `effect` match in `protocol/tests.rs` (`NoCredential`). `reply_secs` needs nothing (`_ => REPLY_SECS`).
   2. `terminal_ipc.rs`: `pub(super) fn resolve_target_terminal`.
   3. Create `app/terminal_peek.rs`:
@@ -389,9 +389,9 @@ IpcRequest::TerminalPeek {
   6. `viewer.rs` `answer_ipc_request`: the same arm returning `self.answer_terminal_peek(&terminal, &target_id, lines)`.
   7. `messaging.rs` `answer_messaging_request`: `IpcRequest::TerminalPeek { .. } => unreachable!("terminal peek is answered by answer_terminal_peek"),`.
 
-- [ ] **Step 4: Run** `cargo test -p noriba-viewer`, `cargo test -p noriba-gui --lib terminal_peek`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 4: Run** `cargo test -p noriba-viewer`, `cargo test -p noriba-gui --lib terminal_peek`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
 
-- [ ] **Step 5: Commit, push and post the review verdict to the PR**
+- [x] **Step 5: Commit, push and post the review verdict to the PR**
   Commit: `feat(gui): answer TerminalPeek with the live screen of a terminal in the caller's project (#383)`
   Push: `git fetch origin && git push origin feature/issue-383-terminal-peek`
   Review: `gh pr comment <PR> --body-file -`
@@ -407,7 +407,7 @@ IpcRequest::TerminalPeek {
 **Interfaces:**
 - Consumes: `answer_terminal_peek`, `clean_row` (Task 2).
 
-- [ ] **Step 1: Add the tests** (most should pass against Task 2's code; any failure is a real gap to fix in Step 3). Helpers: copy `set_passcode` / `join_full` from `app/tests/messaging_hosts.rs` (passcode set with `ProjectPasscode::set_in_store`, join through `IpcRequest::MsgJoin { share_screen, .. }`).
+- [x] **Step 1: Add the tests** (most should pass against Task 2's code; any failure is a real gap to fix in Step 3). Helpers: copy `set_passcode` / `join_full` from `app/tests/messaging_hosts.rs` (passcode set with `ProjectPasscode::set_in_store`, join through `IpcRequest::MsgJoin { share_screen, .. }`).
 
 ```rust
 #[test]
@@ -492,10 +492,10 @@ fn peek_leaves_no_trace() {
 
   Fill the bodies marked `/* … */` in the same style. For `peek_leaves_no_trace`, find the existing accessor for the dirty / save state with `rg "fn test_\w*dirty|fn is_dirty" crates/noriba-gui/src`; if none exists, assert on the focus and attention only and note it in the PR comment (do not add to `test_support.rs`, which is at 960 lines).
 
-- [ ] **Step 2: Run** `cargo test -p noriba-gui --lib terminal_peek` and note which fail.
-- [ ] **Step 3: Fix** only real gaps in `app/terminal_peek.rs`.
-- [ ] **Step 4: Run** `cargo test -p noriba-gui --lib`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 2: Run** `cargo test -p noriba-gui --lib terminal_peek` and note which fail.
+- [x] **Step 3: Fix** only real gaps in `app/terminal_peek.rs`.
+- [x] **Step 4: Run** `cargo test -p noriba-gui --lib`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `test(gui): pin terminal peek's project scope, no-screen refusal, stripping and no-trace (#383)`
 
 ---
@@ -514,7 +514,7 @@ fn peek_leaves_no_trace() {
 **Interfaces:**
 - Produces: `Cli::TerminalPeek { target_id: String, lines: Option<u16> }`.
 
-- [ ] **Step 1: Write failing tests** in `args/tests.rs`:
+- [x] **Step 1: Write failing tests** in `args/tests.rs`:
 
 ```rust
 /// #383: `terminal peek <ID> [--lines <N>]`; `term` is an alias.
@@ -560,9 +560,9 @@ fn terminal_open_no_screen_needs_a_role() {
 
   (Check the `UsageError` field access used by neighbouring tests and match it.)
 
-- [ ] **Step 2: Run** `cargo test -p noriba-gui --bin noriba-cli` → compile error / failures.
+- [x] **Step 2: Run** `cargo test -p noriba-gui --bin noriba-cli` → compile error / failures.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
   1. `usage/terminal.rs`, new row after `close`:
 
 ```rust
@@ -620,8 +620,8 @@ CommandSpec {
   3. `help_tests.rs` `run_flag`: `(Group::Msg, "send") | (Group::Terminal, "close") | (Group::Terminal, "peek") => line.push("abcdef12"),`.
   4. `main.rs`: the `terminal_sub` arm and the `request` arm.
 
-- [ ] **Step 4: Run** `cargo test -p noriba-gui --bin noriba-cli`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 4: Run** `cargo test -p noriba-gui --bin noriba-cli`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `feat(cli): add terminal peek and require --role for terminal open --no-screen (#383)`
 
 ---
@@ -634,7 +634,7 @@ CommandSpec {
 **Interfaces:**
 - Produces: `fn peek_output(data: Option<&str>) -> &str`.
 
-- [ ] **Step 1: Write failing tests** in `main.rs` `mod tests`:
+- [x] **Step 1: Write failing tests** in `main.rs` `mod tests`:
 
 ```rust
 /// #383: the screen text already ends each row with `\n`; an empty screen prints nothing.
@@ -646,8 +646,8 @@ fn peek_output_is_the_data_as_is() {
 }
 ```
 
-- [ ] **Step 2: Run** `cargo test -p noriba-gui --bin noriba-cli peek_output` → fails to compile.
-- [ ] **Step 3: Implement**
+- [x] **Step 2: Run** `cargo test -p noriba-gui --bin noriba-cli peek_output` → fails to compile.
+- [x] **Step 3: Implement**
 
 ```rust
 /// #383: `terminal peek` prints its rows as noriba sent them (each already
@@ -658,8 +658,8 @@ fn peek_output(data: Option<&str>) -> &str {
 ```
 
   Set `let is_terminal_peek = matches!(cli, Cli::TerminalPeek { .. });` next to `is_terminal_open`, and in the `Ok(r) if r.ok` arm, before `match r.data`: `if is_terminal_peek { out(peek_output(r.data.as_deref())); return ExitCode::SUCCESS; }`. A refusal keeps the shared `Ok(r)` path (exit 1, with the `terminal peek` "update noriba" text for an older noriba).
-- [ ] **Step 4: Run** `cargo test -p noriba-gui --bin noriba-cli`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 4: Run** `cargo test -p noriba-gui --bin noriba-cli`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `feat(cli): print the terminal peek reply as is (#383)`
 
 ---
@@ -672,9 +672,9 @@ fn peek_output(data: Option<&str>) -> &str {
 **Interfaces:**
 - Consumes: Tasks 2–3.
 
-- [ ] **Step 1: Add a test** in the file's style (`App::create_test()`; open a terminal with `TerminalOpen`, feed it with `test_push_session_bytes`, then `handle_ipc_request(TerminalPeek)` → its text; `TerminalPeek` for an ID of another project → `terminal not found: <ID>`). Note in its doc comment that exit codes are covered by the CLI unit tests (this test runs no CLI process).
-- [ ] **Step 2–4: Run** `cargo test -p noriba-gui --test noriba_cli_terminal`, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 1: Add a test** in the file's style (`App::create_test()`; open a terminal with `TerminalOpen`, feed it with `test_push_session_bytes`, then `handle_ipc_request(TerminalPeek)` → its text; `TerminalPeek` for an ID of another project → `terminal not found: <ID>`). Note in its doc comment that exit codes are covered by the CLI unit tests (this test runs no CLI process).
+- [x] **Step 2–4: Run** `cargo test -p noriba-gui --test noriba_cli_terminal`, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `test(gui): cover terminal peek through handle_ipc_request (#383)`
 
 ---
@@ -688,9 +688,9 @@ fn peek_output(data: Option<&str>) -> &str {
 - Modify: `docs/adr/README.md` (index row)
 - Modify: `docs/adr/0017-noriba-cli-drives-gui-over-local-ipc.md` ("The interface kept growing": add `terminal peek` (#383, ADR 0041))
 
-- [ ] **Step 1: Write the ADR**: Context (silent stopped agents, spec §1), Decision (local IPC only, caller's project only as a courtesy boundary per ADR 0017, live rows as text, `--no-screen` refused and now needs `--role`, characters stripped, nothing logged), Alternatives considered (read over mirror / messaging incl. other PCs; scrollback; ignoring `--no-screen`; recording a no-screen mark without `--role`; text built in the CLI from rows; reusing `snapshot_of`), Consequences, References (spec, #383, #382, ADR 0017 / 0025).
-- [ ] **Step 2: Index** it in `docs/adr/README.md` (date 2026-12-15, Accepted).
-- [ ] **Step 3: Commit, push, PR comment**
+- [x] **Step 1: Write the ADR**: Context (silent stopped agents, spec §1), Decision (local IPC only, caller's project only as a courtesy boundary per ADR 0017, live rows as text, `--no-screen` refused and now needs `--role`, characters stripped, nothing logged), Alternatives considered (read over mirror / messaging incl. other PCs; scrollback; ignoring `--no-screen`; recording a no-screen mark without `--role`; text built in the CLI from rows; reusing `snapshot_of`), Consequences, References (spec, #383, #382, ADR 0017 / 0025).
+- [x] **Step 2: Index** it in `docs/adr/README.md` (date 2026-12-15, Accepted).
+- [x] **Step 3: Commit, push, PR comment**
   Commit: `docs: add ADR 0041 for terminal peek (#383)`
 
 ---
