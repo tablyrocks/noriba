@@ -2,12 +2,13 @@
 
 use super::{Group, command, commands, flag_label, render_command, render_group, render_usage};
 
-const GROUPS: [Group; 5] = [
+const GROUPS: [Group; 6] = [
     Group::View,
     Group::Msg,
     Group::Terminal,
     Group::List,
     Group::Demo,
+    Group::Sdd,
 ];
 
 fn all_commands() -> Vec<&'static super::CommandSpec> {
@@ -127,6 +128,7 @@ fn command_lookup_finds_every_row_and_nothing_else() {
     assert_eq!(commands(Group::Terminal).count(), 3);
     assert_eq!(commands(Group::List).count(), 2);
     assert_eq!(commands(Group::Demo).count(), 3);
+    assert_eq!(commands(Group::Sdd).count(), 1);
 }
 
 #[test]

@@ -14,7 +14,9 @@ use crate::usage::{
 use crate::web::is_url_arg;
 
 mod demo;
+mod sdd;
 use demo::parse_demo;
+use sdd::parse_sdd;
 
 /// Which help text was asked for.
 #[derive(Debug, PartialEq, Eq)]
@@ -67,6 +69,8 @@ pub(crate) enum Cli {
         controller: String,
         check: bool,
     },
+    /// `sdd hosts` (#382): the hosts this terminal can see, grouped.
+    SddHosts,
     Open {
         path: OsString,
         at: Option<Location>,
@@ -649,6 +653,7 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
         [Some("terminal" | "term"), Some("--help" | "-h"), ..] => group_help(Group::Terminal),
         [Some("list"), Some("--help" | "-h"), ..] => group_help(Group::List),
         [Some("demo"), Some("--help" | "-h"), ..] => group_help(Group::Demo),
+        [Some("sdd"), Some("--help" | "-h"), ..] => group_help(Group::Sdd),
         [Some("view"), Some("open"), ..] => parse_view_open(&args[2..]),
         [Some("view"), Some(sub), ..] => parse_view(sub, &args[2..]),
         [Some("terminal"), Some(sub), rest @ ..] | [Some("term"), Some(sub), rest @ ..] => {
@@ -657,12 +662,14 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
         [Some("msg"), Some(sub), rest @ ..] => parse_msg(sub, &utf8_words(rest, Group::Msg)?),
         [Some("list"), Some(sub), rest @ ..] => parse_list(sub, &utf8_words(rest, Group::List)?),
         [Some("demo"), Some(sub), rest @ ..] => parse_demo(sub, &utf8_words(rest, Group::Demo)?),
+        [Some("sdd"), Some(sub), rest @ ..] => parse_sdd(sub, &utf8_words(rest, Group::Sdd)?),
         // A bare group names its children on stderr (exit 2).
         [Some("view")] => bare_group(Group::View),
         [Some("msg")] => bare_group(Group::Msg),
         [Some("terminal")] | [Some("term")] => bare_group(Group::Terminal),
         [Some("list")] => bare_group(Group::List),
         [Some("demo")] => bare_group(Group::Demo),
+        [Some("sdd")] => bare_group(Group::Sdd),
         _ => Err(Stop::Usage(UsageError(render_usage()))),
     }
 }
@@ -671,5 +678,7 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
 mod demo_tests;
 #[cfg(test)]
 mod help_tests;
+#[cfg(test)]
+mod sdd_tests;
 #[cfg(test)]
 mod tests;

@@ -121,6 +121,12 @@ pub(crate) struct OpenSpec {
     pub role: String,
     pub background: bool,
     pub command: Vec<String>,
+    /// `--close-on-exit`: noriba closes the tab when its command exits 0.
+    pub close_on_exit: bool,
+    /// `--shell <s>` when set; `None` leaves the shell to noriba.
+    pub shell: Option<String>,
+    /// `--desc <d>` when set.
+    pub desc: Option<String>,
 }
 
 pub(crate) fn native_shell() -> &'static str {
@@ -129,15 +135,16 @@ pub(crate) fn native_shell() -> &'static str {
 
 /// TID on success (stdout parsed as a UUID, returned hyphenated lowercase); Err(stderr trimmed, or "exit <code>" when stderr is empty) otherwise.
 pub(crate) fn open_terminal(r: &dyn CliRunner, spec: &OpenSpec) -> Result<String, String> {
-    let mut args = argv(&[
-        "terminal",
-        "open",
-        "--role",
-        &spec.role,
-        "--close-on-exit",
-        "--shell",
-        native_shell(),
-    ]);
+    let mut args = argv(&["terminal", "open", "--role", &spec.role]);
+    if spec.close_on_exit {
+        args.push("--close-on-exit".to_string());
+    }
+    if let Some(shell) = &spec.shell {
+        args.extend(["--shell".to_string(), shell.clone()]);
+    }
+    if let Some(desc) = &spec.desc {
+        args.extend(["--desc".to_string(), desc.clone()]);
+    }
     if spec.background {
         args.push("--background".to_string());
     }
@@ -233,7 +240,7 @@ fn argv(a: &[&str]) -> Vec<String> {
 }
 
 /// Trimmed stderr, or `exit <code>` when the child said nothing.
-fn failure_text(o: &CliOutput) -> String {
+pub(crate) fn failure_text(o: &CliOutput) -> String {
     let e = o.stderr.trim();
     if e.is_empty() {
         format!("exit {}", o.code)

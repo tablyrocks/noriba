@@ -1,10 +1,11 @@
 //! The command table and the help renderers. Every child command of
-//! `view`, `msg`, `terminal`, `list` and `demo` is described once in a `CommandSpec`;
+//! `view`, `msg`, `terminal`, `list`, `demo` and `sdd` is described once in a `CommandSpec`;
 //! the child help, the group help and the top-level `--help` are all built from it.
 
 mod demo;
 mod list;
 mod msg;
+mod sdd;
 mod terminal;
 mod view;
 
@@ -18,6 +19,7 @@ pub(crate) enum Group {
     Terminal,
     List,
     Demo,
+    Sdd,
 }
 
 impl Group {
@@ -29,6 +31,7 @@ impl Group {
             Group::Terminal => "terminal",
             Group::List => "list",
             Group::Demo => "demo",
+            Group::Sdd => "sdd",
         }
     }
 
@@ -40,6 +43,7 @@ impl Group {
             Group::Terminal => "open and close terminal tabs of this project",
             Group::List => "set or clear this terminal's sidebar list",
             Group::Demo => "rehearse noriba's multi-terminal agent workflow",
+            Group::Sdd => "helpers for the SDD skill: tabs, waits and progress",
         }
     }
 }
@@ -96,6 +100,7 @@ fn table() -> impl Iterator<Item = &'static CommandSpec> {
         .chain(msg::COMMANDS)
         .chain(list::COMMANDS)
         .chain(demo::COMMANDS)
+        .chain(sdd::COMMANDS)
 }
 
 /// The child commands of one group, in display order.
@@ -244,6 +249,7 @@ pub(crate) fn render_usage() -> String {
     );
     push_section(&mut out, "Sidebar list", Group::List, &[]);
     push_section(&mut out, "Rehearsal", Group::Demo, &[]);
+    push_section(&mut out, "SDD helpers", Group::Sdd, &[]);
     out.push_str("  A flag takes its value as the next word or as --flag=value; `--` ends the\n");
     out.push_str("  flags so a message may start with `-`.\n\n");
     out.push_str("  General:\n");
