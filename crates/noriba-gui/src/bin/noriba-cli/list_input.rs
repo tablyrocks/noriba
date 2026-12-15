@@ -114,8 +114,9 @@ fn file_open(
     is_file(path).then_some(open)
 }
 
-/// A URL row for `text` when it is a web address noriba can open.
-fn url_open(text: &str) -> Option<ListOpen> {
+/// A URL row for `text` when it is a web address noriba can open (also the
+/// check `sdd progress` applies to a `--url` before it stores one).
+pub(crate) fn url_open(text: &str) -> Option<ListOpen> {
     gated_url(text)
 }
 

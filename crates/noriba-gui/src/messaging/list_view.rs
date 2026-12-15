@@ -84,6 +84,8 @@ pub fn list_rows(
 /// them and this cleans them once more (`txt_value`), so no control character ever reaches the operator's
 /// terminal through `noriba-cli`. An empty role prints `?` so a reader still sees four columns. A shadowed
 /// row has `*` in front of HOST, inside the cell, so no column moves.
+/// `noriba-cli sdd hosts` parses this table (ID, ROLE, HOST, PORT; a `*` before HOST), so a layout
+/// change must update `sdd/hosts.rs` of the CLI too.
 pub fn format_peer_table(rows: &[ListRow]) -> String {
     let mut lines = Vec::with_capacity(rows.len() + 2);
     lines.push(format!(

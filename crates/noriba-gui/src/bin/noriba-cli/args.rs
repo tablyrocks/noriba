@@ -44,6 +44,16 @@ pub(crate) enum AgentKind {
     Reviewer,
 }
 
+/// The state `sdd progress` gives a row of the progress list (#382).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SddState {
+    Todo,
+    /// Working, with the stage shown after the label.
+    Work(String),
+    Done,
+    Stopped,
+}
+
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Cli {
@@ -71,6 +81,18 @@ pub(crate) enum Cli {
     },
     /// `sdd hosts` (#382): the hosts this terminal can see, grouped.
     SddHosts,
+    /// `sdd plan` (#382): the task labels on stdin become the progress list.
+    SddPlan {
+        dir: PathBuf,
+    },
+    /// `sdd progress` (#382): set the state of row `n` (1-based) and redraw.
+    SddProgress {
+        dir: PathBuf,
+        n: usize,
+        state: SddState,
+        url: Option<String>,
+        reason: Option<String>,
+    },
     Open {
         path: OsString,
         at: Option<Location>,

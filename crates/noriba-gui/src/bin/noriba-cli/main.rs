@@ -144,7 +144,10 @@ fn main() -> ExitCode {
         return demo::run(cli, &terminal);
     }
     // The SDD helpers (#382) also drive child `noriba-cli` processes.
-    if matches!(cli, Cli::SddHosts) {
+    if matches!(
+        cli,
+        Cli::SddHosts | Cli::SddPlan { .. } | Cli::SddProgress { .. }
+    ) {
         return sdd::run(cli, &terminal);
     }
 
@@ -182,7 +185,9 @@ fn main() -> ExitCode {
         Cli::DemoSdd { .. } | Cli::DemoController { .. } | Cli::DemoAgent { .. } => {
             unreachable!("dispatched above")
         }
-        Cli::SddHosts => unreachable!("dispatched above"),
+        Cli::SddHosts | Cli::SddPlan { .. } | Cli::SddProgress { .. } => {
+            unreachable!("dispatched above")
+        }
         // #169: a URL is checked here, before anything is sent; it is never
         // resolved as a path (`at` cannot reach this arm, `parse_args` refuses).
         Cli::Open { path, at: None } if is_url_arg(&path) => match url_request(terminal, &path) {

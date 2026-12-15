@@ -123,7 +123,7 @@ pub(crate) struct OpenSpec {
     pub command: Vec<String>,
     /// `--close-on-exit`: noriba closes the tab when its command exits 0.
     pub close_on_exit: bool,
-    /// `--shell <s>` when set; `None` leaves the shell to noriba.
+    /// `--shell <s>` when set; `None` opens the caller's own shell.
     pub shell: Option<String>,
     /// `--desc <d>` when set.
     pub desc: Option<String>,

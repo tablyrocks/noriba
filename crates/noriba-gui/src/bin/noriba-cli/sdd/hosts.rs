@@ -38,6 +38,8 @@ pub(super) fn group_hosts(list_output: &str, own_tid: &str) -> Result<Vec<HostGr
     let mut rows: Vec<Row> = Vec::new();
     // The table ends at the first blank line; the footers after it are text.
     for line in list_output.lines().take_while(|l| !l.trim().is_empty()) {
+        // The four columns are whitespace-free by construction (validated roles,
+        // OS host names, a port number), so splitting on whitespace is exact.
         let mut cols = line.split_whitespace();
         let (Some(id), Some(role), Some(host), Some(port)) =
             (cols.next(), cols.next(), cols.next(), cols.next())
