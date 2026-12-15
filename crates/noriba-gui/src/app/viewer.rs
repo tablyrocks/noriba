@@ -185,6 +185,11 @@ impl App {
             IpcRequest::ListSet { .. } | IpcRequest::ListClear { .. } => {
                 self.answer_list_request(req)
             }
+            IpcRequest::TerminalPeek {
+                terminal,
+                target_id,
+                lines,
+            } => self.answer_terminal_peek(&terminal, &target_id, lines),
             IpcRequest::Goto { .. }
             | IpcRequest::Find { .. }
             | IpcRequest::FindStep { .. }

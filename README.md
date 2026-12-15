@@ -61,6 +61,9 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   tab in the current project window (optionally running a command, specifying shell/directory,
   or joining messaging with `--role`) and returns its unique ID; `noriba-cli terminal close <id>`
   terminates the session and removes the tab.
+- **Terminal peek** (#383): `noriba-cli terminal peek <id> [--lines N]` prints what another terminal
+  of the same project on this PC shows, as plain text, so an agent can tell a helper that stopped
+  from one that is busy; a terminal joined with `--no-screen` is refused.
 - **Sidebar list** (#298): `noriba-cli list set` puts a list of files and links for the current
   terminal in the lower part of the sidebar panel, from lines piped on stdin (`ls`, `grep -n`,
   `gh issue list ...`); clicking a row opens it in that terminal's viewer, and the row's button types
@@ -354,12 +357,18 @@ noriba-cli terminal open --shell wsl                        # open with a specif
 noriba-cli terminal open --role worker -- cargo test        # run a command and join messaging bus with a role
 noriba-cli terminal open --close-on-exit -- cargo build     # close the tab automatically when command finishes
 noriba-cli terminal close <TERMINAL_ID>                     # close a terminal by full UUID or 8+ char prefix
+noriba-cli terminal peek <TERMINAL_ID> --lines 20          # print the last 20 lines of another terminal's screen
 ```
 
-- `noriba-cli term open` and `noriba-cli term close` are shortcuts for the same commands.
+- `noriba-cli term open`, `term close` and `term peek` are shortcuts for the same commands.
 - `terminal open` prints the newly created terminal's unique 36-character UUID to stdout, making it easy to capture in scripts (`TID=$(noriba-cli terminal open ...)`).
 - When `--role` is specified, the new terminal registers on the local messaging bus synchronously before returning, preventing message delivery races.
 - Arguments after `--` are safely passed to the shell without loss of quotes or whitespace.
+- `terminal peek` (#383) prints the live rows of a terminal of the caller's project on this PC as plain
+  text, whatever the user's scroll position; `--lines N` keeps the last N lines after the blank rows at
+  the bottom are dropped. Control and invisible format characters are removed, and reading it leaves no
+  trace. Another project's terminal, another PC's terminal and an unknown ID all get `terminal not
+  found`; a terminal joined with `--no-screen` is refused, so `terminal open --no-screen` needs `--role`.
 
 ### The sidebar list
 

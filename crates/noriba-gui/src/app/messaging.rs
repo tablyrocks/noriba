@@ -256,6 +256,11 @@ impl App {
             IpcRequest::ListSet { .. } | IpcRequest::ListClear { .. } => {
                 IpcStep::Reply(self.answer_list_request(req))
             }
+            IpcRequest::TerminalPeek {
+                terminal,
+                target_id,
+                lines,
+            } => IpcStep::Reply(self.answer_terminal_peek(&terminal, &target_id, lines)),
             IpcRequest::Goto { .. }
             | IpcRequest::Find { .. }
             | IpcRequest::FindStep { .. }
@@ -434,6 +439,9 @@ Viewers: {}",
             }
             IpcRequest::ListSet { .. } | IpcRequest::ListClear { .. } => {
                 unreachable!("list requests are answered by answer_list_request")
+            }
+            IpcRequest::TerminalPeek { .. } => {
+                unreachable!("terminal peek is answered by answer_terminal_peek")
             }
             IpcRequest::OpenUrl { .. } => {
                 unreachable!("web page requests are answered by dispatch_ipc_request")

@@ -55,6 +55,12 @@ fn out(text: &str) {
     emit(&mut std::io::stdout(), text);
 }
 
+/// #383: `terminal peek` prints its rows as noriba sent them (each already
+/// ends with `\n`), unlike the other commands' one-line `data`.
+fn peek_output(data: Option<&str>) -> &str {
+    data.unwrap_or("")
+}
+
 fn err(text: &str) {
     emit(&mut std::io::stderr(), text);
 }
@@ -154,6 +160,7 @@ fn main() -> ExitCode {
     let terminal_sub = match &cli {
         Cli::TerminalOpen { .. } => Some("open"),
         Cli::TerminalClose { .. } => Some("close"),
+        Cli::TerminalPeek { .. } => Some("peek"),
         _ => None,
     };
     let list_sub = match &cli {
@@ -162,6 +169,7 @@ fn main() -> ExitCode {
         _ => None,
     };
     let is_terminal_open = matches!(cli, Cli::TerminalOpen { .. });
+    let is_terminal_peek = matches!(cli, Cli::TerminalPeek { .. });
     let asked_location = matches!(cli, Cli::Open { at: Some(_), .. });
 
     let request = match cli {
@@ -303,6 +311,11 @@ fn main() -> ExitCode {
             terminal,
             target_id,
         },
+        Cli::TerminalPeek { target_id, lines } => IpcRequest::TerminalPeek {
+            terminal,
+            target_id,
+            lines,
+        },
         Cli::ListClear => IpcRequest::ListClear { terminal },
         Cli::ListSet {
             title,
@@ -400,6 +413,10 @@ fn main() -> ExitCode {
     // (a `msg send` answer, which carries its own exit code, was settled above)
     match decode_response(answer.trim_end()) {
         Ok(r) if r.ok => {
+            if is_terminal_peek {
+                out(peek_output(r.data.as_deref()));
+                return ExitCode::SUCCESS;
+            }
             match r.data {
                 Some(data) => out(&format!("{}\n", data)),
                 None if is_terminal_open => out("\n"),
@@ -466,6 +483,14 @@ fn atty_stdin() -> bool {
 #[cfg(test)]
 mod tests {
     use super::{emit, message_from_stdin, no_input_diagnostic, text_from_stdin};
+
+    /// #383: the screen text already ends each row with `\n`; an empty screen prints nothing.
+    #[test]
+    fn peek_output_is_the_data_as_is() {
+        assert_eq!(super::peek_output(Some("a\nb\n")), "a\nb\n");
+        assert_eq!(super::peek_output(Some("")), "");
+        assert_eq!(super::peek_output(None), "");
+    }
 
     struct Broken;
     impl std::io::Write for Broken {

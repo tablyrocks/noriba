@@ -474,6 +474,7 @@ mod passcodes;
 mod shell_probe;
 mod terminal_ipc;
 mod terminal_ops;
+mod terminal_peek;
 mod viewer;
 #[doc(hidden)]
 pub use browser::BrowserPageView;

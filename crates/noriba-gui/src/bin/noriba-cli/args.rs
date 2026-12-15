@@ -122,6 +122,11 @@ pub(crate) enum Cli {
     TerminalClose {
         target_id: String,
     },
+    /// #383: `terminal peek`.
+    TerminalPeek {
+        target_id: String,
+        lines: Option<u16>,
+    },
     /// #298: `list set`; `to_eof` when `-` asks for stdin with no bound.
     /// #318: `display_only` for `--display-only` (a list that only shows).
     ListSet {
@@ -522,7 +527,11 @@ fn parse_terminal(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
             let desc = t.value("--desc").map(str::to_string);
             let auto_enter = t.switch("--auto-enter") || role.is_some();
             let raw = t.switch("--raw");
-            let share_screen = !t.switch("--no-screen");
+            let no_screen = t.switch("--no-screen");
+            if no_screen && role.is_none() {
+                return Err(stop_err("terminal open: --no-screen needs --role"));
+            }
+            let share_screen = !no_screen;
             let command = t.positionals;
             Ok(Cli::TerminalOpen {
                 shell,
@@ -544,6 +553,30 @@ fn parse_terminal(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
             };
             Ok(Cli::TerminalClose {
                 target_id: target_id.clone(),
+            })
+        }
+        "peek" => {
+            let t = tokenize(spec(Group::Terminal, sub), rest)?;
+            let [target_id] = t.positionals.as_slice() else {
+                return Err(stop_err("terminal peek: expected <ID>"));
+            };
+            let lines = match t.value("--lines") {
+                None => None,
+                Some(v) => match v.parse::<u64>() {
+                    Ok(n) if n > 0 => Some(n.min(u64::from(u16::MAX)) as u16),
+                    // All digits but too big for u64 (and not all zeros): clamp too.
+                    Err(_)
+                        if v.bytes().all(|b| b.is_ascii_digit())
+                            && v.bytes().any(|b| b != b'0') =>
+                    {
+                        Some(u16::MAX)
+                    }
+                    _ => return Err(stop_err("terminal peek: --lines needs a positive number")),
+                },
+            };
+            Ok(Cli::TerminalPeek {
+                target_id: target_id.clone(),
+                lines,
             })
         }
         other => Err(unknown_sub(Group::Terminal, other)),

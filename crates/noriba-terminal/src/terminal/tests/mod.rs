@@ -13,6 +13,7 @@ mod links; // #3
 mod live_rows; // v0.5.15
 mod notify; // v0.4.23
 mod osc;
+mod peek; // #383
 mod reflow;
 mod rep; // v0.4.14
 mod reset; // #5

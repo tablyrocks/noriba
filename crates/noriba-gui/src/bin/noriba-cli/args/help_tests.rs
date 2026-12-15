@@ -171,7 +171,9 @@ fn run_flag(g: Group, name: &str, extra: &[&str]) -> Result<Cli, UsageError> {
     let mut line = vec![g.word(), name];
     match (g, name) {
         (Group::Msg, "join") => line.extend(["--role", "r"]),
-        (Group::Msg, "send") | (Group::Terminal, "close") => line.push("abcdef12"),
+        (Group::Msg, "send") | (Group::Terminal, "close") | (Group::Terminal, "peek") => {
+            line.push("abcdef12")
+        }
         (Group::View, "goto") => line.push("3"),
         (Group::View, "find") => line.push("x"),
         _ => {}
@@ -237,7 +239,9 @@ fn unknown_subcommand_lists_come_from_the_table() {
         err(&["msg", "x"])
             .contains("msg: unknown subcommand \"x\" (join, leave, status, list, send)")
     );
-    assert!(err(&["terminal", "x"]).contains("terminal: unknown subcommand \"x\" (open, close)"));
+    assert!(
+        err(&["terminal", "x"]).contains("terminal: unknown subcommand \"x\" (open, close, peek)")
+    );
 }
 
 #[test]

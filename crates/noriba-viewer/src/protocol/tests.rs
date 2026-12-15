@@ -816,6 +816,27 @@ fn per_target_results_round_trip_and_an_older_reader_ignores_them() {
     );
 }
 
+/// #383: `terminal peek` goes out as op "terminalpeek"; `lines` is left out when absent.
+#[test]
+fn terminal_peek_round_trips() {
+    let req = IpcRequest::TerminalPeek {
+        terminal: "t".into(),
+        target_id: "abcdef12".into(),
+        lines: Some(5),
+    };
+    let line = encode_request(&req).unwrap();
+    assert!(line.contains("\"op\":\"terminalpeek\""), "{line}");
+    assert_eq!(decode_request(line.trim_end()).unwrap(), req);
+    let bare = IpcRequest::TerminalPeek {
+        terminal: "t".into(),
+        target_id: "abcdef12".into(),
+        lines: None,
+    };
+    let line = encode_request(&bare).unwrap();
+    assert!(!line.contains("lines"), "{line}");
+    assert_eq!(decode_request(line.trim_end()).unwrap(), bare);
+}
+
 /// #357 spec 5.7 ("IPC / CLI からプロジェクトのパスコードや名前を変える口は作らない"): only the dialog of this PC's
 /// user advances a project's credential epoch, so no request may set or change a project's passcode or name (a local
 /// script could refill the guess budgets at will). The match has no wildcard: adding a variant stops this test from
@@ -846,7 +867,8 @@ fn no_ipc_request_changes_a_projects_passcode_or_name() {
             | IpcRequest::TerminalOpen { .. }
             | IpcRequest::TerminalClose { .. }
             | IpcRequest::ListSet { .. }
-            | IpcRequest::ListClear { .. } => Effect::NoCredential,
+            | IpcRequest::ListClear { .. }
+            | IpcRequest::TerminalPeek { .. } => Effect::NoCredential,
         }
     }
     let samples = [

@@ -174,6 +174,13 @@ pub enum IpcRequest {
     ListClear {
         terminal: String,
     },
+    /// #383: print the live screen of a terminal of the caller's project.
+    TerminalPeek {
+        terminal: String,
+        target_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lines: Option<u16>,
+    },
 }
 
 impl IpcRequest {

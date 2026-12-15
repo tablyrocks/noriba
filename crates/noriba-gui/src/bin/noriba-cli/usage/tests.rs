@@ -98,6 +98,7 @@ fn top_level_usage_keeps_every_synopsis_and_points_at_per_command_help() {
         "noriba-cli close",
         "noriba-cli term open ...",
         "noriba-cli term close ...",
+        "noriba-cli term peek ...",
         "--help | -h",
         "--version",
         "`--` ends the",
@@ -123,7 +124,7 @@ fn command_lookup_finds_every_row_and_nothing_else() {
     assert!(command(Group::Msg, "open").is_none());
     assert_eq!(commands(Group::View).count(), 6);
     assert_eq!(commands(Group::Msg).count(), 5);
-    assert_eq!(commands(Group::Terminal).count(), 2);
+    assert_eq!(commands(Group::Terminal).count(), 3);
     assert_eq!(commands(Group::List).count(), 2);
     assert_eq!(commands(Group::Demo).count(), 3);
 }
@@ -425,4 +426,12 @@ fn hiding_is_a_demo_only_exception() {
         .map(|c| c.name)
         .collect();
     assert_eq!(hidden, ["controller", "agent"]);
+}
+
+/// #383: peek's scope and refusal rules live in its own help, not only the top level.
+#[test]
+fn peek_child_help_states_its_scope_and_the_no_screen_refusal() {
+    let text = render_command(command(Group::Terminal, "peek").unwrap());
+    assert!(text.contains("--no-screen is refused"), "{text}");
+    assert!(text.contains("project on this PC"), "{text}");
 }

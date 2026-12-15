@@ -64,7 +64,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 name: "--no-screen",
                 aliases: &[],
                 value: None,
-                help: "keep the tab's screen private (state only)",
+                help: "with --role, keep the tab's screen private\n(state only)",
             },
             FlagSpec {
                 name: "--background",
@@ -100,6 +100,31 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         usage_notes: &[],
         examples: &["noriba-cli terminal close 4c5ce1f8"],
         exit: "0 closed, 1 refused or no answer, 2 usage error",
+        hidden: false,
+    },
+    CommandSpec {
+        group: Group::Terminal,
+        name: "peek",
+        summary: "print the screen of a terminal of this project",
+        synopsis: &["noriba-cli terminal peek <ID> [--lines <N>]"],
+        args: &[ArgSpec {
+            name: "<ID>",
+            help: "terminal ID or a unique prefix (8+ chars)",
+        }],
+        flags: &[FlagSpec {
+            name: "--lines",
+            aliases: &[],
+            value: Some("<N>"),
+            help: "print the last N rows (default and maximum: the screen height)",
+        }],
+        notes: &[
+            "Prints the live screen as plain text, one row per line, after",
+            "dropping the blank rows at the bottom. Only terminals of this",
+            "project on this PC; a terminal joined with --no-screen is refused.",
+        ],
+        usage_notes: &[],
+        examples: &["noriba-cli terminal peek 4c5ce1f8 --lines 20"],
+        exit: "0 printed, 1 refused or no answer, 2 usage error",
         hidden: false,
     },
 ];
