@@ -151,7 +151,7 @@
     - `Task <N>: verify <PASS|FAIL> on <host> at <head7>`;
     - `Task <N>: Ruling: <os> checks deferred to the release gate - no chosen host has <os>`.
 
-- [ ] **Step 1: Remote handoff (§5).** A remote worker or reviewer cannot read `<DIR>`. So the controller sends ONE message that carries all of these inline:
+- [x] **Step 1: Remote handoff (§5).** A remote worker or reviewer cannot read `<DIR>`. So the controller sends ONE message that carries all of these inline:
   - the brief;
   - `project-profile.md`;
   - the text of the prompt contract, read from this skill's `prompts/`;
@@ -171,13 +171,13 @@
     3. Then `git pull --ff-only`. A failed pull goes back as a fix directive.
   - Fix rounds go to the same remote agent by `noriba-cli msg send <TID> -`. There is no baseline to record: the next reply replaces the handoff file only after the controller has read it.
   - While a remote worker holds a task, the controller commits nothing to the topic branch.
-- [ ] **Step 2: OS-specific tasks (§6, item 5).**
+- [x] **Step 2: OS-specific tasks (§6, item 5).**
   - In Step 1.1, a task whose verification needs an OS other than this PC's goes to a chosen host with `os=` that OS and `use=worker`.
   - When there is none:
     - When this PC can still build or type-check it (a cross-target check in the Project Profile), do it here. Record the `Ruling: <os> checks deferred to the release gate` line, and list it in Step 3.2.
     - When it cannot, stop and ask the human.
   - Never assume a host by name ("the Mac"). Read the `os=` field.
-- [ ] **Step 3: The test runner (§7, item 7).**
+- [x] **Step 3: The test runner (§7, item 7).**
   - After each task completes (Step 1.6, after the push), the controller sends the test-runner host one message. It names:
     - the commit;
     - the verification commands of the Project Profile that the runner should run (all of them, unless the task names a subset);
@@ -187,12 +187,12 @@
   - A `FAIL` opens a fix for that task before Phase 2. The fix goes to the worker host for that OS, or to a local worker when the failure is not OS-specific. The fix goes through the normal fix-round rules.
   - Step 2.1 gate: before the whole-branch brief, the runner must report `PASS` at the final HEAD. Send it once more if HEAD moved since its last run.
   - Under `wake: wait`, a pending runner reply does not count as an armed wait. Arm the local `sdd wait` as usual, and the reply arrives as a message.
-- [ ] **Step 4: SKILL.md and references.**
+- [x] **Step 4: SKILL.md and references.**
   - Replace the Step 1.2 Remote Swarm line with a link to peer-hosts.md §5. That removes its "brief at `<DIR>/...`" wording, which pointed at a path a remote agent cannot read.
   - Add one line to Step 1.1, one to Step 2.1 and one to Step 3.2.
   - `messaging-protocol.md` line 7: `msg send` is for remote hosts (peer-hosts.md) and for a child's wake message.
   - `progress-list.md`: a remote task's stage is `worker@<host>` / `review@<host>`.
-- [ ] **Step 5:** Run the four constraint checks. Commit `docs(skill): hand off to chosen peer hosts by message and run a test-runner host (#382)`.
+- [x] **Step 5:** Run the four constraint checks. Commit `docs(skill): hand off to chosen peer hosts by message and run a test-runner host (#382)`.
 
 ### Task 3: Hosts that come and go, and unattended runs (item 6)
 
