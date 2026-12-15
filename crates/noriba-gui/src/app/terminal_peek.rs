@@ -11,8 +11,9 @@ use super::terminal_ipc::resolve_target_terminal;
 use crate::state::ids::TerminalId;
 
 impl App {
-    /// Answer `TerminalPeek`. A terminal outside the caller's project, a
-    /// remote one and an unknown one all get `terminal not found: <TID>`.
+    /// Answer `TerminalPeek`. An unknown *caller* gets `unknown terminal`;
+    /// an unknown *target*, one outside the caller's project and a remote
+    /// one all get `terminal not found: <TID>`.
     pub(super) fn answer_terminal_peek(
         &self,
         terminal: &str,
