@@ -17,7 +17,7 @@ Read this before you write the verdict or the Status line.
 
 1. Read the final review brief at: `<BRIEF_PATH>` (contains `MERGE_BASE`, `HEAD`, branch stats, and design links).
 2. Read the Design Spec at: `<SPEC_PATH>` and Implementation Plan at: `<PLAN_PATH>`.
-3. Read the progress ledger at: `<LEDGER_PATH>` to review completed tasks, rulings, and parked items.
+3. Read the progress ledger at: `<LEDGER_PATH>` to review completed tasks, rulings, and parked items. The brief lists every `inline` task with its commit: no task reviewer saw those, so review each listed commit as a task of its own (requirements, conventions, verification) and name it in `## Checked`.
 4. Read the Project Profile at: `<PROFILE_PATH>` and the rule files it lists for the project's conventions and domain invariants.
 5. Inspect the entire branch diff:
    ```bash

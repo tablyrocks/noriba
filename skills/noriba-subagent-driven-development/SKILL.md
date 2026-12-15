@@ -113,7 +113,7 @@ Each bootstrap message names the prompt contract and gives the value of every pl
 A Status line is the last line of the handoff file and, under `wake: message`, also the message text:
 
 - `Status: READY_FOR_REVIEW - <task-id>` (worker); `Status: BLOCKED - <reason>` (any subagent).
-- `Status: PASS - <task-id> (<Stage>)` / `Status: CHANGES_REQUESTED - <task-id> (<Stage>, Round <n>)` with `<Stage>` = `Spec Compliance` or `Code Quality`.
+- `Status: PASS - <task-id> (<Stage>)` / `Status: CHANGES_REQUESTED - <task-id> (<Stage>, Round <n>)` with `<Stage>` = `Spec Compliance` or `Code Quality`; a `combined` review (Step 1.4) uses `Status: PASS - <task-id> (Combined)` / `Status: CHANGES_REQUESTED - <task-id> (Combined, Round <n>)`.
 - `Status: PASS - whole-branch` / `Status: CHANGES_REQUESTED - whole-branch`; `Status: PASS - security` / `Status: CHANGES_REQUESTED - security`.
 - `Status: SUB-PLAN COMPLETE - <area>` / `Status: SUB-PLAN BLOCKED - <area> (<reason>)` (Sub-Controller; always by message).
 
@@ -248,11 +248,25 @@ Choose `wake: wait` only when this controller can run a command in the backgroun
 
 For each task in the plan:
 
-#### Step 1.1: Generate Task Brief
-Write `<DIR>/task-<id>-brief.md`: id and title, exact file paths, requirements and interfaces, test scenarios, links to the spec sections and invariants, the Project Profile path and which of its verification commands apply. Keep task names short, because `sdd plan` labels are limited (see the progress list reference).
+#### Step 1.1: Choose the Review Weight & Generate the Task Brief
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Review weight".
+
+Choose the weight and record `Task <N>: weight <full|combined|inline> - <reason>` in the ledger before the dispatch. A weight the plan names for a task wins; otherwise:
+
+| Weight | When | Path |
+| :--- | :--- | :--- |
+| `full` | Any task that changes production code or the behaviour a test pins (the default) | Worker, Stage 1 spec review, Stage 2 quality review (Steps 1.2-1.5) |
+| `combined` | Docs only, tests only, or a mechanical change (rename, move, generated file) | Worker, then ONE fresh reviewer tab that runs the Spec contract and then the Quality contract, with one findings file (Step 1.4) |
+| `inline` | A few lines of docs or configuration the controller can write and check in one sitting (a link, a ticked box, a version string) | The controller makes the change and commits it; no worker and no task reviewer; the whole-branch review checks it (Step 1.2) |
+
+When unsure, take the heavier weight. A task that turns out bigger than its weight (an `inline` change that grows past a few lines, a `combined` task that touches production code) moves up, with a new weight line.
+
+Then write `<DIR>/task-<id>-brief.md` (not for `inline`): id and title, exact file paths, requirements and interfaces, test scenarios, links to the spec sections and invariants, the Project Profile path and which of its verification commands apply. Keep task names short, because `sdd plan` labels are limited (see the progress list reference).
 
 #### Step 1.2: Dispatch Worker Subagent
-Record the dispatch snapshot and the `dispatched at` line (see the commit check in [Waiting](#waiting-for-a-handoff)), write the bootstrap (the [Implementer Prompt Contract](prompts/implementer-prompt.md) and its placeholder values, including `MERGE_BASE` from the ledger's `Merge base:` line) to `<DIR>/worker-<id>-message.txt`, then:
+For an `inline` task there is no worker, no `sdd open` and no dispatch snapshot: set the row with `noriba-cli sdd progress --dir <DIR> <N> work:inline`, make the change, run the verification commands that apply, and commit it together with the plan's `- [x]` tick. Record `Task <N>: inline (commit <head7>)` and `Task <N>: complete (commits <base7>..<head7>, inline)` in the ledger, mark the row `done` (no `--url`, since no review comment exists), and go to the next task; Steps 1.3-1.6 do not apply.
+
+For `full` and `combined` tasks: record the dispatch snapshot and the `dispatched at` line (see the commit check in [Waiting](#waiting-for-a-handoff)), write the bootstrap (the [Implementer Prompt Contract](prompts/implementer-prompt.md) and its placeholder values, including `MERGE_BASE` from the ledger's `Merge base:` line) to `<DIR>/worker-<id>-message.txt`, then:
 
 - **Local**: `noriba-cli sdd open --dir <DIR> --role worker-<id> --desc "Worker Task <id>" --item <N> --stage worker --handoff <DIR>/task-<id>-report.md --message-file <DIR>/worker-<id>-message.txt -- <WORKER_LAUNCH>`. The tab stays open for fix loops. Keep the printed TID. Then arm the wait.
 - **Remote Swarm**: commit and push the topic branch (`git push origin <branch>`), then `noriba-cli msg send --role "<remote-worker-role>" "Start Task <id>: brief at <DIR>/task-<id>-brief.md on branch <branch>. Pull before starting."` and wait by message; `sdd wait` does not cover another PC.
@@ -264,6 +278,8 @@ Wait as in [Waiting](#waiting-for-a-handoff). On `Status: READY_FOR_REVIEW - <id
 
 #### Step 1.4: Stage 1 Review - Spec Compliance
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Fix loop".
+
+**A `combined` task** skips Step 1.5. Open ONE fresh tab: `sdd open --dir <DIR> --role reviewer-combined-<id> --desc "Combined Reviewer Task <id>" --item <N> --stage "Combined review, round <R>" --handoff <DIR>/task-<id>-review-findings.md --fresh ... -- <REVIEWER_LAUNCH>`. Its bootstrap names BOTH the [Spec Reviewer Prompt Contract](prompts/spec-reviewer-prompt.md) and the [Quality Reviewer Prompt Contract](prompts/quality-reviewer-prompt.md), to be run in that order, each with its placeholder values (`MERGE_BASE` and `HEAD` as below), and says: the one findings file has the `## Checked` list first, then `## Spec compliance` and `## Code quality`, and ONE Status line at the end (`Status: PASS - <id> (Combined)` or `Status: CHANGES_REQUESTED - <id> (Combined, Round <R>)`) that replaces the two per-contract Status lines. `sdd close` the tab at the verdict. A `CHANGES_REQUESTED` follows the fix loop below (worker fix, commit check, fresh combined reviewer, rounds 1-3); a `PASS` completes the task (Step 1.6).
 
 1. Open a fresh tab with `sdd open --dir <DIR> --role reviewer-spec-<id> --desc "Spec Reviewer Task <id>" --item <N> --stage "Stage 1 review, round <R>" --handoff <DIR>/task-<id>-review-findings.md --fresh ... -- <REVIEWER_LAUNCH>`; its bootstrap names the [Spec Reviewer Prompt Contract](prompts/spec-reviewer-prompt.md) and passes `MERGE_BASE` (the ledger's `Merge base:` line) and `HEAD` (`git rev-parse HEAD` at dispatch) with the other values. Arm the wait.
 2. On the verdict, `sdd close` the reviewer tab at once, then:
@@ -278,14 +294,16 @@ The same cycle with `--role reviewer-quality-<id>`, stage `Stage 2 review, round
 
 #### Step 1.6: Task Completion, PR Commenting & Tab Teardown
 1. `noriba-cli sdd close --dir <DIR> <TID>` for the worker and for any other tab of this task still open (look at `terminals.txt` for this task's roles). Never `--all` here: it would also close an Area Lead; `--all` is for Step 3.1 and Abort.
-2. Append `Task <N>: complete (commits <base7>..<head7>, review clean)` to `progress.md`, mark the task `- [x]` in the plan, and commit that tick at once with a message in the Project Profile's commit convention (e.g. `docs: tick Task <N> in the plan`), so the controller's own edit never sits in the next worker's check.
+2. Append `Task <N>: complete (commits <base7>..<head7>, review clean)` (a `combined` task: `review clean, combined`) to `progress.md`, mark the task `- [x]` in the plan, and commit that tick at once with a message in the Project Profile's commit convention (e.g. `docs: tick Task <N> in the plan`), so the controller's own edit never sits in the next worker's check.
 3. Push, and when the repository is on GitHub with `gh` available: create the draft PR after Task 1 if none exists (`gh pr create --draft`, title and body from `pr_conventions`; when the plan names an Issue, the body links it the way `pr_conventions` says, for example `Closes #<N>.` or `Part of #<N>.`), push task commits, and post the verdict once. Write the body to `<DIR>/pr-comment-<N>.md` with a file tool (never in double quotes: a task name can hold a backtick or `$`; and no heredoc inside `$(...)`). Its content:
    ```markdown
    ### Task <N> Review Complete: <Title>
    - **Spec Compliance**: PASS
    - **Code Quality**: PASS
+   - **Review weight**: <full|combined>
    - Commits: `<base7>..<head7>`
    ```
+   (For a `combined` task both lines come from the one combined review.)
    Then keep the printed URL in the ledger only when one came back:
    ```bash
    URL=$(gh pr comment <PR_NUMBER> --body-file <DIR>/pr-comment-<N>.md) && [ -n "$URL" ] && echo "Task <N>: review comment $URL" >> <DIR>/progress.md
@@ -299,7 +317,7 @@ The same cycle with `--role reviewer-quality-<id>`, stage `Stage 2 review, round
 #### Step 2.1: Generate Whole-Branch Review Brief
 Phase 2 starts after every task is marked complete in `progress.md`.
 
-`MERGE_BASE=$(git merge-base "origin/<base_branch>" HEAD 2>/dev/null || git merge-base <base_branch> HEAD)`. Write `<DIR>/final-review-brief.md`: `MERGE_BASE` and `HEAD`, `git log --oneline $MERGE_BASE..HEAD`, `git diff --stat $MERGE_BASE..HEAD`, links to the plan, spec, profile and its `qa_artifacts`, and the rulings or parked items in `progress.md`.
+`MERGE_BASE=$(git merge-base "origin/<base_branch>" HEAD 2>/dev/null || git merge-base <base_branch> HEAD)`. Write `<DIR>/final-review-brief.md`: `MERGE_BASE` and `HEAD`, `git log --oneline $MERGE_BASE..HEAD`, `git diff --stat $MERGE_BASE..HEAD`, links to the plan, spec, profile and its `qa_artifacts`, the rulings or parked items in `progress.md`, and every `inline` task with its commit (`Task <N>: inline (commit <head7>)`), because no task reviewer saw it.
 
 #### Step 2.2: Conditional Security Review
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Security findings".
