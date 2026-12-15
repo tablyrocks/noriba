@@ -1,4 +1,5 @@
-//! End-to-end integration tests for `noriba-cli terminal open` and `noriba-cli terminal close`.
+//! End-to-end integration tests for `noriba-cli terminal open`, `noriba-cli terminal close`
+//! and `noriba-cli terminal peek`.
 //!
 //! Drives the IPC request handling pipeline through `App::handle_ipc_request`
 //! on a headless test app with fake spawn enabled.
@@ -301,4 +302,101 @@ fn terminal_open_with_role_joins_messaging_bus_synchronously() {
         close_resp.error
     );
     assert!(!app.has_terminal(new_tid));
+}
+
+/// Open a background terminal from `caller` and return its id.
+fn open_background(app: &mut App, caller: TerminalId) -> TerminalId {
+    let resp = app.handle_ipc_request(IpcRequest::TerminalOpen {
+        terminal: caller.to_string(),
+        shell: None,
+        cwd: None,
+        command: vec![],
+        close_on_exit: false,
+        role: None,
+        desc: None,
+        auto_enter: true,
+        raw: false,
+        share_screen: true,
+        background: true,
+    });
+    assert!(resp.ok, "open failed: {:?}", resp.error);
+    resp.data.unwrap().parse().expect("valid terminal uuid")
+}
+
+fn peek(
+    app: &mut App,
+    caller: TerminalId,
+    target_id: String,
+    lines: Option<u16>,
+) -> noriba_viewer::protocol::IpcResponse {
+    app.handle_ipc_request(IpcRequest::TerminalPeek {
+        terminal: caller.to_string(),
+        target_id,
+        lines,
+    })
+}
+
+/// Exit codes of `terminal peek` are pinned by the CLI unit tests: this file
+/// runs no CLI process, it only drives `handle_ipc_request`.
+#[test]
+fn terminal_peek_prints_the_screen_of_a_terminal_opened_by_the_cli() {
+    let mut app = App::create_test();
+    let caller = app.active_terminal().unwrap();
+    let new_tid = open_background(&mut app, caller);
+    app.test_push_session_bytes(new_tid, b"build ok\r\nwaiting\r\n");
+
+    let prefix = new_tid.to_string()[..8].to_string();
+    let all = peek(&mut app, caller, prefix.clone(), None);
+    assert!(all.ok, "peek failed: {:?}", all.error);
+    assert_eq!(all.data.as_deref(), Some("build ok\nwaiting\n"));
+
+    let last = peek(&mut app, caller, prefix, Some(1));
+    assert!(last.ok, "peek failed: {:?}", last.error);
+    assert_eq!(last.data.as_deref(), Some("waiting\n"));
+}
+
+/// Exit codes of `terminal peek` are pinned by the CLI unit tests: this file
+/// runs no CLI process, it only drives `handle_ipc_request`.
+#[test]
+fn terminal_peek_cannot_reach_another_projects_terminal() {
+    let mut app = App::create_test();
+    let caller = app.active_terminal().unwrap();
+    let first_pid = app.state().active_project.unwrap();
+
+    let other_pid = app.state_mut().add_project("other".into());
+    app.state_mut().set_active_project(other_pid);
+    let (foreign, _fake) = app.test_seed_fake_session();
+    app.test_push_session_bytes(foreign, b"secret\r\n");
+    app.state_mut().set_active_project(first_pid);
+
+    let full = peek(&mut app, caller, foreign.to_string(), None);
+    assert!(!full.ok);
+    assert_eq!(
+        full.error.as_deref(),
+        Some(format!("terminal not found: {foreign}").as_str())
+    );
+    assert!(full.data.is_none());
+
+    let unknown = TerminalId::new();
+    let missing = peek(&mut app, caller, unknown.to_string(), None);
+    assert!(!missing.ok);
+    assert_eq!(
+        missing.error.as_deref(),
+        Some(format!("terminal not found: {unknown}").as_str())
+    );
+}
+
+/// Exit codes of `terminal peek` are pinned by the CLI unit tests: this file
+/// runs no CLI process, it only drives `handle_ipc_request`.
+#[test]
+fn terminal_peek_does_not_change_the_active_terminal() {
+    let mut app = App::create_test();
+    let caller = app.active_terminal().unwrap();
+    let bg = open_background(&mut app, caller);
+    app.test_push_session_bytes(bg, b"hello\r\n");
+    assert_eq!(app.active_terminal(), Some(caller));
+
+    let resp = peek(&mut app, caller, bg.to_string(), None);
+    assert!(resp.ok, "peek failed: {:?}", resp.error);
+    assert_eq!(app.active_terminal(), Some(caller));
 }
