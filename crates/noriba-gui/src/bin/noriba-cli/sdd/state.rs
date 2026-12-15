@@ -125,9 +125,22 @@ impl SddDir {
 
     /// Write `text` to `name` in one step: a `<name>.<pid>.tmp` beside it,
     /// then a rename over the old file, so a reader never sees half a file.
+    /// A leftover tmp of that name is removed first and the new one is made
+    /// with `create_new`, so a link planted at that name is never followed.
     pub(crate) fn replace(&self, name: &str, text: &str) -> io::Result<()> {
         let tmp = self.path.join(format!("{name}.{}.tmp", std::process::id()));
-        fs::write(&tmp, text)?;
+        match fs::remove_file(&tmp) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        if let Err(e) = f.write_all(text.as_bytes()) {
+            drop(f);
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
+        drop(f);
         fs::rename(&tmp, self.path.join(name)).inspect_err(|_| {
             let _ = fs::remove_file(&tmp);
         })

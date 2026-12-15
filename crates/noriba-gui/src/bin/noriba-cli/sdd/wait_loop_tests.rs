@@ -296,3 +296,40 @@ fn a_screen_change_seen_at_the_stall_tick_keeps_the_wait_alive() {
         o.stdout
     );
 }
+
+#[test]
+fn the_loop_prints_a_cleaned_status_line_end_to_end() {
+    let fx = Fixture::new();
+    fs::write(&fx.f, "Status: DONE\x1b[2K\u{202e}x\r\n").unwrap();
+    let runner = ScriptedRunner::new(|_, _| ok("x\n"));
+    let o = fx.wait(&runner, None, None);
+    assert_eq!(o.code, 0);
+    assert_eq!(o.stdout, "Status: DONE[2Kx\n");
+}
+
+#[test]
+fn a_missing_baseline_row_is_noted_on_stderr_and_the_wait_goes_on() {
+    let fx = Fixture::new();
+    // A store that has a row for another file but none for this one.
+    let other = fx.t.path().join("other.md");
+    fs::write(&other, "x\n").unwrap();
+    handoff::record_baseline(&fx.d, &other).unwrap();
+    fs::write(&fx.f, "Status: DONE - whole file\n").unwrap();
+    let runner = ScriptedRunner::new(|_, _| ok("x\n"));
+    let o = fx.wait(&runner, None, None);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    assert_eq!(o.stdout, "Status: DONE - whole file\n");
+    assert!(o.stderr.contains("no baseline for"), "{}", o.stderr);
+    assert!(o.stderr.contains("--handoff"), "{}", o.stderr);
+    assert_eq!(o.stderr.matches("no baseline").count(), 1);
+}
+
+#[test]
+fn no_handoffs_file_at_all_prints_no_baseline_note() {
+    let fx = Fixture::new();
+    fs::write(&fx.f, "Status: DONE - x\n").unwrap();
+    let runner = ScriptedRunner::new(|_, _| ok("x\n"));
+    let o = fx.wait(&runner, None, None);
+    assert_eq!(o.code, 0);
+    assert!(o.stderr.is_empty(), "{}", o.stderr);
+}

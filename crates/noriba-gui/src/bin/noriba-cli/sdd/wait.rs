@@ -295,8 +295,10 @@ fn fail(why: String) -> Out {
     }
 }
 
-/// The baseline `sdd open` / `sdd send` stored for `file`, if any.
-fn baseline_of(dir: &SddDir, file: &Path) -> Result<Option<Baseline>, String> {
+/// The baseline `sdd open` / `sdd send` stored for `file`, if any, and a note
+/// when the store exists but has no row for `file` (the key is the path text,
+/// so `--file` must be spelled exactly as `--handoff` was).
+fn baseline_of(dir: &SddDir, file: &Path) -> Result<(Option<Baseline>, Option<String>), String> {
     let key = file
         .to_str()
         .ok_or_else(|| format!("a path is not valid Unicode: {}", file.display()))?;
@@ -304,9 +306,16 @@ fn baseline_of(dir: &SddDir, file: &Path) -> Result<Option<Baseline>, String> {
         .read(handoff::FILE)
         .map_err(|e| format!("cannot read {}: {e}", handoff::FILE))?;
     let Some(text) = text else {
-        return Ok(None);
+        return Ok((None, None));
     };
-    Ok(handoff::parse(&text)?.into_iter().find(|r| r.file == key))
+    let found = handoff::parse(&text)?.into_iter().find(|r| r.file == key);
+    let note = found.is_none().then(|| {
+        format!(
+            "note: no baseline for {key}; searching the whole file \
+             (pass --file exactly as --handoff)\n"
+        )
+    });
+    Ok((found, note))
 }
 
 fn read_file(path: &Path) -> Probe {
@@ -327,7 +336,8 @@ fn read_file(path: &Path) -> Probe {
 fn outcome(v: Verdict, tid: &str) -> Option<Out> {
     let (code, stdout) = match v {
         Verdict::Continue => return None,
-        Verdict::Done(line) => (0, format!("{line}\n")),
+        // The line is a worker's text: matched raw, printed as data.
+        Verdict::Done(line) => (0, format!("{}\n", clean(&line))),
         Verdict::Gone => (
             3,
             format!(
@@ -359,7 +369,7 @@ fn outcome(v: Verdict, tid: &str) -> Option<Out> {
 /// `sdd wait`: 0 done, 3 the tab is gone, 4 stalled, 1 the baseline store
 /// cannot be read. Runs until one of them.
 pub(super) fn wait(s: &Seams, req: &Req) -> Out {
-    let baseline = match baseline_of(req.dir, req.file) {
+    let (baseline, note) = match baseline_of(req.dir, req.file) {
         Ok(b) => b,
         Err(why) => return fail(why),
     };
@@ -386,7 +396,10 @@ pub(super) fn wait(s: &Seams, req: &Req) -> Out {
             next_screen = now + SCREEN_EVERY;
             v = check_screen(s, req, &mut state, now);
         }
-        if let Some(out) = outcome(v, req.tid) {
+        if let Some(mut out) = outcome(v, req.tid) {
+            if let Some(note) = &note {
+                out.stderr.insert_str(0, note);
+            }
             return out;
         }
         (s.sleep)(FILE_EVERY);

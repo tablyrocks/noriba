@@ -234,3 +234,26 @@ fn an_invalid_idle_minutes_falls_back_to_10() {
     .unwrap();
     assert_eq!(d.idle_minutes(), 10);
 }
+
+#[test]
+fn replace_removes_a_leftover_tmp_of_its_name_and_writes_a_fresh_file() {
+    let (t, d) = dir();
+    let tmp = t.path().join(format!("a.txt.{}.tmp", std::process::id()));
+    fs::write(&tmp, "stale leftover").unwrap();
+    d.replace("a.txt", "fresh").unwrap();
+    assert_eq!(d.read("a.txt").unwrap().as_deref(), Some("fresh"));
+    assert!(!tmp.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn replace_does_not_follow_a_symlink_planted_at_its_tmp_name() {
+    let (t, d) = dir();
+    let victim = t.path().join("victim.txt");
+    fs::write(&victim, "keep").unwrap();
+    let tmp = t.path().join(format!("a.txt.{}.tmp", std::process::id()));
+    std::os::unix::fs::symlink(&victim, &tmp).unwrap();
+    d.replace("a.txt", "fresh").unwrap();
+    assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
+    assert_eq!(d.read("a.txt").unwrap().as_deref(), Some("fresh"));
+}

@@ -520,3 +520,14 @@ fn peeked_text_loses_control_and_invisible_format_characters() {
     assert_eq!(t, "ok\t1[31mred[0m\nbell c1x rtlz\n");
     assert!(t.chars().all(|c| c == '\n' || c == '\t' || !c.is_control()));
 }
+
+#[test]
+fn the_printed_status_line_is_cleaned_but_matched_raw() {
+    let outcome = outcome(
+        Verdict::Done("Status: DONE\x1b[2K\u{202e}x\r".to_string()),
+        TID,
+    )
+    .unwrap();
+    assert_eq!(outcome.code, 0);
+    assert_eq!(outcome.stdout, "Status: DONE[2Kx\n");
+}
