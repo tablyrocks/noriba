@@ -58,12 +58,12 @@
 
 **Files:** `prompts/spec-reviewer-prompt.md`, `prompts/quality-reviewer-prompt.md`, `prompts/security-reviewer-prompt.md`, `prompts/whole-branch-reviewer-prompt.md`, `SKILL.md` (only where a bootstrap lists the values it passes).
 
-- [ ] **Step 1:** In all four reviewer prompts, add one shared block "Evidence" (same words in each, so a reader can diff them):
+- [x] **Step 1:** In all four reviewer prompts, add one shared block "Evidence" (same words in each, so a reader can diff them):
   - The findings file starts with a `## Checked` list: one line per requirement, finding of an earlier round, invariant or verification command checked, each with its result (`ok`, or the finding id). A verdict with no `## Checked` list is incomplete.
   - On a branch that rewrites or replaces existing code (the brief says so, or the diff deletes and re-adds a file or a function), compare with `<MERGE_BASE>`: `git show <MERGE_BASE>:<path>` and `git diff <MERGE_BASE>..<HEAD> -- <path>`. A behaviour the old code had and the new one lacks is a finding unless the spec drops it.
   - Report every test that passes only with help: a retry or re-run loop, a re-rolled random seed or input, a sleep tuned until it passes, an assertion removed, loosened or put behind a condition, an `#[ignore]` / skip added in this diff. Each is a finding (or, when the brief allows it, a note with the reason).
-- [ ] **Step 2:** The spec and quality reviewer bootstraps in SKILL.md pass `MERGE_BASE` (from the ledger) and `HEAD` (`git rev-parse HEAD` at dispatch). Keep the security and whole-branch bootstraps as they are (their brief carries both).
-- [ ] **Step 3:** Run the four constraint checks. Commit `docs(skill): make reviewers list what they checked, compare with the merge base and report helped tests (#382)`.
+- [x] **Step 2:** The spec and quality reviewer bootstraps in SKILL.md pass `MERGE_BASE` (from the ledger) and `HEAD` (`git rev-parse HEAD` at dispatch). Keep the security and whole-branch bootstraps as they are (their brief carries both).
+- [x] **Step 3:** Run the four constraint checks. Commit `docs(skill): make reviewers list what they checked, compare with the merge base and report helped tests (#382)`.
 
 ### Task 3: Review weight (item 12, first part)
 
