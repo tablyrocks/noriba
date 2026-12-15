@@ -100,7 +100,7 @@ The contract's `<WAKE>` step also sends the Status line alone. A message that ho
 2. The report must state that `git status --porcelain --untracked-files=all` was empty in the remote clone.
 3. Then `git pull --ff-only`. A failed pull, a stale `origin/<branch>` or a dirty remote tree goes back to the remote agent as a fix directive ("commit and push, then send the report again").
 
-**Fix rounds** go to the same remote agent: write the directive to a file and send it with `noriba-cli msg send <TID> -` (never `sdd send`: the tab is not local). There is no baseline to record. Take the dispatch snapshot and the `dispatched at` line first, as for a local fix round. The next reply replaces the local handoff file only after the controller has read the previous one. This is for a remote worker. A remote reviewer keeps the context of its earlier rounds, so a re-review after a fix round never goes back to the same remote agent: it goes to a fresh local reviewer tab (Step 1.4 / 1.5), unless the human has said otherwise.
+**Fix rounds** go to the same remote agent: write the directive to a file and send it with `noriba-cli msg send <TID> -` (never `sdd send`: the tab is not local). There is no baseline to record. Take the dispatch snapshot and the `dispatched at` line first, as for a local fix round. The next reply replaces the local handoff file only after the controller has read the previous one. This is for a remote worker. A remote reviewer keeps the context of its earlier rounds, so a re-review after a fix round never goes back to the same remote agent: it goes to a fresh local reviewer tab (Step 1.4 / 1.5), or to the small fix round of Step 1.4 when that applies, unless the human has said otherwise.
 
 **While a remote worker holds a task, the controller commits nothing to the topic branch**, so the worker's push stays a fast-forward. Files under `<DIR>` are not in git and may be written as usual.
 
@@ -136,16 +136,17 @@ The controller does not wait for it. When the reply comes (it wakes the controll
 
 **A lost host.** A chosen host counts as lost when any of these holds:
 
-- its TID is missing from `noriba-cli msg list` twice in a row, a minute apart;
+- its TID is missing from `noriba-cli msg list` twice in a row, a minute apart (run it when a send to the host fails or the §5 timer ends);
 - a message to it fails twice;
-- it sends no reply within `idle_minutes` after a handoff while its row stays in the list. Ask the human once before treating this case as lost, because a long task may still be running.
+- it sends no reply within `idle_minutes` after a handoff while its row stays in the list. Ask the human before treating this case as lost, because a long task may still be running; when the human says to keep waiting, arm the `idle_minutes` timer of §5 again and ask again when it ends.
 
 Then:
 
-- Record `Ruling: host <host> lost at <step> - continuing locally` in the ledger and tell the human. The line starts with `Task <N>: ` when it happens during a task, with `Setup: ` at Step 0.5 and with `Final: ` in Phase 2.
-- Mark the host's `host:` line in `environment.md` by appending ` lost=<step>`, so a resumed run does not use it. Never message that host again in this run.
-- Give its task to a local worker (Step 1.2), which starts from the last pushed commit after a `git fetch`.
-- A task that needs the lost host's OS follows §6, "no chosen host has that OS".
+- Record `Ruling: host <host> lost at <step> - continuing locally` in the ledger and tell the human. Ask the human to stop the agent on that host when it may still be running, because the controller will not message it. When a later `git push` is rejected because that host pushed, stop and ask the human; never force-push. The line starts with `Task <N>: ` when it happens during a task, with `Setup: ` at Step 0.5 and with `Final: ` in Phase 2.
+- Mark the host's `host:` line in `environment.md` by appending ` lost=<step>` (`<step>` without spaces, e.g. `lost=task-3` or `lost=setup`), so a resumed run does not use it. A `host:` line with `lost=` counts as no `host:` line everywhere (Step 0.5, Step 1.1, Step 1.2, §5-§7). Never message that host again in this run.
+- Give its work to this PC: a worker task to a local worker (Step 1.2, see the next bullet for the tree), a review to a fresh local reviewer tab of the same step (Step 1.4 / 1.5, or the Phase 2 review step).
+- Before that dispatch the controller runs `git fetch` and `git pull --ff-only`, so the tree holds every commit the host pushed, then takes the dispatch snapshot and the `dispatched at` line at the new HEAD. The brief says that commits after the old `dispatched at` line came from the lost host and may be partial work.
+- A task that needs the lost host's OS goes to another chosen host with that `os=` and `use=worker` (§6); when there is none, it follows §6 "When no chosen host has that OS". Losing every host does not make the run a Local Fallback run: its deferrals are still recorded.
 - A lost test runner (§7): the Step 2.1 gate becomes a local run of the same commands, with the commands that need another OS deferred as in §6.
 
-**A new host.** A host that appears in `sdd hosts` after Step 0.5 is not messaged. Mention it at the next point where the controller talks to the human anyway. Use it only after the human says so: probe it first (§3), then record it (§4).
+**A new host.** A host that appears in `sdd hosts` after Step 0.5 is not messaged. Mention it at the next point where the controller talks to the human anyway. Use it only after the human says so: probe it first (§3), then record it (§4: add its `host:` line, and write all the run's `host:` lines to `.superpowers/sdd/peer-hosts.md` again). A lost host that reappears is not a new host: it stays unused for the rest of the run.
