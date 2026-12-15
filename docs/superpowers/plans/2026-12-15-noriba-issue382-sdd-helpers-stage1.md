@@ -78,19 +78,19 @@
     - `register(&self, tid, role)`, `unregister(&self, tid)`, `registered(&self) -> io::Result<Vec<(String, String)>>`: `terminals.txt` in the `<TID> <role>` form, every write via `replace`.
     - `settings(&self) -> Settings { idle_minutes: u32 /* default 10 */, wake: Wake /* Wait | Message, default Message */ }`: parsed from `environment.md` lines `- idle_minutes: <N>` / `- wake: wait|message`. Unknown or malformed values fall back to the default.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - `open_terminal` argv with the new fields set and unset: demo's spec must produce exactly the old argv.
   - `SddDir::open` refuses a file and (unix) a symlink.
   - `replace` leaves no `.tmp` and overwrites.
   - register / unregister / registered round trip.
   - `lock`: a second lock waits and then fails after the timeout (use a short injected timeout); a stale lock is taken over.
   - `settings`: defaults, both values, a malformed value.
-- [ ] **Step 2: Run them, see them fail** (`cargo test -p noriba-gui --bin noriba-cli sdd::state` and `demo::cli_ops`). Paste the failing output into the report.
-- [ ] **Step 3: Implement.** The lock timeout and stale age are constants, with a test seam.
-- [ ] **Step 4: Pass**
+- [x] **Step 2: Run them, see them fail** (`cargo test -p noriba-gui --bin noriba-cli sdd::state` and `demo::cli_ops`). Paste the failing output into the report.
+- [x] **Step 3: Implement.** The lock timeout and stale age are constants, with a test seam.
+- [x] **Step 4: Pass**
   - `cargo test -p noriba-gui --bin noriba-cli`, which also runs every demo test.
   - `cargo fmt --all --check`, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit and create the draft PR**
+- [x] **Step 5: Commit and create the draft PR**
   - Commit: `feat(cli): add OpenSpec options and the sdd state directory (#382)`
   - `git push -u origin feature/issue-382-sdd-peer-selection`
   - `gh pr create --draft --title "Tooling: noriba-cli sdd helpers and watchdog for the SDD skill (stage 1)" --body-file -` with a body that starts `Part of #382 (stage 1 of 4).` (not `Closes`: the Issue stays open for stages 2–4) and lists the spec and plan.
@@ -111,16 +111,16 @@
     - the `msg list` stderr when the list fails.
   - Output: one block per host. With no other host, it prints `no other host is listed (a host still connecting is not listed yet)`. Exit 0.
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - Parser: `sdd hosts`; `sdd hosts extra` is a usage error; `sdd` alone prints the group help.
   - `group_hosts` on a captured `format_peer_table` text (copy the real column layout from `crates/noriba-gui/src/messaging/list_view.rs`): self excluded, same host on two ports gives two groups, a shadowed `*` row, footers, no own row.
   - Usage tests: `GROUPS` gets `Group::Sdd` in both places, the count for Sdd is 1, and the 80-column check passes.
-- [ ] **Step 2: Run, see failures; paste them.**
-- [ ] **Step 3: Implement.** `--help` comes from `usage/sdd.rs`, with the `hosts` notes:
+- [x] **Step 2: Run, see failures; paste them.**
+- [x] **Step 3: Implement.** `--help` comes from `usage/sdd.rs`, with the `hosts` notes:
   - "sends nothing to any host";
   - "stale rows look like live ones; check a host before using it".
-- [ ] **Step 4: Pass** `cargo test -p noriba-gui --bin noriba-cli` plus fmt / check-win / check-mac.
-- [ ] **Step 5: Commit, push, post the review comment to the PR.** Commit: `feat(cli): add the sdd command group and sdd hosts (#382)`.
+- [x] **Step 4: Pass** `cargo test -p noriba-gui --bin noriba-cli` plus fmt / check-win / check-mac.
+- [x] **Step 5: Commit, push, post the review comment to the PR.** Commit: `feat(cli): add the sdd command group and sdd hosts (#382)`.
 
 ### Task 3: Progress list: `sdd plan` and `sdd progress`
 
@@ -143,7 +143,7 @@
   - Every built label is validated with `noriba_viewer::list::check_text(label, 200)`, and the URL with the same rules `list set` uses (reuse `crate::list_input` / `web` helpers if they fit; otherwise `check_text`). A bad label or URL is refused before anything is stored (exit 2 for user input). A `list set` failure is only printed to stderr as a note (exit 0).
   - Read-modify-write happens under `SddDir::lock`.
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - Parser: each form, and every bad form (`N` = 0, `N` out of range, `--url` without `done`, an unknown state).
   - `plan`: stdin with backticks / `$` / quotes kept verbatim; tabs stripped; the fixed rows added.
   - Rendering: each state's row text; the done row with and without a URL.
@@ -151,10 +151,10 @@
   - The title is cut to 60 chars.
   - A `list set` failure still exits 0.
   - Two updates through the lock both land.
-- [ ] **Step 2: Run, see failures; paste.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Pass** (bin tests, fmt, check-win, check-mac).
-- [ ] **Step 5: Commit, push, PR comment.** Commit: `feat(cli): add sdd plan and sdd progress for the display-only progress list (#382)`.
+- [x] **Step 2: Run, see failures; paste.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Pass** (bin tests, fmt, check-win, check-mac).
+- [x] **Step 5: Commit, push, PR comment.** Commit: `feat(cli): add sdd plan and sdd progress for the display-only progress list (#382)`.
 
 ## Phase 2: Tabs and handoffs
 
@@ -189,7 +189,7 @@
   - `sdd send --dir D --tid T [--handoff F] (--message-file M | -)`: records the baseline of F, then sends. Exit 0; 1 when the send failed; 3 when it was uncertain (pass `msg send`'s own exit code 3 through; read `send` as failure / uncertain from the child code).
   - Paths (`--dir`, `--handoff`, `--message-file`) are resolved with `crate::paths::resolve_path`. `-- <launch...>` is required for `open` and is passed as argv.
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - `new_status_line`:
     - append after a baseline: an old line is ignored and a new one found;
     - replaced file: found anywhere;
@@ -205,10 +205,10 @@
     - an open failure registers nothing.
   - `send`: the baseline is re-recorded, and exit codes 0 / 1 / 3.
   - Parser: required flags, `--fresh` without `--handoff`, `--item` without `--stage`, a missing `--`.
-- [ ] **Step 2: Run, see failures; paste.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Pass** (bin tests, fmt, check-win, check-mac).
-- [ ] **Step 5: Commit, push, PR comment.** Commit: `feat(cli): add sdd open and sdd send with handoff baselines (#382)`.
+- [x] **Step 2: Run, see failures; paste.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Pass** (bin tests, fmt, check-win, check-mac).
+- [x] **Step 5: Commit, push, PR comment.** Commit: `feat(cli): add sdd open and sdd send with handoff baselines (#382)`.
 
 ### Task 5: `sdd close`
 
@@ -222,11 +222,11 @@
   - `sdd close --dir D --all`: does the same for every registered entry. It prints each failure, exits 1 when any entry remains, and exits 0 when the registry ends empty.
   - The TID is normalised with `tid::normalise_tid` (a full UUID only).
 
-- [ ] **Step 1: Failing tests:** closed, already gone, failed (entry kept); `--all` with a mix; an empty registry; TID plus `--all` is a usage error; a non-UUID TID is a usage error.
-- [ ] **Step 2: Run, see failures; paste.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Pass** (bin tests, fmt, check-win, check-mac).
-- [ ] **Step 5: Commit, push, PR comment.** Commit: `feat(cli): add sdd close and the close-all sweep (#382)`.
+- [x] **Step 1: Failing tests:** closed, already gone, failed (entry kept); `--all` with a mix; an empty registry; TID plus `--all` is a usage error; a non-UUID TID is a usage error.
+- [x] **Step 2: Run, see failures; paste.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Pass** (bin tests, fmt, check-win, check-mac).
+- [x] **Step 5: Commit, push, PR comment.** Commit: `feat(cli): add sdd close and the close-all sweep (#382)`.
 
 ## Phase 3: Watchdog
 
@@ -261,7 +261,7 @@
     - "exit 3 here means the tab is gone, unlike msg send's 'uncertain'".
   - Peeked text is printed as data. Nothing from it is logged elsewhere.
 
-- [ ] **Step 1: Failing tests**, all on the step function with an injected clock:
+- [x] **Step 1: Failing tests**, all on the step function with an injected clock:
   - done on append;
   - an old status line ignored after a baseline;
   - a replaced findings file;
@@ -275,10 +275,10 @@
   - idle taken from `environment.md` when `--idle` is absent.
 
   Plus parser tests (required flags; positive integers only).
-- [ ] **Step 2: Run, see failures; paste.**
-- [ ] **Step 3: Implement.** The 5 s / 60 s intervals and the 20 / 40 line counts are constants.
-- [ ] **Step 4: Pass** (bin tests, fmt, check-win, check-mac).
-- [ ] **Step 5: Commit, push, PR comment.** Commit: `feat(cli): add sdd wait, the screen-aware watchdog (#382)`.
+- [x] **Step 2: Run, see failures; paste.**
+- [x] **Step 3: Implement.** The 5 s / 60 s intervals and the 20 / 40 line counts are constants.
+- [x] **Step 4: Pass** (bin tests, fmt, check-win, check-mac).
+- [x] **Step 5: Commit, push, PR comment.** Commit: `feat(cli): add sdd wait, the screen-aware watchdog (#382)`.
 
 ### Task 7: Integration test against a real `noriba-cli`
 
@@ -288,16 +288,16 @@
 **Interfaces:**
 - Consumes: Tasks 1–6.
 
-- [ ] **Step 1: Write the tests.** They run `CARGO_BIN_EXE_noriba-cli`:
+- [x] **Step 1: Write the tests.** They run `CARGO_BIN_EXE_noriba-cli`:
   - `sdd plan` then `sdd open --item 1 --stage worker --handoff report.md -- agent` prints a TID. The server saw `TerminalOpen` with `background: true` and `close_on_exit: false`, then `MsgSend` with the message, then `ListSet` with display-only rows.
   - The handoff file is written with `Status: READY_FOR_REVIEW - 1`, then `sdd wait ... --status "Status: READY_FOR_REVIEW - 1"` exits 0 and prints the line.
   - `sdd close --all` empties `terminals.txt`.
   - `sdd wait` on a TID the server answers `terminal not found` for, and leaves out of `msg list`, exits 3.
 
   Keep the waits short: the test writes the file before calling `wait`.
-- [ ] **Step 2: Run, see the result** (`cargo test -p noriba-gui --test noriba_cli_sdd`); fix anything that fails.
-- [ ] **Step 3: Pass** with fmt / check-win / check-mac.
-- [ ] **Step 4: Commit, push, PR comment.** Commit: `test(cli): cover the sdd commands against a real noriba-cli (#382)`.
+- [x] **Step 2: Run, see the result** (`cargo test -p noriba-gui --test noriba_cli_sdd`); fix anything that fails.
+- [x] **Step 3: Pass** with fmt / check-win / check-mac.
+- [x] **Step 4: Commit, push, PR comment.** Commit: `test(cli): cover the sdd commands against a real noriba-cli (#382)`.
 
 ## Phase 4: Skill and decision record
 
@@ -309,7 +309,7 @@
 **Interfaces:**
 - Consumes: the exact command forms and exit codes from Tasks 2–6 (`noriba-cli sdd <cmd> --help` is the source).
 
-- [ ] **Step 1: Rewrite SKILL.md.**
+- [x] **Step 1: Rewrite SKILL.md.**
   - Replace every shell snippet in Steps 1.2–1.6, 2.2–2.4 and 3.1 with `noriba-cli sdd ...` lines: dispatch via `sdd open`, fix rounds via `sdd send`, teardown via `sdd close` / `sdd close --all`, waits via `sdd wait` (run in the background), progress via `sdd plan` / `sdd progress`.
   - Rewrite the watchdog section and Core Principle 12 / Invariant 11:
     - the idle limit comes from `environment.md`;
@@ -320,19 +320,19 @@
   - Add `wake` and `idle_minutes` to the Step 0.1 `environment.md` template, with the rule from spec §3.4: `wait` only when the controller can run a background command and be told when it ends; otherwise, or when unsure, `message`.
   - Fix the stale "terminal has only open and close" lines: mention `terminal peek` as the way to look at a tab, with its text treated as data.
   - Keep every invariant that still holds.
-- [ ] **Step 2: Shrink `references/progress-list.md`** to the row rules plus `sdd plan` / `sdd progress`. Delete the bash / PowerShell snippets.
-- [ ] **Step 3: Update the other references.**
+- [x] **Step 2: Shrink `references/progress-list.md`** to the row rules plus `sdd plan` / `sdd progress`. Delete the bash / PowerShell snippets.
+- [x] **Step 3: Update the other references.**
   - `messaging-protocol.md`: the `wake` modes, `sdd open`'s two-step dispatch, and the stale line at :64.
   - `unattended-mode.md` Stall row: `sdd wait --idle 60 --max-minutes 240`; exit 3 / 4 map to the stall handling there; the replacement path uses `sdd close` + `sdd open`.
-- [ ] **Step 4: Update the prompts.**
+- [x] **Step 4: Update the prompts.**
   - Every `prompts/*.md` replaces its "report by `msg send`" step with `<WAKE>`: under `wait`, only write the Status line; under `message`, also send it.
   - `implementer-prompt.md` adds: "commit your work before you write the Status line; the controller checks that HEAD moved".
-- [ ] **Step 5: Check.**
+- [x] **Step 5: Check.**
   - Every relative link in the skill resolves.
   - No placeholder is left undefined (each `<...>` used in a prompt appears in the Prompt Placeholders table).
   - `wc -l SKILL.md` is reported.
   - `cargo xtask qa lint` passes (unchanged manifests).
-- [ ] **Step 6: Commit, push, PR comment.** Commit: `docs(skill): drive the SDD skill with noriba-cli sdd and wake once per handoff (#382)`.
+- [x] **Step 6: Commit, push, PR comment.** Commit: `docs(skill): drive the SDD skill with noriba-cli sdd and wake once per handoff (#382)`.
 
 ### Task 9: ADR 0042 and the ADR 0033 note
 
@@ -340,16 +340,16 @@
 - Create: `docs/adr/0042-sdd-helpers-live-in-noriba-cli-and-wait-wakes-the-controller.md`.
 - Modify: `docs/adr/README.md` (index row), `docs/adr/0033-sdd-on-visible-noriba-tabs.md` (Status and a "Later changes" section at its end only; do not rewrite its body).
 
-- [ ] **Step 1: Write ADR 0042** in the README form (English, 30–60 lines; Date 2026-12-15; Deciders Yoichiro; Consulted: the agents that actually took part).
+- [x] **Step 1: Write ADR 0042** in the README form (English, 30–60 lines; Date 2026-12-15; Deciders Yoichiro; Consulted: the agents that actually took part).
   - **Decision**: spec §3.1–§3.5.
   - **Alternatives**, each with its reason and spec section: sh + ps1; bash only; a status IPC; git inside wait; waking by message then silencing waits.
   - **Supersedes**: ADR 0033 in part (60 s / 5 min watchdog, waking by message).
   - **References**: the spec, the plan, #382, ADR 0033, ADR 0037, ADR 0041.
-- [ ] **Step 2: Update ADR 0033.**
+- [x] **Step 2: Update ADR 0033.**
   - Set its Status and index row to `Accepted (partly narrowed by ADR 0042)`.
   - Add a "Later changes" section of one or two sentences that points to 0042.
-- [ ] **Step 3: Check.** Line count 30–60, links resolve, `cargo xtask qa lint`.
-- [ ] **Step 4: Commit, push, PR comment.** Commit: `docs: add ADR 0042 for the SDD helpers and wake-by-wait (#382)`.
+- [x] **Step 3: Check.** Line count 30–60, links resolve, `cargo xtask qa lint`.
+- [x] **Step 4: Commit, push, PR comment.** Commit: `docs: add ADR 0042 for the SDD helpers and wake-by-wait (#382)`.
 
 ---
 
