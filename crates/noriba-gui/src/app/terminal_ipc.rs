@@ -73,6 +73,9 @@ impl App {
         {
             return IpcResponse::err(format!("invalid role: {e}"));
         }
+        if !share_screen && role.is_none() {
+            return IpcResponse::err("--no-screen needs --role");
+        }
         let Some((caller_tid, pid)) = tid_and_project_of(terminal, &self.state) else {
             return IpcResponse::err("unknown terminal");
         };
@@ -424,6 +427,63 @@ mod tests {
         let resp = app.answer_terminal_request(req);
         assert!(!resp.ok);
         assert_eq!(resp.error.as_deref(), Some("unknown terminal"));
+    }
+
+    #[test]
+    fn answer_terminal_open_no_screen_without_role_is_refused_and_spawns_nothing() {
+        let mut app = App::create_test();
+        let caller_tid = app.active_terminal().unwrap();
+        let pid = app.state().active_project.unwrap();
+        let count = |app: &App| {
+            app.state()
+                .projects
+                .iter()
+                .find(|p| p.id == pid)
+                .unwrap()
+                .terminals
+                .len()
+        };
+        let before = count(&app);
+        let spawns_before = app.test_fake_spawns().len();
+        let req = IpcRequest::TerminalOpen {
+            terminal: caller_tid.to_string(),
+            shell: None,
+            cwd: None,
+            command: vec![],
+            close_on_exit: false,
+            role: None,
+            desc: None,
+            auto_enter: true,
+            raw: false,
+            share_screen: false,
+            background: false,
+        };
+        let resp = app.answer_terminal_request(req);
+        assert!(!resp.ok);
+        assert_eq!(resp.error.as_deref(), Some("--no-screen needs --role"));
+        assert_eq!(count(&app), before);
+        assert_eq!(app.test_fake_spawns().len(), spawns_before);
+    }
+
+    #[test]
+    fn answer_terminal_open_no_screen_with_role_still_joins() {
+        let mut app = App::create_test();
+        let caller_tid = app.active_terminal().unwrap();
+        let req = IpcRequest::TerminalOpen {
+            terminal: caller_tid.to_string(),
+            shell: None,
+            cwd: None,
+            command: vec![],
+            close_on_exit: false,
+            role: Some("worker".into()),
+            desc: None,
+            auto_enter: true,
+            raw: false,
+            share_screen: false,
+            background: false,
+        };
+        let resp = app.answer_terminal_request(req);
+        assert!(resp.ok, "error: {:?}", resp.error);
     }
 
     #[test]
