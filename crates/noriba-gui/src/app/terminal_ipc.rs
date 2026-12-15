@@ -285,7 +285,10 @@ fn apply_command_to_pty_spec(
     }
 }
 
-fn resolve_target_terminal(target_id: &str, project: &Project) -> Result<TerminalId, String> {
+pub(super) fn resolve_target_terminal(
+    target_id: &str,
+    project: &Project,
+) -> Result<TerminalId, String> {
     let target_lower = target_id.to_ascii_lowercase();
     // 1. Exact match (case-insensitive UUID string)
     if let Some(t) = project

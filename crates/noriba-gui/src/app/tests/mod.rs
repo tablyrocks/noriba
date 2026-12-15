@@ -61,6 +61,7 @@ mod status_item;
 mod stored_passcode_policy;
 mod sync_gate;
 mod terminal_defaults;
+mod terminal_peek;
 #[allow(clippy::module_inception)]
 mod tests;
 mod tooltip;
