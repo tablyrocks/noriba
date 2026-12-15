@@ -57,7 +57,7 @@ sequenceDiagram
 | Role | Responsibility | Tab |
 | :--- | :--- | :--- |
 | **Root Controller** | Orchestration, topology, dispatch, waits, whole-branch review, human gate | The primary shell |
-| **Sub-Controller (Area Lead)** | A sub-plan of one area | Own tab, local or remote |
+| **Sub-Controller (Area Lead)** | A sub-plan of one area | Own tab on this PC (`sdd open` opens only local tabs) |
 | **Implementer (Worker)** | TDD of one task, the profile's verification commands, the report | Kept open during fix loops |
 | **Spec / Quality Reviewer** | Requirements; structure, tests, conventions, invariants | Fresh tab, closed at the verdict |
 | **Security Reviewer** | (When required) the branch diff against the spec's threats and the profile's security focus | Fresh tab, capable model |
@@ -401,7 +401,7 @@ At a stop, show the row as stopped: `sdd progress --dir <DIR> <N> stopped --reas
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Topology".
 
 1. Write `<DIR>/subplan-<area>.md`.
-2. Open the Area Lead: `noriba-cli sdd open --dir <DIR> --role controller-<area> --desc "Area Lead <area>" --message-file <DIR>/controller-<area>-message.txt -- <LEAD_LAUNCH>`. It runs Phase 1 for its tasks with its own tabs and its own `--dir` (a Lead must not share `terminals.txt` or the progress list with the root); the root copies `environment.md` and `project-profile.md` there first. It keeps the turn noise in its area.
+2. Open the Area Lead (always a local tab on this PC; opening tabs on another PC is a separate issue): `noriba-cli sdd open --dir <DIR> --role controller-<area> --desc "Area Lead <area>" --message-file <DIR>/controller-<area>-message.txt -- <LEAD_LAUNCH>`. It runs Phase 1 for its tasks with its own tabs and its own `--dir` (a Lead must not share `terminals.txt` or the progress list with the root); the root copies `environment.md` and `project-profile.md` there first. It keeps the turn noise in its area.
 3. It reports `Status: SUB-PLAN COMPLETE - <area>` by message (a Lead has no handoff file of its own to wait on). The Root Controller then runs `sdd close --dir <DIR> <TID>`.
 
 ---

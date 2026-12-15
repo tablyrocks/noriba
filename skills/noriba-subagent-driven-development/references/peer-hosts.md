@@ -13,7 +13,7 @@ Two rules hold in every section:
 
 Run `noriba-cli sdd hosts`. It runs `msg list` and prints one block per other host: a line with the host and port, then one indented line per terminal of that host with its TID and role. The controller's own noriba is already left out. The command sends nothing, and a stale row looks like a live one, so a listed host is only a candidate until the probe (§3) has been answered.
 
-- No block, only the line `no other host is listed (a host still connecting is not listed yet)`: Local Fallback Mode. Ask nothing and probe nothing. A host that joins later is not used without asking (see the section on hosts that come and go, added later).
+- No block, only the line `no other host is listed (a host still connecting is not listed yet)`: Local Fallback Mode. Ask nothing and probe nothing. A host that joins later is not used without asking ([§8](#8-hosts-that-come-and-go)).
 - Exit 1 (not joined to the bus, or no answer): Local Fallback Mode. Add a line to `environment.md` saying that `sdd hosts` failed, so a resumed run knows why no host is used.
 - One or more blocks: each block is one other host. Go on to §2.
 
@@ -100,7 +100,7 @@ The contract's `<WAKE>` step also sends the Status line alone. A message that ho
 2. The report must state that `git status --porcelain --untracked-files=all` was empty in the remote clone.
 3. Then `git pull --ff-only`. A failed pull, a stale `origin/<branch>` or a dirty remote tree goes back to the remote agent as a fix directive ("commit and push, then send the report again").
 
-**Fix rounds** go to the same remote agent: write the directive to a file and send it with `noriba-cli msg send <TID> -` (never `sdd send`: the tab is not local). There is no baseline to record. Take the dispatch snapshot and the `dispatched at` line first, as for a local fix round. The next reply replaces the local handoff file only after the controller has read the previous one.
+**Fix rounds** go to the same remote agent: write the directive to a file and send it with `noriba-cli msg send <TID> -` (never `sdd send`: the tab is not local). There is no baseline to record. Take the dispatch snapshot and the `dispatched at` line first, as for a local fix round. The next reply replaces the local handoff file only after the controller has read the previous one. This is for a remote worker. A remote reviewer keeps the context of its earlier rounds, so a re-review after a fix round never goes back to the same remote agent: it goes to a fresh local reviewer tab (Step 1.4 / 1.5), unless the human has said otherwise.
 
 **While a remote worker holds a task, the controller commits nothing to the topic branch**, so the worker's push stays a fast-forward. Files under `<DIR>` are not in git and may be written as usual.
 
@@ -131,3 +131,21 @@ The controller does not wait for it. When the reply comes (it wakes the controll
 - **FAIL**: open a fix for that task before Phase 2, at the next point between tasks (after the current task's Step 1.6; never while another worker holds the tree). Its worker tab is closed by then, so the fix goes to the worker host of that OS (§6, by message as in §5), or, when the failure is not OS-specific, to a new local worker opened as in Step 1.2 (`--item <N> --stage worker`) with the `Verify: FAIL` lines in its brief. When it is OS-specific and no chosen host with that OS has `use=worker`, stop and ask the human. Take the dispatch snapshot first, run the commit check, review at the task's weight (the small fix round applies), then send the runner the new HEAD.
 - **Step 2.1 gate**: before the whole-branch brief is written, the runner must have reported `PASS` at the final HEAD. When HEAD moved since its last run (a later task, a tick, a fix), send it once more and wait for that reply.
 - Under `wake: wait`, a pending runner reply is not an armed wait: arm the local `sdd wait` as usual for the next dispatch, and the reply arrives as a message. At the Step 2.1 gate there is nothing else to wait on, so arm the `idle_minutes` timer of §5.
+
+## 8. Hosts that come and go
+
+**A lost host.** A chosen host counts as lost when any of these holds:
+
+- its TID is missing from `noriba-cli msg list` twice in a row, a minute apart;
+- a message to it fails twice;
+- it sends no reply within `idle_minutes` after a handoff while its row stays in the list. Ask the human once before treating this case as lost, because a long task may still be running.
+
+Then:
+
+- Record `Ruling: host <host> lost at <step> - continuing locally` in the ledger and tell the human. The line starts with `Task <N>: ` when it happens during a task, with `Setup: ` at Step 0.5 and with `Final: ` in Phase 2.
+- Mark the host's `host:` line in `environment.md` by appending ` lost=<step>`, so a resumed run does not use it. Never message that host again in this run.
+- Give its task to a local worker (Step 1.2), which starts from the last pushed commit after a `git fetch`.
+- A task that needs the lost host's OS follows §6, "no chosen host has that OS".
+- A lost test runner (§7): the Step 2.1 gate becomes a local run of the same commands, with the commands that need another OS deferred as in §6.
+
+**A new host.** A host that appears in `sdd hosts` after Step 0.5 is not messaged. Mention it at the next point where the controller talks to the human anyway. Use it only after the human says so: probe it first (§3), then record it (§4).
