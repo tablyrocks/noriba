@@ -4,7 +4,7 @@ This specification governs all inter-terminal communication in `noriba-subagent-
 
 ## 1. Transport & Ingestion
 
-- **Command**: `noriba-cli msg send (<ID> | --role <ROLE>) "<PAYLOAD>"`
+- **Command**: `noriba-cli msg send (<ID> | --role <ROLE>) "<PAYLOAD>"`. A local subagent is reached only through `sdd open` and `sdd send`, which record the handoff baseline; `msg send` is for remote peers and for a child's wake message.
 - **Direct Terminal Targeting**: In SDD orchestration, all message deliveries to subagents MUST target the specific terminal UUID (`<ID>`) that `noriba-cli sdd open` printed. The `--role <ROLE>` flag of `sdd open` is used during terminal creation for role assignment and bus discovery, but direct `<ID>` addressing eliminates delivery collisions, ambiguity, and ghost tabs when multiple subagent terminals exist simultaneously or iterate rapidly.
 - **Injection Mechanism**: noriba writes the message into the target terminal's PTY as one bracketed paste, and with `--auto-enter` presses Enter later as a separate write, 300 ms plus 2 ms for each character of the message and 30 seconds at most (an agent TUI such as Codex takes an Enter that arrives with the paste, or before it has taken the paste in, as a newline). A terminal opened by `noriba-cli terminal open` with a command holds a delivered message until its program reads input: bracketed paste is on and the terminal has printed nothing for 1 second, 30 seconds at most. A message still held is dropped if the terminal closes, exits or leaves messaging; once it is pasted, its Enter follows unless the terminal closes or exits.
 - **Header Format**: Noriba automatically prepends `[noriba msg from <role>@<host> <id>]\n` to delivered payloads.
@@ -13,8 +13,10 @@ This specification governs all inter-terminal communication in `noriba-subagent-
 
 `environment.md` carries `wake: wait | message`, chosen in Step 0.1.
 
-- **`wait`**: the controller runs `noriba-cli sdd wait` in the background. The child only writes the Status line as the last line of its handoff file and sends no message. `sdd wait` reads the file every 5 s, peeks at the screen every 60 s, ends when the line appears, and so wakes the controller once per handoff. Pick it only when the controller can run a background command and be told when it ends (Claude Code's `run_in_background`).
-- **`message`**: the child writes the Status line and also runs `noriba-cli msg send --role <CONTROLLER_ROLE> "<the Status line>"`; that message wakes the controller. This is the choice when the controller cannot run background commands, or when unsure.
+- **`wait`**: the child only writes the Status line; no message is sent.
+- **`message`**: the child writes the Status line and also runs `noriba-cli msg send --role <CONTROLLER_ROLE> "<the Status line>"`.
+
+What the controller does in each mode, and how to pick one, is written once in SKILL.md, [Waiting for a handoff](../SKILL.md#waiting-for-a-handoff).
 
 `sdd wait` only watches this PC's tabs. A worker on another PC is waited for by message, whatever `wake` says.
 
@@ -29,22 +31,7 @@ With `--handoff <FILE>` the file's current length and hash are recorded before t
 
 ## 4. Normalized Status Strings
 
-All status messages returned to the controller or lead must strictly follow this envelope:
-
-Under `wake: wait` the line is written to the handoff file only; under `wake: message` it is also the message text.
-
-### Worker -> Controller
-- `Status: READY_FOR_REVIEW - <task-id>`: Task implementation and unit tests are complete; ready for two-stage review.
-- `Status: BLOCKED - <reason>`: Task cannot proceed due to environmental or dependency failure.
-
-### Reviewer -> Controller
-- `Status: PASS - <task-id>`: The review stage passed with zero defects.
-- `Status: CHANGES_REQUESTED - <task-id> (Round <n>)`: Specific defects found; brief contains pointers to `task-<id>-review-findings.md`.
-- `Status: PASS - security` / `Status: CHANGES_REQUESTED - security`: Security review verdict; findings in `security-review-findings.md`.
-
-### Sub-Controller -> Root Controller
-- `Status: SUB-PLAN COMPLETE - <area>`: All tasks in the delegated sub-plan are verified and pushed to the target branch.
-- `Status: SUB-PLAN BLOCKED - <area> (<reason>)`: Sub-plan execution blocked.
+The envelopes (worker, reviewer, whole-branch, security and sub-controller lines) are listed once, in SKILL.md, [Status Strings](../SKILL.md#status-strings). Under `wake: wait` the line is written to the handoff file only; under `wake: message` it is also the message text.
 
 ## 5. Pointer-Based Storage Contracts
 

@@ -22,10 +22,10 @@ Your role: rigorously audit the whole-branch diff (`MERGE_BASE..HEAD`) for secur
    - **Control & Escape Sequences**: Can untrusted text smuggle control characters, escape sequences, or hidden Unicode into terminals, logs, or UI?
    - **Memory & Resource Safety**: Are there unbounded memory allocations, unchecked buffer growth, or potential resource exhaustion vectors?
 6. Verdict:
-   **MANDATORY**: You MUST record your definitive status line at `<FINDINGS_PATH>` so the controller's `sdd wait` can detect completion from disk (write the line last, as the last line of the file):
+   **MANDATORY**: You MUST record your definitive status line at `<FINDINGS_PATH>` so the controller's `sdd wait` can detect completion from disk (write the line last, as the last line of the file; no other line of the file may start with `Status: `, so indent or fence any quote of an earlier Status line):
    - If **PASSED**:
      Write `Status: PASS - security` to `<FINDINGS_PATH>`.
    - If **CHANGES REQUESTED**:
      Write comprehensive, actionable vulnerability findings along with `Status: CHANGES_REQUESTED - security` to `<FINDINGS_PATH>`.
-7. Wake the controller. <WAKE>
+7. Hand off to the controller. <WAKE>
 8. Exit immediately when complete. (The controller will close this tab upon reading your verdict).

@@ -16,10 +16,10 @@ Your role: verify that the implemented code meets all requirements of the task b
    - Are there missing requirements, unjustified placeholders, or omitted edge cases?
    - Is there scope creep (unrelated modifications)?
 6. Verdict:
-   **MANDATORY**: You MUST record your definitive status line at `<FINDINGS_PATH>` so the controller's `sdd wait` can detect completion from disk (write the line last, as the last line of the file):
+   **MANDATORY**: You MUST record your definitive status line at `<FINDINGS_PATH>` so the controller's `sdd wait` can detect completion from disk (write the line last, as the last line of the file; no other line of the file may start with `Status: `, so indent or fence any quote of an earlier Status line):
    - If **PASSED**:
      Write `Status: PASS - <TASK_ID> (Spec Compliance)` to `<FINDINGS_PATH>`.
    - If **FAILED**:
      Write your detailed findings along with `Status: CHANGES_REQUESTED - <TASK_ID> (Spec Compliance, Round <ROUND>)` to `<FINDINGS_PATH>`.
-7. Wake the controller. <WAKE>
+7. Hand off to the controller. <WAKE>
 8. Exit immediately when complete. (The controller will close this tab upon reading your verdict).
