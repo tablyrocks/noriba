@@ -329,3 +329,83 @@ tests_macos = [
   "noriba-gui[lib]::app::lifecycle::boot_issue::tests::more_than_the_cap_ends_with_a_count_of_the_rest",
   "noriba-gui[lib]::app::lifecycle::boot_issue::tests::a_fallback_names_both_shells_and_the_error",
 ]
+
+[[item]]
+id = "SESS-020"
+title = "noriba-cli terminal peek <ID> prints a terminal's live rows as plain text whatever the user's scroll position, and --lines N keeps the last N after the blank rows at the bottom are dropped"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::peek::rows_lose_trailing_spaces_but_keep_other_blanks",
+  "noriba-terminal[lib]::terminal::tests::peek::a_wide_glyph_and_a_cluster_print_once",
+  "noriba-terminal[lib]::terminal::tests::peek::blank_rows_at_the_bottom_are_dropped_before_counting",
+  "noriba-terminal[lib]::terminal::tests::peek::an_empty_screen_gives_nothing",
+  "noriba-terminal[lib]::terminal::tests::peek::more_lines_than_the_screen_gives_the_whole_screen",
+  "noriba-terminal[lib]::terminal::tests::peek::the_user_scroll_position_does_not_matter",
+  "noriba-terminal[lib]::terminal::tests::peek::the_alternate_screen_is_read_while_it_is_on",
+  "noriba-terminal[lib]::terminal::tests::peek::a_soft_wrapped_line_stays_one_string_per_screen_row",
+  "noriba-gui[lib]::app::tests::terminal_peek::peek_prints_the_live_screen_of_another_terminal",
+  "noriba-gui[lib]::app::tests::terminal_peek::peek_takes_an_eight_char_prefix_and_counts_lines_from_the_last_text",
+  "noriba-gui[lib]::app::tests::terminal_peek::an_empty_screen_answers_ok_with_empty_data",
+  "noriba-gui[lib]::app::tests::terminal_peek::the_caller_may_peek_itself",
+  "noriba-gui[lib]::app::tests::terminal_peek::peek_reads_the_live_rows_while_the_user_is_scrolled_back",
+  "noriba-gui[test:noriba_cli_terminal]::terminal_peek_prints_the_screen_of_a_terminal_opened_by_the_cli",
+  "noriba-gui[bin:noriba-cli]::tests::peek_output_is_the_data_as_is",
+  "noriba-viewer[lib]::protocol::tests::terminal_peek_round_trips",
+]
+
+[[item]]
+id = "SESS-021"
+title = "terminal peek shows a failed terminal's last screen, refuses a terminal with no session, and --lines must be a positive number (too large clamps)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::terminal_peek::a_dead_terminal_shows_its_last_screen",
+  "noriba-gui[lib]::app::tests::terminal_peek::a_terminal_without_a_session_has_no_screen",
+  "noriba-gui[lib]::app::tests::terminal_peek::zero_lines_is_refused",
+  "noriba-gui[bin:noriba-cli]::args::tests::terminal_peek_parses_its_id_and_lines",
+  "noriba-gui[bin:noriba-cli]::args::tests::terminal_peek_rejects_bad_lines_and_a_missing_id",
+]
+
+[[item]]
+id = "SESS-022"
+title = "terminal peek reaches only the caller's project: another project's terminal and an unknown ID get the same terminal not found, and a short or ambiguous prefix and an unknown caller are refused"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::terminal_peek::another_projects_terminal_and_an_unknown_id_get_the_same_answer",
+  "noriba-gui[lib]::app::tests::terminal_peek::a_short_prefix_and_an_unknown_caller_are_refused",
+  "noriba-gui[lib]::app::tests::terminal_peek::an_ambiguous_prefix_is_refused",
+  "noriba-gui[test:noriba_cli_terminal]::terminal_peek_cannot_reach_another_projects_terminal",
+]
+
+[[item]]
+id = "SESS-023"
+title = "terminal peek refuses a terminal whose live or saved join says --no-screen, and terminal open --no-screen without --role is refused by the CLI and the GUI before anything spawns"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::terminal_peek::a_no_screen_join_is_refused_and_a_shared_join_is_read",
+  "noriba-gui[lib]::app::tests::terminal_peek::a_saved_no_screen_join_is_refused_without_a_host",
+  "noriba-gui[bin:noriba-cli]::args::tests::terminal_open_no_screen_needs_a_role",
+  "noriba-gui[lib]::app::terminal_ipc::tests::answer_terminal_open_no_screen_without_role_is_refused_and_spawns_nothing",
+  "noriba-gui[lib]::app::terminal_ipc::tests::answer_terminal_open_no_screen_with_role_still_joins",
+  "noriba-gui[bin:noriba-cli]::usage::tests::peek_child_help_states_its_scope_and_the_no_screen_refusal",
+]
+
+[[item]]
+id = "SESS-024"
+title = "terminal peek drops C1 controls and bidi / zero-width format characters from its output and changes no state (active terminal, attention, scroll, saved layout)"
+introduced = "v0.14.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::terminal_peek::control_and_hidden_format_characters_are_not_printed",
+  "noriba-gui[lib]::app::tests::terminal_peek::clean_row_trims_what_stripping_left_at_the_end",
+  "noriba-gui[lib]::app::tests::terminal_peek::peek_leaves_no_trace",
+  "noriba-gui[test:noriba_cli_terminal]::terminal_peek_does_not_change_the_active_terminal",
+]
