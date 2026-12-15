@@ -40,9 +40,10 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             "rows follow: `Final whole-branch review` and `Finish`. The rows",
             "are kept in <DIR>/progress-list.tsv and shown in this terminal's",
             "sidebar as a display-only list titled `SDD <folder name>`.",
-            "A bad label (over 200 characters, a control character) stops",
-            "everything before anything is stored (exit 2). When `list set`",
-            "fails, a note goes to stderr and the exit status stays 0.",
+            "A bad label (over 200 characters, a control character or a",
+            "hidden format character such as a bidi mark) stops everything",
+            "before anything is stored (exit 2). When `list set` fails, a",
+            "note goes to stderr and the exit status stays 0.",
         ],
         usage_notes: &[],
         examples: &[
