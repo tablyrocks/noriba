@@ -199,6 +199,53 @@ fn parse_close(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
     Ok(Cli::SddClose { dir, target })
 }
 
+/// A positive whole number (`--idle`, `--max-minutes`) when the flag is given.
+fn minutes_of(t: &Tokens, flag: &str) -> Result<Option<u32>, Stop> {
+    match t.value(flag) {
+        None => Ok(None),
+        Some(v) => match v.parse::<u32>() {
+            Ok(n) if n >= 1 => Ok(Some(n)),
+            _ => Err(stop_err(format!(
+                "sdd wait: {flag} must be a whole number of minutes, 1 or more, not {v:?}"
+            ))),
+        },
+    }
+}
+
+fn parse_wait(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
+    let t = tokenize(spec(Group::Sdd, sub), rest)?;
+    no_positionals("sdd", sub, &t)?;
+    let dir = dir_of(sub, &t)?;
+    let file = match t.value("--file") {
+        Some(f) if !f.trim().is_empty() => PathBuf::from(f),
+        _ => return Err(stop_err("sdd wait: missing required flag --file <FILE>")),
+    };
+    let status = match t.value("--status") {
+        Some(s) if !s.trim().is_empty() => s.to_string(),
+        _ => {
+            return Err(stop_err(
+                "sdd wait: missing required flag --status <PREFIX> (not blank)",
+            ));
+        }
+    };
+    let Some(raw) = t.value("--tid") else {
+        return Err(stop_err("sdd wait: missing required flag --tid <ID>"));
+    };
+    let Some(tid) = normalise_tid(raw) else {
+        return Err(stop_err(format!(
+            "sdd wait: --tid must be a terminal ID, not {raw:?}"
+        )));
+    };
+    Ok(Cli::SddWait {
+        dir,
+        file,
+        status,
+        tid,
+        idle: minutes_of(&t, "--idle")?,
+        max_minutes: minutes_of(&t, "--max-minutes")?,
+    })
+}
+
 pub(super) fn parse_sdd(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
     match sub {
         "hosts" => {
@@ -253,6 +300,7 @@ pub(super) fn parse_sdd(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
         "open" => parse_open(sub, rest),
         "send" => parse_send(sub, rest),
         "close" => parse_close(sub, rest),
+        "wait" => parse_wait(sub, rest),
         other => Err(unknown_sub(Group::Sdd, other)),
     }
 }

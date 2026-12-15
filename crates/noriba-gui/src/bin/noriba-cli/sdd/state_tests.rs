@@ -192,7 +192,45 @@ fn unregister_drops_only_its_line_and_keeps_the_others() {
     d.unregister("tid-1").unwrap();
     d.unregister("tid-3").unwrap();
     assert_eq!(d.registered().unwrap(), Vec::<(String, String)>::new());
-    let (_t2, empty) = dir();
+    let (t2, empty) = dir();
     empty.unregister("tid-1").unwrap();
     assert!(!t.path().join("sdd.lock").exists());
+    assert!(!t2.path().join("sdd.lock").exists());
+}
+
+#[test]
+fn idle_minutes_defaults_to_10_without_an_environment_file() {
+    let (_t, d) = dir();
+    assert_eq!(d.idle_minutes(), 10);
+}
+
+#[test]
+fn idle_minutes_is_read_from_environment_md() {
+    let (t, d) = dir();
+    fs::write(
+        t.path().join("environment.md"),
+        "# Environment\n- shell: pwsh\n- idle_minutes: 25\n- wake: wait\n",
+    )
+    .unwrap();
+    assert_eq!(d.idle_minutes(), 25);
+}
+
+#[test]
+fn an_invalid_idle_minutes_falls_back_to_10() {
+    let (t, d) = dir();
+    for bad in ["0", "-3", "abc", "", "1.5", "99999999999999999999", "5 min"] {
+        fs::write(
+            t.path().join("environment.md"),
+            format!("- idle_minutes: {bad}\n"),
+        )
+        .unwrap();
+        assert_eq!(d.idle_minutes(), 10, "{bad:?}");
+    }
+    // The key must be the whole word at the start of a list line.
+    fs::write(
+        t.path().join("environment.md"),
+        "idle_minutes: 7\n- x_idle_minutes: 7\n",
+    )
+    .unwrap();
+    assert_eq!(d.idle_minutes(), 10);
 }

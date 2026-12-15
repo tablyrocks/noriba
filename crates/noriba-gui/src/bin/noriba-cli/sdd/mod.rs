@@ -5,8 +5,9 @@
 //! Child modules: `hosts` (`sdd hosts`: the hosts this terminal can see),
 //! `progress` (`sdd plan` / `sdd progress`: the sidebar progress list),
 //! `handoff` (`handoffs.tsv`: where a handoff file stood at a send),
-//! `open_send` (`sdd open` / `sdd send`), `close` (`sdd close`) and `state`
-//! (the `--dir` scratch folder those commands keep their files in).
+//! `open_send` (`sdd open` / `sdd send`), `close` (`sdd close`), `wait`
+//! (`sdd wait`, the watchdog) and `state` (the `--dir` scratch folder those
+//! commands keep their files in).
 
 mod close;
 mod handoff;
@@ -14,6 +15,7 @@ mod hosts;
 mod open_send;
 mod progress;
 mod state;
+mod wait;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -197,6 +199,30 @@ pub(crate) fn run(cli: Cli, terminal: &str) -> ExitCode {
         }
         Cli::SddClose { dir, target } => match open_dir("close", &dir) {
             Ok(d) => print_out(close::close(&runner, &d, &target)),
+            Err(code) => code,
+        },
+        Cli::SddWait {
+            dir,
+            file,
+            status,
+            tid,
+            idle,
+            max_minutes,
+        } => match open_dir("wait", &dir) {
+            Ok(d) => {
+                let file = resolve(&file);
+                print_out(wait::wait_real(
+                    &runner,
+                    &wait::Req {
+                        dir: &d,
+                        file: &file,
+                        status: &status,
+                        tid: &tid,
+                        idle,
+                        max_minutes,
+                    },
+                ))
+            }
             Err(code) => code,
         },
         _ => unreachable!("main dispatches only the sdd commands here"),

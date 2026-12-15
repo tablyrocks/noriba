@@ -134,6 +134,15 @@ pub(crate) enum Cli {
         dir: PathBuf,
         target: SddCloseTarget,
     },
+    /// `sdd wait` (#382): the watchdog over one handoff file and one tab.
+    SddWait {
+        dir: PathBuf,
+        file: PathBuf,
+        status: String,
+        tid: String,
+        idle: Option<u32>,
+        max_minutes: Option<u32>,
+    },
     Open {
         path: OsString,
         at: Option<Location>,

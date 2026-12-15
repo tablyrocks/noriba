@@ -31,6 +31,12 @@ pub(crate) struct SddLock {
 /// The registry of the tabs a run has opened: `<TID> <role>` per line.
 const TERMINALS_FILE: &str = "terminals.txt";
 
+/// The run's environment notes; `idle_minutes` is read from here.
+const ENVIRONMENT_FILE: &str = "environment.md";
+
+/// `sdd wait`'s idle limit when `environment.md` does not give a valid one.
+const DEFAULT_IDLE_MINUTES: u32 = 10;
+
 impl SddDir {
     /// The folder the caller named with `--dir`. A symlink is refused (the
     /// path may have been swapped for a link to somewhere else) and so is
@@ -166,6 +172,21 @@ impl SddDir {
             .filter_map(|l| l.split_once(' '))
             .map(|(tid, role)| (tid.to_string(), role.to_string()))
             .collect())
+    }
+
+    /// Minutes of silence after which `sdd wait` calls a tab stalled: the
+    /// first `- idle_minutes: <N>` line of `environment.md`. A missing or
+    /// unreadable file, and a value that is not a positive integer, give
+    /// `DEFAULT_IDLE_MINUTES`. (`- wake:` is read by the skill, not here.)
+    pub(crate) fn idle_minutes(&self) -> u32 {
+        let Ok(Some(text)) = self.read(ENVIRONMENT_FILE) else {
+            return DEFAULT_IDLE_MINUTES;
+        };
+        text.lines()
+            .find_map(|l| l.strip_prefix("- idle_minutes:"))
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(DEFAULT_IDLE_MINUTES)
     }
 
     /// The text of `name`, or `None` when the file does not exist.

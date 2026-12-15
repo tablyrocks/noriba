@@ -410,3 +410,100 @@ fn close_refuses_every_bad_form() {
         Ok(Cli::Help(HelpTopic::Command(Group::Sdd, "close")))
     );
 }
+
+fn wait_line<'a>(extra: &[&'a str]) -> Vec<&'a str> {
+    let mut v = vec![
+        "sdd",
+        "wait",
+        "--dir",
+        "D",
+        "--file",
+        "F.md",
+        "--status",
+        "Status: DONE",
+        "--tid",
+        TID,
+    ];
+    v.extend_from_slice(extra);
+    v
+}
+
+#[test]
+fn wait_parses_the_required_flags() {
+    assert_eq!(
+        parse(&wait_line(&[])),
+        Ok(Cli::SddWait {
+            dir: PathBuf::from("D"),
+            file: PathBuf::from("F.md"),
+            status: "Status: DONE".to_string(),
+            tid: TID.to_string(),
+            idle: None,
+            max_minutes: None,
+        })
+    );
+}
+
+#[test]
+fn wait_parses_idle_and_max_minutes_and_normalises_the_tid() {
+    let upper = TID.to_uppercase();
+    let mut line = wait_line(&["--idle", "60", "--max-minutes", "240"]);
+    line[9] = &upper;
+    let Ok(Cli::SddWait {
+        idle,
+        max_minutes,
+        tid,
+        ..
+    }) = parse(&line)
+    else {
+        panic!("did not parse");
+    };
+    assert_eq!((idle, max_minutes), (Some(60), Some(240)));
+    assert_eq!(tid, TID);
+}
+
+#[test]
+fn wait_refuses_every_bad_form() {
+    for flag in ["--dir", "--file", "--status", "--tid"] {
+        let mut line = wait_line(&[]);
+        let i = line.iter().position(|w| *w == flag).unwrap();
+        line.drain(i..i + 2);
+        assert!(err(&line).contains(flag), "{flag}");
+    }
+    assert!(err(&wait_line(&["extra"])).contains("unexpected argument"));
+    for bad in ["0", "-1", "x", "", "1.5", "99999999999"] {
+        assert!(
+            err(&wait_line(&["--idle", bad])).contains("--idle"),
+            "idle {bad:?}"
+        );
+        assert!(
+            err(&wait_line(&["--max-minutes", bad])).contains("--max-minutes"),
+            "max {bad:?}"
+        );
+    }
+    let mut blank = wait_line(&[]);
+    blank[7] = " ";
+    assert!(err(&blank).contains("--status"));
+    let mut tid = wait_line(&[]);
+    tid[9] = "nope";
+    assert!(err(&tid).contains("terminal ID"));
+}
+
+#[test]
+fn wait_help_says_how_it_ends_and_what_it_never_does() {
+    assert_eq!(
+        parse(&["sdd", "wait", "--help"]),
+        Ok(Cli::Help(HelpTopic::Command(Group::Sdd, "wait")))
+    );
+    let text = crate::usage::render_command(command(Group::Sdd, "wait").unwrap());
+    for needle in [
+        "stays listed",
+        "stalled (4), not gone (3)",
+        "only this PC's tabs",
+        "never runs git",
+        "exit 3 here means the tab is gone",
+        "0 done",
+        "4 stalled",
+    ] {
+        assert!(text.contains(needle), "{needle}\n{text}");
+    }
+}

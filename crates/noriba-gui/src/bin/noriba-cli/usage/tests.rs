@@ -128,7 +128,7 @@ fn command_lookup_finds_every_row_and_nothing_else() {
     assert_eq!(commands(Group::Terminal).count(), 3);
     assert_eq!(commands(Group::List).count(), 2);
     assert_eq!(commands(Group::Demo).count(), 3);
-    assert_eq!(commands(Group::Sdd).count(), 6);
+    assert_eq!(commands(Group::Sdd).count(), 7);
 }
 
 #[test]

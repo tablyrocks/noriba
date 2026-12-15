@@ -152,6 +152,7 @@ fn main() -> ExitCode {
             | Cli::SddOpen { .. }
             | Cli::SddSend { .. }
             | Cli::SddClose { .. }
+            | Cli::SddWait { .. }
     ) {
         return sdd::run(cli, &terminal);
     }
@@ -195,7 +196,8 @@ fn main() -> ExitCode {
         | Cli::SddProgress { .. }
         | Cli::SddOpen { .. }
         | Cli::SddSend { .. }
-        | Cli::SddClose { .. } => {
+        | Cli::SddClose { .. }
+        | Cli::SddWait { .. } => {
             unreachable!("dispatched above")
         }
         // #169: a URL is checked here, before anything is sent; it is never
