@@ -46,13 +46,13 @@
 **Interfaces:**
 - Produces: the ledger line `Merge base: <sha>` written at Step 0.3 (`git merge-base origin/<base_branch> HEAD`, falling back to `<base_branch>`), and the placeholder `<MERGE_BASE>` for task-level prompts (the whole-branch and security prompts keep reading theirs from `final-review-brief.md`).
 
-- [ ] **Step 1:** In Step 0.3, record `Merge base: <sha>` in `progress.md` (once per run; on resume read it back). In the Prompt Placeholders table, widen `<MERGE_BASE>` to "the `Merge base:` line of the ledger for task prompts; the commit in `final-review-brief.md` for the whole-branch and security reviews".
-- [ ] **Step 2:** In `implementer-prompt.md`, add to the report rules:
+- [x] **Step 1:** In Step 0.3, record `Merge base: <sha>` in `progress.md` (once per run; on resume read it back). In the Prompt Placeholders table, widen `<MERGE_BASE>` to "the `Merge base:` line of the ledger for task prompts; the commit in `final-review-brief.md` for the whole-branch and security reviews".
+- [x] **Step 2:** In `implementer-prompt.md`, add to the report rules:
   - paste the output of every failing test run the report mentions (the red run of TDD, and any failure seen at the end), trimmed to the failing test's lines, never a summary in your own words;
   - before calling a failure pre-existing or "a wrong assumption of the test", compare with the base: `git show <MERGE_BASE>:<path>` for the code the test exercises, or run the test on a `git worktree` / `git archive` of `<MERGE_BASE>`, and paste what you ran and saw. Without that evidence, treat the failure as yours.
   Add `MERGE_BASE` to the bootstrap example's list of values.
-- [ ] **Step 3:** Run the four constraint checks. Commit `docs(skill): record the merge base and ask workers for failing-test evidence (#382)`.
-- [ ] **Step 4:** Push the branch and create the draft PR: title `Tooling: SDD prompt contracts and review weight (stage 2)`, body starting `Part of #382 (stage 2 of 4).` (the Issue stays open for stages 3 and 4).
+- [x] **Step 3:** Run the four constraint checks. Commit `docs(skill): record the merge base and ask workers for failing-test evidence (#382)`.
+- [x] **Step 4:** Push the branch and create the draft PR: title `Tooling: SDD prompt contracts and review weight (stage 2)`, body starting `Part of #382 (stage 2 of 4).` (the Issue stays open for stages 3 and 4).
 
 ### Task 2: The reviewer contracts (item 11)
 
