@@ -192,7 +192,10 @@ fn idle_stall_reports_the_last_20_lines_of_the_screen() {
     assert_eq!(s.step(t.at(0), screen(&lines)), Verdict::Continue);
     assert_eq!(s.step(t.at(5), file("")), Verdict::Continue);
     assert_eq!(s.step(t.at(599), screen(&lines)), Verdict::Continue);
-    let Verdict::Stalled { reason, last_lines } = s.step(t.at(600), screen(&lines)) else {
+    let Verdict::Stalled {
+        reason, last_lines, ..
+    } = s.step(t.at(600), screen(&lines))
+    else {
         panic!("not stalled");
     };
     assert!(reason.contains("10 minutes"), "{reason}");
@@ -260,7 +263,10 @@ fn max_minutes_stalls_despite_activity() {
         let v = s.step(t.at(m * 60), screen(&format!("frame {m}\n")));
         assert_eq!(v, Verdict::Continue, "minute {m}");
     }
-    let Verdict::Stalled { reason, last_lines } = s.step(t.at(30 * 60), screen("frame x\n")) else {
+    let Verdict::Stalled {
+        reason, last_lines, ..
+    } = s.step(t.at(30 * 60), screen("frame x\n"))
+    else {
         panic!("not stalled");
     };
     assert!(reason.contains("--max-minutes"), "{reason}");
@@ -540,8 +546,9 @@ fn the_loop_peeks_every_60_seconds_with_40_lines() {
         .map(|s| s.to_string())
         .collect();
     assert!(calls.iter().all(|(a, _)| *a == want), "{calls:?}");
-    // At 0, 60 and 120 s; at 180 s the limit ends the wait first.
-    assert_eq!(calls.len(), 3);
+    // At 0, 60, 120 and 180 s: a due screen check runs before a stall is
+    // reported at the same tick, so a gone tab can win.
+    assert_eq!(calls.len(), 4);
 }
 
 #[test]
@@ -705,4 +712,151 @@ fn a_corrupt_handoffs_file_is_an_error_not_a_silent_whole_file_search() {
     assert_eq!(o.code, 1);
     assert!(o.stderr.contains("handoffs.tsv"), "{}", o.stderr);
     assert!(runner.calls().is_empty());
+}
+
+#[test]
+fn a_failed_peek_reason_is_kept_for_the_stall_and_a_readable_screen_supersedes_it() {
+    let t = T::new();
+    let why = "noriba-cli: this noriba does not support `terminal peek` (update noriba)";
+    let mut s = t.state(1, None, None);
+    s.step(t.at(0), Probe::Screen(ScreenRead::Failed(why.into())));
+    let Verdict::Stalled {
+        last_lines,
+        screen_failure,
+        ..
+    } = s.step(t.at(60), file(""))
+    else {
+        panic!("not stalled");
+    };
+    assert_eq!(last_lines, None);
+    assert_eq!(screen_failure.as_deref(), Some(why));
+    // A later readable screen replaces the failure.
+    let mut s = t.state(1, None, None);
+    s.step(t.at(0), Probe::Screen(ScreenRead::Failed(why.into())));
+    s.step(t.at(10), screen("hello\n"));
+    let Verdict::Stalled {
+        last_lines,
+        screen_failure,
+        ..
+    } = s.step(t.at(70), file(""))
+    else {
+        panic!("not stalled");
+    };
+    assert_eq!(last_lines.as_deref(), Some("hello"));
+    assert_eq!(screen_failure, None);
+}
+
+#[test]
+fn the_loop_prints_why_the_screen_was_not_read_on_a_stall() {
+    let (t, d) = dir();
+    let f = t.path().join("r.md");
+    let clock = Virtual::new();
+    let runner = ScriptedRunner::new(|_, _| {
+        fail("noriba-cli: this noriba does not support `terminal peek` (update noriba)\n")
+    });
+    let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
+    let req = Req {
+        dir: &d,
+        file: &f,
+        status: PREFIX,
+        tid: TID,
+        idle: Some(1),
+        max_minutes: None,
+    };
+    let o = wait(
+        &Seams {
+            runner: &runner,
+            clock: &clock,
+            sleep: &sleep,
+        },
+        &req,
+    );
+    assert_eq!(o.code, 4);
+    assert_eq!(
+        o.stdout,
+        "stalled: no activity for 1 minute\nscreen: not read (noriba-cli: this noriba does not support `terminal peek` (update noriba))\n"
+    );
+}
+
+#[test]
+fn gone_at_the_same_tick_wins_over_an_idle_stall() {
+    let (t, d) = dir();
+    let f = t.path().join("r.md");
+    let clock = Virtual::new();
+    let runner = ScriptedRunner::new(|args, _| match args[0].as_str() {
+        "terminal" => fail("terminal not found: x\n"),
+        _ => ok("11111111-2222-4333-8444-555555555555  worker\n"),
+    });
+    let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
+    let req = Req {
+        dir: &d,
+        file: &f,
+        status: PREFIX,
+        tid: TID,
+        idle: Some(1),
+        max_minutes: None,
+    };
+    let o = wait(
+        &Seams {
+            runner: &runner,
+            clock: &clock,
+            sleep: &sleep,
+        },
+        &req,
+    );
+    assert_eq!(o.code, 3, "{}{}", o.stdout, o.stderr);
+    assert_eq!(clock.elapsed(), Duration::from_secs(60));
+}
+
+#[test]
+fn done_at_the_same_tick_still_wins_over_everything() {
+    let (t, d) = dir();
+    let f = t.path().join("r.md");
+    fs::write(&f, "Status: DONE - x\n").unwrap();
+    let clock = Virtual::new();
+    let runner = ScriptedRunner::new(|_, _| fail("terminal not found: x\n"));
+    let sleep = |dur: Duration| clock.now.set(clock.now.get() + dur);
+    let req = Req {
+        dir: &d,
+        file: &f,
+        status: PREFIX,
+        tid: TID,
+        idle: Some(1),
+        max_minutes: None,
+    };
+    let o = wait(
+        &Seams {
+            runner: &runner,
+            clock: &clock,
+            sleep: &sleep,
+        },
+        &req,
+    );
+    assert_eq!(o.code, 0);
+}
+
+#[test]
+fn a_non_utf8_byte_in_the_handoff_file_does_not_hide_a_status_line() {
+    let (t, _d) = dir();
+    let f = t.path().join("r.md");
+    let mut bytes = vec![0xff, 0xfe, b'\n'];
+    bytes.extend_from_slice(b"Status: DONE - x\n");
+    fs::write(&f, &bytes).unwrap();
+    let Probe::File { content, .. } = read_file(&f) else {
+        panic!("not a file probe");
+    };
+    assert_eq!(
+        new_status_line(None, &content.expect("read"), PREFIX),
+        Some("Status: DONE - x".to_string())
+    );
+    // UTF-16 (a PowerShell 5 `>` file) still never matches.
+    let utf16: Vec<u8> = "Status: DONE - x\n"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    fs::write(&f, utf16).unwrap();
+    let Probe::File { content, .. } = read_file(&f) else {
+        panic!("not a file probe");
+    };
+    assert_eq!(new_status_line(None, &content.unwrap(), PREFIX), None);
 }

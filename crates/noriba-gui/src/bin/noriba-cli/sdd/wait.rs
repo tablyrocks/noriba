@@ -49,6 +49,8 @@ pub(super) struct WaitState {
     last_screen: Option<u64>,
     /// The last screen read, for the stall report.
     last_text: Option<String>,
+    /// Why the last screen reading failed; a readable screen clears it.
+    last_failure: Option<String>,
     /// The last screen reading was `NotFound`: the `msg list` that follows is
     /// the second half of the same check.
     missing_pending: bool,
@@ -84,6 +86,9 @@ pub(super) enum Verdict {
     Stalled {
         reason: String,
         last_lines: Option<String>,
+        /// With no readable screen: why the last peek failed (noriba-cli's
+        /// own error text, for example "update noriba"), when it did.
+        screen_failure: Option<String>,
     },
     Continue,
 }
@@ -132,6 +137,7 @@ impl WaitState {
             last_file: None,
             last_screen: None,
             last_text: None,
+            last_failure: None,
             missing_pending: false,
             gone_streak: 0,
         }
@@ -175,10 +181,11 @@ impl WaitState {
                         }
                         self.last_screen = Some(hash);
                         self.last_text = Some(text);
+                        self.last_failure = None;
                     }
                     ScreenRead::NotFound => self.missing_pending = true,
                     ScreenRead::NoScreen => self.gone_streak = 0,
-                    ScreenRead::Failed(_) => {}
+                    ScreenRead::Failed(why) => self.last_failure = Some(why),
                 }
             }
             Probe::List(listed) => {
@@ -214,6 +221,7 @@ impl WaitState {
         Verdict::Stalled {
             reason,
             last_lines: self.last_text.as_deref().and_then(tail_lines),
+            screen_failure: self.last_failure.clone(),
         }
     }
 }
@@ -303,7 +311,11 @@ fn read_file(path: &Path) -> Probe {
         .map(|m| (m.len(), m.modified().ok()))
         .unwrap_or((0, None));
     Probe::File {
-        content: std::fs::read_to_string(path).ok(),
+        // Bytes, lossy: a stray non-UTF-8 byte must not hide a valid status
+        // line (a UTF-16 file still never matches).
+        content: std::fs::read(path)
+            .ok()
+            .map(|b| String::from_utf8_lossy(&b).into_owned()),
         len,
         mtime,
     }
@@ -321,10 +333,16 @@ fn outcome(v: Verdict, tid: &str) -> Option<Out> {
                  msg list, twice in a row)\n"
             ),
         ),
-        Verdict::Stalled { reason, last_lines } => {
+        Verdict::Stalled {
+            reason,
+            last_lines,
+            screen_failure,
+        } => {
             let mut text = format!("stalled: {reason}\n");
             if let Some(lines) = last_lines {
                 text.push_str(&format!("--- last {TAIL_LINES} lines ---\n{lines}\n"));
+            } else if let Some(why) = screen_failure {
+                text.push_str(&format!("screen: not read ({why})\n"));
             }
             (4, text)
         }
@@ -359,9 +377,13 @@ pub(super) fn wait(s: &Seams, req: &Req) -> Out {
     let mut next_screen = start;
     loop {
         let now = s.clock.now();
-        if let Some(out) = outcome(state.step(now, read_file(req.file)), req.tid) {
-            return out;
-        }
+        // Done wins; a stall is held while a due screen check runs, so a
+        // gone verdict reached at the same tick wins over it.
+        let mut held = match state.step(now, read_file(req.file)) {
+            Verdict::Continue => None,
+            v @ Verdict::Stalled { .. } => Some(v),
+            v => return outcome(v, req.tid).expect("not Continue"),
+        };
         if now >= next_screen {
             next_screen = now + SCREEN_EVERY;
             let peek = s.runner.run(
@@ -376,15 +398,22 @@ pub(super) fn wait(s: &Seams, req: &Req) -> Out {
             );
             let read = classify_peek(&peek);
             let missing = read == ScreenRead::NotFound;
-            if let Some(out) = outcome(state.step(now, Probe::Screen(read)), req.tid) {
-                return out;
-            }
+            let mut verdicts = vec![state.step(now, Probe::Screen(read))];
             if missing {
                 let listed = listed_ids(s.runner).map(|ids| ids.iter().any(|i| i == req.tid));
-                if let Some(out) = outcome(state.step(now, Probe::List(listed)), req.tid) {
-                    return out;
+                verdicts.push(state.step(now, Probe::List(listed)));
+            }
+            for v in verdicts {
+                match v {
+                    Verdict::Gone => return outcome(v, req.tid).expect("not Continue"),
+                    // The later stall carries the fresher screen.
+                    Verdict::Stalled { .. } => held = Some(v),
+                    _ => {}
                 }
             }
+        }
+        if let Some(v) = held {
+            return outcome(v, req.tid).expect("not Continue");
         }
         (s.sleep)(FILE_EVERY);
     }
