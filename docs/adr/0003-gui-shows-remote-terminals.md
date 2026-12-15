@@ -1,6 +1,6 @@
 # ADR 0003: The GUI shows terminals on other machines (widening messaging's "the GUI only shows read-only status")
 
-**Status:** Accepted (later changes noted below, 2026-12-06)
+**Status:** Accepted (later changes noted below, 2026-12-06 / 2026-12-15)
 **Date:** 2026-10-20
 **Deciders:** Yoichiro
 **Consulted:** Claude Code (brainstorming, code research, fact check / builder check subagents)

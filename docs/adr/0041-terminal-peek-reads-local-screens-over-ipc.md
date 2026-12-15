@@ -4,7 +4,7 @@
 **Date:** 2026-12-15
 **Deciders:** Yoichiro
 **Consulted:** Claude Code (design spec, fact-check subagent, implementation, per-task reviews)
-**Supersedes:** — (it widens the meaning of `--no-screen` from [ADR 0003](0003-gui-shows-remote-terminals.md), which is a widening and not a narrowing, so that ADR only gets a "Later changes" note; no earlier decision is reversed)
+**Supersedes:** D3 of the [#178 design spec](../superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md) (in part: `--no-screen` on `terminal open` now needs `--role`). It also widens the meaning of `--no-screen` from [ADR 0003](0003-gui-shows-remote-terminals.md) (see "Later changes" there).
 
 ## Context
 
@@ -36,6 +36,7 @@ Issue #383: a program in a noriba terminal cannot know what another terminal sho
 ## References
 
 - Issue #383, #382
+- #178 design spec [`2026-11-06-noriba-issue178-terminal-open-close-design.md`](../superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md) (D3)
 - Design spec [`2026-12-15-noriba-issue383-terminal-peek-design.md`](../superpowers/specs/2026-12-15-noriba-issue383-terminal-peek-design.md) (§1-§4, §7, §8)
 - Plan [`2026-12-15-noriba-issue383-terminal-peek.md`](../superpowers/plans/2026-12-15-noriba-issue383-terminal-peek.md)
 - [ADR 0003](0003-gui-shows-remote-terminals.md), [ADR 0017](0017-noriba-cli-drives-gui-over-local-ipc.md), [ADR 0025](0025-protocols-grow-additively.md)
