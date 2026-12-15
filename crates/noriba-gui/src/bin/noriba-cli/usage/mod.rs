@@ -233,6 +233,7 @@ pub(crate) fn render_usage() -> String {
         &[
             "noriba-cli term open ...          (shortcut for terminal open)",
             "noriba-cli term close ...         (shortcut for terminal close)",
+            "noriba-cli term peek ...          (shortcut for terminal peek)",
         ],
     );
     push_section(

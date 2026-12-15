@@ -64,7 +64,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 name: "--no-screen",
                 aliases: &[],
                 value: None,
-                help: "with --role, keep the tab's\nscreen private (state only)",
+                help: "with --role, keep the tab's screen private\n(state only)",
             },
             FlagSpec {
                 name: "--background",
@@ -117,12 +117,12 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
             value: Some("<N>"),
             help: "print the last N rows (default and maximum: the screen height)",
         }],
-        notes: &[],
-        usage_notes: &[
+        notes: &[
             "Prints the live screen as plain text, one row per line, after",
             "dropping the blank rows at the bottom. Only terminals of this",
             "project on this PC; a terminal joined with --no-screen is refused.",
         ],
+        usage_notes: &[],
         examples: &["noriba-cli terminal peek 4c5ce1f8 --lines 20"],
         exit: "0 printed, 1 refused or no answer, 2 usage error",
         hidden: false,

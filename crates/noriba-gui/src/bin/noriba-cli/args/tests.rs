@@ -699,6 +699,7 @@ fn usage_mentions_terminal_subcommands() {
         "terminal close <ID>",
         "term open",
         "term close",
+        "term peek",
     ] {
         assert!(render_usage().contains(s), "{s}");
     }
