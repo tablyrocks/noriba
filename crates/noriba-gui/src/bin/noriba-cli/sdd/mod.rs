@@ -5,9 +5,10 @@
 //! Child modules: `hosts` (`sdd hosts`: the hosts this terminal can see),
 //! `progress` (`sdd plan` / `sdd progress`: the sidebar progress list),
 //! `handoff` (`handoffs.tsv`: where a handoff file stood at a send),
-//! `open_send` (`sdd open` / `sdd send`) and `state` (the `--dir` scratch
-//! folder those commands keep their files in).
+//! `open_send` (`sdd open` / `sdd send`), `close` (`sdd close`) and `state`
+//! (the `--dir` scratch folder those commands keep their files in).
 
+mod close;
 mod handoff;
 mod hosts;
 mod open_send;
@@ -194,6 +195,10 @@ pub(crate) fn run(cli: Cli, terminal: &str) -> ExitCode {
                 &message,
             ))
         }
+        Cli::SddClose { dir, target } => match open_dir("close", &dir) {
+            Ok(d) => print_out(close::close(&runner, &d, &target)),
+            Err(code) => code,
+        },
         _ => unreachable!("main dispatches only the sdd commands here"),
     }
 }

@@ -62,6 +62,15 @@ pub(crate) enum SddMessage {
     Stdin,
 }
 
+/// What `sdd close` closes (#382).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SddCloseTarget {
+    /// One terminal ID, normalised.
+    Tid(String),
+    /// Every tab in the registry.
+    All,
+}
+
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Cli {
@@ -119,6 +128,11 @@ pub(crate) enum Cli {
         tid: String,
         handoff: Option<PathBuf>,
         message: SddMessage,
+    },
+    /// `sdd close` (#382): close one registered tab, or all of them.
+    SddClose {
+        dir: PathBuf,
+        target: SddCloseTarget,
     },
     Open {
         path: OsString,

@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use noriba_messaging::discovery::validate_role;
 
 use super::{
-    Cli, SddMessage, SddState, Stop, Tokens, no_positionals, spec, stop_err, tokenize, unknown_sub,
+    Cli, SddCloseTarget, SddMessage, SddState, Stop, Tokens, no_positionals, spec, stop_err,
+    tokenize, unknown_sub,
 };
 use crate::demo::tid::normalise_tid;
 use crate::usage::Group;
@@ -171,6 +172,33 @@ fn parse_send(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
     })
 }
 
+fn parse_close(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
+    let t = tokenize(spec(Group::Sdd, sub), rest)?;
+    let dir = dir_of(sub, &t)?;
+    let all = t.switch("--all");
+    let target = match (t.positionals.as_slice(), all) {
+        ([], true) => SddCloseTarget::All,
+        ([_], true) => return Err(stop_err("sdd close: give a terminal ID or --all, not both")),
+        ([], false) => {
+            return Err(stop_err("sdd close: give one terminal ID (<ID>) or --all"));
+        }
+        ([raw], false) => match normalise_tid(raw) {
+            Some(tid) => SddCloseTarget::Tid(tid),
+            None => {
+                return Err(stop_err(format!(
+                    "sdd close: <ID> must be a terminal ID, not {raw:?}"
+                )));
+            }
+        },
+        (_, _) => {
+            return Err(stop_err(
+                "sdd close: give one terminal ID (<ID>) or --all, not several",
+            ));
+        }
+    };
+    Ok(Cli::SddClose { dir, target })
+}
+
 pub(super) fn parse_sdd(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
     match sub {
         "hosts" => {
@@ -224,6 +252,7 @@ pub(super) fn parse_sdd(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
         }
         "open" => parse_open(sub, rest),
         "send" => parse_send(sub, rest),
+        "close" => parse_close(sub, rest),
         other => Err(unknown_sub(Group::Sdd, other)),
     }
 }

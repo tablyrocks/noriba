@@ -175,3 +175,24 @@ fn register_appends_and_registered_reads_back() {
         .collect();
     assert_eq!(names, vec!["terminals.txt".to_string()]);
 }
+
+#[test]
+fn unregister_drops_only_its_line_and_keeps_the_others() {
+    let (t, d) = dir();
+    d.register("tid-1", "worker").unwrap();
+    d.register("tid-2", "reviewer").unwrap();
+    d.register("tid-3", "worker").unwrap();
+    d.unregister("tid-2").unwrap();
+    assert_eq!(
+        fs::read_to_string(t.path().join("terminals.txt")).unwrap(),
+        "tid-1 worker\ntid-3 worker\n"
+    );
+    // An absent ID, and an absent file, are not errors.
+    d.unregister("tid-9").unwrap();
+    d.unregister("tid-1").unwrap();
+    d.unregister("tid-3").unwrap();
+    assert_eq!(d.registered().unwrap(), Vec::<(String, String)>::new());
+    let (_t2, empty) = dir();
+    empty.unregister("tid-1").unwrap();
+    assert!(!t.path().join("sdd.lock").exists());
+}

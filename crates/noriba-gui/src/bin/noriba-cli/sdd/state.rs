@@ -139,8 +139,25 @@ impl SddDir {
         self.replace(TERMINALS_FILE, &text)
     }
 
+    /// Remove the lines of `tid` from the registry, keeping every other line
+    /// as it is. A TID that is not there, or no registry at all, is not an
+    /// error. The read and the write back run under the lock, through `replace`.
+    pub(crate) fn unregister(&self, tid: &str) -> io::Result<()> {
+        let _lock = self.lock()?;
+        let Some(text) = self.read(TERMINALS_FILE)? else {
+            return Ok(());
+        };
+        let kept: String = text
+            .split_inclusive('\n')
+            .filter(|l| l.split_once(' ').is_none_or(|(t, _)| t != tid))
+            .collect();
+        if kept == text {
+            return Ok(());
+        }
+        self.replace(TERMINALS_FILE, &kept)
+    }
+
     /// The tabs `register` stored, as `(TID, role)` in the order they were opened.
-    #[cfg(test)]
     pub(crate) fn registered(&self) -> io::Result<Vec<(String, String)>> {
         Ok(self
             .read(TERMINALS_FILE)?

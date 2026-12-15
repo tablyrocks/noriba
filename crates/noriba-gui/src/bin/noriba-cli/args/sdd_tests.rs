@@ -1,6 +1,6 @@
 //! Tests for the `sdd` command group of `parse_args` (#382).
 
-use super::{Cli, HelpTopic, SddState, UsageError, parse_args};
+use super::{Cli, HelpTopic, SddCloseTarget, SddState, UsageError, parse_args};
 use crate::usage::{Group, command, render_group};
 use std::ffi::OsString;
 
@@ -378,4 +378,35 @@ fn message_file_dash_is_refused_with_a_stdin_hint() {
         "-",
     ]);
     assert!(e.contains("use a lone - for stdin"), "{e}");
+}
+
+#[test]
+fn close_parses_one_tid_or_all() {
+    assert_eq!(
+        parse(&["sdd", "close", "--dir", "D", &TID.to_uppercase()]),
+        Ok(Cli::SddClose {
+            dir: PathBuf::from("D"),
+            target: SddCloseTarget::Tid(TID.into()),
+        })
+    );
+    assert_eq!(
+        parse(&["sdd", "close", "--dir", "D", "--all"]),
+        Ok(Cli::SddClose {
+            dir: PathBuf::from("D"),
+            target: SddCloseTarget::All,
+        })
+    );
+}
+
+#[test]
+fn close_refuses_every_bad_form() {
+    assert!(err(&["sdd", "close", TID]).contains("--dir"));
+    assert!(err(&["sdd", "close", "--dir", "D"]).contains("<ID>"));
+    assert!(err(&["sdd", "close", "--dir", "D", TID, "--all"]).contains("not both"));
+    assert!(err(&["sdd", "close", "--dir", "D", "nope"]).contains("terminal ID"));
+    assert!(err(&["sdd", "close", "--dir", "D", "a-b", "c"]).contains("one terminal ID"));
+    assert_eq!(
+        parse(&["sdd", "close", "--help"]),
+        Ok(Cli::Help(HelpTopic::Command(Group::Sdd, "close")))
+    );
 }

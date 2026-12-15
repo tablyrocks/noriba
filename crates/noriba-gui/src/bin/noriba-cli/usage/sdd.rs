@@ -243,4 +243,44 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         exit: "0 sent, 1 the send failed, 2 usage error, 3 delivery uncertain",
         hidden: false,
     },
+    CommandSpec {
+        group: Group::Sdd,
+        name: "close",
+        summary: "close one SDD tab, or every tab of the run",
+        synopsis: &["noriba-cli sdd close --dir <DIR> (<ID> | --all)"],
+        args: &[ArgSpec {
+            name: "<ID>",
+            help: "the terminal ID `sdd open` printed (a full UUID)",
+        }],
+        flags: &[
+            FlagSpec {
+                name: "--dir",
+                aliases: &[],
+                value: Some("<DIR>"),
+                help: "the SDD scratch folder of this run",
+            },
+            FlagSpec {
+                name: "--all",
+                aliases: &[],
+                value: None,
+                help: "close every tab in <DIR>/terminals.txt",
+            },
+        ],
+        notes: &[
+            "Runs `terminal close` for each tab; a tab that is already gone",
+            "counts as closed. A closed tab is removed from <DIR>/terminals.txt;",
+            "one that could not be closed stays there and is printed on stderr",
+            "(`close failed: <ID> (<role>): <reason>`). An <ID> that is not in",
+            "the file is still closed, and the exit status follows that close.",
+            "The lock of <DIR> is not held while a close runs. `--all` on an",
+            "empty registry does nothing (exit 0).",
+        ],
+        usage_notes: &[],
+        examples: &[
+            "noriba-cli sdd close --dir D <ID>",
+            "noriba-cli sdd close --dir D --all",
+        ],
+        exit: "0 closed (or already gone), 1 a tab stays open, 2 usage error",
+        hidden: false,
+    },
 ];
