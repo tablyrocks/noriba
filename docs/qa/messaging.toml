@@ -4383,6 +4383,9 @@ os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[bin:noriba-cli]::args::sdd_tests::an_unknown_sdd_subcommand_names_the_known_ones",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::hosts_help_says_it_sends_nothing_and_that_rows_may_be_stale",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::hosts_parses_with_no_arguments",
+  "noriba-gui[bin:noriba-cli]::args::sdd_tests::hosts_refuses_extra_words_and_flags",
   "noriba-gui[bin:noriba-cli]::args::sdd_tests::bare_sdd_prints_the_group_help_on_stderr",
   "noriba-gui[bin:noriba-cli]::args::sdd_tests::close_parses_one_tid_or_all",
   "noriba-gui[bin:noriba-cli]::args::sdd_tests::close_refuses_every_bad_form",
