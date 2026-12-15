@@ -22,7 +22,7 @@ While a plan runs, the controller shows its progress in the lower part of the no
 | Not started | `⬜ Task <N>: <name>` |
 | Stopped | `⛔ Task <N>: <name> — stopped: <reason>` |
 
-`<stage>` is `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>`, `Combined review, round <R>` (a `combined` task), `inline` (an `inline` task, set with `sdd progress <N> work:inline`) (the fixed rows use `review`, `fix`, `re-review` or `finish`).
+`<stage>` is `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>`, `Combined review, round <R>` (a `combined` task), `inline` (an `inline` task, set with `sdd progress <N> work:inline`) (the fixed rows use `review`, `fix`, `re-review` or `finish`). A task on a remote host shows `worker@<host>` or `review@<host>` instead of `worker` or the review stage, set with `sdd progress <N> work:worker@<host>` because no `sdd open` ran ([peer-hosts.md](peer-hosts.md) §5).
 
 ### Rules for labels
 
@@ -41,6 +41,7 @@ The Step 1.6 `gh pr comment` prints the URL of the review comment it created; pa
 | :--- | :--- |
 | Step 0.3 | `sdd plan` (all rows `⬜`) |
 | Step 1.2 | `sdd open --item <N> --stage worker` |
+| Step 1.2 or 1.4, remote host | `sdd progress <N> work:worker@<host>` / `work:review@<host>` (no `sdd open` runs) |
 | Step 1.2, `inline` task | `sdd progress <N> work:inline`, then `done` (no `--url`) |
 | Steps 1.4 and 1.5 | `sdd open --item <N> --stage "Stage <S> review, round <R>"` (`"Combined review, round <R>"` for a `combined` task); back to `work:worker` while a fix round runs |
 | Step 1.6 | `done --url <comment URL>` |

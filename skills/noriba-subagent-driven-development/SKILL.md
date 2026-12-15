@@ -161,7 +161,7 @@ It reads the file every 5 s and peeks at the screen every 60 s; a change of eith
 - **`wake: message`**: the child also sends its Status line as a message, but the controller still watches: run `sdd wait` in the **foreground** right after each dispatch or send, with `--max-minutes` set below the per-call time limit of your shell tool (pick it from that limit, e.g. 9 for a 10-minute limit). The wait ends when the Status line is in the file, so a message that arrives meanwhile is the same handoff. `stalled: no activity for <M> minute(s)` is a real stall. `stalled: --max-minutes reached (<M> minutes in all)` only means the call's budget ran out, and each re-run starts its idle clock at zero, so the controller carries idle across slices itself: compare the printed `--- last 20 lines ---` (or the `screen: not read` line) and the handoff file's length with those of the previous slice, then run the same command again (the baseline is kept). Changed: the worker is active, so count from this slice. Unchanged across slices that add up to `idle_minutes` (60 when unattended): a real stall, handled like exit 4. Record `Task <N>: wait slice <k>, unchanged|changed` in the ledger so the count survives a compaction; the last lines and file length do not, so after a compaction count the next slice as changed (that only delays a stall). When the printed output is only the `stalled:` line (no screen), compare the file length alone.
 - **Unattended**: use `--idle 60` and a 240-minute total (`--max-minutes 240` under `wait`; under `message` add up the minutes of the slices, and let the last slice use `--max-minutes <240 minus the minutes used>` when that is below the slice, so 240 is a true total; when no minutes are left, the total is reached: treat it as a real exit 4, since `--max-minutes 0` is refused). Exit 3 and a real stall 4 are the Stall row of [unattended-mode.md](references/unattended-mode.md).
 - `sdd wait` needs a noriba with `terminal peek` (v0.14.0+) for screen activity and for gone. With an older noriba it judges by the file alone, a closed tab ends as stalled, and the stall prints `screen: not read (... update noriba)`: tell the human partner.
-- It watches only this PC's tabs. Wait for a remote worker by message.
+- It watches only this PC's tabs. Wait for a remote worker by message ([peer-hosts.md](references/peer-hosts.md) §5).
 - **The commit check** (a worker's exit 0; reviewers need none). It looks only at what is new since the dispatch, because an unrelated file already in the tree is not the worker's to commit.
   1. At EVERY handoff to a worker (the open, each fix-round `sdd send`, the Phase 2 fix wave), in your own shell write `git status --porcelain --untracked-files=all` to `<DIR>/task-<N>-dispatch-tree.txt` (the dispatch snapshot) and record `Task <N>: dispatched at <head7>` in the ledger (`git rev-parse --short HEAD`). For the Phase 2 fix wave the names are `<DIR>/final-fix-dispatch-tree.txt` and `Final fix: dispatched at <head7>`. A stall replacement keeps the interrupted round's snapshot and `dispatched at` line and takes no new ones, so the replacement still has to commit the changes it inherited.
   2. After exit 0, in your own shell and the same turn, run `git log -1` and `git status --porcelain --untracked-files=all`.
@@ -261,6 +261,8 @@ Choose the weight and record `Task <N>: weight <full|combined|inline> - <reason>
 | `combined` | Docs only, new tests only, or a mechanical change outside production code (rename, move, generated file) | Worker, then ONE fresh reviewer tab that runs the Spec contract and then the Quality contract, with one findings file (Step 1.4) |
 | `inline` | A few lines of docs or configuration the controller can write and check in one sitting (a link, a ticked box, a version string) | The controller makes the change and commits it; no worker and no task reviewer; the whole-branch review checks it (Step 1.2) |
 
+Which host: a task whose verification needs an OS other than this PC's goes to a chosen host with that `os=` ([peer-hosts.md](references/peer-hosts.md) §6); otherwise it runs here.
+
 When unsure, take the heavier weight. A task that turns out bigger than its weight (an `inline` change that grows past a few lines or touches production code or a test, a `combined` task that touches production code) moves up, with a new weight line.
 
 Then write `<DIR>/task-<id>-brief.md` (not for `inline`): id and title, exact file paths, requirements and interfaces, test scenarios, links to the spec sections and invariants, the Project Profile path and which of its verification commands apply. Keep task names short, because `sdd plan` labels are limited (see the progress list reference).
@@ -271,7 +273,7 @@ For an `inline` task there is no worker, no `sdd open` and no dispatch snapshot:
 For `full` and `combined` tasks: record the dispatch snapshot and the `dispatched at` line (see the commit check in [Waiting](#waiting-for-a-handoff)), write the bootstrap (the [Implementer Prompt Contract](prompts/implementer-prompt.md) and its placeholder values, including `MERGE_BASE` from the ledger's `Merge base:` line) to `<DIR>/worker-<id>-message.txt`, then:
 
 - **Local**: `noriba-cli sdd open --dir <DIR> --role worker-<id> --desc "Worker Task <id>" --item <N> --stage worker --handoff <DIR>/task-<id>-report.md --message-file <DIR>/worker-<id>-message.txt -- <WORKER_LAUNCH>`. The tab stays open for fix loops. Keep the printed TID. Then arm the wait.
-- **Remote Swarm**: commit and push the topic branch (`git push origin <branch>`), then `noriba-cli msg send --role "<remote-worker-role>" "Start Task <id>: brief at <DIR>/task-<id>-brief.md on branch <branch>. Pull before starting."` and wait by message; `sdd wait` does not cover another PC.
+- **Remote host** (a `host:` line of `environment.md`): the brief, the profile and the prompt contract go inline in one message, and the report comes back as one message: [peer-hosts.md](references/peer-hosts.md) §5. `sdd wait` does not cover another PC.
 
 #### Step 1.3: Await Worker Completion
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Stall" and "Blocked".
@@ -301,7 +303,7 @@ The same cycle with `--role reviewer-quality-<id>`, stage `Stage 2 review, round
 #### Step 1.6: Task Completion, PR Commenting & Tab Teardown
 1. `noriba-cli sdd close --dir <DIR> <TID>` for the worker and for any other tab of this task still open (look at `terminals.txt` for this task's roles). Never `--all` here: it would also close an Area Lead; `--all` is for Step 3.1 and Abort.
 2. Append `Task <N>: complete (commits <base7>..<head7>, review clean)` (a `combined` task: `review clean, combined`) to `progress.md`, mark the task `- [x]` in the plan, and commit that tick at once with a message in the Project Profile's commit convention (e.g. `docs: tick Task <N> in the plan`), so the controller's own edit never sits in the next worker's check.
-3. Push, and when the repository is on GitHub with `gh` available: create the draft PR after Task 1 if none exists (`gh pr create --draft`, title and body from `pr_conventions`; when the plan names an Issue, the body links it the way `pr_conventions` says, for example `Closes #<N>.` or `Part of #<N>.`), push task commits, and post the verdict once. Write the body to `<DIR>/pr-comment-<N>.md` with a file tool (never in double quotes: a task name can hold a backtick or `$`; and no heredoc inside `$(...)`). Its content (a `combined` task writes `- **Combined review**: PASS` in place of the two stage lines):
+3. Push (with a test-runner host, then send it the task's commit: [peer-hosts.md](references/peer-hosts.md) §7), and when the repository is on GitHub with `gh` available: create the draft PR after Task 1 if none exists (`gh pr create --draft`, title and body from `pr_conventions`; when the plan names an Issue, the body links it the way `pr_conventions` says, for example `Closes #<N>.` or `Part of #<N>.`), push task commits, and post the verdict once. Write the body to `<DIR>/pr-comment-<N>.md` with a file tool (never in double quotes: a task name can hold a backtick or `$`; and no heredoc inside `$(...)`). Its content (a `combined` task writes `- **Combined review**: PASS` in place of the two stage lines):
    ```markdown
    ### Task <N> Review Complete: <Title>
    - **Spec Compliance**: PASS
@@ -322,7 +324,7 @@ The same cycle with `--role reviewer-quality-<id>`, stage `Stage 2 review, round
 ### Phase 2: Final Whole-Branch & Conditional Security Review
 
 #### Step 2.1: Generate Whole-Branch Review Brief
-Phase 2 starts after every task is marked complete in `progress.md`.
+Phase 2 starts after every task is marked complete in `progress.md`. With a test-runner host, it must have reported `Verify: PASS` at the final HEAD first ([peer-hosts.md](references/peer-hosts.md) §7).
 
 `MERGE_BASE=$(git merge-base "origin/<base_branch>" HEAD 2>/dev/null || git merge-base <base_branch> HEAD)`. Write `<DIR>/final-review-brief.md`: `MERGE_BASE` and `HEAD`, `git log --oneline $MERGE_BASE..HEAD`, `git diff --stat $MERGE_BASE..HEAD`, links to the plan, spec, profile and its `qa_artifacts`, the rulings or parked items in `progress.md`, and every `inline` task with its commit (`Task <N>: inline (commit <head7>)`), because no task reviewer saw it.
 
@@ -357,7 +359,7 @@ On the verdict, `sdd close` the tab.
 `noriba-cli sdd close --dir <DIR> --all`. A tab already gone counts as closed; one that fails stays in `terminals.txt` and is reported to the human partner with its error. Afterwards **only the primary controller terminal** remains open; never present the final choices with extra tabs open.
 
 #### Step 3.2: Summarize Rulings
-Present every `Ruling:` line of `progress.md` under `### Rulings I made`.
+Present every `Ruling:` line of `progress.md` under `### Rulings I made`, and list the OS checks deferred to the release gate (peer-hosts.md §6) so the human sees what is left to run.
 
 #### Step 3.3: Adaptive Completion Gate
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Finish".
