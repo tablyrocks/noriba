@@ -4184,7 +4184,7 @@ tests = [
 
 [[item]]
 id = "MSG-179"
-title = "noriba-cli sdd plan stores the task rows with the two fixed rows and sdd progress renders each state (a done row with a URL opens it), refuses a bad row number, label, URL or reason before storing anything, keeps the update when the list set fails, and two updates through the lock both land (#382)"
+title = "noriba-cli sdd plan stores the task rows with the two fixed rows and sdd progress renders each state (a done row with a URL carries it as the row's link), refuses a row number out of range without updating the list, refuses a bad label, URL or reason before storing anything, keeps the update when the list set fails, and two updates through the lock both land (#382)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4214,7 +4214,7 @@ tests = [
 
 [[item]]
 id = "MSG-180"
-title = "The sdd state folder: a lock file holding the pid and a nonce is taken with a timeout, a fresh lock is not taken over and a stale one is, a guard whose lock was taken over never deletes the new holder's file, files are replaced atomically with a leftover tmp removed, the terminal registry registers and unregisters one line at a time, and idle_minutes comes from environment.md with a fallback of 10 (on macOS the folder may not be a symlink and a symlink planted at the tmp name is not followed) (#382)"
+title = "The sdd state folder: a lock file holding the pid and a nonce is taken with a timeout, a fresh lock is not taken over and a stale one is, a guard whose lock was taken over never deletes the new holder's file, a replace writes or overwrites the file and leaves no tmp behind, removing a leftover tmp of its name first, the terminal registry registers and unregisters one line at a time, and idle_minutes comes from environment.md with a fallback of 10 (#382)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4238,14 +4238,10 @@ tests = [
   "noriba-gui[bin:noriba-cli]::sdd::state::tests::two_locks_of_one_process_hold_different_tokens",
   "noriba-gui[bin:noriba-cli]::sdd::state::tests::unregister_drops_only_its_line_and_keeps_the_others",
 ]
-tests_macos = [
-  "noriba-gui[bin:noriba-cli]::sdd::state::tests::open_refuses_a_symlink",
-  "noriba-gui[bin:noriba-cli]::sdd::state::tests::replace_does_not_follow_a_symlink_planted_at_its_tmp_name",
-]
 
 [[item]]
 id = "MSG-181"
-title = "Handoff baselines record the length and an FNV-1a hash of the handoff file as raw bytes per terminal, replace one row and keep the others, record zero for a missing file, refuse a path with a tab or newline, a directory or a corrupt store without overwriting it, and a recorded baseline matches its own file and what was appended to it (#382)"
+title = "Handoff baselines record the length and an FNV-1a hash of the handoff file as raw bytes, one row per handoff file, replace that file's row and keep the others, record zero for a missing file, refuse a path with a tab or newline, a directory or a corrupt store without overwriting it, and a recorded baseline matches its own file and what was appended to it (#382)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4264,7 +4260,7 @@ tests = [
 
 [[item]]
 id = "MSG-182"
-title = "noriba-cli sdd open registers the tab and records the baseline before it sends, runs the exact terminal open argv, exits 1 on a failed open or a failed register (closing the tab first), exits 5 with the terminal id on a failed or uncertain send and never sends twice, treats a progress failure as a note, and sdd send exits 0, 1 or 3 and refuses a non-UUID terminal id without spawning; the new open options keep the demo mode's terminal open argv (#382)"
+title = "noriba-cli sdd open registers the tab and records the baseline before it sends, runs the exact terminal open argv, exits 1 on a failed open or a failed register (closing the tab first), exits 5 with the terminal id on a failed or uncertain send and never sends twice, treats a progress failure as a note, and sdd send exits 0, 1 or 3 and refuses a non-UUID terminal id without spawning; a spec with close-on-exit and a shell still builds `--close-on-exit --shell <native>` and the demo controller tab is opened with it (#382)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4292,6 +4288,9 @@ tests = [
   "noriba-gui[bin:noriba-cli]::sdd::open_send::tests::without_fresh_an_existing_handoff_stays_and_is_the_baseline",
   "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_argv_of_the_new_options",
   "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_shell_and_close_on_exit_are_independent",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_argv_with_background",
+  "noriba-gui[bin:noriba-cli]::demo::cli_ops::tests::open_terminal_argv_without_background",
+  "noriba-gui[bin:noriba-cli]::demo::entry::tests::the_controller_is_opened_with_the_fixed_command_and_never_in_the_run_dir",
 ]
 
 [[item]]
@@ -4344,7 +4343,7 @@ tests = [
 
 [[item]]
 id = "MSG-185"
-title = "noriba-cli sdd wait ends with a stall reason when the file and the screen stay idle past the idle limit or max-minutes (with the last 20 screen lines, a refused or failed peek reason kept), stays alive while the file or the screen changes, reports a gone tab after two checks a minute apart, never counts a failed msg list or peek as gone, lets done win over gone and gone over an idle stall, and peeks every 60 seconds with 40 lines; the integration test of a gone tab takes about 60 s (#382)"
+title = "noriba-cli sdd wait ends with a stall reason when the file and the screen stay idle past the idle limit (taken from environment.md when --idle is absent) or when --max-minutes passes despite activity, with the last 20 screen lines or else the reason of the last failed peek, stays alive while the file or the screen changes, reports a gone tab after two checks a minute apart, never counts a failed msg list or peek as gone, lets done win over gone and gone over an idle stall, and peeks every 60 seconds with 40 lines; the integration test of a gone tab runs against an in-process server, not a GUI noriba, and takes about 60 s (#382)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4378,7 +4377,7 @@ tests = [
 
 [[item]]
 id = "MSG-186"
-title = "The sdd command line: the group, hosts, plan, progress, open, send, wait and close parse every documented form and refuse every bad one with a usage error, the help forms and the top-level and group help rows state flags, exit codes and what hosts and wait never do and fit in 80 columns, and demo sdd keeps its own flags and help (#382)"
+title = "The sdd command line: the group, hosts, plan, progress, open, send, wait and close parse the forms their tests list (open's launch words kept verbatim, the terminal id of send, wait and close normalised) and refuse missing, extra or invalid words with a usage error, --help parses for every sdd command and -h for the group, hosts, plan and progress, every sdd help row names its flags and has an EXIT section, wait's help states its exit codes, the hosts and wait help say what they never do, the top-level and group help list every sdd command, all help fits in 80 columns, and demo sdd keeps its own flags and help (#382)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4414,15 +4413,10 @@ tests = [
   "noriba-gui[bin:noriba-cli]::usage::tests::group_help_lists_every_child_with_its_summary",
   "noriba-gui[bin:noriba-cli]::usage::tests::help_lines_fit_in_80_columns",
   "noriba-gui[bin:noriba-cli]::usage::tests::hiding_is_a_demo_only_exception",
-  "noriba-gui[bin:noriba-cli]::usage::tests::list_set_help_explains_the_row_format_and_the_stdin_wait",
   "noriba-gui[bin:noriba-cli]::usage::tests::no_flag_is_listed_twice_in_a_command",
-  "noriba-gui[bin:noriba-cli]::usage::tests::peek_child_help_states_its_scope_and_the_no_screen_refusal",
-  "noriba-gui[bin:noriba-cli]::usage::tests::send_help_lists_exit_code_three_for_an_uncertain_delivery",
-  "noriba-gui[bin:noriba-cli]::usage::tests::send_help_tells_about_the_stdin_wait_and_the_dash",
   "noriba-gui[bin:noriba-cli]::usage::tests::top_level_help_lists_demo_sdd_with_its_summary_and_hides_the_internal_rows",
   "noriba-gui[bin:noriba-cli]::usage::tests::top_level_usage_keeps_every_synopsis_and_points_at_per_command_help",
   "noriba-gui[bin:noriba-cli]::usage::tests::usage_notes_appear_only_in_the_top_level_help",
-  "noriba-gui[bin:noriba-cli]::usage::tests::web_page_forms_of_view_are_in_the_table",
   "noriba-gui[bin:noriba-cli]::args::demo_tests::sdd_defaults_and_flags",
   "noriba-gui[bin:noriba-cli]::args::demo_tests::sdd_switches_are_independent",
   "noriba-gui[bin:noriba-cli]::args::demo_tests::sdd_timeout_range_is_10_to_600",
@@ -4430,10 +4424,21 @@ tests = [
 
 [[item]]
 id = "MSG-187"
-title = "noriba-cli sdd plan, open, send, wait and close run end to end against the real binary and an in-process noriba server, through child noriba-cli processes with their environment, stdin and exit codes (#382)"
+title = "noriba-cli sdd plan, open, wait and close run end to end against the real binary and an in-process noriba server (no GUI noriba), through child noriba-cli processes with their environment, stdin and exit codes (#382)"
 introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:noriba_cli_sdd]::plan_open_wait_and_close_run_end_to_end",
+]
+
+[[item]]
+id = "MSG-188"
+title = "On macOS the sdd state folder may not be a symlink and a symlink planted at the tmp name of a replace is not followed (#382)"
+introduced = "v0.14.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::open_refuses_a_symlink",
+  "noriba-gui[bin:noriba-cli]::sdd::state::tests::replace_does_not_follow_a_symlink_planted_at_its_tmp_name",
 ]
