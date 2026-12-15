@@ -52,6 +52,7 @@ mod links; // #3
 pub use links::{LinkHit, LinkTarget, find_links};
 mod notify; // v0.4.23
 mod ops;
+mod peek; // #383
 mod print;
 mod reflow;
 mod reset; // #5
