@@ -110,7 +110,7 @@ Joins this terminal to messaging. **Only a joined terminal receives messages.**
 | `--desc <text>` | A description. For now it only shows in `msg status` |
 | `--auto-enter` | Press Enter after pasting a delivered message (see "5.2 Auto-enter and paste only") |
 | `--raw` | Paste only the text, without the sender header (see "7. Sending commands to a plain shell") |
-| `--no-screen` | Keep this terminal's screen private. Other machines' noriba still list it with its state (such as ✋ waiting), but do not see its screen or the agent's notification text and cannot type replies into it (see "8. Remote terminals") |
+| `--no-screen` | Keep this terminal's screen private. Other machines' noriba still list it with its state (such as ✋ waiting), but do not see its screen or the agent's notification text and cannot type replies into it (see "8. Remote terminals"). `noriba-cli terminal peek` on this PC refuses it too (#383) |
 
 - Running `join` again in the same terminal replaces its earlier registration. To change the role or `--auto-enter`, just `join` again.
 - Joins are saved per terminal in `workspace.toml` (v0.5.35). When noriba starts or restores a project, all saved joined terminals automatically rejoin messaging.

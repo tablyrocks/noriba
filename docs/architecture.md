@@ -78,6 +78,10 @@ noriba-cli view … / msg … / terminal … / list …
                │     open:  launch_spec + spawn_terminal_custom (+ quoted `-- <cmd>`),
                │            optional synchronous msg join, reply = new terminal UUID
                │     close: exact UUID or ≥ 8-char prefix in the caller's project → close_terminal
+               ├─ terminal peek               → App::answer_terminal_peek (app/terminal_peek.rs, &self, #383):
+               │     target resolved like close; refused for a --no-screen join (live or saved);
+               │     Terminal::live_text_tail (live rows, blank bottom rows dropped, last N) →
+               │     clean_row (control and hidden format characters stripped) → reply data
                └─ list set / clear            → App::answer_list_request (app/list_ipc.rs)
                      set:   rows built by the CLI (bin/noriba-cli/list_input.rs) are checked again
                             (noriba_viewer::list::validate + validate_link_web), then replace
@@ -90,8 +94,8 @@ noriba-cli view … / msg … / terminal … / list …
                             a no-op for a display-only list)
 ```
 
-`terminal open` / `close` exist only on this local endpoint: no messaging or mirror frame can
-open or close a terminal.
+`terminal open` / `close` / `peek` exist only on this local endpoint: no messaging or mirror frame
+can open, close or read a terminal (ADR 0041 for `peek`).
 
 `noriba-cli demo sdd` (#370, ADR 0037) sends no request of its own: it is a rehearsal built
 only from child `noriba-cli` processes (`msg status` / `list` / `send`, `terminal open` /
