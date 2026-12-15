@@ -21,6 +21,6 @@ Your role: implement a single task according to its brief, verify with tests, an
    ```markdown
    Status: READY_FOR_REVIEW - <TASK_ID>
    ```
-   (This disk status line is the source of truth: the controller's `sdd wait` detects completion from it. Write it last, after the commit, and never leave an older Status line in the file as its last line.)
+   (This disk status line is the source of truth: the controller's `sdd wait` detects completion from it. Write it last, after the commit. In a fix round, only APPEND to the report: a new `## Fix round <ROUND>` section and a new Status line at the end. If you must rewrite the report, first delete every older Status line anywhere in the file, because the controller's wait would otherwise end at once on the old line.)
 7. Wake the controller. <WAKE>
 8. **DO NOT EXIT**. Remain at the interactive prompt waiting for review results or fix requests.
