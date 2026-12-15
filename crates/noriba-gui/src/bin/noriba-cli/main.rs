@@ -154,6 +154,7 @@ fn main() -> ExitCode {
     let terminal_sub = match &cli {
         Cli::TerminalOpen { .. } => Some("open"),
         Cli::TerminalClose { .. } => Some("close"),
+        Cli::TerminalPeek { .. } => Some("peek"),
         _ => None,
     };
     let list_sub = match &cli {
@@ -302,6 +303,11 @@ fn main() -> ExitCode {
         Cli::TerminalClose { target_id } => IpcRequest::TerminalClose {
             terminal,
             target_id,
+        },
+        Cli::TerminalPeek { target_id, lines } => IpcRequest::TerminalPeek {
+            terminal,
+            target_id,
+            lines,
         },
         Cli::ListClear => IpcRequest::ListClear { terminal },
         Cli::ListSet {

@@ -518,6 +518,55 @@ fn parse_args_terminal_open_full_options() {
     }
 }
 
+/// #383: `terminal peek <ID> [--lines <N>]`; `term` is an alias.
+#[test]
+fn terminal_peek_parses_its_id_and_lines() {
+    assert_eq!(
+        ok(&["terminal", "peek", "abcdef12"]),
+        Cli::TerminalPeek {
+            target_id: "abcdef12".into(),
+            lines: None
+        }
+    );
+    assert_eq!(
+        ok(&["term", "peek", "abcdef12", "--lines", "5"]),
+        Cli::TerminalPeek {
+            target_id: "abcdef12".into(),
+            lines: Some(5)
+        }
+    );
+    // Above the screen height is clamped by noriba; above u16 here.
+    assert_eq!(
+        ok(&["terminal", "peek", "abcdef12", "--lines", "99999999"]),
+        Cli::TerminalPeek {
+            target_id: "abcdef12".into(),
+            lines: Some(u16::MAX)
+        }
+    );
+}
+
+#[test]
+fn terminal_peek_rejects_bad_lines_and_a_missing_id() {
+    for line in [
+        &["terminal", "peek"][..],
+        &["terminal", "peek", "a", "b"],
+        &["terminal", "peek", "abcdef12", "--lines", "0"],
+        &["terminal", "peek", "abcdef12", "--lines", "-1"],
+        &["terminal", "peek", "abcdef12", "--lines", "x"],
+        &["terminal", "peek", "abcdef12", "--lines"],
+    ] {
+        assert!(parse(line).is_err(), "{line:?}");
+    }
+}
+
+/// #383: `--no-screen` is a join flag; without `--role` it would promise nothing.
+#[test]
+fn terminal_open_no_screen_needs_a_role() {
+    let e = parse(&["terminal", "open", "--no-screen"]).unwrap_err();
+    assert!(e.0.contains("--no-screen needs --role"), "{e:?}");
+    assert!(parse(&["terminal", "open", "--role", "w", "--no-screen"]).is_ok());
+}
+
 #[test]
 fn parse_args_terminal_close_with_id() {
     let args = vec!["term", "close", "4c5ce1f8-ecb6-40a1-bfa5-578f2638fb2d"];

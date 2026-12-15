@@ -123,7 +123,7 @@ fn command_lookup_finds_every_row_and_nothing_else() {
     assert!(command(Group::Msg, "open").is_none());
     assert_eq!(commands(Group::View).count(), 6);
     assert_eq!(commands(Group::Msg).count(), 5);
-    assert_eq!(commands(Group::Terminal).count(), 2);
+    assert_eq!(commands(Group::Terminal).count(), 3);
     assert_eq!(commands(Group::List).count(), 2);
     assert_eq!(commands(Group::Demo).count(), 3);
 }
