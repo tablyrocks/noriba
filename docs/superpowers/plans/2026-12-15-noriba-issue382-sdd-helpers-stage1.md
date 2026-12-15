@@ -105,7 +105,7 @@
 - Produces:
   - `Group::Sdd`. Its word is `sdd`; its summary is "helpers for the SDD skill: tabs, waits and progress". It gets its own section in `render_usage`.
   - `Cli::SddHosts`. `sdd::run(cli, &terminal) -> ExitCode`, called from `main.rs` before the IPC path (like `demo::run`); the IPC match gets an `unreachable!` arm.
-  - `fn group_hosts(list_output: &str, own_tid: &str) -> Result<Vec<HostGroup>, String>`, where `HostGroup { host, port, members: Vec<(tid, role)> }`. The row whose ID equals `own_tid` gives "self", and it is left out. The other rows are grouped by (HOST, PORT). A `*` before HOST is dropped, and footer lines after the blank line are ignored.
+  - `fn group_hosts(list_output: &str, own_tid: &str) -> Result<Vec<HostGroup>, String>`, where `HostGroup { host, port, members: Vec<(tid, role)> }`. The (HOST, PORT) of the row whose ID equals `own_tid` is "self": every row at that (HOST, PORT) is this noriba and is left out. The other rows are grouped by (HOST, PORT). A `*` before HOST is dropped, and footer lines after the blank line are ignored.
   - Errors:
     - `sdd hosts: this terminal has not joined messaging` when there is no own row;
     - the `msg list` stderr when the list fails.
