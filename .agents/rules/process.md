@@ -235,6 +235,6 @@ To ensure smooth collaboration between human engineers and AI pair-programming a
    - When one is required, the security review covers, besides the threats in the spec's Security Impact Assessment, the subsystems in `.agents/rules/invariants.md` §2 (PTY, sessions and shell launch), §7 (file viewer), §13 (terminal messaging and remote terminal view), §14 (terminal links), §17 (CLI terminal lifecycle) and §18 (in-app browser), with these noriba-specific checks:
      - Viewer IPC named pipes / Unix domain sockets carry an explicit DACL / SDDL or `0600` permissions, and incoming payloads are validated before use.
      - Shell and PTY launch arguments and environment variables cannot be injected, including the commands `noriba-cli terminal open` quotes into a new tab.
-     - Messaging AEAD nonces are never reused and HMAC / AEAD tags are verified before any decrypted data is used.
+     - Messaging AEAD nonces are never reused, CPace key-confirmation tags and ticket proofs are compared in constant time, and AEAD tags are verified before any decrypted data is used.
      - WebView2 / WKWebView viewer and browser paths are canonicalized against traversal, and external navigation, script injection and untrusted protocols are blocked.
      - Terminal link canonicalization strips hidden Unicode / control characters, and OSC 8 / OSC 7501 handlers cannot be spoofed.
