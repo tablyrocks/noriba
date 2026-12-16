@@ -141,6 +141,8 @@ Commit with the message `fix(gui): restart a project cycle after a project is cr
 
 ### Task 2: QA manifest
 
+- [x] **Done**
+
 Add a new item to `docs/qa/sidebar.toml`, right after `SIDEBAR-042`:
 
 ```toml
