@@ -121,6 +121,60 @@ fn a_reorder_mid_cycle_restarts_the_cycle_from_the_new_order() {
     assert_eq!(app.project_mru().first().copied(), Some(a));
 }
 
+#[test]
+fn a_project_deleted_mid_cycle_is_never_activated_by_the_next_press() {
+    // #97: deleting a project while the modifier is held restarts the cycle
+    // from the current order, so the next press cannot land on the deleted id.
+    let mut app = App::new_test_app().unwrap();
+    let a = app.test_state_mut().projects[0].id;
+    let b = app.test_state_mut().add_project("b".into());
+    let c = app.test_state_mut().add_project("c".into());
+    app.test_state_mut().set_active_project(a);
+    let mut host = QuietHost;
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+    let mods = MOD_CTRL | MOD_SHIFT;
+
+    // Ctrl+Shift+Down (Ctrl held): A -> B, cycle in progress.
+    let _ = r.route_key(&mut app, &mut host, 0x28, mods, false, 1);
+    assert_eq!(app.state().active_project, Some(b));
+
+    // C is deleted with the mouse while Ctrl is still held.
+    let _ = app.test_state_mut().delete_project_cascade(c);
+    assert_eq!(app.project_cycle_order(), vec![a, b]);
+
+    // Next press steps from B in the current order [A, B]: wraps to A.
+    let _ = r.route_key(&mut app, &mut host, 0x28, mods, false, 1);
+    assert_eq!(app.state().active_project, Some(a));
+}
+
+#[test]
+fn a_project_created_mid_cycle_is_where_the_next_press_starts() {
+    // #97: a project created (and activated) while the modifier is held
+    // restarts the cycle, so the next press steps from the new project.
+    let mut app = App::new_test_app().unwrap();
+    let a = app.test_state_mut().projects[0].id;
+    let b = app.test_state_mut().add_project("b".into());
+    let _c = app.test_state_mut().add_project("c".into());
+    app.test_state_mut().set_active_project(a);
+    let mut host = QuietHost;
+    let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
+    let mods = MOD_CTRL | MOD_SHIFT;
+
+    // Ctrl+Shift+Down (Ctrl held): A -> B, cycle in progress.
+    let _ = r.route_key(&mut app, &mut host, 0x28, mods, false, 1);
+    assert_eq!(app.state().active_project, Some(b));
+
+    // D is created with the mouse while Ctrl is still held; the New Project
+    // modal activates it.
+    let d = app.test_state_mut().add_project("d".into());
+    app.test_state_mut().set_active_project(d);
+
+    // Next press steps from D, the last row, and wraps to A (not to C, the
+    // row after B in the stale snapshot).
+    let _ = r.route_key(&mut app, &mut host, 0x28, mods, false, 1);
+    assert_eq!(app.state().active_project, Some(a));
+}
+
 fn order(app: &mut App) -> Vec<ProjectId> {
     app.test_state_mut().projects.iter().map(|p| p.id).collect()
 }
