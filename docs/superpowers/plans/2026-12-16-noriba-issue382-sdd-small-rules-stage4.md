@@ -131,11 +131,11 @@
 - 8 GB free with `disk_min_gb: 10` → no dispatch, row stopped, the human is told.
 - Option 2 chosen → `<DIR>` kept; the human later says "merged" → removal offered.
 
-- [ ] **Step 1:** Add `disk_min_gb` to the profile template and the check to Step 1.1 and before Step 2.1.
-- [ ] **Step 2:** Rewrite Step 3.3's removal of `<DIR>`.
-- [ ] **Step 3:** Update unattended-mode.md (Disk row) and progress-list.md.
-- [ ] **Step 4:** Run the Global Constraints checks.
-- [ ] **Step 5:** Commit: `docs(skill): check free disk between tasks and keep the scratch folder until merge (#382)`. Push, and post the review comment.
+- [x] **Step 1:** Add `disk_min_gb` to the profile template and the check to Step 1.1 and before Step 2.1.
+- [x] **Step 2:** Rewrite Step 3.3's removal of `<DIR>`.
+- [x] **Step 3:** Update unattended-mode.md (Disk row) and progress-list.md.
+- [x] **Step 4:** Run the Global Constraints checks.
+- [x] **Step 5:** Commit: `docs(skill): check free disk between tasks and keep the scratch folder until merge (#382)`. Push, and post the review comment.
 
 ---
 
