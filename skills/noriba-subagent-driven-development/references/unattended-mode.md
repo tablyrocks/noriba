@@ -49,7 +49,7 @@ Never fill a gap in the answers file with a default. A caller that wants a behav
 
 | Row | Where in `SKILL.md` | Unattended behaviour |
 | :--- | :--- | :--- |
-| **Privacy and engine** | Step 0.1 | Do not ask. Use `privacy_mode` and `engine`. Abort when the pair is prohibited (`work` with an engine the Model Catalog allows only for non-work). |
+| **Privacy and engine** | Step 0.1 | Do not ask. Use `privacy_mode` and `engine` (`privacy_mode` is still required). Abort when the pair is prohibited (`work` with an engine the Model Catalog allows only for non-work), or when the project's instructions hold a clear privacy declaration that contradicts `privacy_mode`. |
 | **Stale catalog** | Step 0.1 | Check the "Last verified" date only; the engines' own model lists are partly interactive and are not consulted. Older than a month: abort on `stale_catalog: abort`, continue with the catalog's launch lines on `use-as-is`. A launch that fails on its model name aborts the run in either case. |
 | **Scratch ignore** | Step 0.1 | When `git check-ignore -q .superpowers/sdd` fails: abort on `scratch_ignore: abort`; on `exclude`, append `.superpowers/` to `.git/info/exclude` (never to a tracked file) and continue. |
 | **Verification commands** | Step 0.2 | When the project documents no verification commands, or two sources disagree: abort. Commands are never invented. |
@@ -84,6 +84,7 @@ Terminals left open:
 
 - The first line is exactly `Status: COMPLETE` or `Status: ABORTED - <reason>`. The reason names the gate table row and the fact that triggered it, for example `Status: ABORTED - Fix loop: Task 3 Code Quality requested changes at round 5, after the extra fix round 4`.
 - An abort in Step 0.1 before the scratch directory exists (an invalid answers file, a prohibited engine, a stale catalog, `scratch_ignore: abort`) cannot write the file: print the same `Status: ABORTED - <reason>` line as the final message instead. Nothing has been changed at that point.
+- `outcome.md` stays English whatever language the conversation uses, because a program reads it (SKILL.md Invariant 13).
 - The outcome file is the result the caller reads. Step 3.2's summary of rulings still goes to the conversation as well.
 - In unattended mode this skill does not remove `.superpowers/sdd/<plan-name>/` at the end; the caller removes it after reading the outcome.
 

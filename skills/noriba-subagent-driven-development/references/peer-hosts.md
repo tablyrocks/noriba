@@ -21,7 +21,7 @@ Run `noriba-cli sdd hosts`. It runs `msg list` and prints one block per other ho
 
 Ask once, before the first dispatch and before any message goes to any host. Each host's description lists its terminals (role and TID) as `sdd hosts` printed them.
 
-- **1 to 3 hosts**: one multi-select question (Claude Code's `AskUserQuestion`; a controller without such a question asks with the numbered text list below) with one option per host and a last option "This PC only".
+- **1 to 3 hosts**: one multi-select question (Claude Code's `AskUserQuestion`; a controller without such a question asks with the numbered text list below) with one option per host and a last option "This PC only". The dialog is allowed here because nothing has been sent yet (SKILL.md Invariant 14).
 - **4 hosts**: one multi-select question with the four hosts only; the human answers "none" through Other.
 - **5 or more hosts**: a numbered list in text (host, port, terminals); the human answers in text with the numbers, or "none".
 
@@ -151,4 +151,4 @@ Then:
 - A task that needs the lost host's OS goes to another chosen host with that `os=` and `use=worker` (§6); when there is none, it follows §6 "When no chosen host has that OS". Losing every host does not make the run a Local Fallback run: its deferrals are still recorded.
 - A lost test runner (§7): the Step 2.1 gate becomes a local run of the same commands, with the commands that need another OS deferred as in §6.
 
-**A new host.** A host that appears in `sdd hosts` after Step 0.5 is not messaged. Mention it at the next point where the controller talks to the human anyway. Use it only after the human says so: probe it first (§3), then record it (§4: add its `host:` line, and write all the run's `host:` lines to `.superpowers/sdd/peer-hosts.md` again). A lost host that reappears is not a new host: it stays unused for the rest of the run.
+**A new host.** A host that appears in `sdd hosts` after Step 0.5 is not messaged. Mention it at the next point where the controller talks to the human anyway, asking in text (a numbered list) when SKILL.md Invariant 14 applies. Use it only after the human says so: probe it first (§3), then record it (§4: add its `host:` line, and write all the run's `host:` lines to `.superpowers/sdd/peer-hosts.md` again). A lost host that reappears is not a new host: it stays unused for the rest of the run.
