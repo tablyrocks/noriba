@@ -168,11 +168,11 @@
 - A plan that restyles the sidebar and has no look task → the human is asked before the first dispatch.
 - An unattended run of the same plan with the look task → row stopped, `Left for a human:` lists it, the run continues.
 
-- [ ] **Step 1:** Add `run` to the profile template and the plan check to Step 0.2.
-- [ ] **Step 2:** Describe the look task in Step 1.1.
-- [ ] **Step 3:** Update unattended-mode.md (Look task row, outcome line) and noriba-plan.
-- [ ] **Step 4:** Run the Global Constraints checks.
-- [ ] **Step 5:** Commit: `docs(skill): add a look task for plans that change what a user sees (#382)`. Push, and post the review comment.
+- [x] **Step 1:** Add `run` to the profile template and the plan check to Step 0.2.
+- [x] **Step 2:** Describe the look task in Step 1.1.
+- [x] **Step 3:** Update unattended-mode.md (Look task row, outcome line) and noriba-plan.
+- [x] **Step 4:** Run the Global Constraints checks.
+- [x] **Step 5:** Commit: `docs(skill): add a look task for plans that change what a user sees (#382)`. Push, and post the review comment.
 
 ---
 
@@ -180,4 +180,4 @@
 
 **Weight:** inline.
 
-- [ ] **Step 1:** Tick Tasks 1-4 as each completes (the controller's own commits), as Step 1.6 says.
+- [x] **Step 1:** Tick Tasks 1-4 as each completes (the controller's own commits), as Step 1.6 says.
