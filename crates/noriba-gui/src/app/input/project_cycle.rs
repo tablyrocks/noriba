@@ -21,7 +21,8 @@ pub(super) struct ProjectCycle {
     /// Display order (`App::project_cycle_order`) captured at cycle start
     /// and frozen for its duration, so successive presses index into a
     /// stable list. Frozen unless the display order changes mid-cycle
-    /// (`display_order_rev`, #239), which restarts the cycle.
+    /// (a move, create or delete bumps `display_order_rev`, #239, #97),
+    /// which restarts the cycle.
     snapshot: Vec<ProjectId>,
     /// `AppState::display_order_rev` when this cycle was created; a
     /// differing value means `snapshot` is stale.
@@ -37,8 +38,9 @@ impl ProjectCycle {
     /// progress yet. No-ops when fewer than 2 projects exist (nothing to
     /// cycle to).
     pub(super) fn step(state: &mut Option<Self>, app: &mut App, dir: CycleDirection) {
-        // A reorder since the cycle started makes the snapshot stale:
-        // commit it (as a primary-modifier release would) and start a new one below.
+        // A display order change (move, create or delete, #97) since the cycle
+        // started makes the snapshot stale: commit it
+        // (as a primary-modifier release would) and start a new one below.
         if state
             .as_ref()
             .is_some_and(|c| c.rev != app.state().display_order_rev)

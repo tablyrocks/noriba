@@ -80,12 +80,13 @@ mod tests {
     #[test]
     fn the_same_place_changes_nothing() {
         let (mut s, a, b, c) = three();
+        let rev = s.display_order_rev;
         s.sidebar_reveal_pending = false;
         assert!(!s.move_project(b, 1));
         assert!(!s.move_project(a, 0));
         assert!(!s.move_project(c, 2));
         assert_eq!(order(&s), vec![a, b, c]);
-        assert_eq!(s.display_order_rev, 0);
+        assert_eq!(s.display_order_rev, rev);
         assert!(!s.sidebar_reveal_pending);
     }
 
@@ -99,12 +100,13 @@ mod tests {
     #[test]
     fn an_unknown_project_is_refused() {
         let (mut s, a, b, c) = three();
+        let rev = s.display_order_rev;
         s.sidebar_reveal_pending = false;
         assert!(!s.move_project(ProjectId::new(), 0));
         assert!(!s.move_project_by(ProjectId::new(), 1));
         assert!(!s.can_move_project_by(ProjectId::new(), 1));
         assert_eq!(order(&s), vec![a, b, c]);
-        assert_eq!(s.display_order_rev, 0);
+        assert_eq!(s.display_order_rev, rev);
         assert!(!s.sidebar_reveal_pending);
     }
 
@@ -131,12 +133,13 @@ mod tests {
     #[test]
     fn a_move_requests_a_reveal_and_bumps_the_revision_once() {
         let (mut s, _a, b, _c) = three();
+        let rev = s.display_order_rev;
         s.sidebar_reveal_pending = false;
         assert!(s.move_project(b, 0));
         assert!(s.sidebar_reveal_pending);
-        assert_eq!(s.display_order_rev, 1);
+        assert_eq!(s.display_order_rev, rev + 1);
         assert!(s.move_project(b, 2));
-        assert_eq!(s.display_order_rev, 2);
+        assert_eq!(s.display_order_rev, rev + 2);
     }
 
     #[test]
@@ -150,10 +153,11 @@ mod tests {
     #[test]
     fn move_project_by_is_false_at_both_ends_and_correct_in_the_middle() {
         let (mut s, a, b, c) = three();
+        let rev = s.display_order_rev;
         assert!(!s.move_project_by(a, -1));
         assert!(!s.move_project_by(c, 1));
         assert_eq!(order(&s), vec![a, b, c]);
-        assert_eq!(s.display_order_rev, 0);
+        assert_eq!(s.display_order_rev, rev);
 
         assert!(s.move_project_by(b, 1));
         assert_eq!(order(&s), vec![a, c, b]);

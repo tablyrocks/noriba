@@ -120,9 +120,9 @@ pub struct AppState {
     pub remote_input: Option<crate::state::remote_input::RemoteInputPanel>,
     /// The last seq given to a reply (the viewer numbers its sends; never reused).
     pub next_reply_seq: u64,
-    /// #239: bumped by every display order change through `move_project`;
-    /// a keyboard project cycle compares it to restart from the new order.
-    /// Not saved.
+    /// #239: bumped by every display order change (`move_project`,
+    /// `add_project` and `delete_project_cascade`, #97); a keyboard project
+    /// cycle compares it to restart from the new order. Not saved.
     pub display_order_rev: u64,
 }
 
@@ -384,7 +384,8 @@ impl AppState {
 
     /// Create a new project with `name` and return its id. The project
     /// is initialized with no terminals and is appended to the end of the
-    /// MRU list (the caller activates it with `set_active_project`).
+    /// MRU list (the caller activates it with `set_active_project`). The new
+    /// project changes the display order, so it bumps `display_order_rev` (#97).
     pub fn add_project(&mut self, name: String) -> ProjectId {
         let pid = ProjectId::new();
         let project = Project {
@@ -396,6 +397,7 @@ impl AppState {
             terminals: Vec::new(),
         };
         self.projects.push(project);
+        self.display_order_rev += 1;
         self.project_mru.push(pid);
         pid
     }
@@ -422,7 +424,8 @@ impl AppState {
     /// was the active project, the most recently used remaining project
     /// (`project_mru`, falling back to display order) is activated through
     /// `set_active_project`, or nothing is active when no project remains.
-    /// If `pid` was not found, returns an empty list (no-op).
+    /// If `pid` was not found, returns an empty list (no-op). A removed
+    /// project changes the display order, so it bumps `display_order_rev` (#97).
     pub fn delete_project_cascade(&mut self, pid: ProjectId) -> Vec<TerminalId> {
         let mut removed_terminals = Vec::new();
         if let Some(idx) = self.projects.iter().position(|p| p.id == pid) {
@@ -433,6 +436,7 @@ impl AppState {
                 self.forget_terminal_notifications(*tid);
             }
             self.projects.remove(idx);
+            self.display_order_rev += 1;
             self.project_mru.retain(|p| *p != pid);
             self.last_active_terminal.remove(&pid);
             if self.active_project == Some(pid) {
