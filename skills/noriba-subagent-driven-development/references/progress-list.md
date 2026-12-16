@@ -22,7 +22,7 @@ While a plan runs, the controller shows its progress in the lower part of the no
 | Not started | `⬜ Task <N>: <name>` |
 | Stopped | `⛔ Task <N>: <name> — stopped: <reason>` |
 
-`<stage>` is `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>`, `Combined review, round <R>` (a `combined` task), `inline` (an `inline` task, set with `sdd progress <N> work:inline`) (the fixed rows use `review`, `fix`, `re-review` or `finish`). A task on a remote host shows `worker@<host>` or `review@<host>` instead of `worker` or the review stage, set with `sdd progress <N> work:worker@<host>` because no `sdd open` ran, and a fix round sets it back to `work:worker@<host>` ([peer-hosts.md](peer-hosts.md) §5).
+`<stage>` is `worker`, `Stage 1 review, round <R>`, `Stage 2 review, round <R>`, `Combined review, round <R>` (a `combined` task), `inline` (an `inline` task, set with `sdd progress <N> work:inline`), `look` (a look task, set with `sdd progress <N> work:look` while the app is started and looked at) (the fixed rows use `review`, `fix`, `re-review` or `finish`). A task on a remote host shows `worker@<host>` or `review@<host>` instead of `worker` or the review stage, set with `sdd progress <N> work:worker@<host>` because no `sdd open` ran, and a fix round sets it back to `work:worker@<host>` ([peer-hosts.md](peer-hosts.md) §5).
 
 ### Rules for labels
 
@@ -33,7 +33,7 @@ While a plan runs, the controller shows its progress in the lower part of the no
 
 ### What a done row opens
 
-The Step 1.6 `gh pr comment` prints the URL of the review comment it created; pass it as `--url`. The ledger keeps it on the line `Task <N>: review comment <URL>`. With no PR (not on GitHub, no `gh`, or the comment was skipped) mark the row `done` without `--url`; never build an empty URL. Never use `task-<N>-report.md` as the target: the scratch folder is deleted at Finish and the click would end in "File not found".
+The Step 1.6 `gh pr comment` prints the URL of the review comment it created; pass it as `--url`. The ledger keeps it on the line `Task <N>: review comment <URL>`. With no PR (not on GitHub, no `gh`, or the comment was skipped) mark the row `done` without `--url`; never build an empty URL. Never use `task-<N>-report.md` as the target: the scratch folder may be removed once the work is merged (Step 3.3, item 4) and the click would then end in "File not found".
 
 ## When to update
 
@@ -43,11 +43,12 @@ The Step 1.6 `gh pr comment` prints the URL of the review comment it created; pa
 | Step 1.2 | `sdd open --item <N> --stage worker` |
 | Step 1.2 or 1.4, remote host | `sdd progress <N> work:worker@<host>` / `work:review@<host>` (no `sdd open` runs) |
 | Step 1.2, `inline` task | `sdd progress <N> work:inline`, then `done` (no `--url`) |
+| Step 1.1, look task | `sdd progress <N> work:look`, then `done` (no `--url`) |
 | Steps 1.4 and 1.5 | `sdd open --item <N> --stage "Stage <S> review, round <R>"` (`"Combined review, round <R>"` for a `combined` task); back to `work:worker` while a fix round runs |
 | Step 1.6 | `done --url <comment URL>` |
 | Steps 2.1 to 2.4 | final review row `work:review`; `work:fix` / `work:re-review` during a Step 2.4 fix wave; then `done` |
 | Step 3.3, first line | Finish `work:finish`, before the options are shown |
-| Step 3.3, after the human's choice and before the scratch folder is removed | Finish `done` |
+| Step 3.3, after the human's choice | Finish `done` |
 | Any stopping condition | the row in progress becomes `stopped --reason "<few words>"` |
 
 After the end, leave the last state on screen; the human closes the pane. The controller does not run `list clear`.
