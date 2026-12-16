@@ -113,7 +113,8 @@ impl App {
             return;
         }
         let rows = self.named_status_view();
-        let (_, port) = self.named_hub.states();
+        let (_, hub_port) = self.named_hub.states();
+        let port = self.named_port_override.unwrap_or(hub_port);
         for modal in &mut self.state.modal_stack {
             if let ModalForm::TerminalSettings(s) = &mut modal.form
                 && s.tab == SettingsTab::Network

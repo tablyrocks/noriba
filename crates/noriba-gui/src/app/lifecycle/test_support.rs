@@ -370,14 +370,12 @@ impl App {
         self.sessions.len()
     }
 
-    /// Test-only (#375): sets what the named-peer hub reports for the Network tab, as the lookup thread would.
+    /// Test-only (#375): the Network tab shows this lookup port state instead of the hub's. The app's own lookup
+    /// thread keeps writing the hub (`Off` on every idle turn while the name list is empty), so a state written to
+    /// the hub from a test would race it.
     #[doc(hidden)]
-    pub fn test_set_named_states(
-        &self,
-        states: Vec<crate::messaging::named::NameStatus>,
-        port: crate::messaging::named::PortState,
-    ) {
-        self.named_hub.set_states(states, port);
+    pub fn test_override_named_port(&mut self, port: crate::messaging::named::PortState) {
+        self.named_port_override = Some(port);
     }
 
     /// Test-only (#375): the Network tab shows these rows instead of the hub's, so a pixel scene can hold

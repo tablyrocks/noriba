@@ -456,8 +456,18 @@ fn a_backed_up_subscriber_gets_only_the_newest_screens_after_it_resumes() {
     std::thread::sleep(Duration::from_millis(300));
     c.pause_reading(false);
 
+    // Collect until the newest screen arrives: under a loaded full run the writer can pause for over a second
+    // between two frames, which is no backlog (the queue holds all 50), so only an overall deadline ends the wait.
     let mut generations = Vec::new();
-    while let Some(f) = c.wait_for(Duration::from_secs(1), is_screen) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while generations.last() != Some(&50) && Instant::now() < deadline {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if let Some(MirrorFrame::Screen { generation, .. }) = c.wait_for(left, is_screen) {
+            generations.push(generation);
+        }
+    }
+    // A stale screen that would still follow the newest one must also show up in the length check below.
+    while let Some(f) = c.wait_for(Duration::from_millis(300), is_screen) {
         if let MirrorFrame::Screen { generation, .. } = f {
             generations.push(generation);
         }

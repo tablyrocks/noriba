@@ -30,7 +30,7 @@ For example:
 Messaging works only in a project that has a passcode.
 
 1. Open the **New Project** or **Edit Project** dialog (the Edit dialog is titled **Edit project**).
-2. Enter a passcode in **Passcode (optional)**. The input method (IME) is off while this field has the focus, so type the passcode in direct input; it shows as dots (since v0.13.1).
+2. Enter a passcode in **Passcode (optional)**. The input method (IME) is off while this field has the focus, so type the passcode in direct input; it shows as dots (since v0.14.0).
 3. Use **the same project name and the same passcode** on every machine that should talk.
 
 The encryption key is derived from the passcode and the project name, so machines whose name or passcode differ cannot connect to each other. The passcode must meet these requirements, and the dialog does not save one that does not (the reason is shown in red under the field in New Project, and right of the **Other PCs** heading in Edit Project):

@@ -215,7 +215,7 @@ expect = "The candidate window appears just below the caret inside the reply fie
 [[item]]
 id = "IME-013"
 title = "The project modal's passcode field turns the OS IME off (click, Tab, Shift+Tab), turns it back on when the focus leaves or the modal closes, re-applies it when modal windows change, and drops any IME input that still arrives (#354)"
-introduced = "v0.13.1"
+introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -253,7 +253,7 @@ tests_windows = [
 [[item]]
 id = "IME-014"
 title = "Real IME (#354 passcode field): with ATOK and the macOS Japanese input in Japanese mode, the passcode field of the project modal takes keys as direct input with no preedit or candidate window, and the name field converts as before"
-introduced = "v0.13.1"
+introduced = "v0.14.0"
 os = ["windows", "macos"]
 kind = "manual"
 reason = "real-ime"

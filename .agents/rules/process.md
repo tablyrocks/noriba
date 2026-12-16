@@ -174,7 +174,7 @@ A release branch is complete and ready to merge into `main` **only** when both G
 
 ### Gate 1: Mechanical QA Gate
 1. **Automated Suite Execution**:
-   - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~4,900 tests, 0 failures; v0.13.0: 5,049 on Windows, 4,921 on macOS).
+   - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~6,800 tests, 0 failures; v0.14.0: 6,972 on Windows, 6,815 on macOS).
    - Test results are recorded into `docs/qa/results/<ver>-windows.json` and `docs/qa/results/<ver>-macos.json`.
 2. **Manifest Status Merge & Verification**:
    - Run `cargo xtask qa merge <ver>` to merge OS test records.
@@ -235,6 +235,6 @@ To ensure smooth collaboration between human engineers and AI pair-programming a
    - When one is required, the security review covers, besides the threats in the spec's Security Impact Assessment, the subsystems in `.agents/rules/invariants.md` §2 (PTY, sessions and shell launch), §7 (file viewer), §13 (terminal messaging and remote terminal view), §14 (terminal links), §17 (CLI terminal lifecycle) and §18 (in-app browser), with these noriba-specific checks:
      - Viewer IPC named pipes / Unix domain sockets carry an explicit DACL / SDDL or `0600` permissions, and incoming payloads are validated before use.
      - Shell and PTY launch arguments and environment variables cannot be injected, including the commands `noriba-cli terminal open` quotes into a new tab.
-     - Messaging AEAD nonces are never reused and HMAC / AEAD tags are verified before any decrypted data is used.
+     - Messaging AEAD nonces are never reused, CPace key-confirmation tags and ticket proofs are compared in constant time, and AEAD tags are verified before any decrypted data is used.
      - WebView2 / WKWebView viewer and browser paths are canonicalized against traversal, and external navigation, script injection and untrusted protocols are blocked.
      - Terminal link canonicalization strips hidden Unicode / control characters, and OSC 8 / OSC 7501 handlers cannot be spoofed.

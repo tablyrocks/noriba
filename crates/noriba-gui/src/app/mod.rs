@@ -127,6 +127,8 @@ pub struct App {
     named_states_seen: u64,
     /// Test-only: rows the Network tab shows instead of the hub's (set by `test_override_named_rows`).
     named_rows_override: Option<Vec<NamedRowView>>,
+    /// Test-only: the lookup port state the Network tab shows instead of the hub's (`test_override_named_port`).
+    named_port_override: Option<crate::messaging::named::PortState>,
     /// Test-only: the "Other PCs" list every project shows instead of the built one (`test_override_peer_rows`).
     peer_rows_override: Option<Vec<PeerLinkRow>>,
     /// #357: the credential of each project's live messaging epoch (spec 5.7), and the order-probe test seam.

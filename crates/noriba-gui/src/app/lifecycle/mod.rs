@@ -315,6 +315,7 @@ impl App {
             named_peers,
             named_states_seen: 0,
             named_rows_override: None,
+            named_port_override: None,
             peer_rows_override: None,
             sessions,
             state,
