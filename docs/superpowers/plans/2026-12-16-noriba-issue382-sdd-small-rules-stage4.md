@@ -90,11 +90,11 @@
 - A project with only a `LICENSE` file → the question is asked.
 - `wake: message`, a worker tab open, the controller needs a decision → a numbered text question, no dialog.
 
-- [ ] **Step 1:** Write the Step 0.1 text and the `privacy_source` template line.
-- [ ] **Step 2:** Add Invariants 13 and 14, and the language note to Step 3.3.
-- [ ] **Step 3:** Update peer-hosts.md §2 and §8 and the unattended row and outcome note.
-- [ ] **Step 4:** Run the Global Constraints checks.
-- [ ] **Step 5:** Commit: `docs(skill): human language, no dialog while messages can arrive, privacy declaration (#382)`. Push, and create the draft PR: title `Tooling: SDD small rules (stage 4)`, body starting `Part of #382 (stage 4 of 4).`
+- [x] **Step 1:** Write the Step 0.1 text and the `privacy_source` template line.
+- [x] **Step 2:** Add Invariants 13 and 14, and the language note to Step 3.3.
+- [x] **Step 3:** Update peer-hosts.md §2 and §8 and the unattended row and outcome note.
+- [x] **Step 4:** Run the Global Constraints checks.
+- [x] **Step 5:** Commit: `docs(skill): human language, no dialog while messages can arrive, privacy declaration (#382)`. Push, and create the draft PR: title `Tooling: SDD small rules (stage 4)`, body starting `Part of #382 (stage 4 of 4).`
 
 ---
 
