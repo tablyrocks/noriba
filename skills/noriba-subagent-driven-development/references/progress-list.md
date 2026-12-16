@@ -43,6 +43,7 @@ The Step 1.6 `gh pr comment` prints the URL of the review comment it created; pa
 | Step 1.2 | `sdd open --item <N> --stage worker` |
 | Step 1.2 or 1.4, remote host | `sdd progress <N> work:worker@<host>` / `work:review@<host>` (no `sdd open` runs) |
 | Step 1.2, `inline` task | `sdd progress <N> work:inline`, then `done` (no `--url`) |
+| Step 1.1, look task | `sdd progress <N> work:look`, then `done` (no `--url`) |
 | Steps 1.4 and 1.5 | `sdd open --item <N> --stage "Stage <S> review, round <R>"` (`"Combined review, round <R>"` for a `combined` task); back to `work:worker` while a fix round runs |
 | Step 1.6 | `done --url <comment URL>` |
 | Steps 2.1 to 2.4 | final review row `work:review`; `work:fix` / `work:re-review` during a Step 2.4 fix wave; then `done` |
