@@ -36,7 +36,7 @@
 - Modify: `crates/noriba-gui/src/state/app_state_order.rs` (four tests compare the revision relatively)
 - Modify: `crates/noriba-gui/src/app/input/project_cycle.rs` (two comments only)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Add these two tests to `crates/noriba-gui/src/app/tests/project_order.rs`, right before `fn order(app: &mut App) -> Vec<ProjectId> {` (the imports they use are already in the file):
 
@@ -96,7 +96,7 @@ fn a_project_created_mid_cycle_is_where_the_next_press_starts() {
 }
 ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `cargo test -p noriba-gui --lib -- project_order::a_project_`
 
@@ -112,7 +112,7 @@ test result: FAILED. 0 passed; 2 failed
 
 Line numbers may differ by placement; both must fail at their last `assert_eq!`.
 
-- [ ] **Step 3: Implement the fix**
+- [x] **Step 3: Implement the fix**
 
 In `crates/noriba-gui/src/state/app_state.rs`:
 
@@ -128,12 +128,12 @@ In `crates/noriba-gui/src/state/app_state_order.rs`, the fixture `three()` now s
 
 Do not add an existence check to `AppState::cycle_step` and do not change the code of `ProjectCycle` (spec section 2, non-goals). Its comments in `crates/noriba-gui/src/app/input/project_cycle.rs` name only a reorder as the trigger; extend them, keeping their wording otherwise (the first quoted text spans two comment lines): in the doc comment of the field `snapshot`, "unless the display order changes mid-cycle (`display_order_rev`, #239)" becomes "unless the display order changes mid-cycle (a move, create or delete bumps `display_order_rev`, #239, #97)"; in `ProjectCycle::step`, "A reorder since the cycle started makes the snapshot stale" becomes "A display order change (move, create or delete, #97) since the cycle started makes the snapshot stale".
 
-- [ ] **Step 4: Run the test and both cross-target checks**
+- [x] **Step 4: Run the test and both cross-target checks**
 
 Run: `cargo test -p noriba-gui` — all pass, the two new tests included (`add_project` is used by fixtures throughout the crate, so the whole crate is run, not a filter).
 Run: `cargo check-win` and `cargo check-mac` — zero warnings.
 
-- [ ] **Step 5: Commit, push and create the draft PR**
+- [x] **Step 5: Commit, push and create the draft PR**
 
 Commit with the message `fix(gui): restart a project cycle after a project is created or deleted mid-cycle (#97)` (via `git commit -F <file>`), push with `git push origin fix/97-cycle-create-delete`, then create the draft PR:
 
