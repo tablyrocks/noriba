@@ -24,6 +24,7 @@ allowed-tools: Bash(git *), Bash(gh *), Bash(cargo *)
    - ~1,000-line limit per file (#77) with proactive modular decomposition.
    - Hermetic testing (no real profile mutation, no external network calls).
    - Cross-target compilation checks (`cargo check-win` and `cargo check-mac`).
+   - A plan that changes what a user sees ends with a look task: run the app with `NORIBA_DEV_PROFILE=<absolute folder>` (so the user's own config, data and passcodes are untouched; see `.agents/rules/cross-platform.md`) and look at each change on the OSes it affects, with the steps and the expected result written out.
 4. **Early PR & Transparency Protocol**:
    - Task 1 MUST specify creating a draft Pull Request upon its code commit.
    - Subsequent tasks MUST specify posting review verdicts to PR comments.

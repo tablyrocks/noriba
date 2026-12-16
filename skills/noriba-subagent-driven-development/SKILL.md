@@ -211,7 +211,7 @@ Create `<DIR>` and make sure Git ignores it: if `git check-ignore -q .superpower
 Choose `wake: wait` only when this controller can run a command in the background and be told when it ends (Claude Code's `run_in_background`). Otherwise, or when unsure, choose `message`; an `agy` or `codex` controller starts with `message`, because the repository cannot confirm background commands. What each mode makes the controller do is in [Waiting for a handoff](#waiting-for-a-handoff).
 
 #### Step 0.2: Read Specifications & Build the Project Profile
-> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Verification commands".
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Verification commands" and "Look task".
 
 - Read the implementation plan and the design spec it references.
 - Read the project's agent instructions: `CLAUDE.md` and `AGENTS.md` at the root (and in the directories the plan touches), every rule or convention file they point to, and, when they do not name the commands, `CONTRIBUTING.md`, the README's development section and build / CI files.
@@ -227,7 +227,9 @@ Choose `wake: wait` only when this controller can run a command in the backgroun
   - qa_artifacts: <manifests, changelogs or docs that must stay in sync with code; "none">
   - pr_conventions: <PR title / body conventions; "none">
   - disk_min_gb: <the free space the project's instructions ask for; 10 when they name none>
+  - run: <the command that starts the app for a look, as the project's docs write it, with the isolation they name for a dev run; "none">
   ```
+- **Look check**: when the plan or spec changes what a user sees (windows, screens, rendering, layout, styles, visible text of the app), it needs a look task, a task that runs the app and looks at the change (Step 1.1). Missing: before the first dispatch tell the human and propose one at the end of the plan (Invariants 13 and 14); add it to the plan only on a yes, and on a no record `Task 0: Ruling: no look task - <reason> - <cost if wrong>`.
 - Never invent a command. If the project documents none, or two sources disagree, ask the human partner which are authoritative before any dispatch.
 
 #### Step 0.3: Initialize Workspace & Progress
@@ -255,7 +257,7 @@ Choose `wake: wait` only when this controller can run a command in the backgroun
 For each task in the plan:
 
 #### Step 1.1: Choose the Review Weight & Generate the Task Brief
-> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Review weight" and "Disk".
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Review weight", "Look task" and "Disk".
 
 Choose the weight and record `Task <N>: weight <full|combined|inline> - <reason>` in the ledger before the dispatch. A weight the plan names for a task wins, except that a task that changes production code or the behaviour a test pins always takes `full`; otherwise:
 
@@ -269,7 +271,9 @@ Which host: with chosen hosts (a `host:` line in `environment.md`), a task whose
 
 When unsure, take the heavier weight. A task that turns out bigger than its weight (an `inline` change that grows past a few lines or touches production code or a test, a `combined` task that touches production code) moves up, with a new weight line.
 
-Then write `<DIR>/task-<id>-brief.md` (not for `inline`): id and title, exact file paths, requirements and interfaces, test scenarios, links to the spec sections and invariants, the Project Profile path and which of its verification commands apply. Keep task names short, because `sdd plan` labels are limited (see the progress list reference).
+**A look task** (a plan task that runs the app and looks at a change; not a weight) has no worker, no task reviewer and no brief. Do the disk check, set the row with `sdd progress --dir <DIR> <N> work:look`, then start the app with the profile's `run` command, never one you invented (`none`: ask the human how to start it), always with the isolation the project names for a dev run, never against the human's real data. Look yourself only with a screenshot tool; otherwise ask the human to look (Invariants 13 and 14), giving the plan's steps and the expected result. Record `Task <N>: look - <what was seen> - <pass|fail>`. A pass completes the task like an `inline` one (tick committed, row `done` without `--url`). A fail becomes a fix task with a worker under the normal weights, and the look runs again after it.
+
+Then write `<DIR>/task-<id>-brief.md` (not for `inline` or a look task): id and title, exact file paths, requirements and interfaces, test scenarios, links to the spec sections and invariants, the Project Profile path and which of its verification commands apply. Keep task names short, because `sdd plan` labels are limited (see the progress list reference).
 
 **Disk check**, before each task here, `inline` included (and before Step 2.1): measure the free space of the drive that holds the repository, and of the build output folder when the profile names one on another drive, with `df -Pk <path>` in a POSIX shell or `(Get-Item <path>).PSDrive.Free` in PowerShell, and record `Task <N>: disk <free> GB free`. Below `disk_min_gb`: do not dispatch, run `sdd progress --dir <DIR> <N> stopped --reason "<few words>"`, and tell the human how much is free and that the build output usually takes the space (Invariant 13). Never delete build output or caches yourself; the human frees space or says to go on. A remote host's disk is the `disk_free` of its probe and is not checked again.
 
