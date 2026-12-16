@@ -503,7 +503,7 @@ tests = [
 [[item]]
 id = "MEV-046"
 title = "windowDidResignKey: losing key status (Cmd-Tab to another app, #15) during a Cmd+Down project cycle commits its MRU reorder, as a Command release would"
-introduced = "v0.13.1"
+introduced = "v0.14.0"
 os = ["macos"]
 kind = "auto"
 tests = [
@@ -513,7 +513,7 @@ tests = [
 [[item]]
 id = "MEV-047"
 title = "The passcode sheet's input context allows only Roman input sources while the IME is off, and none of that limit after it is allowed again (#354)"
-introduced = "v0.13.1"
+introduced = "v0.14.0"
 os = ["macos"]
 kind = "auto"
 tests = [
