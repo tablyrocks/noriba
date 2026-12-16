@@ -144,7 +144,7 @@ fn scene_settings_network_with(app: &mut App, n: usize, scroll_top: usize) {
         })
         .collect();
     app.test_override_named_rows(rows);
-    app.test_set_named_states(Vec::new(), PortState::Listening);
+    app.test_override_named_port(PortState::Listening);
     let saved: Vec<String> = (0..n.saturating_sub(1))
         .map(|i| format!("pc-{i}.tail1a2b.ts.net"))
         .collect();
