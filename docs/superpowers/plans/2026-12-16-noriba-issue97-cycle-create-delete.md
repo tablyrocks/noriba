@@ -162,4 +162,6 @@ Match the field layout of the neighbouring items. Run `cargo xtask qa lint`. Com
 
 ### Task 3: Documents made stale by the fix
 
+- [x] **Done**
+
 In `.agents/rules/invariants.md`, "Display Order vs MRU": the sentence that says a keyboard cycle in progress restarts from the new order when `display_order_rev` changes must say that create, delete and move all bump it (`AppState::add_project`, `delete_project_cascade`, `move_project`; #97). Change only that much. Check `docs/guide/` for a description of the project cycle that says otherwise; when nothing does, say so in the task report and change nothing there. Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version. Commit (`docs(rules): note that create and delete also restart a project cycle (#97)`) and push.
