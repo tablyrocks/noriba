@@ -33,7 +33,7 @@ While a plan runs, the controller shows its progress in the lower part of the no
 
 ### What a done row opens
 
-The Step 1.6 `gh pr comment` prints the URL of the review comment it created; pass it as `--url`. The ledger keeps it on the line `Task <N>: review comment <URL>`. With no PR (not on GitHub, no `gh`, or the comment was skipped) mark the row `done` without `--url`; never build an empty URL. Never use `task-<N>-report.md` as the target: the scratch folder is deleted at Finish and the click would end in "File not found".
+The Step 1.6 `gh pr comment` prints the URL of the review comment it created; pass it as `--url`. The ledger keeps it on the line `Task <N>: review comment <URL>`. With no PR (not on GitHub, no `gh`, or the comment was skipped) mark the row `done` without `--url`; never build an empty URL. Never use `task-<N>-report.md` as the target: the scratch folder is removed once the work is merged (Step 3.3, item 4) and the click would then end in "File not found".
 
 ## When to update
 
@@ -47,7 +47,7 @@ The Step 1.6 `gh pr comment` prints the URL of the review comment it created; pa
 | Step 1.6 | `done --url <comment URL>` |
 | Steps 2.1 to 2.4 | final review row `work:review`; `work:fix` / `work:re-review` during a Step 2.4 fix wave; then `done` |
 | Step 3.3, first line | Finish `work:finish`, before the options are shown |
-| Step 3.3, after the human's choice and before the scratch folder is removed | Finish `done` |
+| Step 3.3, after the human's choice | Finish `done` |
 | Any stopping condition | the row in progress becomes `stopped --reason "<few words>"` |
 
 After the end, leave the last state on screen; the human closes the pane. The controller does not run `list clear`.

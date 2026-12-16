@@ -226,6 +226,7 @@ Choose `wake: wait` only when this controller can run a command in the backgroun
   - security_focus: <security-sensitive areas and invariant sections the rules name; "none stated">
   - qa_artifacts: <manifests, changelogs or docs that must stay in sync with code; "none">
   - pr_conventions: <PR title / body conventions; "none">
+  - disk_min_gb: <the free space the project's instructions ask for; 10 when they name none>
   ```
 - Never invent a command. If the project documents none, or two sources disagree, ask the human partner which are authoritative before any dispatch.
 
@@ -254,7 +255,7 @@ Choose `wake: wait` only when this controller can run a command in the backgroun
 For each task in the plan:
 
 #### Step 1.1: Choose the Review Weight & Generate the Task Brief
-> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Review weight".
+> *Unattended:* see [unattended-mode.md](references/unattended-mode.md), rows "Review weight" and "Disk".
 
 Choose the weight and record `Task <N>: weight <full|combined|inline> - <reason>` in the ledger before the dispatch. A weight the plan names for a task wins, except that a task that changes production code or the behaviour a test pins always takes `full`; otherwise:
 
@@ -269,6 +270,8 @@ Which host: with chosen hosts (a `host:` line in `environment.md`), a task whose
 When unsure, take the heavier weight. A task that turns out bigger than its weight (an `inline` change that grows past a few lines or touches production code or a test, a `combined` task that touches production code) moves up, with a new weight line.
 
 Then write `<DIR>/task-<id>-brief.md` (not for `inline`): id and title, exact file paths, requirements and interfaces, test scenarios, links to the spec sections and invariants, the Project Profile path and which of its verification commands apply. Keep task names short, because `sdd plan` labels are limited (see the progress list reference).
+
+**Disk check**, before each dispatch here (and before Step 2.1): measure the free space of the drive that holds the repository, and of the build output folder when the profile names one on another drive, with `df -Pk <path>` in a POSIX shell or `(Get-Item <path>).PSDrive.Free` in PowerShell, and record `Task <N>: disk <free> GB free`. Below `disk_min_gb`: do not dispatch, run `sdd progress --dir <DIR> <N> stopped --reason "<few words>"`, and tell the human how much is free and that the build output usually takes the space (Invariant 13). Never delete build output or caches yourself; the human frees space or says to go on. A remote host's disk is the `disk_free` of its probe and is not checked again.
 
 #### Step 1.2: Dispatch Worker Subagent
 For an `inline` task there is no worker, no `sdd open` and no dispatch snapshot: set the row with `noriba-cli sdd progress --dir <DIR> <N> work:inline`, make the change, run the verification commands that apply, and commit it together with the plan's `- [x]` tick. Record `Task <N>: inline (commit <head7>)` and `Task <N>: complete (commits <base7>..<head7>, inline)` in the ledger, mark the row `done` (no `--url`, since no review comment exists), and go to the next task; Steps 1.3-1.6 do not apply. Then push; when it is the first task and no draft PR exists yet, create it as Step 1.6 does.
@@ -327,7 +330,7 @@ The same cycle with `--role reviewer-quality-<id>`, stage `Stage 2 review, round
 ### Phase 2: Final Whole-Branch & Conditional Security Review
 
 #### Step 2.1: Generate Whole-Branch Review Brief
-Phase 2 starts after every task is marked complete in `progress.md`. With a test-runner host, it must have reported `Verify: PASS` at the final HEAD first ([peer-hosts.md](references/peer-hosts.md) §7).
+Phase 2 starts after every task is marked complete in `progress.md`. With a test-runner host, it must have reported `Verify: PASS` at the final HEAD first ([peer-hosts.md](references/peer-hosts.md) §7). Run the Step 1.1 disk check too (ledger `Final: disk <free> GB free`; a stop marks the `Final whole-branch review` row).
 
 `MERGE_BASE=$(git merge-base "origin/<base_branch>" HEAD 2>/dev/null || git merge-base <base_branch> HEAD)`. Write `<DIR>/final-review-brief.md`: `MERGE_BASE` and `HEAD`, `git log --oneline $MERGE_BASE..HEAD`, `git diff --stat $MERGE_BASE..HEAD`, links to the plan, spec, profile and its `qa_artifacts`, the rulings or parked items in `progress.md`, and every `inline` task with its commit (`Task <N>: inline (commit <head7>)`), because no task reviewer saw it.
 
@@ -367,7 +370,7 @@ Present every `Ruling:` line of `progress.md` under `### Rulings I made`, and li
 #### Step 3.3: Adaptive Completion Gate
 > *Unattended:* see [unattended-mode.md](references/unattended-mode.md), row "Finish".
 
-Mark `Finish` working (`sdd progress`) before the options are shown. If `superpowers:finishing-a-development-branch` is in the skills catalog, delegate to it and mark `Finish` done (`sdd progress`) when it returns. Otherwise run the **Native Finish Protocol**:
+Mark `Finish` working (`sdd progress`) before the options are shown. If `superpowers:finishing-a-development-branch` is in the skills catalog, delegate to it and mark `Finish` done (`sdd progress`) when it returns, then handle `<DIR>` as item 4 says. Otherwise run the **Native Finish Protocol**:
 1. Run every command under `verify` in the profile; report a failure with its output instead of presenting options.
 2. Display these three options, in the human's language (Invariant 13; same three choices, same order; the block is the reference text), and **STOP / WAIT INDEFINITELY**:
    ```text
@@ -380,7 +383,7 @@ Mark `Finish` working (`sdd progress`) before the options are shown. If `superpo
    Which option?
    ```
 3. On an explicit answer: **1** switch to `<base-branch>`, pull, merge the topic branch, verify, delete the branch if asked; **2** push, `gh pr create`, print the link, and STOP; **3** keep the branch and report.
-4. Mark `Finish` done with `sdd progress`, then remove `<DIR>`.
+4. Mark `Finish` done with `sdd progress`. Do not remove `<DIR>` now: after a merge (option 1, or one the human reports later) offer to remove it, as a question (Invariants 13 and 14), and remove it only on a yes. For option 2 or 3 keep it, because PR feedback rounds use its ledger and reports; say so, and offer removal when the human later says the PR is merged. `.superpowers/sdd/peer-hosts.md` is outside `<DIR>` and is never part of this cleanup.
 
 > [!CAUTION]
 > **ZERO AUTONOMOUS MERGE**: never run `gh pr merge` or merge into `main` or a protected branch autonomously. Merging needs human review on GitHub or an explicit command from the human partner.
