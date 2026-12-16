@@ -845,3 +845,14 @@ steps = """
 2. Or run Claude Code in three terminals: one working, one finished and idle, one waiting for permission
 """
 expect = "The working agent's dot is a turning ring-and-arc spinner, the idle agent's dot is a still disc and the waiting dot bounces; the three read apart without reading any text"
+
+[[item]]
+id = "SIDEBAR-043"
+title = "A keyboard project cycle in progress follows a project created or deleted with the mouse (#97): create and delete bump the display order revision, so the next press restarts from the current order and the current active project and never activates a deleted project"
+introduced = "v0.14.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::project_order::a_project_deleted_mid_cycle_is_never_activated_by_the_next_press",
+  "noriba-gui[lib]::app::tests::project_order::a_project_created_mid_cycle_is_where_the_next_press_starts",
+]
