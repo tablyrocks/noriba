@@ -105,6 +105,7 @@ mod tests {
         assert!(!s.move_project(ProjectId::new(), 0));
         assert!(!s.move_project_by(ProjectId::new(), 1));
         assert!(!s.can_move_project_by(ProjectId::new(), 1));
+        assert!(s.delete_project_cascade(ProjectId::new()).is_empty());
         assert_eq!(order(&s), vec![a, b, c]);
         assert_eq!(s.display_order_rev, rev);
         assert!(!s.sidebar_reveal_pending);
