@@ -49,7 +49,7 @@ Never fill a gap in the answers file with a default. A caller that wants a behav
 
 | Row | Where in `SKILL.md` | Unattended behaviour |
 | :--- | :--- | :--- |
-| **Privacy and engine** | Step 0.1 | Do not ask. Use `privacy_mode` and `engine` (`privacy_mode` is still required). Abort when the pair is prohibited (`work` with an engine the Model Catalog allows only for non-work), or when the project's instructions hold a clear privacy declaration that contradicts `privacy_mode`. |
+| **Privacy and engine** | Step 0.1 | Do not ask. Use `privacy_mode` and `engine` (`privacy_mode` is still required). Abort when the pair is prohibited (`work` with an engine the Model Catalog allows only for non-work), or when the project's instructions hold a clear privacy declaration that contradicts `privacy_mode`. Record `privacy_source: answers-file`, or `<file>:<line>` when a declaration agrees. |
 | **Stale catalog** | Step 0.1 | Check the "Last verified" date only; the engines' own model lists are partly interactive and are not consulted. Older than a month: abort on `stale_catalog: abort`, continue with the catalog's launch lines on `use-as-is`. A launch that fails on its model name aborts the run in either case. |
 | **Scratch ignore** | Step 0.1 | When `git check-ignore -q .superpowers/sdd` fails: abort on `scratch_ignore: abort`; on `exclude`, append `.superpowers/` to `.git/info/exclude` (never to a tracked file) and continue. |
 | **Verification commands** | Step 0.2 | When the project documents no verification commands, or two sources disagree: abort. Commands are never invented. |
