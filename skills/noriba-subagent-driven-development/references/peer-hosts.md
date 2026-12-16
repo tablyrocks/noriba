@@ -72,7 +72,7 @@ Write one line per chosen host into `<DIR>/environment.md`:
 - host: <host>:<port> tid=<TID> use=<worker|reviewer|test-runner> os=<os> arch=<arch> repo=<path> engine=<engine>
 ```
 
-No `host:` line means local only. Then write those lines to `.superpowers/sdd/peer-hosts.md`, replacing what it held, and add `- recorded: <date>`; write both with a file tool. The copy outlives `<DIR>`, which is removed at the finish, so the next run can offer to reuse it (§2). It is git-ignored with the rest of `.superpowers/sdd/`.
+No `host:` line means local only. Then write those lines to `.superpowers/sdd/peer-hosts.md`, replacing what it held, and add `- recorded: <date>`; write both with a file tool. The copy outlives `<DIR>`, which is removed after the merge (SKILL.md Step 3.3, item 4), so the next run can offer to reuse it (§2). It is git-ignored with the rest of `.superpowers/sdd/`.
 
 Record a `Ruling:` line in the ledger only for a choice the controller made itself, never for one the human made.
 

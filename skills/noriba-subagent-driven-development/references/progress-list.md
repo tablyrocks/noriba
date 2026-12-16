@@ -33,7 +33,7 @@ While a plan runs, the controller shows its progress in the lower part of the no
 
 ### What a done row opens
 
-The Step 1.6 `gh pr comment` prints the URL of the review comment it created; pass it as `--url`. The ledger keeps it on the line `Task <N>: review comment <URL>`. With no PR (not on GitHub, no `gh`, or the comment was skipped) mark the row `done` without `--url`; never build an empty URL. Never use `task-<N>-report.md` as the target: the scratch folder is removed once the work is merged (Step 3.3, item 4) and the click would then end in "File not found".
+The Step 1.6 `gh pr comment` prints the URL of the review comment it created; pass it as `--url`. The ledger keeps it on the line `Task <N>: review comment <URL>`. With no PR (not on GitHub, no `gh`, or the comment was skipped) mark the row `done` without `--url`; never build an empty URL. Never use `task-<N>-report.md` as the target: the scratch folder may be removed once the work is merged (Step 3.3, item 4) and the click would then end in "File not found".
 
 ## When to update
 
