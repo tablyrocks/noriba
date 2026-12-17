@@ -299,7 +299,7 @@ impl D2dBackend {
                 return Ok(());
             }
         }
-        self.ensure_device()
+        self.ensure_device(false)
     }
 
     /// Drops every cached glyph bitmap (call when the terminal font or
@@ -335,6 +335,14 @@ impl D2dBackend {
     #[doc(hidden)]
     pub fn test_fail_next_device_creations(&mut self, n: u32) {
         self.recovery.fail_creations = n;
+    }
+
+    /// Makes the next rebuild fail after its new device was created (at the
+    /// shadow re-bake step), so the caches are dropped but nothing is
+    /// installed (tests).
+    #[doc(hidden)]
+    pub fn test_fail_next_rebuild_step(&mut self) {
+        self.recovery.fail_rebuild_step = true;
     }
 
     /// Moves the clock the WARP / hardware retry policy reads forward by
@@ -373,8 +381,12 @@ impl D2dBackend {
     /// on WARP, it tries the hardware driver again once 60 s have passed
     /// since the last hardware attempt. On failure the backend stays lost
     /// and the next call tries again; the driver is hardware for the first
-    /// five attempts and WARP from the sixth.
-    fn ensure_device(&mut self) -> Result<(), RenderError> {
+    /// five attempts and WARP from the sixth. The WARP-to-hardware retry
+    /// runs only when `allow_hardware_retry` (from `begin_frame`, never from
+    /// `resize` / `set_dpi` / `render_offscreen`); if it fails after creating
+    /// the hardware device, the backend is lost and this same call rebuilds
+    /// it on WARP, so no frame runs on dropped resources.
+    fn ensure_device(&mut self, allow_hardware_retry: bool) -> Result<(), RenderError> {
         if self.recovery.lost.is_none() {
             let code = if std::mem::take(&mut self.recovery.simulate_loss) {
                 Some(DXGI_ERROR_DEVICE_RESET)
@@ -387,13 +399,19 @@ impl D2dBackend {
                 self.recovery.lost = Some(reason);
             }
         }
-        let Some(reason) = self.recovery.lost.clone() else {
+        if self.recovery.lost.is_none() && allow_hardware_retry {
             self.retry_hardware_from_warp();
+        }
+        let Some(reason) = self.recovery.lost.clone() else {
             return Ok(());
         };
         let now = self.recovery.now();
         let kind = self.recovery.next_kind(now);
-        if kind == DeviceKind::Warp && self.device.kind != DeviceKind::Warp {
+        // Logged once per switch, not on every failed WARP attempt.
+        if kind == DeviceKind::Warp
+            && self.device.kind != DeviceKind::Warp
+            && self.recovery.warp_failures == 0
+        {
             tracing::warn!(
                 failures = self.recovery.hardware_failures,
                 "switching the graphics device to WARP"
@@ -505,6 +523,11 @@ impl D2dBackend {
         apply_text_rendering_params(device.context(), self.factories.dwrite_factory())?;
         let glyph_bake = BakeContext::new(&device, &self.factories)?;
         let layer_bake = BakeContext::new(&device, &self.factories)?;
+        if std::mem::take(&mut self.recovery.fail_rebuild_step) {
+            return Err(RenderError::DeviceLost(
+                "injected rebuild step failure".into(),
+            ));
+        }
         self.shadows.rebake_all(&device)?;
         // The target swap is the last fallible step and the only one that
         // mutates live state, so it runs after `rebake_all`: a failure above
@@ -570,7 +593,7 @@ impl D2dBackend {
         scale: f32,
         mut f: impl FnMut(&mut dyn Canvas),
     ) -> Result<(Vec<u8>, Duration), RenderError> {
-        self.ensure_device()?;
+        self.ensure_device(false)?;
         let Self {
             brushes,
             glyphs,
@@ -673,7 +696,7 @@ impl RenderBackend for D2dBackend {
     type Frame<'a> = D2dFrame<'a>;
 
     fn begin_frame(&mut self, scale: f32) -> Result<D2dFrame<'_>, RenderError> {
-        self.ensure_device()?;
+        self.ensure_device(true)?;
         let Self {
             brushes,
             glyphs,
@@ -755,7 +778,7 @@ impl RenderBackend for D2dBackend {
                         Err(e) => return Err(e),
                     }
                 }
-                self.ensure_device()
+                self.ensure_device(false)
             }
             Target::Offscreen { target, dpi_scale } => {
                 if self.recovery.lost.is_none() {
@@ -772,7 +795,7 @@ impl RenderBackend for D2dBackend {
                 }
                 // Rebuild on a new device (at the old size), then create the
                 // target at the requested size on it.
-                self.ensure_device()?;
+                self.ensure_device(false)?;
                 if let Target::Offscreen { target, dpi_scale } = &mut self.target {
                     *target =
                         OffscreenTarget::try_new(&self.device, width_px, height_px, *dpi_scale)

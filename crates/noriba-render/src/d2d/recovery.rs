@@ -37,6 +37,8 @@ pub(crate) struct Recovery {
     /// Test injection: the next `end_frame` acts as if `EndDraw` returned
     /// `D2DERR_RECREATE_TARGET`.
     pub(crate) fail_end_draw: bool,
+    /// Test injection: the next rebuild fails after its device was created.
+    pub(crate) fail_rebuild_step: bool,
     /// Test injection: the next `ensure_device` sees `DXGI_ERROR_DEVICE_RESET`.
     pub(crate) simulate_loss: bool,
     /// Test injection: the next `n` device creations fail with `DeviceLost`.

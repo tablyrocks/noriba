@@ -201,7 +201,7 @@ mod tests {
 
         let mut bake_result = None;
         // `draw_timed` runs the closure between the main context's
-        // BeginDraw and EndDraw (and panics if EndDraw fails).
+        // BeginDraw and EndDraw (it returns an error if EndDraw fails).
         target
             .draw_timed(&device, |ctx| unsafe {
                 ctx.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));

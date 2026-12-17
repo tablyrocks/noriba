@@ -333,11 +333,14 @@ fn warp_returns_to_hardware_after_60_seconds() {
     draw_scene(&mut b, shadow);
     assert_eq!(b.test_device_kind(), DeviceKind::Warp);
     let generation = b.device_generation();
-    b.test_advance_clock(Duration::from_secs(59));
+    // 30 s + 30 s rather than 59 s + 1 s: real time elapsed since the last
+    // hardware attempt only adds to the clock, so this cannot flake on a
+    // slow machine.
+    b.test_advance_clock(Duration::from_secs(30));
     draw_scene(&mut b, shadow);
-    assert_eq!(b.test_device_kind(), DeviceKind::Warp, "59 s is too early");
+    assert_eq!(b.test_device_kind(), DeviceKind::Warp, "30 s is too early");
     assert_eq!(b.device_generation(), generation);
-    b.test_advance_clock(Duration::from_secs(1));
+    b.test_advance_clock(Duration::from_secs(30));
     draw_scene(&mut b, shadow);
     assert_eq!(b.test_device_kind(), DeviceKind::Hardware);
     assert_eq!(b.device_generation(), generation + 1);
@@ -358,6 +361,25 @@ fn warp_stays_when_the_hardware_retry_fails() {
     draw_scene(&mut b, shadow);
     assert_eq!(b.test_device_kind(), DeviceKind::Hardware);
     assert_eq!(b.device_generation(), generation + 1);
+}
+
+#[test]
+fn failed_hardware_rebuild_from_warp_still_draws_on_a_rebuilt_warp_device() {
+    let (mut b, shadow, baseline) = on_warp();
+    draw_scene(&mut b, shadow);
+    let generation = b.device_generation();
+    b.test_advance_clock(Duration::from_secs(60));
+    // The hardware device is created, then the rebuild fails: the caches are
+    // already dropped, so the frame must run on a rebuilt WARP device.
+    b.test_fail_next_rebuild_step();
+    let pixels = draw_scene(&mut b, shadow);
+    assert_close(&pixels, &baseline, "the frame draws complete content");
+    assert_eq!(b.test_device_kind(), DeviceKind::Warp);
+    assert_eq!(
+        b.device_generation(),
+        generation + 1,
+        "rebuilt on WARP again"
+    );
 }
 
 #[test]
@@ -461,6 +483,9 @@ fn render_offscreen_on_lost_device_reports_device_lost() {
     assert_eq!(b.device_generation(), 1);
 }
 
+// Brief form: `test_simulate_device_loss` only arms the next `ensure_device`,
+// so `set_dpi` takes the healthy path here; the lost paths are covered by the
+// two `set_dpi_on_a_lost_device...` / `set_dpi_records...` tests above.
 #[test]
 fn set_dpi_on_lost_device_marks_lost_and_next_frame_rebuilds() {
     let hwnd = hidden_window();
