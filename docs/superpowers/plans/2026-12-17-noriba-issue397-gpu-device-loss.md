@@ -104,16 +104,16 @@
   - `pub fn device_generation(&self) -> u64`.
   - Seams (`#[doc(hidden)] pub`): `test_simulate_device_loss(&mut self)` (next `ensure_device` sees removed reason `DXGI_ERROR_DEVICE_RESET`), `test_fail_next_device_creations(&mut self, n: u32)` (the next `n` `GraphicsDevice::new` calls of any kind fail with `DeviceLost`).
 
-- [ ] **Step 1: Write failing tests in `tests/device_loss.rs`** (offscreen 64×64, a scene with a fill, text, a shadow and a cached layer, drawn by one helper `draw_scene(&mut D2dBackend) -> Vec<u8>`)
+- [x] **Step 1: Write failing tests in `tests/device_loss.rs`** (offscreen 64×64, a scene with a fill, text, a shadow and a cached layer, drawn by one helper `draw_scene(&mut D2dBackend) -> Vec<u8>`)
   - `simulated_loss_rebuilds_and_redraws_identically`: before = `draw_scene`; `test_simulate_device_loss()`; after = `draw_scene`; `after == before`; `device_generation()` went 0 → 1.
   - `shadow_ids_survive_a_rebuild`: shadow id created before the loss draws the same pixels after it.
   - `glyphs_and_layers_are_rebaked_after_a_rebuild`: `glyph_bake_count()` and `layer_bake_count()` grow across the post-loss frame.
   - `second_loss_after_rebuild_rebuilds_again` (Review Focus 1): two simulated losses with a frame between; generation 2; pixels equal.
   - `failed_rebuild_reports_device_lost_and_retries_next_frame`: `test_simulate_device_loss(); test_fail_next_device_creations(1)`; first `begin_frame` is `Err(RenderError::DeviceLost(_))`; second succeeds; generation 1.
-- [ ] **Step 2: Run `cargo test -p noriba-render --test device_loss`; tests fail**
-- [ ] **Step 3: Implement as in Interfaces**
-- [ ] **Step 4: Run `cargo test -p noriba-render`, `cargo check-win`, `cargo check-mac`**
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 2: Run `cargo test -p noriba-render --test device_loss`; tests fail**
+- [x] **Step 3: Implement as in Interfaces**
+- [x] **Step 4: Run `cargo test -p noriba-render`, `cargo check-win`, `cargo check-mac`**
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `feat(render): rebuild the Direct2D device and caches when the device is removed (#397)`
 
 ### Task 4: DirectComposition independent of D3D; swap-chain rebuild keeps the composition tree
