@@ -153,7 +153,7 @@
   - `resize` / `set_dpi`: a loss result marks lost and immediately calls `ensure_device` (which rebuilds at the new size / scale); returns `DeviceLost` only if that fails. `render_offscreen` calls `ensure_device` first and maps loss the same way.
   - Seams: `#[doc(hidden)] pub fn test_advance_clock(&mut self, by: Duration)`, `#[doc(hidden)] pub fn test_fail_next_end_draw(&mut self)` (next `end_frame` acts as if `EndDraw` returned `D2DERR_RECREATE_TARGET`).
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - `five_hardware_failures_switch_to_warp` (offscreen): `test_simulate_device_loss(); test_fail_next_device_creations(5)`; five `begin_frame`s are `DeviceLost`; the sixth is `Ok` and `test_device_kind() == DeviceKind::Warp`; `draw_scene` pixels equal the hardware baseline (WARP output matches for this scene; if a pixel differs by more than 2 per channel, compare with that tolerance and say so in the test comment).
   - `warp_returns_to_hardware_after_60_seconds`: from WARP, `test_advance_clock(59 s)` + frame → still `Warp`; `test_advance_clock(1 s)` + frame → `Hardware`, generation +1.
   - `end_draw_loss_reports_device_lost_then_rebuilds`: `test_fail_next_end_draw()`; `end_frame()` is `Err(RenderError::DeviceLost(s))` with `s.contains("0x8899000C")`; next frame `Ok`, generation 1.
@@ -161,10 +161,10 @@
   - `set_dpi_on_lost_device_marks_lost_and_next_frame_rebuilds` (Review Focus 2): simulate loss, `set_dpi(1.5)` is `Ok`, `dpi_scale() == 1.5`, next frame `Ok`.
   - `render_offscreen_on_lost_device_reports_device_lost` (Review Focus 3): simulate loss + `test_fail_next_device_creations(1)`; `render_offscreen(..)` is `Err(RenderError::DeviceLost(_))`, no panic; next `begin_frame` is `Ok`.
   - Unit (`recovery.rs`): `next_kind_is_warp_from_the_sixth_attempt`, `hardware_success_resets_the_failure_count`.
-- [ ] **Step 2: Run; tests fail**
-- [ ] **Step 3: Implement**
-- [ ] **Step 4: Run `cargo test -p noriba-render`, `cargo check-win`, `cargo check-mac`**
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 2: Run; tests fail**
+- [x] **Step 3: Implement**
+- [x] **Step 4: Run `cargo test -p noriba-render`, `cargo check-win`, `cargo check-mac`**
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `feat(render): detect device loss on present, resize and DPI change, and fall back to WARP (#397)`
 
 ---
