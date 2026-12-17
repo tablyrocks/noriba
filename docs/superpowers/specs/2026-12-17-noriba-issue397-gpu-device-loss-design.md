@@ -97,10 +97,10 @@ render クレートの中は「捨てて作り直す」だけになり単純に�
   2. スワップチェーンを作る。
   3. `SetContent` + `Commit` する。
 - 作り直し (`RenderSurface::rebuild(&GraphicsDevice)`):
-  1. 古いビットマップをコンテキストから外して捨てる。
-  2. 新しいデバイスでスワップチェーンを作り、ターゲットのビットマップを作り直す。サイズと DPI は今の値をそのまま使う。
-  3. `root.SetContent(&new_swapchain)` + `Commit` する。
-  4. 古いスワップチェーンを捨てる。
+  1. 新しいデバイスでスワップチェーンを作り、ターゲットのビットマップを作り直す。サイズと DPI は今の値をそのまま使う。
+  2. `root.SetContent(&new_swapchain)` + `Commit` する。
+  3. 新しいスワップチェーンとビットマップに差し替える。古いものはここで捨てる。古いコンテキストから `SetTarget(None)` で外すことはしない。古いビットマップは古いデバイスと一緒に解放される。
+  - 途中で失敗したら、`RenderSurface` のフィールドは古いスワップチェーンのまま残る (ビジュアルにはもう新しいものが載っていることがある)。`lost` が立ったままなので、次の試みでまた作り直すまで何も描かず、Present もしない。
 - `composition()` は `CompositionTree` の clone を返す。作り直しの前後で、同じ COM オブジェクトを指す。
 - `IDCompositionDevice` の型はそのまま使うので、`noriba_render::d2d::Composition` の公開の形は変えない。
 
@@ -115,13 +115,13 @@ render クレートの中は「捨てて作り直す」だけになり単純に�
   2. 新しいデバイスを作る。
   3. テキストの描き方の設定を当て直す (`apply_text_rendering_params`)。
   4. bake 用のコンテキストを作り直す。
-  5. 描画先を作り直す。スワップチェーンなら 5.1 の `rebuild`。オフスクリーンなら、同じ大きさのビットマップを作り直す。
-  6. 影を焼き直す (5.4)。
-- 作り直しの途中で失敗したら、`D2dBackend` を「ロストしたまま」の状態に戻す。次に試すときは 1 からやり直す。
+  5. 影を焼き直す (5.4)。
+  6. 描画先を作り直す。スワップチェーンなら 5.1 の `rebuild`。オフスクリーンなら、同じ大きさのビットマップを作り直す。生きている状態を書き換えるのはこの手順だけなので、最後に置く。5 までで失敗しても、描画先には触っていない。
+- 作り直しの途中で失敗したら、デバイスに紐づくものをもう一度全部捨てて (`rebake_all` が新しいデバイスのビットマップを残していることがある)、`D2dBackend` を「ロストしたまま」の状態に戻す。次に試すときは 1 からやり直す。WARP からハードウェアに戻る試みが失敗したときも、キャッシュはもう捨てているので、ロストの印を付ける。次のフレームで作り直す。
 
 ### 5.3 ロストに気づく場所
 
-`D2dBackend` は `lost: Option<LostState>` を持つ。ロストと見なす HRESULT は次のとおり。
+`D2dBackend` は `Recovery` (`d2d/recovery.rs`) を持ち、その `lost: Option<String>` がロストの理由を表す。ロストと見なす HRESULT は次のとおり。
 
 | HRESULT | 出どころ |
 |---|---|
@@ -131,13 +131,14 @@ render クレートの中は「捨てて作り直す」だけになり単純に�
 | `DXGI_ERROR_DEVICE_HUNG` (0x887A0006) | 同上 |
 | `DXGI_ERROR_DRIVER_INTERNAL_ERROR` (0x887A0020) | 同上 |
 
-気づく場所は次の 3 つ。
+気づく場所は次の 4 つ。
 
 1. **`begin_frame` / `begin_partial_frame` の最初**: `ID3D11Device::GetDeviceRemovedReason` を見る。S_OK 以外ならロストと見なし、その場で作り直してから描く。何も描いていないときに TDR が起きても、直後に `WM_PAINT` が届き、それが `App::render` を経て `begin_frame` に来るので、ここで気づける。
    - その `WM_PAINT` が後回しになる場合がある。前の起床 (wake) の印が残っていると、そのフレームは ambient tick まで延びる (`ambient.rs` の `may_defer_frame`。そのとき `AmbientOutput` が予約される)。`?2026` の同期中も延びる (`SyncPending` → 監視タイマー)。どちらの場合も、少しあとで `begin_frame` に届くので、取りこぼしはない。最小化している間は Phase B が走らないので、元に戻したときの `WM_PAINT` で気づく。
    - モーダル (`ModalPaint` → `modal::draw`) とポップアップ (`StatusPopupPaint` → `status_popup::draw`) は、それぞれ自分の `D2dBackend` の `begin_frame` に直接届く。
 2. **`end_frame`**: `EndDraw` / `Present` が上の HRESULT を返したら、ロストの印を付けて `RenderError::DeviceLost` を返す。作り直しは次の `begin_frame` で行う。D2D のフレームが借用を持っている間は、作り直せないため。
-3. **`resize` / `set_dpi`**: `ResizeBuffers` などが上の HRESULT を返したら、ロストの印を付けて、その場で作り直す (サイズは新しい値)。作り直しが失敗したら `RenderError::DeviceLost` を返す。
+3. **`resize` / `set_dpi`**: `ResizeBuffers` などが上の HRESULT を返したら、ロストの印を付けて、その場で作り直す (サイズや DPI は新しい値)。すでにロストしていれば、その場で作り直しを試す。作り直しが失敗したら `RenderError::DeviceLost` を返す。`set_dpi` は作り直しを試す前に新しい倍率を記録するので、失敗しても倍率は新しい値になる。`App::rescale` はこの `DeviceLost` を「倍率は採用された」と扱い、ペインターと影の spec も新しい倍率に合わせる (それ以外のエラーのときだけ、今までどおり何もせずに戻る)。
+4. **`render_offscreen`**: 描く前にロストしたデバイスを作り直す。描いている途中で上の HRESULT を受けたら、ロストの印を付ける。
 
 `RenderError` に `DeviceLost(String)` を足す (中身は理由の HRESULT と出どころ)。
 
@@ -154,10 +155,10 @@ App には、すでに影を焼き直して新しい ID を受け取る `App::re
 
 作り直しの判断は `D2dBackend` が持つ。いつ試すかは App が決める。
 
-- `LostState` は、試した回数と、最後に試した時刻を持つ。
+- `Recovery` は、ハードウェアと WARP それぞれの続けて失敗した回数と、最後にハードウェアを試した時刻を持つ。
 - ハードウェアで作り直す試みが **5 回続けて失敗**したら、次の試みでは WARP を使う。
 - WARP で動いている間は、`begin_frame` のたびに前回から **60 秒**たったかを見る。たっていたら、裏でハードウェアのデバイスを 1 つ作ってみる。作れたら、そのデバイスで 5.2 の作り直しをして GPU に戻る。駄目なら WARP のまま続ける。アイドル中は試さない。次に描くときに試せば十分なため。
-- 時刻は差し替えられる時計 (`Clock` の seam) から取る。テストで 60 秒を待たずに済むようにするため。
+- 時刻は `Recovery::now` (実際の時刻 + テスト用のずらし幅) から取る。テストは `test_advance_clock` で時計を進め、60 秒を待たずに済ませる。
 - ログ (`tracing`):
   - ロストに気づいたとき: `warn`。理由の HRESULT と、どこで気づいたかを出す。
   - 作り直しが成功したとき: `info`。かかった時間と、ハードウェアか WARP かを出す。
@@ -168,11 +169,15 @@ App 側 (新規 `app/device_recovery.rs`。`render.rs` は 920 行あるので�
 
 - `InputRouter::render_frame` が `AppError::Render(RenderError::DeviceLost(_))` を受け取ったら、`DeadlineKind::DeviceRecovery` を予約する。間隔は 250 ms から 2 倍ずつ延ばし、上限は 4 s。
 - その予約の時刻が来たら全体を描き直す。`begin_frame` で作り直しが試される。成功したフレームで予約を消し、間隔を最初に戻す。
-- `DeviceRecovery` は ambient ではない (`Spin` と同じく、すぐ描く)。ウィンドウが隠れている間 (最小化) は Phase B が走らないので、試さない。元に戻したときの `WM_PAINT` で試す。
+- `DeviceRecovery` は ambient ではない (`Spin` と同じく、すぐ描く)。ウィンドウが隠れている間 (最小化) は Phase B が走らないので、試さない。予約も消す。元に戻したときの `WM_PAINT` で試す。
+- **ロストしたフレームの後始末** (`FrameDeadlines::frame_lost`): 何も Present していないので、そのフレームを呼んだ予約は過去の時刻のまま残る。そのままだと、すぐにまた描こうとしてループになる。そこで、期限の来た予約と、毎フレーム予約し直す描画だけの予約 (`Spin`、`Bounce`、`SidebarMotion`、`PreviewRefresh`、`StatusLabel`、`SidebarAge`) を消す。こうしないと、15 fps のスピナーが 0.3 秒ほどでハードウェアの 5 回を使い切ってしまう。Phase A の仕事を持つ予約と、イベントで一度だけ予約されるもの (`Tooltip` など) は残す。
+- **再試行の間のフレームは止める**: `DeviceRecovery` の予約が先にある間、Phase B は GPU の描画 (`begin_frame`) を止める。`begin_frame` は毎回作り直しを試すので、ここで描くと 250 ms〜4 s の間隔の外で試行を使い、予約も 2 倍に延びてしまう。止めたフレームは、一番早い予約の時刻をもう一度ウィンドウに頼む。止めるのをやめるのは、予約の時刻が来たフレーム、隠れた状態から戻ったとき、`render` の外での作り直し (ロスト中の `resize`) の 3 つだけ。作り直したデバイスが同じフレームの中でまたロストした場合は、止めたままにする。ADR 0043 の 4 にあるとおり、これは Ambient Tick (#148) の「明示の要求はすぐ描く」の例外になる。
+- 作り直したフレームが Present されたら、もう 1 フレーム全体の描き直しを頼む (`request_frame_after_render`)。Windows では、そのフレームが部分的な `WM_PAINT` のことがあるため。
 - メインウィンドウの復帰が成功したら、`App::invalidate` でモーダルも描き直す (ルール 3「`App::invalidate` はモーダルも描き直す」。`Runner::invalidate` はメインウィンドウしか描き直さないので使わない)。ステータスポップアップは `App::invalidate` の対象外なので、開いていれば `render_status_popup` を呼ぶ。モーダルとポップアップは、自分の `WM_PAINT` でも、5.3 の 1 で自力で直る。
-- **App 側の記録との突き合わせ**: `D2dBackend` は、作り直すたびに 1 増える `device_generation()` を公開する。App はフレームの終わりにその値を覚えておき、変わっていたら次のことをする。
-  - `preview_cache` をリセットする。`PreviewCardCache` は、焼いたレイヤーがバックエンドの `LayerStore` に残っている前提で記録を持っている。作り直しで `LayerStore` は空になるので、記録がずれる。
-  - そのフレームを全体の描き直しにする。
+- **App 側の記録との突き合わせ**: `D2dBackend` は、作り直すたびに 1 増える `device_generation()` を公開する。App は Phase B の最初 (プレビューカードを計画する前) に、覚えておいた値と比べる (`sync_device_generation`)。変わっていたら次のことをする。
+  - 再試行の予約と間隔を消す。
+  - `preview_cache` をリセットする (`frame_failed`。全部のカードを捨てる)。`PreviewCardCache` は、焼いたレイヤーがバックエンドの `LayerStore` に残っている前提で記録を持っている。作り直しで `LayerStore` は空になるので、記録がずれる。
+  - `App::invalidate` でモーダルも描き直し、ステータスポップアップが開いていれば `render_status_popup` を呼ぶ。
   
   影の ID はストアの中で保たれる (5.4) ので、App 側で何かする必要はない。
 
@@ -187,11 +192,13 @@ App 側 (新規 `app/device_recovery.rs`。`render.rs` は 920 行あるので�
 | `crates/noriba-render/src/d2d/recovery.rs` (新規) | ロストの判定、作り直しの手順、再試行と WARP の方針、`Clock` |
 | `crates/noriba-render/src/d2d/shadow.rs` | spec を持ち、焼き直す |
 | `crates/noriba-render/src/d2d/offscreen.rs` | 作り直し |
-| `crates/noriba-gui/src/app/device_recovery.rs` (新規) | `DeviceLost` を受けて予約する、間隔の管理、`device_generation` の変化で `preview_cache` をリセットしポップアップを描き直す |
-| `crates/noriba-gui/src/app/preview_cache.rs` | 全部を捨てるリセット (なければ足す) |
-| `crates/noriba-gui/src/app/frame_deadlines.rs` | `DeadlineKind::DeviceRecovery` |
+| `crates/noriba-gui/src/app/device_recovery.rs` (新規) | `DeviceLost` を受けて予約する、間隔の管理、再試行の間のフレームを止める、`device_generation` の変化で `preview_cache` をリセットしモーダルとポップアップを描き直す |
+| `crates/noriba-gui/src/app/frame_deadlines.rs` | `DeadlineKind::DeviceRecovery`、`frame_lost` |
+| `crates/noriba-gui/src/app/render.rs` | 止めるかどうかの判断、`rescale` がロスト中の DPI を採用する |
 | `crates/noriba-gui/src/app/input/router.rs` | `render_frame` が `DeviceLost` を振り分ける |
-| `crates/noriba-gui/src/app/native_modal.rs`、`app/status_item.rs` | `DeviceLost` をログで区別する (自力で直るので予約はしない) |
+| `crates/noriba-gui/src/app/native_modal.rs`、`platform/windows/modal.rs`、`platform/windows/status_popup.rs` | `DeviceLost` をログで区別する (自力で直るので予約はしない)、テスト用の seam |
+
+実装の結果: `preview_cache.rs` は変えずに済んだ (既存の `frame_failed` が全部を捨てる)。`app/status_item.rs` も変えていない。
 
 WebView (`platform/windows/webview_common`、`viewer`、`browser`) は変えない。
 
@@ -237,10 +244,12 @@ WebView (`platform/windows/webview_common`、`viewer`、`browser`) は変えな�
 
 `docs/qa/render.toml` に項目を足す (番号は RENDER-040 から)。
 
-- RENDER-040: TDR の後、メインウィンドウが描画を取り戻し、WebView に渡した DComp の木はそのまま残る (6.1 の 1, 2, 3, 7)。
+- RENDER-040: TDR の後、メインウィンドウが描画を取り戻し、WebView に渡した DComp のデバイスとルートは同じ COM オブジェクトのまま残る (6.1 の 1, 2, 3, 7)。
 - RENDER-041: デバイスの作り直しが続けて失敗すると WARP に切り替わり、60 秒ごとにハードウェアへ戻れるか試す (6.1 の 4, 5)。
 - RENDER-042: `DeviceLost` は `DeviceRecovery` の予約になり、間隔は 4 s で止まる。成功で消える。作り直しの後はプレビューカードのキャッシュも焼き直される (6.1 の 6, 8, 10)。
-- RENDER-043: ネイティブモーダルも自力で直る (6.1 の 9)。
+- RENDER-043: ネイティブモーダルとステータスポップアップも自力で直る (6.1 の 9)。
+- RENDER-044 (手動、実装時に追加): 本物の TDR (`dxcap -forcetdr`) で画面が戻り、ビューアとブラウザのページが読み直されずに状態を保つ (6.2)。ページの状態は自動テストでは証明できないので、手動の行に分けた。
+- VIEW-022: Windows の `tests_windows` に、リークしてもクラッシュレポートが出ないことを固定する 2 本と、わざと例外を起こしてレポートが出ることを確かめる 1 本を足す (ADR 0043 の 6)。
 
 ギャラリーのプレビューは不要 (見た目は変わらない)。ピクセルのベースラインも変わらない見込み。`DCompositionCreateDevice2` に変えても、合成の結果は同じはず。Gate 1 の `gate:pixel-gui` で確かめる。
 
@@ -261,5 +270,5 @@ WebView (`platform/windows/webview_common`、`viewer`、`browser`) は変えな�
 
 - [x] 洋一郎さんによる spec のレビューと承認
 - [x] 承認後に spec をコミット (`docs: add design spec for GPU device loss recovery (#397)`)
-- [ ] ADR 0043 は、PR を Ready にする前に、同じブランチで英語で書く
+- [x] ADR 0043 は、PR を Ready にする前に、同じブランチで英語で書く
 - [ ] `noriba-plan` に進む
