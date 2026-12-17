@@ -191,15 +191,15 @@
   - While the window is hidden, Phase A disarms `DeviceRecovery` (restore's `WM_PAINT` retries).
 - Note: the generation changes inside the `begin_frame` of the frame that recovers. That frame already draws everything fresh (rebuilt caches), so detecting it at the start of the **next** frame is enough; `sync_device_generation` runs at the top of every Phase B.
 
-- [ ] **Step 1: Write failing tests (`app/tests/device_recovery.rs`, `App::new_test_app()`)**
+- [x] **Step 1: Write failing tests (`app/tests/device_recovery.rs`, `App::new_test_app()`)**
   - `device_lost_arms_recovery_with_doubling_delay_capped_at_4s`: `app.backend.test_simulate_device_loss(); app.backend.test_fail_next_device_creations(6)`; for each expected delay in `[250, 500, 1000, 2000, 4000, 4000]` ms: `t = Instant::now()`; `app.render()` is `Err(AppError::Render(RenderError::DeviceLost(_)))`; `app.frame_deadlines.deadline_of(DeadlineKind::DeviceRecovery)` is within `[t + d, Instant::now() + d]`. Then `app.render()` is `Ok` (on WARP) and the deadline is `None`. (Six failures = five hardware attempts + the first WARP attempt; the sixth delay checks the cap.)
   - `recovery_resets_preview_bookkeeping`: seed two fake sessions (as `preview_refresh.rs` does), render; `test_simulate_device_loss()`; render (recovers, generation 1); render again; `test_preview_layer_request(tid)` shows a refresh planned for every card (cards were forgotten) and `backend.layer_bake_count()` grew.
   - `device_recovery_is_dropped_while_hidden` (Review Focus 4): arm a failing loss as above, render once (`DeviceLost`, deadline armed); `app.test_state_mut().window_state.minimized = true`; `app.render()`; `deadline_of(DeviceRecovery)` is `None`.
   - `frame_deadlines.rs`: `device_recovery_is_not_ambient` (`!DeadlineKind::DeviceRecovery.is_ambient()`).
-- [ ] **Step 2: Run `cargo test -p noriba-gui device_recovery`; tests fail**
-- [ ] **Step 3: Implement as in Interfaces** (`render.rs` gains only the two call lines; `router.rs` is unchanged: it keeps logging `render failed`, now with the `device lost` text)
-- [ ] **Step 4: Run `cargo test -p noriba-gui`, `cargo check-win`, `cargo check-mac`**
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 2: Run `cargo test -p noriba-gui device_recovery`; tests fail**
+- [x] **Step 3: Implement as in Interfaces** (`render.rs` gains only the two call lines; `router.rs` is unchanged: it keeps logging `render failed`, now with the `device lost` text)
+- [x] **Step 4: Run `cargo test -p noriba-gui`, `cargo check-win`, `cargo check-mac`**
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `feat(gui): retry a lost GPU device on a DeviceRecovery deadline and reset layer bookkeeping (#397)`
 
 ### Task 7: Native modals and the status popup recover on their own; popup redrawn after main recovery
