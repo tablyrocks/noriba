@@ -74,6 +74,8 @@ pub enum DeadlineKind {
     /// #357: show (or drop) the project mismatch notice that the 30 minute interval held back; only needs
     /// Phase A, which runs whether or not the window is hidden.
     MessagingNotice,
+    /// #397: retry rebuilding a lost GPU device; never ambient.
+    DeviceRecovery,
 }
 
 impl DeadlineKind {
@@ -108,6 +110,7 @@ pub struct FrameDeadlines {
     rail_auto_scroll: Option<Instant>,
     delivery: Option<Instant>,
     messaging_notice: Option<Instant>,
+    device_recovery: Option<Instant>,
     /// #148: the origin of the ambient grid, set by the first snap.
     ambient_origin: Option<Instant>,
 }
@@ -139,6 +142,7 @@ impl FrameDeadlines {
             DeadlineKind::RailAutoScroll => &mut self.rail_auto_scroll,
             DeadlineKind::Delivery => &mut self.delivery,
             DeadlineKind::MessagingNotice => &mut self.messaging_notice,
+            DeadlineKind::DeviceRecovery => &mut self.device_recovery,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -206,6 +210,7 @@ impl FrameDeadlines {
             DeadlineKind::RailAutoScroll => &mut self.rail_auto_scroll,
             DeadlineKind::Delivery => &mut self.delivery,
             DeadlineKind::MessagingNotice => &mut self.messaging_notice,
+            DeadlineKind::DeviceRecovery => &mut self.device_recovery,
         };
         *slot = None;
     }
@@ -283,6 +288,7 @@ impl FrameDeadlines {
             DeadlineKind::RailAutoScroll => self.rail_auto_scroll,
             DeadlineKind::Delivery => self.delivery,
             DeadlineKind::MessagingNotice => self.messaging_notice,
+            DeadlineKind::DeviceRecovery => self.device_recovery,
         }
     }
 
@@ -305,6 +311,7 @@ impl FrameDeadlines {
             self.rail_auto_scroll,
             self.delivery,
             self.messaging_notice,
+            self.device_recovery,
         ]
         .into_iter()
         .flatten()
@@ -661,7 +668,7 @@ mod tests {
                 AmbientOutput | PreviewRefresh | SidebarMotion | StatusLabel => true,
                 EchoFallback | PageRequest | Mirror | SidebarAge | Bounce | Spin
                 | StatusItemAge | BrowserNotice | Tooltip | RailAutoScroll | Delivery
-                | MessagingNotice => false,
+                | MessagingNotice | DeviceRecovery => false,
             }
         }
         for k in [
@@ -681,9 +688,25 @@ mod tests {
             RailAutoScroll,
             Delivery,
             MessagingNotice,
+            DeviceRecovery,
         ] {
             assert_eq!(k.is_ambient(), expected(k), "{k:?}");
         }
+    }
+
+    #[test]
+    fn device_recovery_is_not_ambient() {
+        assert!(!DeadlineKind::DeviceRecovery.is_ambient());
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::DeviceRecovery, t0 + ms(250), t0);
+        assert_eq!(
+            d.deadline_of(DeadlineKind::DeviceRecovery),
+            Some(t0 + ms(250))
+        );
+        assert_eq!(d.earliest(), Some(t0 + ms(250)));
+        d.disarm(DeadlineKind::DeviceRecovery);
+        assert_eq!(d.deadline_of(DeadlineKind::DeviceRecovery), None);
     }
 
     #[test]

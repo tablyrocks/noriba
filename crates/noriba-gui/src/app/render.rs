@@ -447,11 +447,15 @@ impl App {
         // Phase B (widget tree + GPU) is skipped — a minimized or occluded
         // window can't display anything anyway.
         if self.state.window_state.is_hidden() {
+            // #397: the restore's WM_PAINT retries a lost device itself.
+            self.frame_deadlines
+                .disarm(super::DeadlineKind::DeviceRecovery);
             self.note_frame(super::frame_stats::FrameKind::SkippedHidden, Instant::now());
             return Ok(());
         }
 
         // === Phase B: GPU rendering pipeline ===
+        self.sync_device_generation();
 
         // Sync watchdog (existing behavior).
         let now = Instant::now();
@@ -576,7 +580,9 @@ impl App {
         if let Some(at) = self.plan_preview_cards(&tree, now) {
             self.arm_ambient_deadline(super::DeadlineKind::PreviewRefresh, at);
         }
-        match self.draw_frame(&tree, now, scale, clip_dip, bell_flash_alpha) {
+        let drawn = self.draw_frame(&tree, now, scale, clip_dip, bell_flash_alpha);
+        self.on_frame_result_device(&drawn, now);
+        match drawn {
             Ok(hits) => {
                 self.frame_policy.frame_presented(partial, drew_time_driven);
                 self.last_tree = Some(tree);

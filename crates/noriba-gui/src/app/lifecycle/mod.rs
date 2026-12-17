@@ -380,6 +380,8 @@ impl App {
             frame_stats: super::frame_stats::FrameStats::new(Instant::now()),
             frame_policy: super::frame_policy::FramePolicy::default(),
             frame_deadlines: super::FrameDeadlines::default(),
+            device_retry: None,
+            seen_device_generation: 0,
             deliveries: Default::default(),
             mirror_last_state: Default::default(),
             mirror_last_screen: Default::default(),

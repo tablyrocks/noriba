@@ -695,6 +695,10 @@ impl ShadowFactory for D2dBackend {
 impl RenderBackend for D2dBackend {
     type Frame<'a> = D2dFrame<'a>;
 
+    fn device_generation(&self) -> u64 {
+        D2dBackend::device_generation(self)
+    }
+
     fn begin_frame(&mut self, scale: f32) -> Result<D2dFrame<'_>, RenderError> {
         self.ensure_device(true)?;
         let Self {

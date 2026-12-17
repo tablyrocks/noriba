@@ -36,6 +36,13 @@ pub trait RenderBackend: ShadowFactory {
     fn caches_layers(&self) -> bool {
         false
     }
+    /// #397: how many times the backend rebuilt its device after a loss
+    /// (0 for the device it started with). A caller that keeps device-bound
+    /// state of its own compares it to the last value it saw. A backend
+    /// that never loses its device keeps the default.
+    fn device_generation(&self) -> u64 {
+        0
+    }
 }
 
 /// One frame's `Canvas` plus its RAII lifecycle. Dropping without calling
