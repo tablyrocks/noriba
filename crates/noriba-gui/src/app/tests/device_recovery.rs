@@ -113,3 +113,22 @@ fn device_recovery_is_dropped_while_hidden() {
         "a hidden window leaves the retry to the restore's WM_PAINT"
     );
 }
+
+#[test]
+fn a_past_due_deadline_of_another_kind_does_not_loop_a_lost_device() {
+    let mut app = App::new_test_app().unwrap();
+    app.render().unwrap();
+    let t = Instant::now();
+    // The deadline that caused this frame stays armed in the past when the
+    // frame is lost (only a presented frame clears it).
+    app.arm_frame_deadline(DeadlineKind::EchoFallback, t);
+    app.backend.test_simulate_device_loss();
+    app.backend.test_fail_next_device_creations(3);
+    assert_device_lost(app.render());
+    assert!(
+        !app.frame_deadlines.due(Instant::now()),
+        "a stale deadline would repaint at once, in a loop"
+    );
+    let earliest = app.frame_deadlines.earliest().expect("the retry is armed");
+    assert!(earliest >= t + Duration::from_millis(250), "{earliest:?}");
+}

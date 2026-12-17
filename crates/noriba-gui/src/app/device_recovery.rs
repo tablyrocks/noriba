@@ -36,6 +36,10 @@ impl App {
                     %reason,
                     "GPU device lost; retrying the rebuild"
                 );
+                // Nothing was presented, so the deadlines that made this frame
+                // due are still armed in the past; they would keep the earliest
+                // deadline reached and repaint at once, in a loop.
+                self.frame_deadlines.frame_lost(now);
                 // The frame that failed is the retry (or a frame in between): a new
                 // retry replaces whatever deadline was pending, or `arm` would keep
                 // the earlier one and the delay would never grow.

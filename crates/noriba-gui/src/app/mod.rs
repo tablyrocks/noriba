@@ -289,8 +289,8 @@ pub struct App {
     frame_policy: frame_policy::FramePolicy,
     /// v0.5.10: frames wanted at a time (echo fallback, preview refresh).
     frame_deadlines: FrameDeadlines,
-    /// #397: the delay of the pending device-recovery retry (`None`: none
-    /// pending); doubles per lost frame, reset by a presented one.
+    /// #397: the delay of the last armed device-recovery retry (`None` once a
+    /// frame was presented); doubles per lost frame.
     device_retry: Option<std::time::Duration>,
     /// #397: the backend's `device_generation` the App last reset its layer
     /// bookkeeping for.

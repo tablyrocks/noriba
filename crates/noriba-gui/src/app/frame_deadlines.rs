@@ -244,6 +244,38 @@ impl FrameDeadlines {
         }
     }
 
+    /// #397: a frame at `now` was lost (the GPU device could not be rebuilt).
+    /// Nothing reached the screen, so `rendered` did not run and every slot
+    /// that made this frame due is still armed in the past; left there, the
+    /// earliest deadline stays `<= now` and `arm` asks the window to repaint
+    /// at once, turning a lost device into a back-to-back repaint loop. Drop
+    /// every slot already due: the retry frame redraws everything anyway.
+    pub fn frame_lost(&mut self, now: Instant) {
+        self.echo_fallback = None;
+        self.ambient_output = None;
+        for slot in [
+            &mut self.preview_refresh,
+            &mut self.page_request,
+            &mut self.mirror,
+            &mut self.sidebar_age,
+            &mut self.sidebar_motion,
+            &mut self.bounce,
+            &mut self.spin,
+            &mut self.status_item_age,
+            &mut self.status_label,
+            &mut self.browser_notice,
+            &mut self.tooltip,
+            &mut self.rail_auto_scroll,
+            &mut self.delivery,
+            &mut self.messaging_notice,
+            &mut self.device_recovery,
+        ] {
+            if slot.is_some_and(|at| at <= now) {
+                *slot = None;
+            }
+        }
+    }
+
     /// Whether a key's echo is awaited (an `EchoFallback` deadline is
     /// armed and no frame has been presented since).
     pub fn awaits_echo(&self) -> bool {
@@ -692,6 +724,20 @@ mod tests {
         ] {
             assert_eq!(k.is_ambient(), expected(k), "{k:?}");
         }
+    }
+
+    #[test]
+    fn frame_lost_drops_due_slots_and_keeps_future_ones() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::EchoFallback, t0, t0);
+        d.arm(DeadlineKind::Tooltip, t0 - ms(5), t0 - ms(10));
+        d.arm(DeadlineKind::Spin, t0 + ms(80), t0);
+        d.frame_lost(t0);
+        assert_eq!(d.deadline_of(DeadlineKind::EchoFallback), None);
+        assert_eq!(d.deadline_of(DeadlineKind::Tooltip), None);
+        assert_eq!(d.deadline_of(DeadlineKind::Spin), Some(t0 + ms(80)));
+        assert!(!d.due(t0));
     }
 
     #[test]
