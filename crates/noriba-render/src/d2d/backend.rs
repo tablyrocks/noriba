@@ -349,8 +349,10 @@ impl D2dBackend {
     /// Replaces the lost device with a new one of `kind` and re-creates
     /// everything bound to it: text params, both bake contexts, the target
     /// bitmap and the shadow bitmaps. The new device is installed only after
-    /// every step succeeded, so a failure leaves `lost` set (and the dead
-    /// device in place) for the next `ensure_device` to retry.
+    /// every step succeeded. A failed attempt leaves the device-bound cache
+    /// resources dropped (including shadow bitmaps partly baked on the
+    /// discarded new device), the old device, bake contexts and target in
+    /// place, and `lost` set, for the next `ensure_device` to retry.
     fn rebuild_device(&mut self, kind: DeviceKind) -> Result<(), RenderError> {
         let started = Instant::now();
         let result = self.try_rebuild_device(kind);
@@ -361,6 +363,10 @@ impl D2dBackend {
                 "graphics device rebuilt"
             ),
             Err(e) => {
+                // `rebake_all` may have left bitmaps of the discarded new
+                // device in the shadow store; drop them so the failed state
+                // is uniform and that device is released.
+                self.drop_device_resources();
                 self.recovery.hardware_failures += 1;
                 tracing::warn!(
                     error = %e,
