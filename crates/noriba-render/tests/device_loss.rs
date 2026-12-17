@@ -32,7 +32,7 @@ fn backend() -> (D2dBackend, ShadowId) {
 
 /// One frame with a fill, a grid glyph, the shadow and a cached layer;
 /// returns the pixels.
-fn draw_scene(b: &mut D2dBackend, shadow: ShadowId) -> Vec<u8> {
+fn draw_scene_with(b: &mut D2dBackend, shadow: Option<ShadowId>) -> Vec<u8> {
     let font = b
         .font_loader()
         .terminal_font("Cascadia Mono", 14.0)
@@ -54,8 +54,10 @@ fn draw_scene(b: &mut D2dBackend, shadow: ShadowId) -> Vec<u8> {
         clip: false,
         color_glyphs: true,
     });
-    f.canvas()
-        .draw_shadow(shadow, Bounds::new(8.0, 20.0, 28.0, 40.0));
+    if let Some(shadow) = shadow {
+        f.canvas()
+            .draw_shadow(shadow, Bounds::new(8.0, 20.0, 28.0, 40.0));
+    }
     f.canvas().draw_cached_layer(
         LayerRequest {
             id: 1,
@@ -74,6 +76,10 @@ fn draw_scene(b: &mut D2dBackend, shadow: ShadowId) -> Vec<u8> {
     b.read_back().unwrap()
 }
 
+fn draw_scene(b: &mut D2dBackend, shadow: ShadowId) -> Vec<u8> {
+    draw_scene_with(b, Some(shadow))
+}
+
 #[test]
 fn simulated_loss_rebuilds_and_redraws_identically() {
     let (mut b, shadow) = backend();
@@ -89,12 +95,9 @@ fn simulated_loss_rebuilds_and_redraws_identically() {
 fn shadow_ids_survive_a_rebuild() {
     let (mut b, shadow) = backend();
     let before = draw_scene(&mut b, shadow);
-    // A frame without the shadow differs, so the shadow paints something.
-    let mut f = b.begin_frame(1.0).unwrap();
-    f.canvas().clear(Color::rgba(0.1, 0.2, 0.3, 1.0));
-    f.end_frame().unwrap();
-    let blank = b.read_back().unwrap();
-    assert_ne!(before, blank, "precondition: the scene paints something");
+    // The same scene without the shadow differs, so the shadow paints something.
+    let without = draw_scene_with(&mut b, None);
+    assert_ne!(before, without, "precondition: the shadow paints something");
 
     b.test_simulate_device_loss();
     let after = draw_scene(&mut b, shadow);
