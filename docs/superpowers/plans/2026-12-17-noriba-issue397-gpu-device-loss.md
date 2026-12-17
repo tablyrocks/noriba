@@ -234,9 +234,9 @@
 - Create: `docs/adr/0043-dcomp-independent-of-d3d-backend-recovers-device-loss.md`
 - Modify: `docs/adr/README.md` (index row)
 
-- [ ] **Step 1: Write the ADR in English** in the README format (Status Accepted, Date 2026-12-17, Deciders Yoichiro, Consulted Claude (Opus 5.5), Supersedes —). Decision: the DComp device is created with no rendering device and lives for the window; `D2dBackend` recovers device loss itself; WARP after 5 failures. Alternatives: B (recreate DComp and re-hook WebViews — spec §3) and C (App rebuilds the whole backend — spec §3), with the reasons the spec gives. Consequences: WebView code untouched; `ShadowId`s stable; App resets layer bookkeeping on `device_generation`. Link the spec and the spike with relative links. Note that ADR 0007 / 0016 / 0018 are unchanged.
-- [ ] **Step 2: Add the index row** `| [0043](0043-...) | The DirectComposition device is independent of the D3D device, and D2dBackend recovers from GPU device loss itself (WebView tree kept, WARP fallback) | 2026-12-17 | Accepted |`
-- [ ] **Step 3: Commit, push, PR comment**
+- [x] **Step 1: Write the ADR in English** in the README format (Status Accepted, Date 2026-12-17, Deciders Yoichiro, Consulted Claude (Opus 5.5), Supersedes —). Decision: the DComp device is created with no rendering device and lives for the window; `D2dBackend` recovers device loss itself; WARP after 5 failures. Alternatives: B (recreate DComp and re-hook WebViews — spec §3) and C (App rebuilds the whole backend — spec §3), with the reasons the spec gives. Consequences: WebView code untouched; `ShadowId`s stable; App resets layer bookkeeping on `device_generation`. Link the spec and the spike with relative links. Note that ADR 0007 / 0016 / 0018 are unchanged.
+- [x] **Step 2: Add the index row** `| [0043](0043-...) | The DirectComposition device is independent of the D3D device, and D2dBackend recovers from GPU device loss itself (WebView tree kept, WARP fallback) | 2026-12-17 | Accepted |`
+- [x] **Step 3: Commit, push, PR comment**
   Commit: `docs(adr): record DirectComposition independent of the D3D device for device-loss recovery (#397)`
 
 ### Task 9: Manual TDR check (recorded, not a completion condition)
