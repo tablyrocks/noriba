@@ -11,7 +11,7 @@
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct2D::{D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE, ID2D1DeviceContext};
@@ -19,6 +19,7 @@ use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice, IDComposi
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_PIXEL_GEOMETRY_RGB, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, IDWriteFactory,
 };
+use windows::Win32::Graphics::Dxgi::DXGI_ERROR_DEVICE_RESET;
 
 use super::bake::BakeContext;
 use super::canvas::{BrushCache, D2dCanvas};
@@ -26,7 +27,7 @@ use super::fonts::DWriteFontLoader;
 use super::glyph_cache::D2dGlyphCache;
 use super::layer_cache::{LayerAccess, LayerStore};
 use super::offscreen::OffscreenTarget;
-use super::recovery::lost_or_hr;
+use super::recovery::{Recovery, lost_or_hr};
 use super::shadow::ShadowStore;
 use crate::device::{DeviceFactories, DeviceKind, GraphicsDevice};
 use crate::swapchain::RenderSurface;
@@ -120,6 +121,8 @@ pub struct D2dBackend {
     target: Target,
     fonts: Rc<DWriteFontLoader>,
     present_count: AtomicU64,
+    /// Device-loss state (spec §5.2 / §5.3).
+    recovery: Recovery,
     device: GraphicsDevice,
     /// Device independent; declared after `device` so it drops last.
     factories: DeviceFactories,
@@ -186,13 +189,6 @@ impl D2dBackend {
             .map_err(|e| lost_or_hr("GetDeviceRemovedReason", e))
     }
 
-    /// The device-independent DirectWrite factory that outlives device
-    /// rebuilds (tests).
-    #[doc(hidden)]
-    pub fn test_dwrite_factory(&self) -> &IDWriteFactory {
-        self.factories.dwrite_factory()
-    }
-
     /// The driver the current device runs on (tests).
     #[doc(hidden)]
     pub fn test_device_kind(&self) -> DeviceKind {
@@ -237,6 +233,7 @@ impl D2dBackend {
             target,
             fonts,
             present_count: AtomicU64::new(0),
+            recovery: Recovery::default(),
             device,
             factories,
         })
@@ -291,10 +288,124 @@ impl D2dBackend {
     /// `test_rebake_shadows` / `ShadowStore::rebake_all`.
     #[doc(hidden)]
     pub fn test_drop_device_resources(&mut self) {
+        self.drop_device_resources();
+    }
+
+    /// Makes the next `begin_frame` see `DXGI_ERROR_DEVICE_RESET`, so it
+    /// rebuilds the device (tests).
+    #[doc(hidden)]
+    pub fn test_simulate_device_loss(&mut self) {
+        self.recovery.simulate_loss = true;
+    }
+
+    /// Makes the next `n` device creations (of any kind) fail with
+    /// `RenderError::DeviceLost` (tests).
+    #[doc(hidden)]
+    pub fn test_fail_next_device_creations(&mut self, n: u32) {
+        self.recovery.fail_creations = n;
+    }
+
+    /// How many times the device has been rebuilt; 0 for the device the
+    /// backend started with. Callers that hold device-bound resources of
+    /// their own compare it to know when to recreate them.
+    pub fn device_generation(&self) -> u64 {
+        self.recovery.generation
+    }
+
+    /// Drops every device-bound cache resource: glyph / layer bitmaps and
+    /// brushes (re-baked lazily) and shadow bitmaps (re-baked by
+    /// `ShadowStore::rebake_all`; ids and specs are kept).
+    fn drop_device_resources(&mut self) {
         self.brushes.drop_device_resources();
         self.glyphs.drop_device_resources();
         self.layers.drop_device_resources();
         self.shadows.drop_device_resources();
+    }
+
+    /// Notices a lost device and rebuilds it. Does nothing while the device
+    /// is healthy (one cheap `GetDeviceRemovedReason` per call). On failure
+    /// the backend stays lost and the next call tries again.
+    fn ensure_device(&mut self) -> Result<(), RenderError> {
+        if self.recovery.lost.is_none() {
+            let code = if std::mem::take(&mut self.recovery.simulate_loss) {
+                Some(DXGI_ERROR_DEVICE_RESET)
+            } else {
+                self.device.removed_reason().err().map(|e| e.code())
+            };
+            if let Some(code) = code {
+                let reason = format!("GetDeviceRemovedReason: 0x{:08X}", code.0 as u32);
+                tracing::warn!(hresult = %format_args!("0x{:08X}", code.0 as u32), at = "begin_frame", "graphics device lost");
+                self.recovery.lost = Some(reason);
+            }
+        }
+        let Some(reason) = self.recovery.lost.clone() else {
+            return Ok(());
+        };
+        // Task 5 chooses the kind (hardware, then WARP); until then always hardware.
+        self.rebuild_device(DeviceKind::Hardware)
+            .map_err(|e| RenderError::DeviceLost(format!("{reason}; rebuild failed: {e}")))
+    }
+
+    /// Replaces the lost device with a new one of `kind` and re-creates
+    /// everything bound to it: text params, both bake contexts, the target
+    /// bitmap and the shadow bitmaps. The new device is installed only after
+    /// every step succeeded, so a failure leaves `lost` set (and the dead
+    /// device in place) for the next `ensure_device` to retry.
+    fn rebuild_device(&mut self, kind: DeviceKind) -> Result<(), RenderError> {
+        let started = Instant::now();
+        let result = self.try_rebuild_device(kind);
+        match &result {
+            Ok(()) => tracing::info!(
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                ?kind,
+                "graphics device rebuilt"
+            ),
+            Err(e) => {
+                self.recovery.hardware_failures += 1;
+                tracing::warn!(
+                    error = %e,
+                    attempt = self.recovery.hardware_failures,
+                    ?kind,
+                    "graphics device rebuild failed"
+                );
+            }
+        }
+        result
+    }
+
+    fn try_rebuild_device(&mut self, kind: DeviceKind) -> Result<(), RenderError> {
+        self.drop_device_resources();
+        if self.recovery.fail_creations > 0 {
+            self.recovery.fail_creations -= 1;
+            return Err(RenderError::DeviceLost(
+                "injected device creation failure".into(),
+            ));
+        }
+        let device = GraphicsDevice::new(&self.factories, kind)?;
+        apply_text_rendering_params(device.context(), self.factories.dwrite_factory())?;
+        let glyph_bake = BakeContext::new(&device, &self.factories)?;
+        let layer_bake = BakeContext::new(&device, &self.factories)?;
+        let target = match &self.target {
+            Target::Offscreen { target, dpi_scale } => Target::Offscreen {
+                target: OffscreenTarget::try_new(&device, target.width, target.height, *dpi_scale)?,
+                dpi_scale: *dpi_scale,
+            },
+            // Task 4 rebuilds the swap chain on the new device.
+            Target::Surface(_) => {
+                return Err(RenderError::DeviceLost(
+                    "swap-chain rebuild not implemented yet".into(),
+                ));
+            }
+        };
+        self.shadows.rebake_all(&device)?;
+        self.device = device;
+        self.glyph_bake = glyph_bake;
+        self.layer_bake = layer_bake;
+        self.target = target;
+        self.recovery.generation += 1;
+        self.recovery.hardware_failures = 0;
+        self.recovery.lost = None;
+        Ok(())
     }
 
     /// Number of glyph bitmaps baked so far (tests).
@@ -412,6 +523,7 @@ impl RenderBackend for D2dBackend {
     type Frame<'a> = D2dFrame<'a>;
 
     fn begin_frame(&mut self, scale: f32) -> Result<D2dFrame<'_>, RenderError> {
+        self.ensure_device()?;
         let Self {
             brushes,
             glyphs,
@@ -424,6 +536,7 @@ impl RenderBackend for D2dBackend {
             present_count,
             device,
             factories: _,
+            recovery: _,
         } = self;
         let surface: Option<&RenderSurface> = match target {
             Target::Surface(s) => {

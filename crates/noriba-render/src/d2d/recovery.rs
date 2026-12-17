@@ -1,32 +1,43 @@
 //! Device-loss classification: which HRESULTs mean the D3D / D2D device is
-//! gone and must be rebuilt (spec §5.3).
+//! gone and must be rebuilt (spec §5.3), and the `Recovery` state a backend
+//! keeps while it rebuilds one.
 
+use windows::Win32::Foundation::D2DERR_RECREATE_TARGET;
+use windows::Win32::Graphics::Dxgi::{
+    DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
+    DXGI_ERROR_DRIVER_INTERNAL_ERROR,
+};
 use windows::core::HRESULT;
 
 use crate::RenderError;
 
-/// `D2DERR_RECREATE_TARGET`.
-const D2DERR_RECREATE_TARGET: i32 = 0x8899000Cu32 as i32;
-/// `DXGI_ERROR_DEVICE_REMOVED`.
-const DXGI_ERROR_DEVICE_REMOVED: i32 = 0x887A0005u32 as i32;
-/// `DXGI_ERROR_DEVICE_HUNG`.
-const DXGI_ERROR_DEVICE_HUNG: i32 = 0x887A0006u32 as i32;
-/// `DXGI_ERROR_DEVICE_RESET`.
-const DXGI_ERROR_DEVICE_RESET: i32 = 0x887A0007u32 as i32;
-/// `DXGI_ERROR_DRIVER_INTERNAL_ERROR`.
-const DXGI_ERROR_DRIVER_INTERNAL_ERROR: i32 = 0x887A0020u32 as i32;
+/// Device-loss bookkeeping of a `D2dBackend` (spec §5.2 / §5.3).
+#[derive(Default)]
+pub(crate) struct Recovery {
+    /// Why the device is considered lost; `None` while it is healthy. Set by
+    /// `ensure_device`, cleared only by a fully successful rebuild.
+    pub(crate) lost: Option<String>,
+    /// Number of completed rebuilds (0 for the device the backend started with).
+    pub(crate) generation: u64,
+    /// Failed hardware rebuild attempts since the last success (logged).
+    pub(crate) hardware_failures: u32,
+    /// Test injection: the next `ensure_device` sees `DXGI_ERROR_DEVICE_RESET`.
+    pub(crate) simulate_loss: bool,
+    /// Test injection: the next `n` device creations fail with `DeviceLost`.
+    pub(crate) fail_creations: u32,
+}
 
 /// True for exactly the five HRESULTs that mean the graphics device was
 /// lost (TDR, removal, reset, driver fault, or a stale D2D target).
 pub(crate) fn is_device_loss(code: HRESULT) -> bool {
-    matches!(
-        code.0,
-        D2DERR_RECREATE_TARGET
-            | DXGI_ERROR_DEVICE_REMOVED
-            | DXGI_ERROR_DEVICE_HUNG
-            | DXGI_ERROR_DEVICE_RESET
-            | DXGI_ERROR_DRIVER_INTERNAL_ERROR
-    )
+    [
+        D2DERR_RECREATE_TARGET,
+        DXGI_ERROR_DEVICE_REMOVED,
+        DXGI_ERROR_DEVICE_HUNG,
+        DXGI_ERROR_DEVICE_RESET,
+        DXGI_ERROR_DRIVER_INTERNAL_ERROR,
+    ]
+    .contains(&code)
 }
 
 /// Maps a failed call to `RenderError::DeviceLost` when its HRESULT is a
@@ -77,6 +88,9 @@ mod tests {
             other => panic!("expected DeviceLost, got {other:?}"),
         }
         let other = windows::core::Error::from(code(0x80004005));
-        assert!(matches!(lost_or_hr("EndDraw", other), RenderError::Hr(_)));
+        match lost_or_hr("EndDraw", other) {
+            RenderError::Hr(s) => assert!(s.starts_with("EndDraw: "), "got {s}"),
+            other => panic!("expected Hr, got {other:?}"),
+        }
     }
 }
