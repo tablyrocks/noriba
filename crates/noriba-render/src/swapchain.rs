@@ -7,7 +7,7 @@ use windows::Win32::Graphics::Direct2D::{
     ID2D1Bitmap1,
 };
 use windows::Win32::Graphics::DirectComposition::{
-    DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
+    DCompositionCreateDevice2, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIFactory2,
     IDXGISurface, IDXGISwapChain1,
 };
-use windows::core::Interface;
+use windows::core::{IUnknown, Interface};
 
 use crate::RenderError;
 use crate::d2d::lost_or_hr;
@@ -49,12 +49,25 @@ fn bitmap_props(dpi_scale: f32) -> D2D1_BITMAP_PROPERTIES1 {
     }
 }
 
+/// The DirectComposition device, the window target and the root visual.
+///
+/// Created once per window and never tied to a D3D device
+/// (`DCompositionCreateDevice2(None)`), so a device rebuild only swaps the
+/// root visual's content and the hosted WebView visuals stay attached
+/// (issue #397, spec 5.1). Fields drop in declaration order: device, target,
+/// root (the same order the surface always dropped them in).
+struct CompositionTree {
+    device: IDCompositionDevice,
+    _target: IDCompositionTarget,
+    root: IDCompositionVisual,
+}
+
 pub(crate) struct RenderSurface {
+    // Declared before `tree` so the swap chain and bitmap drop first; the
+    // tree (which the swap chain is attached to) outlives them.
     swapchain: IDXGISwapChain1,
     target_bitmap: ID2D1Bitmap1,
-    dcomp_device: IDCompositionDevice,
-    _dcomp_target: IDCompositionTarget,
-    dcomp_visual: IDCompositionVisual,
+    tree: CompositionTree,
     size: (u32, u32),
     /// DPI scale the target bitmap was built at (1.0 == 96 DPI). Held as
     /// a field so `resize` cannot lose it — the bitmap is recreated on
@@ -72,41 +85,75 @@ impl RenderSurface {
         dpi_scale: f32,
     ) -> Result<Self, RenderError> {
         unsafe {
-            let swapchain = Self::create_composition_swapchain(device, width, height)?;
-            let dxgi_device: IDXGIDevice = device
-                .d3d_device
-                .cast()
-                .map_err(|e| hr("cast IDXGIDevice", e))?;
-
-            let dcomp_device: IDCompositionDevice = DCompositionCreateDevice(&dxgi_device)
-                .map_err(|e| hr("DCompositionCreateDevice", e))?;
+            let dcomp_device: IDCompositionDevice = DCompositionCreateDevice2(None::<&IUnknown>)
+                .map_err(|e| hr("DCompositionCreateDevice2", e))?;
             let dcomp_target = dcomp_device
                 .CreateTargetForHwnd(hwnd, true)
                 .map_err(|e| hr("CreateTargetForHwnd", e))?;
             let dcomp_visual = dcomp_device
                 .CreateVisual()
                 .map_err(|e| hr("CreateVisual", e))?;
-            dcomp_visual
-                .SetContent(&swapchain)
-                .map_err(|e| hr("SetContent", e))?;
             dcomp_target
                 .SetRoot(&dcomp_visual)
                 .map_err(|e| hr("SetRoot", e))?;
-            dcomp_device.Commit().map_err(|e| hr("Commit", e))?;
 
             let dpi_scale = dpi_scale.max(0.1);
-            let target_bitmap = Self::create_target_bitmap(device, &swapchain, dpi_scale)?;
+            let (swapchain, target_bitmap) =
+                Self::create_swapchain_and_bitmap(device, width, height, dpi_scale)?;
+            dcomp_visual
+                .SetContent(&swapchain)
+                .map_err(|e| hr("SetContent", e))?;
+            dcomp_device.Commit().map_err(|e| hr("Commit", e))?;
 
             Ok(Self {
                 swapchain,
                 target_bitmap,
-                dcomp_device,
-                _dcomp_target: dcomp_target,
-                dcomp_visual,
+                tree: CompositionTree {
+                    device: dcomp_device,
+                    _target: dcomp_target,
+                    root: dcomp_visual,
+                },
                 size: (width, height),
                 dpi_scale,
             })
         }
+    }
+
+    /// A composition swap chain plus the target bitmap on its back buffer
+    /// (which also attaches the bitmap to `device`'s context).
+    fn create_swapchain_and_bitmap(
+        device: &GraphicsDevice,
+        width: u32,
+        height: u32,
+        dpi_scale: f32,
+    ) -> Result<(IDXGISwapChain1, ID2D1Bitmap1), RenderError> {
+        let swapchain = Self::create_composition_swapchain(device, width, height)?;
+        let bitmap = unsafe { Self::create_target_bitmap(device, &swapchain, dpi_scale)? };
+        Ok((swapchain, bitmap))
+    }
+
+    /// Replaces the swap chain and target bitmap with new ones on `device`
+    /// (a rebuilt device after a loss) at the current size and DPI scale,
+    /// and swaps the root visual's content. The composition tree itself
+    /// (device, target, root) is kept, so visuals hosted under it survive.
+    /// Everything fallible happens before any field is replaced: on failure
+    /// `self` still holds the old swap chain and bitmap.
+    pub(crate) fn rebuild(&mut self, device: &GraphicsDevice) -> Result<(), RenderError> {
+        let (swapchain, bitmap) =
+            Self::create_swapchain_and_bitmap(device, self.size.0, self.size.1, self.dpi_scale)?;
+        unsafe {
+            self.tree
+                .root
+                .SetContent(&swapchain)
+                .map_err(|e| lost_or_hr("SetContent", e))?;
+            self.tree
+                .device
+                .Commit()
+                .map_err(|e| lost_or_hr("Commit", e))?;
+        }
+        self.swapchain = swapchain;
+        self.target_bitmap = bitmap;
+        Ok(())
     }
 
     fn create_composition_swapchain(
@@ -149,8 +196,8 @@ impl RenderSurface {
     /// visual for a window surface).
     pub(crate) fn composition(&self) -> crate::d2d::Composition {
         crate::d2d::Composition {
-            device: self.dcomp_device.clone(),
-            root: self.dcomp_visual.clone(),
+            device: self.tree.device.clone(),
+            root: self.tree.root.clone(),
         }
     }
 

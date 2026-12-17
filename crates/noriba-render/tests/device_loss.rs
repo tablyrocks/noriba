@@ -10,6 +10,72 @@ use noriba_render::{
     ShadowFactory, ShadowId, ShadowLayerSpec, ShadowSpec, TextRun, VAlign,
 };
 
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassExW, WINDOW_EX_STYLE, WNDCLASSEXW,
+    WS_POPUP,
+};
+use windows::core::{HSTRING, Interface, PCWSTR};
+
+unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: calling DefWindowProcW with the parameters we were passed.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// A never-shown WS_POPUP window (copied from `d2d_backend.rs`):
+/// DirectComposition needs a real HWND, not a message-only window.
+fn hidden_window() -> HWND {
+    // SAFETY: FFI calls to Windows APIs with correct parameters and sizes.
+    unsafe {
+        let hinstance: HINSTANCE = GetModuleHandleW(None).expect("GetModuleHandleW").into();
+        let class_name = HSTRING::from("NoribaRenderDeviceLossTest");
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(wnd_proc),
+            hInstance: hinstance,
+            lpszClassName: PCWSTR(class_name.as_ptr()),
+            ..Default::default()
+        };
+        // A second RegisterClassExW for the same name returns 0; the class
+        // from the first call is still valid.
+        RegisterClassExW(&wc);
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            PCWSTR(class_name.as_ptr()),
+            PCWSTR::null(),
+            WS_POPUP,
+            0,
+            0,
+            64,
+            64,
+            None,
+            None,
+            Some(hinstance),
+            None,
+        )
+        .expect("CreateWindowExW")
+    }
+}
+
+fn frame(b: &mut D2dBackend) -> Result<(), RenderError> {
+    let mut f = b.begin_frame(1.0)?;
+    f.canvas().clear(Color::rgba(0.1, 0.2, 0.3, 1.0));
+    f.end_frame()
+}
+
+fn destroy(hwnd: HWND) {
+    // SAFETY: the window was created by `hidden_window` on this thread.
+    unsafe {
+        let _ = DestroyWindow(hwnd);
+    }
+}
+
 fn shadow_spec() -> ShadowSpec {
     ShadowSpec {
         layers: vec![ShadowLayerSpec {
@@ -153,4 +219,57 @@ fn healthy_backend_never_rebuilds() {
         draw_scene(&mut b, shadow);
     }
     assert_eq!(b.device_generation(), 0);
+}
+
+#[test]
+fn swap_chain_rebuild_keeps_the_composition_tree() {
+    let hwnd = hidden_window();
+    let mut b = D2dBackend::new(hwnd, 64, 64, 1.0).unwrap();
+    let c0 = b.composition().unwrap();
+    frame(&mut b).unwrap();
+    let presents = b.present_count();
+    b.test_simulate_device_loss();
+    frame(&mut b).unwrap();
+    assert!(b.present_count() > presents, "the rebuilt surface presents");
+    let c1 = b.composition().unwrap();
+    assert_eq!(c0.device.as_raw(), c1.device.as_raw());
+    assert_eq!(c0.root.as_raw(), c1.root.as_raw());
+    assert_eq!(b.device_generation(), 1);
+    drop(b);
+    destroy(hwnd);
+}
+
+#[test]
+fn swap_chain_survives_two_rebuilds_and_a_resize() {
+    let hwnd = hidden_window();
+    let mut b = D2dBackend::new(hwnd, 64, 64, 1.0).unwrap();
+    frame(&mut b).unwrap();
+    b.test_simulate_device_loss();
+    frame(&mut b).unwrap();
+    b.resize(80, 48).unwrap();
+    b.test_simulate_device_loss();
+    frame(&mut b).unwrap();
+    assert_eq!(b.size(), (80, 48));
+    assert_eq!(b.device_generation(), 2);
+    drop(b);
+    destroy(hwnd);
+}
+
+#[test]
+fn failed_swap_chain_rebuild_retries_next_frame() {
+    let hwnd = hidden_window();
+    let mut b = D2dBackend::new(hwnd, 64, 64, 1.0).unwrap();
+    let c0 = b.composition().unwrap();
+    frame(&mut b).unwrap();
+    b.test_simulate_device_loss();
+    b.test_fail_next_device_creations(1);
+    assert!(matches!(frame(&mut b), Err(RenderError::DeviceLost(_))));
+    assert_eq!(b.device_generation(), 0);
+    frame(&mut b).unwrap();
+    assert_eq!(b.device_generation(), 1);
+    let c1 = b.composition().unwrap();
+    assert_eq!(c0.device.as_raw(), c1.device.as_raw());
+    assert_eq!(c0.root.as_raw(), c1.root.as_raw());
+    drop(b);
+    destroy(hwnd);
 }
