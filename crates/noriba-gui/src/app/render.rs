@@ -301,6 +301,7 @@ impl App {
                 skipped_hidden = c.skipped_hidden,
                 skipped_echo_wait = c.skipped_echo_wait,
                 skipped_ambient = c.skipped_ambient,
+                skipped_device_retry = c.skipped_device_retry,
                 "frame stats (last 10 s)"
             );
         }
@@ -579,6 +580,11 @@ impl App {
             || viewer_flash;
         if let Some(at) = self.plan_preview_cards(&tree, now) {
             self.arm_ambient_deadline(super::DeadlineKind::PreviewRefresh, at);
+        }
+        // #397: a frame between retries holds the GPU draw (the retry paces the attempts).
+        if self.device_retry_pending(now) {
+            self.hold_frame_for_device_retry(now);
+            return Ok(());
         }
         let generation_before = noriba_render::RenderBackend::device_generation(&self.backend);
         let drawn = self.draw_frame(&tree, now, scale, clip_dip, bell_flash_alpha);

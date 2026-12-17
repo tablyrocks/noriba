@@ -24,6 +24,8 @@ pub(crate) enum FrameKind {
     /// #148: left undrawn because only a wake asked for it and nothing in
     /// the active terminal changed; the ambient tick draws it.
     SkippedAmbient,
+    /// #397: held back because a lost GPU device's retry is still ahead.
+    SkippedDeviceRetry,
 }
 
 impl FrameKind {
@@ -40,6 +42,7 @@ pub(crate) struct FrameCounts {
     pub skipped_hidden: u64,
     pub skipped_echo_wait: u64,
     pub skipped_ambient: u64,
+    pub skipped_device_retry: u64,
 }
 
 #[derive(Debug)]
@@ -77,6 +80,7 @@ impl FrameStats {
             FrameKind::SkippedHidden => self.counts.skipped_hidden += 1,
             FrameKind::SkippedEchoWait => self.counts.skipped_echo_wait += 1,
             FrameKind::SkippedAmbient => self.counts.skipped_ambient += 1,
+            FrameKind::SkippedDeviceRetry => self.counts.skipped_device_retry += 1,
         }
     }
 
@@ -124,6 +128,7 @@ mod tests {
                 skipped_hidden: 1,
                 skipped_echo_wait: 2,
                 skipped_ambient: 0,
+                skipped_device_retry: 0,
             }
         );
     }

@@ -41,9 +41,11 @@ impl App {
                 // deadline reached and repaint at once, in a loop.
                 self.frame_deadlines.frame_lost(now);
                 self.disarm_redrawn_wake_ups();
-                // The frame that failed is the retry (or a frame in between): a new
-                // retry replaces whatever deadline was pending, or `arm` would keep
-                // the earlier one and the delay would never grow.
+                // The frame that failed is the retry, or a restore after a hidden
+                // spell (a frame between retries is held before it draws, see
+                // `hold_frame_for_device_retry`): a new retry replaces whatever
+                // deadline was pending, or `arm` would keep the earlier one and the
+                // delay would never grow.
                 self.frame_deadlines.disarm(DeadlineKind::DeviceRecovery);
                 self.arm_frame_deadline(DeadlineKind::DeviceRecovery, now + delay);
             }
@@ -68,6 +70,10 @@ impl App {
             return;
         }
         self.seen_device_generation = generation;
+        // A rebuild outside `render` (a resize while lost) ended the loss: the
+        // retry is no longer needed, and the frames must not be held for it.
+        self.device_retry = None;
+        self.frame_deadlines.disarm(DeadlineKind::DeviceRecovery);
         self.preview_cache.frame_failed();
         self.invalidate();
         // The status popup is its own window, outside `invalidate`: its image
@@ -77,6 +83,36 @@ impl App {
         if self.status_popup.is_some() {
             self.render_status_popup();
         }
+    }
+
+    /// Whether a `DeviceRecovery` retry is still ahead of `now`. The retry's
+    /// own frame is not held (its deadline is reached by the time `render`
+    /// takes `now`), and neither is a restore from hidden (Gate 1 disarms it).
+    pub(super) fn device_retry_pending(&self, now: Instant) -> bool {
+        self.frame_deadlines
+            .deadline_of(DeadlineKind::DeviceRecovery)
+            .is_some_and(|at| at > now)
+    }
+
+    /// A frame between retries: `begin_frame` tries a rebuild every time, so
+    /// drawing here would spend one of the five hardware attempts outside the
+    /// 250 ms .. 4 s backoff and replace the retry with a doubled one. Hold only
+    /// the GPU draw: what ran before it (PTY resizes, focus drops, modal feed)
+    /// is the same as on a lost frame. Do the lost frame's bookkeeping without
+    /// touching the retry, then ask for the earliest deadline again: the deadline
+    /// thread keeps one wake-up per window and forgot the retry's when an earlier
+    /// kept deadline (a `Tooltip`, a `Delivery`) fired, and nothing else would
+    /// bring a frame at the retry time.
+    pub(super) fn hold_frame_for_device_retry(&mut self, now: Instant) {
+        self.frame_deadlines.frame_lost(now);
+        self.disarm_redrawn_wake_ups();
+        self.frame_policy.frame_failed();
+        self.preview_cache.frame_failed();
+        self.window().end_render();
+        if let Some(at) = self.frame_deadlines.earliest() {
+            self.window().request_frame_at(at);
+        }
+        self.note_frame(super::frame_stats::FrameKind::SkippedDeviceRetry, now);
     }
 
     /// After a lost frame, drop the timed wake-ups that only ask for a redraw

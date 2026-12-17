@@ -21,6 +21,8 @@ fn assert_device_lost(result: Result<(), AppError>) {
 /// Render once while the device cannot be rebuilt and check the armed retry
 /// deadline lies in `[t + delay, now + delay]`.
 fn render_lost_and_check(app: &mut App, delay: Duration) {
+    // The previous retry's wake-up has fired, or a frame would be held.
+    make_retry_due(app);
     let t = Instant::now();
     assert_device_lost(app.render());
     let at = app
@@ -44,6 +46,7 @@ fn device_lost_arms_recovery_with_doubling_delay_capped_at_4s() {
     for ms in [250, 500, 1000, 2000, 4000, 4000] {
         render_lost_and_check(&mut app, Duration::from_millis(ms));
     }
+    make_retry_due(&mut app);
     app.render().expect("the rebuild on WARP succeeds");
     assert_eq!(
         app.frame_deadlines
@@ -60,6 +63,7 @@ fn device_retry_resets_after_a_presented_frame() {
     app.backend.test_fail_next_device_creations(2);
     render_lost_and_check(&mut app, Duration::from_millis(250));
     render_lost_and_check(&mut app, Duration::from_millis(500));
+    make_retry_due(&mut app);
     app.render().expect("recovers");
     // A new loss starts the delay over.
     app.backend.test_simulate_device_loss();
@@ -147,8 +151,14 @@ fn modal_recovers_on_its_own_paint() {
         .window()
         .test_modal_present_count(0)
         .expect("the modal has a render target");
+    let generation = app.window().test_modal_device_generation(0).unwrap();
     app.window().test_simulate_modal_device_loss(0);
     app.render_modal_surface(0);
+    assert_eq!(
+        app.window().test_modal_device_generation(0),
+        Some(generation + 1),
+        "the modal's device was lost and rebuilt by this paint"
+    );
     let after = app.window().test_modal_present_count(0).unwrap();
     assert!(
         after > before,
@@ -201,8 +211,14 @@ fn status_popup_recovers_on_its_own_paint() {
     let mut app = App::new_test_app().unwrap();
     open_real_status_popup(&mut app);
     let before = app.window().test_status_popup_present_count().unwrap();
+    let generation = app.window().test_status_popup_device_generation().unwrap();
     app.window().test_simulate_status_popup_device_loss();
     app.render_status_popup();
+    assert_eq!(
+        app.window().test_status_popup_device_generation(),
+        Some(generation + 1),
+        "the popup's device was lost and rebuilt by this paint"
+    );
     let after = app.window().test_status_popup_present_count().unwrap();
     assert!(
         after > before,
@@ -257,6 +273,7 @@ fn a_lost_frame_leaves_the_recovery_deadline_as_the_only_draw_wake_up() {
         "{earliest:?} is earlier than the retry delay"
     );
     // The retry frame re-arms the spinner.
+    make_retry_due(&mut app);
     app.render().unwrap();
     assert!(
         app.frame_deadlines
@@ -282,5 +299,108 @@ fn a_frame_that_rebuilt_the_device_requests_a_follow_up_frame() {
     assert!(
         recovering > plain,
         "the recovering frame asks for one more ({recovering} vs {plain})"
+    );
+}
+
+/// Make the armed retry due now, as its wake-up firing would.
+fn make_retry_due(app: &mut App) {
+    app.frame_deadlines.disarm(DeadlineKind::DeviceRecovery);
+    app.arm_frame_deadline(DeadlineKind::DeviceRecovery, Instant::now());
+}
+
+/// Wait (bounded) until the deadline thread has forgotten the wake-up it posted.
+fn wait_until_no_pending_wake_up(app: &App) {
+    let start = Instant::now();
+    while app.window().test_pending_frame_at().is_some() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "wake-up not posted"
+        );
+        std::thread::yield_now();
+    }
+}
+
+/// F1: a frame between retries (here, a kept deadline's wake-up) must not
+/// reach `begin_frame`, or it would spend a hardware attempt and double the
+/// retry; the held frame re-requests the retry's wake-up, because the
+/// deadline thread forgot it when the earlier one fired.
+#[test]
+fn a_frame_between_retries_is_held_and_re_requests_the_retry() {
+    let mut app = App::new_test_app().unwrap();
+    app.render().unwrap();
+    app.backend.test_simulate_device_loss();
+    app.backend.test_fail_next_device_creations(1);
+    assert_device_lost(app.render());
+    let retry = app
+        .frame_deadlines
+        .deadline_of(DeadlineKind::DeviceRecovery)
+        .expect("a retry is armed");
+    app.arm_frame_deadline(DeadlineKind::Tooltip, Instant::now());
+    wait_until_no_pending_wake_up(&app);
+    app.render().expect("a held frame is not an error");
+    assert_eq!(
+        app.backend.device_generation(),
+        0,
+        "no rebuild attempt: with one failing creation it would have succeeded"
+    );
+    assert_eq!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::DeviceRecovery),
+        Some(retry),
+        "the retry is not replaced by a doubled one"
+    );
+    assert_eq!(
+        app.window().test_pending_frame_at(),
+        Some(retry),
+        "the retry's wake-up is requested again"
+    );
+}
+
+/// F1: the retry's own frame (its deadline reached) does attempt.
+#[test]
+fn the_retry_frame_attempts_the_rebuild() {
+    let mut app = App::new_test_app().unwrap();
+    app.render().unwrap();
+    app.backend.test_simulate_device_loss();
+    app.backend.test_fail_next_device_creations(1);
+    assert_device_lost(app.render());
+    make_retry_due(&mut app);
+    app.render().expect("the retry rebuilds and presents");
+    assert_eq!(app.backend.device_generation(), 1);
+    assert_eq!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::DeviceRecovery),
+        None
+    );
+    // A new loss starts the delay over: `device_retry` was reset.
+    app.backend.test_simulate_device_loss();
+    app.backend.test_fail_next_device_creations(1);
+    render_lost_and_check(&mut app, Duration::from_millis(250));
+}
+
+/// F1: a rebuild outside `render` (a resize while lost) ends the hold, or
+/// the held frames would leave a working window undrawn until the retry.
+#[test]
+fn a_rebuild_outside_render_ends_the_hold() {
+    let mut app = App::new_test_app().unwrap();
+    app.render().unwrap();
+    app.backend.test_simulate_device_loss();
+    app.backend.test_fail_next_device_creations(1);
+    assert_device_lost(app.render());
+    assert!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::DeviceRecovery)
+            .is_some_and(|at| at > Instant::now()),
+        "a retry is ahead"
+    );
+    noriba_render::RenderBackend::resize(&mut app.backend, 640, 480).expect("rebuilds");
+    assert_eq!(app.backend.device_generation(), 1, "the resize rebuilt it");
+    let presented = app.test_presented_frames();
+    app.render().expect("draws");
+    assert_eq!(app.test_presented_frames(), presented + 1, "not held");
+    assert_eq!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::DeviceRecovery),
+        None
     );
 }

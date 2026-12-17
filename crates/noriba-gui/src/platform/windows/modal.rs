@@ -773,6 +773,20 @@ impl Window {
         test_seams::simulate_device_loss(self.hwnd(), index);
     }
 
+    /// Test-only (#397): how many times the device of the native modal window
+    /// at `index` was rebuilt.
+    #[doc(hidden)]
+    pub fn test_modal_device_generation(&self, index: usize) -> Option<u64> {
+        with_host(self.hwnd(), |h| {
+            h.live
+                .get(index)?
+                .target
+                .as_ref()
+                .map(|t| t.device_generation())
+        })
+        .flatten()
+    }
+
     /// Test-only (#397): how many frames the native modal window at `index`
     /// presented.
     #[doc(hidden)]

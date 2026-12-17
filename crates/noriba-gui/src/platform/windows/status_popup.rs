@@ -691,6 +691,21 @@ impl Window {
         test_seams::simulate_device_loss(self.hwnd());
     }
 
+    /// Test-only (#397): how many times the real popup window's device was rebuilt.
+    #[doc(hidden)]
+    pub fn test_status_popup_device_generation(&self) -> Option<u64> {
+        HOSTS.with_borrow(|hosts| {
+            hosts
+                .iter()
+                .find(|h| h.main == self.hwnd().0 as isize)?
+                .popup
+                .as_ref()?
+                .target
+                .as_ref()
+                .map(|t| t.device_generation())
+        })
+    }
+
     /// Test-only: how many frames the real popup window presented.
     #[doc(hidden)]
     pub fn test_status_popup_present_count(&self) -> Option<u64> {
