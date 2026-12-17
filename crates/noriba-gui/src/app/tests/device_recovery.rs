@@ -209,3 +209,78 @@ fn status_popup_recovers_on_its_own_paint() {
         "the popup presents after its own rebuild ({before} -> {after})"
     );
 }
+
+/// Task 6 review N3: a draw-only timed kind that every frame re-arms (the
+/// working agent's spinner, 15 fps) must not make each lost frame a retry; only
+/// `DeviceRecovery` paces the retries. A deadline an event armed once (the
+/// tooltip's) stays armed: no frame would arm it again.
+#[test]
+fn a_lost_frame_leaves_the_recovery_deadline_as_the_only_draw_wake_up() {
+    use super::sidebar_motion::running_app;
+
+    let mut app = running_app();
+    app.render().unwrap();
+    assert!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::Spin)
+            .is_some(),
+        "a working agent arms the spinner"
+    );
+    let far = Instant::now() + Duration::from_secs(60);
+    app.arm_frame_deadline(DeadlineKind::Tooltip, far);
+    app.backend.test_simulate_device_loss();
+    app.backend.test_fail_next_device_creations(1);
+    let t = Instant::now();
+    assert_device_lost(app.render());
+    for kind in [
+        DeadlineKind::Spin,
+        DeadlineKind::Bounce,
+        DeadlineKind::SidebarMotion,
+        DeadlineKind::PreviewRefresh,
+        DeadlineKind::StatusLabel,
+        DeadlineKind::SidebarAge,
+    ] {
+        assert_eq!(
+            app.frame_deadlines.deadline_of(kind),
+            None,
+            "{kind:?} would spend the retries"
+        );
+    }
+    assert_eq!(
+        app.frame_deadlines.deadline_of(DeadlineKind::Tooltip),
+        Some(far),
+        "an event-armed deadline no frame re-arms is kept"
+    );
+    let earliest = app.frame_deadlines.earliest().expect("the retry is armed");
+    assert!(
+        earliest >= t + Duration::from_millis(250),
+        "{earliest:?} is earlier than the retry delay"
+    );
+    // The retry frame re-arms the spinner.
+    app.render().unwrap();
+    assert!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::Spin)
+            .is_some()
+    );
+}
+
+/// Task 6 review N4: the recovering frame can be a partial `WM_PAINT` on a
+/// fresh buffer, so a presented frame that rebuilt the device asks for one
+/// more, full, frame.
+#[test]
+fn a_frame_that_rebuilt_the_device_requests_a_follow_up_frame() {
+    let mut app = App::new_test_app().unwrap();
+    app.render().unwrap();
+    let plain = app.window().test_invalidation_counts().0;
+    app.render().unwrap();
+    let plain = app.window().test_invalidation_counts().0 - plain;
+    app.backend.test_simulate_device_loss();
+    let before = app.window().test_invalidation_counts().0;
+    app.render().unwrap();
+    let recovering = app.window().test_invalidation_counts().0 - before;
+    assert!(
+        recovering > plain,
+        "the recovering frame asks for one more ({recovering} vs {plain})"
+    );
+}

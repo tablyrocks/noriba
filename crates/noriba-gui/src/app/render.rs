@@ -580,10 +580,12 @@ impl App {
         if let Some(at) = self.plan_preview_cards(&tree, now) {
             self.arm_ambient_deadline(super::DeadlineKind::PreviewRefresh, at);
         }
+        let generation_before = noriba_render::RenderBackend::device_generation(&self.backend);
         let drawn = self.draw_frame(&tree, now, scale, clip_dip, bell_flash_alpha);
         self.on_frame_result_device(&drawn, now);
         match drawn {
             Ok(hits) => {
+                self.after_presented_frame_device(generation_before);
                 self.frame_policy.frame_presented(partial, drew_time_driven);
                 self.last_tree = Some(tree);
                 self.hits = hits;
