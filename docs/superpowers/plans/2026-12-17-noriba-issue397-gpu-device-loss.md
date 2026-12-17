@@ -215,13 +215,13 @@
   - `sync_device_generation` calls `self.render_status_popup()` when `self.status_popup.is_some()`.
   - Uses the existing `Window::test_status_popup_present_count(&self) -> Option<u64>` (`platform/windows/status_popup.rs:671`).
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - `modal_recovers_on_its_own_paint`: open a native modal the way `app/tests/project_peers_modal.rs` (or another native-modal test) does; `window().test_simulate_modal_device_loss(0)`; `app.render_modal_surface(0)`; the modal is drawn (assert that `app.modal_hits` is non-empty again after being cleared, or add `#[doc(hidden)] Window::test_modal_present_count(index) -> Option<u64>` and assert it grew).
   - `status_popup_is_redrawn_after_main_window_recovery` (Review Focus 5): open the popup with `app.on_status_item_input(StatusItemInput::IconClicked)` (as `app/tests/status_item.rs` does); `p0 = window().test_status_popup_present_count()`; `app.backend.test_simulate_device_loss()`; `app.render()` twice; the count is greater than `p0`.
-- [ ] **Step 2: Run; tests fail**
-- [ ] **Step 3: Implement**
-- [ ] **Step 4: Run `cargo test -p noriba-gui`, `cargo check-win`, `cargo check-mac`**
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 2: Run; tests fail**
+- [x] **Step 3: Implement**
+- [x] **Step 4: Run `cargo test -p noriba-gui`, `cargo check-win`, `cargo check-mac`**
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `feat(gui): recover native modals and the status popup after a GPU device loss (#397)`
 
 ---
