@@ -24,6 +24,7 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::core::Interface;
 
+use super::recovery::lost_or_hr;
 use crate::device::GraphicsDevice;
 use crate::{Bounds, RenderError, ShadowId, ShadowLayerSpec, ShadowSpec};
 
@@ -148,8 +149,10 @@ fn target_bitmap_props(side_px: u32) -> (D2D_SIZE_U, D2D1_BITMAP_PROPERTIES1) {
     (size, props)
 }
 
-fn d2d_err<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
-    RenderError::Hr(format!("{msg}: {e}"))
+/// A loss code becomes `DeviceLost` (so `create_shadow` can record the spec
+/// for the rebuild), any other failure `Hr`.
+fn d2d_err(msg: &str, e: windows::core::Error) -> RenderError {
+    lost_or_hr(msg, e)
 }
 
 /// Bake one shadow layer into an `ID2D1Bitmap` (copied from
