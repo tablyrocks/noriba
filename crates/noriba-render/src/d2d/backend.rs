@@ -279,6 +279,22 @@ impl D2dBackend {
         self.glyphs.clear();
     }
 
+    /// Re-bakes every shadow into its own id on the current device (tests).
+    #[doc(hidden)]
+    pub fn test_rebake_shadows(&mut self) -> Result<(), RenderError> {
+        self.shadows.rebake_all(&self.device)
+    }
+
+    /// Drops every device-bound cache resource, as a device rebuild does
+    /// (tests). Shadow specs are kept; the next draw re-bakes lazily.
+    #[doc(hidden)]
+    pub fn test_drop_device_resources(&mut self) {
+        self.brushes.drop_device_resources();
+        self.glyphs.drop_device_resources();
+        self.layers.drop_device_resources();
+        self.shadows.drop_device_resources();
+    }
+
     /// Number of glyph bitmaps baked so far (tests).
     #[doc(hidden)]
     pub fn glyph_bake_count(&self) -> u64 {

@@ -305,6 +305,16 @@ impl D2dGlyphCache {
         self.cache.clear();
     }
 
+    /// Drops everything bound to a device that is gone: the baked bitmaps and
+    /// the alpha-extraction effects of the old glyph bake context. The bake
+    /// counter stays monotonic, and a failure run on the old device does not
+    /// carry over to the new one.
+    pub(crate) fn drop_device_resources(&mut self) {
+        self.cache.clear();
+        self.extract = None;
+        self.failures = BakeFailures::default();
+    }
+
     /// Number of glyph bitmaps baked since this cache was created.
     #[doc(hidden)]
     pub fn bake_count(&self) -> u64 {

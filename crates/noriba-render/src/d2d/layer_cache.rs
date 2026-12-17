@@ -57,6 +57,14 @@ impl LayerStore {
         !self.failures.gave_up()
     }
 
+    /// Drops every baked layer (their bitmaps belong to a device that is
+    /// gone); each is baked again on next use. The bake counter stays
+    /// monotonic, and a failure run on the old device does not carry over.
+    pub(crate) fn drop_device_resources(&mut self) {
+        self.layers.clear();
+        self.failures = BakeFailures::default();
+    }
+
     /// Drops every layer the frame that just ended did not draw.
     pub(crate) fn end_frame(&mut self) {
         self.layers.retain(|_, layer| layer.used_this_frame);
