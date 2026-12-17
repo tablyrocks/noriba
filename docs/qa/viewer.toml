@@ -559,6 +559,9 @@ kind = "auto"
 tests_windows = [
   "noriba-gui[test:viewer_exit_windows]::exit_after_viewer_shutdown_leaves_no_crash_report",
   "noriba-gui[test:viewer_exit_windows]::exit_while_a_pdf_is_shown_leaves_no_crash_report",
+  "noriba-gui[test:viewer_exit_windows]::exit_with_the_window_alive_and_no_viewer_shutdown_leaves_no_crash_report",
+  "noriba-gui[test:viewer_exit_windows]::exit_with_the_webview_outliving_its_window_leaves_no_crash_report",
+  "noriba-gui[test:viewer_exit_windows]::a_teardown_exception_after_main_leaves_a_crash_report",
 ]
 tests_macos = [
   "noriba-gui[test:viewer_exit_macos]::quitting_with_the_page_focused_leaves_no_crash_report_or_web_process",
