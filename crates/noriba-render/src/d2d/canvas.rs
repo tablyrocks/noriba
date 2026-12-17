@@ -93,6 +93,13 @@ pub(crate) struct BrushCache {
 }
 
 impl BrushCache {
+    /// Drops every brush, `last` included: they belong to a device context
+    /// that is gone.
+    pub(crate) fn drop_device_resources(&mut self) {
+        self.map.clear();
+        self.last = None;
+    }
+
     fn get(
         &mut self,
         ctx: &ID2D1DeviceContext,

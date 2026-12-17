@@ -13,6 +13,7 @@ mod browser_redaction;
 mod cursor_hide_frames;
 mod dead_label;
 mod delivery_gate;
+mod device_recovery;
 mod exit_label;
 mod handle_mouse_drag;
 mod header_notice;

@@ -2,9 +2,10 @@
 //! failing (e.g. a device that cannot create bitmaps) would otherwise be
 //! retried every glyph / layer every frame, each attempt allocating before
 //! falling back to a direct draw. After `GIVE_UP_AFTER` failures in a row
-//! the cache stops baking for the rest of the backend's life.
+//! the cache stops baking until it drops its device resources (a device
+//! rebuild replaces the failure state).
 
-/// Consecutive failed bakes after which a cache draws directly for good.
+/// Consecutive failed bakes after which a cache draws directly until it drops its device resources.
 pub(crate) const GIVE_UP_AFTER: u32 = 8;
 
 /// What the caller should log for a failure it just recorded.

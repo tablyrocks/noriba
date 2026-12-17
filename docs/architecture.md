@@ -56,6 +56,17 @@ Win32 message loop (platform/windows/wnd_proc.rs)
                     └─ swap in the new HitTestMap for next frame's mouse events
 ```
 
+**GPU device loss (#397, Windows, [ADR 0043](adr/0043-dcomp-independent-of-d3d-backend-recovers-device-loss.md)).**
+The DirectComposition tree (device, target, root visual) is created without a rendering
+device and lives for the window, so the WebView2 visuals hung on it survive a driver reset.
+`D2dBackend::begin_frame` checks `GetDeviceRemovedReason` and rebuilds the D3D / Direct2D
+device, the swap chain (swapped in with `SetContent` on the same root) and its caches
+itself, keeping every `ShadowId`; after five failed hardware attempts it uses WARP and tries
+hardware again every 60 s. A frame that still fails returns `RenderError::DeviceLost`, and
+the App (`app/device_recovery.rs`) retries on `DeadlineKind::DeviceRecovery` (250 ms
+doubling to 4 s), holding the GPU draw between retries; a new `device_generation()` makes it
+forget its preview-card images and redraw the modals and the status popup.
+
 ## `noriba-cli` requests (v0.5.0, `msg` since v0.5.4, `terminal` since v0.5.36, `list` #298)
 
 `noriba-cli` (`crates/noriba-gui/src/bin/noriba-cli/`) is a separate console binary. It

@@ -7,7 +7,7 @@ use windows::Win32::Graphics::Direct2D::{
     ID2D1Bitmap1,
 };
 use windows::Win32::Graphics::DirectComposition::{
-    DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
+    DCompositionCreateDevice2, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
@@ -18,9 +18,10 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIFactory2,
     IDXGISurface, IDXGISwapChain1,
 };
-use windows::core::Interface;
+use windows::core::{IUnknown, Interface};
 
 use crate::RenderError;
+use crate::d2d::lost_or_hr;
 use crate::device::GraphicsDevice;
 
 fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
@@ -48,12 +49,25 @@ fn bitmap_props(dpi_scale: f32) -> D2D1_BITMAP_PROPERTIES1 {
     }
 }
 
+/// The DirectComposition device, the window target and the root visual.
+///
+/// Created once per window and never tied to a D3D device
+/// (`DCompositionCreateDevice2(None)`), so a device rebuild only swaps the
+/// root visual's content and the hosted WebView visuals stay attached
+/// (issue #397, spec 5.1). Fields drop in declaration order: device, target,
+/// root (the same order the surface always dropped them in).
+struct CompositionTree {
+    device: IDCompositionDevice,
+    _target: IDCompositionTarget,
+    root: IDCompositionVisual,
+}
+
 pub(crate) struct RenderSurface {
+    // Declared before `tree` so the swap chain and bitmap drop first; the
+    // tree (which the swap chain is attached to) outlives them.
     swapchain: IDXGISwapChain1,
     target_bitmap: ID2D1Bitmap1,
-    dcomp_device: IDCompositionDevice,
-    _dcomp_target: IDCompositionTarget,
-    dcomp_visual: IDCompositionVisual,
+    tree: CompositionTree,
     size: (u32, u32),
     /// DPI scale the target bitmap was built at (1.0 == 96 DPI). Held as
     /// a field so `resize` cannot lose it — the bitmap is recreated on
@@ -71,41 +85,75 @@ impl RenderSurface {
         dpi_scale: f32,
     ) -> Result<Self, RenderError> {
         unsafe {
-            let swapchain = Self::create_composition_swapchain(device, width, height)?;
-            let dxgi_device: IDXGIDevice = device
-                .d3d_device
-                .cast()
-                .map_err(|e| hr("cast IDXGIDevice", e))?;
-
-            let dcomp_device: IDCompositionDevice = DCompositionCreateDevice(&dxgi_device)
-                .map_err(|e| hr("DCompositionCreateDevice", e))?;
+            let dcomp_device: IDCompositionDevice = DCompositionCreateDevice2(None::<&IUnknown>)
+                .map_err(|e| hr("DCompositionCreateDevice2", e))?;
             let dcomp_target = dcomp_device
                 .CreateTargetForHwnd(hwnd, true)
                 .map_err(|e| hr("CreateTargetForHwnd", e))?;
             let dcomp_visual = dcomp_device
                 .CreateVisual()
                 .map_err(|e| hr("CreateVisual", e))?;
-            dcomp_visual
-                .SetContent(&swapchain)
-                .map_err(|e| hr("SetContent", e))?;
             dcomp_target
                 .SetRoot(&dcomp_visual)
                 .map_err(|e| hr("SetRoot", e))?;
-            dcomp_device.Commit().map_err(|e| hr("Commit", e))?;
 
             let dpi_scale = dpi_scale.max(0.1);
-            let target_bitmap = Self::create_target_bitmap(device, &swapchain, dpi_scale)?;
+            let (swapchain, target_bitmap) =
+                Self::create_swapchain_and_bitmap(device, width, height, dpi_scale)?;
+            dcomp_visual
+                .SetContent(&swapchain)
+                .map_err(|e| hr("SetContent", e))?;
+            dcomp_device.Commit().map_err(|e| hr("Commit", e))?;
 
             Ok(Self {
                 swapchain,
                 target_bitmap,
-                dcomp_device,
-                _dcomp_target: dcomp_target,
-                dcomp_visual,
+                tree: CompositionTree {
+                    device: dcomp_device,
+                    _target: dcomp_target,
+                    root: dcomp_visual,
+                },
                 size: (width, height),
                 dpi_scale,
             })
         }
+    }
+
+    /// A composition swap chain plus the target bitmap on its back buffer
+    /// (which also attaches the bitmap to `device`'s context).
+    fn create_swapchain_and_bitmap(
+        device: &GraphicsDevice,
+        width: u32,
+        height: u32,
+        dpi_scale: f32,
+    ) -> Result<(IDXGISwapChain1, ID2D1Bitmap1), RenderError> {
+        let swapchain = Self::create_composition_swapchain(device, width, height)?;
+        let bitmap = unsafe { Self::create_target_bitmap(device, &swapchain, dpi_scale)? };
+        Ok((swapchain, bitmap))
+    }
+
+    /// Replaces the swap chain and target bitmap with new ones on `device`
+    /// (a rebuilt device after a loss) at the current size and DPI scale,
+    /// and swaps the root visual's content. The composition tree itself
+    /// (device, target, root) is kept, so visuals hosted under it survive.
+    /// Everything fallible happens before any field is replaced: on failure
+    /// `self` still holds the old swap chain and bitmap.
+    pub(crate) fn rebuild(&mut self, device: &GraphicsDevice) -> Result<(), RenderError> {
+        let (swapchain, bitmap) =
+            Self::create_swapchain_and_bitmap(device, self.size.0, self.size.1, self.dpi_scale)?;
+        unsafe {
+            self.tree
+                .root
+                .SetContent(&swapchain)
+                .map_err(|e| lost_or_hr("SetContent", e))?;
+            self.tree
+                .device
+                .Commit()
+                .map_err(|e| lost_or_hr("Commit", e))?;
+        }
+        self.swapchain = swapchain;
+        self.target_bitmap = bitmap;
+        Ok(())
     }
 
     fn create_composition_swapchain(
@@ -117,7 +165,7 @@ impl RenderSurface {
             let dxgi_device: IDXGIDevice = device
                 .d3d_device
                 .cast()
-                .map_err(|e| hr("cast IDXGIDevice", e))?;
+                .map_err(|e| lost_or_hr("cast IDXGIDevice", e))?;
             let factory: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))
                 .map_err(|e| hr("CreateDXGIFactory2", e))?;
             let _ = DXGI_CREATE_FACTORY_DEBUG; // silence unused import in release mode
@@ -140,7 +188,7 @@ impl RenderSurface {
             };
             factory
                 .CreateSwapChainForComposition(&dxgi_device, &desc, None)
-                .map_err(|e| hr("CreateSwapChainForComposition", e))
+                .map_err(|e| lost_or_hr("CreateSwapChainForComposition", e))
         }
     }
 
@@ -148,8 +196,8 @@ impl RenderSurface {
     /// visual for a window surface).
     pub(crate) fn composition(&self) -> crate::d2d::Composition {
         crate::d2d::Composition {
-            device: self.dcomp_device.clone(),
-            root: self.dcomp_visual.clone(),
+            device: self.tree.device.clone(),
+            root: self.tree.root.clone(),
         }
     }
 
@@ -157,20 +205,22 @@ impl RenderSurface {
     /// the device context, **and set that context's DPI**. The last part
     /// is a side effect the name does not promise, and is deliberate: this
     /// is the only place `RenderSurface` calls `SetTarget`, and `new`,
-    /// `resize` and `set_dpi` all route through it, which makes it the one
-    /// choke point where the context's DPI can be kept correct.
+    /// `rebuild`, `resize` and `set_dpi` all route through it, which makes
+    /// it the one choke point where the context's DPI can be kept correct.
     unsafe fn create_target_bitmap(
         device: &GraphicsDevice,
         swapchain: &IDXGISwapChain1,
         dpi_scale: f32,
     ) -> Result<ID2D1Bitmap1, RenderError> {
         unsafe {
-            let surface: IDXGISurface = swapchain.GetBuffer(0).map_err(|e| hr("GetBuffer", e))?;
+            let surface: IDXGISurface = swapchain
+                .GetBuffer(0)
+                .map_err(|e| lost_or_hr("GetBuffer", e))?;
             let props = bitmap_props(dpi_scale);
             let bitmap = device
                 .d2d_context
                 .CreateBitmapFromDxgiSurface(&surface, Some(&props))
-                .map_err(|e| hr("CreateBitmapFromDxgiSurface", e))?;
+                .map_err(|e| lost_or_hr("CreateBitmapFromDxgiSurface", e))?;
             device.d2d_context.SetTarget(&bitmap);
             // Direct2D does NOT read the DPI off the target bitmap:
             // `SetTarget` leaves the context's own DPI untouched. Measured
@@ -178,8 +228,8 @@ impl RenderSurface {
             // still reports `GetDpi() == 96` and `GetSize()` in 1:1 pixels,
             // so every draw would land at 100% scale. The context's DPI is
             // the only thing that scales drawing, so it is set here, at the
-            // single place that owns the target: `new`, `resize` and
-            // `set_dpi` all route through this function.
+            // single place that owns the target: `new`, `rebuild`,
+            // `resize` and `set_dpi` all route through this function.
             let dpi = 96.0 * dpi_scale.max(0.1);
             device.d2d_context.SetDpi(dpi, dpi);
             Ok(bitmap)
@@ -193,7 +243,7 @@ impl RenderSurface {
             self.swapchain
                 .Present(1, DXGI_PRESENT(0))
                 .ok()
-                .map_err(|e| hr("Present", e))?;
+                .map_err(|e| lost_or_hr("Present", e))?;
         }
         Ok(())
     }
@@ -224,7 +274,7 @@ impl RenderSurface {
                     0,
                     &props,
                 )
-                .map_err(|e| hr("temp CreateBitmap", e))?;
+                .map_err(|e| lost_or_hr("temp CreateBitmap", e))?;
             drop(std::mem::replace(&mut self.target_bitmap, placeholder));
 
             self.swapchain
@@ -235,7 +285,7 @@ impl RenderSurface {
                     DXGI_FORMAT_B8G8R8A8_UNORM,
                     DXGI_SWAP_CHAIN_FLAG(0),
                 )
-                .map_err(|e| hr("ResizeBuffers", e))?;
+                .map_err(|e| lost_or_hr("ResizeBuffers", e))?;
             self.target_bitmap =
                 Self::create_target_bitmap(device, &self.swapchain, self.dpi_scale)?;
             self.size = (width, height);
@@ -245,6 +295,18 @@ impl RenderSurface {
 
     pub(crate) fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    /// Records a new size without touching the (dead) swap chain; the next
+    /// `rebuild` creates the swap chain at it.
+    pub(crate) fn adopt_size(&mut self, width: u32, height: u32) {
+        self.size = (width, height);
+    }
+
+    /// Records a new DPI scale without touching the (dead) bitmap; the next
+    /// `rebuild` creates the target bitmap at it.
+    pub(crate) fn adopt_dpi(&mut self, dpi_scale: f32) {
+        self.dpi_scale = dpi_scale.max(0.1);
     }
 
     /// Adopt a new DPI scale. The swap-chain buffers are unaffected —

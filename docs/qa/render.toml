@@ -542,3 +542,110 @@ kind = "auto"
 tests = [
   "noriba-render[lib]::d2d::bake::tests::a_panic_in_the_draw_closure_leaves_the_context_ready_for_the_next_bake",
 ]
+
+[[item]]
+id = "RENDER-040"
+title = "GPU device loss (#397, Windows): after a simulated loss the next begin_frame rebuilds the D3D / Direct2D device (device_generation + 1) and draws the same pixels as before the loss for a scene with a fill, a grid glyph, a shadow and a cached layer; the glyph and the layer are baked again, a ShadowId made before the loss draws the same shadow and is returned again for the same spec, and a shadow created while the device is lost is baked by the rebuild; a second loss rebuilds again and a healthy backend never rebuilds. On the swap-chain backend the rebuilt surface presents, and the DirectComposition device and root visual (the tree the WebViews hang on) are the same COM objects before and after the rebuild, also when the first rebuild failed; two rebuilds with a resize between them keep the new size and draw again"
+introduced = "v0.14.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-render[test:device_loss]::simulated_loss_rebuilds_and_redraws_identically",
+  "noriba-render[test:device_loss]::shadow_ids_survive_a_rebuild",
+  "noriba-render[test:device_loss]::glyphs_and_layers_are_rebaked_after_a_rebuild",
+  "noriba-render[test:device_loss]::shadow_created_while_lost_is_baked_by_the_rebuild",
+  "noriba-render[test:device_loss]::second_loss_after_rebuild_rebuilds_again",
+  "noriba-render[test:device_loss]::healthy_backend_never_rebuilds",
+  "noriba-render[test:device_loss]::swap_chain_rebuild_keeps_the_composition_tree",
+  "noriba-render[test:device_loss]::failed_rebuild_keeps_the_composition_tree_and_retries",
+  "noriba-render[test:device_loss]::swap_chain_survives_two_rebuilds_and_a_resize",
+  "noriba-render[test:d2d_backend]::rebake_all_keeps_ids",
+  "noriba-render[test:d2d_backend]::glyph_drop_keeps_bake_count_monotonic",
+  "noriba-render[test:d2d_backend]::every_store_draws_the_same_after_a_drop",
+  "noriba-render[lib]::d2d::glyph_cache::tests::drop_device_resources_lets_a_given_up_cache_bake_again",
+  "noriba-render[lib]::d2d::layer_cache::tests::drop_device_resources_lets_a_given_up_store_cache_again",
+]
+
+[[item]]
+id = "RENDER-041"
+title = "GPU device loss (#397, Windows): after five failed hardware rebuilds the sixth attempt uses WARP, which draws the hardware frame within 2 per channel (a WARP backend draws and reads back on its own too); a hardware success resets the failure count. On WARP the hardware driver is tried again only once 60 s have passed since the last hardware attempt (not after 30 s); a failed hardware retry keeps drawing on WARP and tries again 60 s later, and a hardware device that was created but whose rebuild then failed leaves the frame drawn on a rebuilt WARP device"
+introduced = "v0.14.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-render[test:device_loss]::five_hardware_failures_switch_to_warp",
+  "noriba-render[test:device_loss]::warp_returns_to_hardware_after_60_seconds",
+  "noriba-render[test:device_loss]::warp_stays_when_the_hardware_retry_fails",
+  "noriba-render[test:device_loss]::failed_hardware_rebuild_from_warp_still_draws_on_a_rebuilt_warp_device",
+  "noriba-render[test:device_smoke]::warp_device_draws_and_reads_back",
+  "noriba-render[lib]::d2d::recovery::tests::next_kind_is_warp_from_the_sixth_attempt",
+  "noriba-render[lib]::d2d::recovery::tests::hardware_success_resets_the_failure_count",
+  "noriba-render[lib]::d2d::recovery::tests::hardware_retry_is_due_after_sixty_seconds",
+]
+
+[[item]]
+id = "RENDER-042"
+title = "GPU device loss (#397, Windows): D2DERR_RECREATE_TARGET and DXGI DEVICE_REMOVED / RESET / HUNG / DRIVER_INTERNAL_ERROR are a device loss (E_FAIL, E_OUTOFMEMORY and D2DERR_WRONG_STATE are not) and become RenderError::DeviceLost; an EndDraw that returns RECREATE_TARGET reports DeviceLost and the next frame rebuilds; a rebuild that fails reports DeviceLost from begin_frame or render_offscreen and is not counted, and the next frame retries; resize and set_dpi on a lost swap-chain backend rebuild the device and take the new size / scale, and set_dpi records the scale even when its rebuild fails. In the App a lost frame arms a DeviceRecovery deadline 250, 500, 1000, 2000, 4000, 4000 ms ahead (not an ambient kind), a presented frame drops it and starts the delay over, and a minimized window drops it; a lost frame drops due and per-frame draw deadlines so only the retry wakes a draw, while an event-armed one still ahead is kept; a frame between retries is held without a rebuild attempt and asks for the retry's wake-up again, a frame lost again after it rebuilt keeps the hold and doubles the delay, and a rebuild outside render (a resize) ends the hold; the frame that rebuilt asks for one more frame; a DPI change while lost reaches the painter and records the shadows again; after a rebuild the preview cards are baked again and the next plan refreshes every card instead of reusing an old image"
+introduced = "v0.14.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::d2d::recovery::tests::each_loss_code_is_a_device_loss",
+  "noriba-render[lib]::d2d::recovery::tests::other_failures_are_not_device_loss",
+  "noriba-render[lib]::d2d::recovery::tests::lost_or_hr_maps_loss_to_device_lost",
+  "noriba-render[test:device_loss]::end_draw_loss_reports_device_lost_then_rebuilds",
+  "noriba-render[test:device_loss]::failed_rebuild_reports_device_lost_and_retries_next_frame",
+  "noriba-render[test:device_loss]::render_offscreen_on_lost_device_reports_device_lost",
+  "noriba-render[test:device_loss]::resize_on_lost_device_rebuilds_at_the_new_size",
+  "noriba-render[test:device_loss]::set_dpi_on_a_lost_device_rebuilds_at_the_new_scale",
+  "noriba-render[test:device_loss]::set_dpi_records_the_scale_when_the_rebuild_fails",
+  "noriba-gui[lib]::app::frame_deadlines::tests::device_recovery_is_not_ambient",
+  "noriba-gui[lib]::app::frame_deadlines::tests::frame_lost_drops_due_slots_and_keeps_future_ones",
+  "noriba-gui[lib]::app::frame_deadlines::tests::frame_lost_clears_a_not_yet_due_echo_and_ambient_like_rendered",
+  "noriba-gui[lib]::app::tests::device_recovery::device_lost_arms_recovery_with_doubling_delay_capped_at_4s",
+  "noriba-gui[lib]::app::tests::device_recovery::device_retry_resets_after_a_presented_frame",
+  "noriba-gui[lib]::app::tests::device_recovery::device_recovery_is_dropped_while_hidden",
+  "noriba-gui[lib]::app::tests::device_recovery::a_past_due_deadline_of_another_kind_does_not_loop_a_lost_device",
+  "noriba-gui[lib]::app::tests::device_recovery::a_lost_frame_leaves_the_recovery_deadline_as_the_only_draw_wake_up",
+  "noriba-gui[lib]::app::tests::device_recovery::a_frame_between_retries_is_held_and_re_requests_the_retry",
+  "noriba-gui[lib]::app::tests::device_recovery::the_retry_frame_attempts_the_rebuild",
+  "noriba-gui[lib]::app::tests::device_recovery::a_device_lost_again_in_the_frame_that_rebuilt_it_keeps_the_hold_and_the_backoff",
+  "noriba-gui[lib]::app::tests::device_recovery::a_rebuild_outside_render_ends_the_hold",
+  "noriba-gui[lib]::app::tests::device_recovery::a_frame_that_rebuilt_the_device_requests_a_follow_up_frame",
+  "noriba-gui[lib]::app::tests::device_recovery::a_dpi_change_while_the_device_is_lost_reaches_the_painter",
+  "noriba-gui[lib]::app::tests::device_recovery::recovery_resets_preview_bookkeeping",
+]
+
+[[item]]
+id = "RENDER-043"
+title = "GPU device loss (#397, Windows): a native modal window and the status popup each rebuild their own lost device in their own paint (their device_generation + 1) and present again without the main window; after the main window's rebuild the open status popup, which the main frame does not draw, is drawn again, while an ordinary main frame leaves it alone"
+introduced = "v0.14.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::device_recovery::modal_recovers_on_its_own_paint",
+  "noriba-gui[lib]::app::tests::device_recovery::status_popup_recovers_on_its_own_paint",
+  "noriba-gui[lib]::app::tests::device_recovery::status_popup_is_redrawn_after_main_window_recovery",
+]
+
+[[item]]
+id = "RENDER-044"
+title = "GPU device loss (#397, Windows, real TDR): after a real driver reset the window, the viewer and browser pages and an open modal are drawn again within seconds, the pages are not reloaded and keep their state, and the log records the rebuild"
+introduced = "v0.14.1"
+os = ["windows"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-render/src/d2d/recovery.rs",
+  "crates/noriba-render/src/device.rs",
+  "crates/noriba-render/src/swapchain.rs",
+  "crates/noriba-gui/src/app/device_recovery.rs",
+]
+steps = """
+1. Run this check from a terminal outside noriba (e.g. Windows Terminal): the noriba window goes white while the device is lost
+2. Start noriba with NORIBA_TRACE_LOG set to a file path (e.g. `$env:NORIBA_TRACE_LOG = "$env:TEMP\\noriba-tdr.log"`), then open a terminal, a Markdown file in the viewer and a web page in the browser; scroll the page and type into a form field on it; open the New Project modal
+3. In an elevated terminal outside noriba, run `dxcap -forcetdr` (dxcap comes with the Windows "Graphics Tools" optional feature)
+4. Wait about 15 seconds and look at noriba; then read that log file
+"""
+expect = "The terminal, the viewer, the browser page and the modal are drawn again; the page keeps its scroll position and the typed text (no reload); the log shows 'graphics device lost' and then 'graphics device rebuilt' with its kind (Hardware or Warp) and elapsed_ms"

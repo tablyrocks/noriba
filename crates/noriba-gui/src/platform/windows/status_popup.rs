@@ -646,6 +646,24 @@ unsafe extern "system" fn popup_wnd_proc(
     }
 }
 
+/// Test-only seams. Nothing in the product sets them.
+pub(super) mod test_seams {
+    /// #397: make the next `begin_frame` of `main`'s real popup window see a
+    /// lost device.
+    pub fn simulate_device_loss(main: windows::Win32::Foundation::HWND) {
+        super::HOSTS.with_borrow_mut(|hosts| {
+            if let Some(target) = hosts
+                .iter_mut()
+                .find(|h| h.main == main.0 as isize)
+                .and_then(|h| h.popup.as_mut())
+                .and_then(|p| p.target.as_mut())
+            {
+                target.test_simulate_device_loss();
+            }
+        });
+    }
+}
+
 impl Window {
     /// Share App's DirectWrite fonts with the popup's render target, so text shapes like the
     /// main window's (called once from App on Windows).
@@ -664,6 +682,28 @@ impl Window {
         let old = with_host(main, |h| h.popup.replace(popup));
         drop(old);
         Some(hwnd)
+    }
+
+    /// Test-only (#397): make the real popup window see a lost device on its next frame (its own
+    /// `D2dBackend` rebuilds it).
+    #[doc(hidden)]
+    pub fn test_simulate_status_popup_device_loss(&self) {
+        test_seams::simulate_device_loss(self.hwnd());
+    }
+
+    /// Test-only (#397): how many times the real popup window's device was rebuilt.
+    #[doc(hidden)]
+    pub fn test_status_popup_device_generation(&self) -> Option<u64> {
+        HOSTS.with_borrow(|hosts| {
+            hosts
+                .iter()
+                .find(|h| h.main == self.hwnd().0 as isize)?
+                .popup
+                .as_ref()?
+                .target
+                .as_ref()
+                .map(|t| t.device_generation())
+        })
     }
 
     /// Test-only: how many frames the real popup window presented.

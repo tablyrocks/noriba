@@ -6,6 +6,10 @@ pub enum RenderError {
     Init(String),
     #[error("HRESULT: {0}")]
     Hr(String),
+    /// The graphics device was lost (TDR, removal, reset); the backend must
+    /// rebuild it. Never returned by the Metal backend.
+    #[error("device lost: {0}")]
+    DeviceLost(String),
 }
 
 mod types;

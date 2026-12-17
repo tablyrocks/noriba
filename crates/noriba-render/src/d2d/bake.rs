@@ -21,7 +21,7 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
 use super::backend::apply_text_rendering_params;
 use crate::RenderError;
-use crate::device::GraphicsDevice;
+use crate::device::{DeviceFactories, GraphicsDevice};
 
 fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
     RenderError::Hr(format!("{msg}: {e}"))
@@ -35,7 +35,10 @@ pub(crate) struct BakeContext {
 }
 
 impl BakeContext {
-    pub(crate) fn new(device: &GraphicsDevice) -> Result<Self, RenderError> {
+    pub(crate) fn new(
+        device: &GraphicsDevice,
+        factories: &DeviceFactories,
+    ) -> Result<Self, RenderError> {
         // SAFETY: plain COM calls on the device's live D2D device; the new
         // context is not inside BeginDraw.
         let ctx = unsafe {
@@ -49,7 +52,7 @@ impl BakeContext {
             ctx.SetDpi(96.0, 96.0);
             ctx
         };
-        apply_text_rendering_params(&ctx, device.dwrite_factory())?;
+        apply_text_rendering_params(&ctx, factories.dwrite_factory())?;
         Ok(Self { ctx })
     }
 
@@ -165,7 +168,7 @@ mod tests {
 
     use super::BakeContext;
     use crate::d2d::offscreen::OffscreenTarget;
-    use crate::device::GraphicsDevice;
+    use crate::device::{DeviceFactories, DeviceKind, GraphicsDevice};
 
     const W: u32 = 64;
     const H: u32 = 32;
@@ -191,39 +194,42 @@ mod tests {
 
     #[test]
     fn bake_inside_an_open_frame_keeps_earlier_draws() {
-        let device = GraphicsDevice::new().expect("device");
-        let bake = BakeContext::new(&device).expect("bake context");
+        let factories = DeviceFactories::new().expect("factories");
+        let device = GraphicsDevice::new(&factories, DeviceKind::Hardware).expect("device");
+        let bake = BakeContext::new(&device, &factories).expect("bake context");
         let target = OffscreenTarget::try_new(&device, W, H, 1.0).expect("offscreen target");
 
         let mut bake_result = None;
         // `draw_timed` runs the closure between the main context's
-        // BeginDraw and EndDraw (and panics if EndDraw fails).
-        target.draw_timed(&device, |ctx| unsafe {
-            ctx.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
-            let red = ctx
-                .CreateSolidColorBrush(&color(1.0, 0.0, 0.0, 1.0), None)
-                .expect("red brush");
-            ctx.FillRectangle(&rect(0.0, 0.0, 32.0, 32.0), &red);
+        // BeginDraw and EndDraw (it returns an error if EndDraw fails).
+        target
+            .draw_timed(&device, |ctx| unsafe {
+                ctx.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
+                let red = ctx
+                    .CreateSolidColorBrush(&color(1.0, 0.0, 0.0, 1.0), None)
+                    .expect("red brush");
+                ctx.FillRectangle(&rect(0.0, 0.0, 32.0, 32.0), &red);
 
-            // Mid-frame bake on the second context.
-            let baked = bake.bake((16, 16), |bctx| {
-                let white = bctx
-                    .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None)
-                    .expect("white brush");
-                bctx.FillRectangle(&rect(0.0, 0.0, 16.0, 16.0), &white);
-            });
-            if let Ok(bitmap) = &baked {
-                ctx.DrawBitmap(
-                    bitmap,
-                    Some(&rect(40.0, 8.0, 56.0, 24.0)),
-                    1.0,
-                    D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-                    None,
-                    None,
-                );
-            }
-            bake_result = Some(baked.map(|_| ()));
-        });
+                // Mid-frame bake on the second context.
+                let baked = bake.bake((16, 16), |bctx| {
+                    let white = bctx
+                        .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None)
+                        .expect("white brush");
+                    bctx.FillRectangle(&rect(0.0, 0.0, 16.0, 16.0), &white);
+                });
+                if let Ok(bitmap) = &baked {
+                    ctx.DrawBitmap(
+                        bitmap,
+                        Some(&rect(40.0, 8.0, 56.0, 24.0)),
+                        1.0,
+                        D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                        None,
+                        None,
+                    );
+                }
+                bake_result = Some(baked.map(|_| ()));
+            })
+            .expect("draw");
         bake_result
             .expect("closure ran")
             .expect("bake inside an open frame");
@@ -250,8 +256,9 @@ mod tests {
 
     #[test]
     fn a_panic_in_the_draw_closure_leaves_the_context_ready_for_the_next_bake() {
-        let device = GraphicsDevice::new().expect("device");
-        let bake = BakeContext::new(&device).expect("bake context");
+        let factories = DeviceFactories::new().expect("factories");
+        let device = GraphicsDevice::new(&factories, DeviceKind::Hardware).expect("device");
+        let bake = BakeContext::new(&device, &factories).expect("bake context");
 
         // The draw closure unwinds in the middle of a scaled bake.
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -272,26 +279,28 @@ mod tests {
         // And the next bake is not nested in a draw that never ended.
         let target = OffscreenTarget::try_new(&device, W, H, 1.0).expect("offscreen target");
         let mut bake_result = None;
-        target.draw_timed(&device, |ctx| unsafe {
-            ctx.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
-            let baked = bake.bake((16, 16), |bctx| {
-                let white = bctx
-                    .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None)
-                    .expect("white brush");
-                bctx.FillRectangle(&rect(0.0, 0.0, 16.0, 16.0), &white);
-            });
-            if let Ok(bitmap) = &baked {
-                ctx.DrawBitmap(
-                    bitmap,
-                    Some(&rect(40.0, 8.0, 56.0, 24.0)),
-                    1.0,
-                    D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-                    None,
-                    None,
-                );
-            }
-            bake_result = Some(baked.map(|_| ()));
-        });
+        target
+            .draw_timed(&device, |ctx| unsafe {
+                ctx.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
+                let baked = bake.bake((16, 16), |bctx| {
+                    let white = bctx
+                        .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None)
+                        .expect("white brush");
+                    bctx.FillRectangle(&rect(0.0, 0.0, 16.0, 16.0), &white);
+                });
+                if let Ok(bitmap) = &baked {
+                    ctx.DrawBitmap(
+                        bitmap,
+                        Some(&rect(40.0, 8.0, 56.0, 24.0)),
+                        1.0,
+                        D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                        None,
+                        None,
+                    );
+                }
+                bake_result = Some(baked.map(|_| ()));
+            })
+            .expect("draw");
         bake_result
             .expect("closure ran")
             .expect("the bake after the panic");

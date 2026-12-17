@@ -1,8 +1,13 @@
 //! v0.5.0 plan 2 (spec §11 step 0, §9.4): a WebView2 created and then shut
 //! down leaves no crash report when the process returns from `main`.
-//! WebView2 COM objects alive at process teardown raise an exception
+//! WebView2 COM objects alive at process teardown raised an exception
 //! (0x87A, spike 2026-10-06) that noriba's SEH filter records as a crash,
-//! so the child returns from a real `main` exactly like `main_windows.rs`.
+//! until #397; since the DirectComposition device is created without a
+//! rendering device (#397, ADR 0043) a leaked WebView exits without it, and
+//! the leak roles are pinned report-free. The synthetic `teardown-exception`
+//! role is the canary that the no-report tests can fail (it proves the
+//! detector, not that `shutdown_webviews()` ran).
+//! The child returns from a real `main` exactly like `main_windows.rs`.
 //! `harness = false`: the child role runs on the main thread of this binary.
 
 #[cfg(target_os = "windows")]
@@ -86,27 +91,72 @@ mod exit {
         assert_eq!(reports, 0, "exit with a PDF shown left a crash report");
     }
 
-    /// Self-check that the test above can fail, in the production shape:
-    /// skip `shutdown_webviews()`, keep the window alive, drop the Runner /
-    /// App and return. Leaves a report (0x87A) every time (2026-10-07: 6 of 6
-    /// debug runs, 2 of 2 release runs). Ignored because it writes a ~35 MB
-    /// minidump into a temp folder.
-    pub fn exit_with_the_window_alive_and_no_viewer_shutdown_leaves_a_crash_report() {
+    /// The production shape without `shutdown_webviews()`: keep the window
+    /// alive, drop the Runner / App and return, so the WebView stays in the
+    /// host thread-local until thread teardown. Until #397 this leak raised
+    /// the teardown exception (0x87A) every time (2026-10-07: 6 of 6 debug
+    /// runs, 2 of 2 release runs) and was the canary that the no-crash-report
+    /// tests can fail. Since the DirectComposition device is created without a
+    /// rendering device (#397, ADR 0043) the leaked WebView is released
+    /// without the exception, so this now pins that: no report. It is no
+    /// longer ignored: with no crash there is no ~35 MB minidump to write.
+    pub fn exit_with_the_window_alive_and_no_viewer_shutdown_leaves_no_crash_report() {
         let (stdout, reports) = run_child("leak-window-alive");
         assert!(stdout.contains("VIEWER_READY"), "{stdout}");
-        assert!(
-            reports >= 1,
-            "the production-shaped leak left no report; the clean test proves nothing"
-        );
+        assert!(stdout.contains("CHILD_RETURNING"), "{stdout}");
+        assert_eq!(reports, 0, "the leaked WebView left a crash report");
     }
 
     /// The spike's shape (2026-10-06): the window is destroyed while the
-    /// WebView outlives it in a thread-local until teardown. Leaves a report
-    /// every time. Ignored for the same reason as above.
-    pub fn exit_with_the_webview_outliving_its_window_leaves_a_crash_report() {
+    /// WebView outlives it in a thread-local until teardown. Until #397 this
+    /// left a report (0x87A) every time; since the DirectComposition device
+    /// is created without a rendering device (#397, ADR 0043) the leaked
+    /// WebView is released without the exception, so this pins: no report.
+    /// Not ignored, for the reason given above.
+    pub fn exit_with_the_webview_outliving_its_window_leaves_no_crash_report() {
         let (stdout, reports) = run_child("leak-window-destroyed");
         assert!(stdout.contains("VIEWER_READY"), "{stdout}");
-        assert!(reports >= 1, "the destroyed-window leak left no report");
+        assert!(stdout.contains("CHILD_RETURNING"), "{stdout}");
+        assert_eq!(reports, 0, "the destroyed-window leak left a crash report");
+    }
+
+    /// Synthetic canary, replacing the leak canaries above as the proof that
+    /// the no-crash-report tests can fail: no WebView, a thread-local whose
+    /// `Drop` raises 0x87A during teardown after `main` returns. The SEH
+    /// filter must record it, every time.
+    pub fn a_teardown_exception_after_main_leaves_a_crash_report() {
+        let (stdout, reports) = run_child("teardown-exception");
+        assert!(stdout.contains("CHILD_RETURNING"), "{stdout}");
+        assert!(
+            reports >= 1,
+            "a teardown exception left no report; the no-crash-report tests prove nothing"
+        );
+    }
+
+    /// The `teardown-exception` child: the same crash settings and SEH
+    /// handler as the other roles, then a thread-local that raises at teardown.
+    fn teardown_exception_child(dir: PathBuf) {
+        use windows::Win32::System::Diagnostics::Debug::RaiseException;
+        struct Raiser;
+        impl Drop for Raiser {
+            fn drop(&mut self) {
+                // SAFETY: raises a plain exception with no arguments; the
+                // installed SEH filter records it.
+                unsafe { RaiseException(0x87A, 0, None) };
+            }
+        }
+        thread_local! {
+            static RAISER: std::cell::RefCell<Option<Raiser>> =
+                const { std::cell::RefCell::new(None) };
+        }
+        noriba_gui::crash::apply_settings(noriba_gui::crash::CrashConfig {
+            reports_dir: dir.join("crash-reports"),
+            generate_minidump: true,
+            ..noriba_gui::crash::CrashConfig::early_default()
+        });
+        noriba_gui::crash::install_seh_handler();
+        RAISER.with(|r| *r.borrow_mut() = Some(Raiser));
+        println!("CHILD_RETURNING");
     }
 
     /// The roles that end before the WebView is ready. `None`: not one of them.
@@ -276,6 +326,9 @@ mod exit {
     pub fn child(role: &str, dir: PathBuf) {
         if role == "browser-clean" {
             return browser_child(dir);
+        }
+        if role == "teardown-exception" {
+            return teardown_exception_child(dir);
         }
         use noriba_gui::app::App;
         use noriba_gui::window::test_synth::install_handler_for_test;
@@ -457,16 +510,23 @@ const TESTS: &[noriba_gui::test_runner::MainThreadTest] = &[
     },
     noriba_gui::test_runner::MainThreadTest {
         timeout: std::time::Duration::from_secs(120),
-        ..noriba_gui::test_runner::ignored_test(
-            "exit_with_the_window_alive_and_no_viewer_shutdown_leaves_a_crash_report",
-            exit::exit_with_the_window_alive_and_no_viewer_shutdown_leaves_a_crash_report,
+        ..noriba_gui::test_runner::test(
+            "exit_with_the_window_alive_and_no_viewer_shutdown_leaves_no_crash_report",
+            exit::exit_with_the_window_alive_and_no_viewer_shutdown_leaves_no_crash_report,
         )
     },
     noriba_gui::test_runner::MainThreadTest {
         timeout: std::time::Duration::from_secs(120),
-        ..noriba_gui::test_runner::ignored_test(
-            "exit_with_the_webview_outliving_its_window_leaves_a_crash_report",
-            exit::exit_with_the_webview_outliving_its_window_leaves_a_crash_report,
+        ..noriba_gui::test_runner::test(
+            "exit_with_the_webview_outliving_its_window_leaves_no_crash_report",
+            exit::exit_with_the_webview_outliving_its_window_leaves_no_crash_report,
+        )
+    },
+    noriba_gui::test_runner::MainThreadTest {
+        timeout: std::time::Duration::from_secs(120),
+        ..noriba_gui::test_runner::test(
+            "a_teardown_exception_after_main_leaves_a_crash_report",
+            exit::a_teardown_exception_after_main_leaves_a_crash_report,
         )
     },
 ];

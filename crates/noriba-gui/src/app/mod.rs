@@ -289,6 +289,12 @@ pub struct App {
     frame_policy: frame_policy::FramePolicy,
     /// v0.5.10: frames wanted at a time (echo fallback, preview refresh).
     frame_deadlines: FrameDeadlines,
+    /// #397: the delay of the last armed device-recovery retry (`None` once a
+    /// frame was presented); doubles per lost frame.
+    device_retry: Option<std::time::Duration>,
+    /// #397: the backend's `device_generation` the App last reset its layer
+    /// bookkeeping for.
+    seen_device_generation: u64,
     /// #288: deliveries waiting to be pasted, and Enters waiting to be written, per terminal.
     deliveries:
         std::collections::HashMap<crate::state::ids::TerminalId, delivery_queue::TerminalQueue>,
@@ -489,6 +495,7 @@ pub use blink::BLINK_INTERVAL;
 mod blink_rect;
 mod deliveries;
 mod delivery_queue;
+mod device_recovery;
 mod exit_reap;
 mod frame_deadlines;
 mod mirror_publish;

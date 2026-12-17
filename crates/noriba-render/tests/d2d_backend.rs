@@ -237,3 +237,137 @@ fn draw_shadow_with_unknown_id_is_a_deferred_error() {
         .draw_shadow(noriba_render::ShadowId(42), Bounds::new(0.0, 0.0, 4.0, 4.0));
     assert!(f.end_frame().is_err());
 }
+
+fn shadow_spec(blur: f32, radius: f32) -> ShadowSpec {
+    ShadowSpec {
+        layers: vec![ShadowLayerSpec {
+            color: Color::rgba(0.0, 0.0, 0.0, 0.5),
+            offset: Point::new(0.0, 2.0),
+            blur_radius: blur,
+            spread: 0.0,
+        }],
+        corner_radius: radius,
+    }
+}
+
+/// One frame with both shadows over white; returns the pixels.
+fn draw_two_shadows(
+    b: &mut D2dBackend,
+    a: noriba_render::ShadowId,
+    s: noriba_render::ShadowId,
+) -> Vec<u8> {
+    let mut f = b.begin_frame(1.0).unwrap();
+    f.canvas().clear(Color::rgba(1.0, 1.0, 1.0, 1.0));
+    f.canvas().draw_shadow(a, Bounds::new(8.0, 8.0, 28.0, 28.0));
+    f.canvas()
+        .draw_shadow(s, Bounds::new(36.0, 36.0, 56.0, 56.0));
+    f.end_frame().unwrap();
+    b.read_back().unwrap()
+}
+
+#[test]
+fn rebake_all_keeps_ids() {
+    let mut b = D2dBackend::new_offscreen(64, 64, 1.0).unwrap();
+    let spec_a = shadow_spec(8.0, 6.0);
+    let a = b.create_shadow(&spec_a).unwrap();
+    let s = b.create_shadow(&shadow_spec(4.0, 10.0)).unwrap();
+    assert_ne!(a, s);
+    let before = draw_two_shadows(&mut b, a, s);
+    assert!(
+        before.chunks(4).any(|p| p != [255, 255, 255, 255]),
+        "precondition: the shadows paint something"
+    );
+    b.test_rebake_shadows().unwrap();
+    assert_eq!(draw_two_shadows(&mut b, a, s), before);
+    assert_eq!(b.create_shadow(&spec_a).unwrap(), a);
+}
+
+/// Draws one grid glyph over black and returns the pixels.
+fn draw_glyph(b: &mut D2dBackend) -> Vec<u8> {
+    let font = b
+        .font_loader()
+        .terminal_font("Cascadia Mono", 14.0)
+        .expect("font");
+    let mut f = b.begin_frame(1.0).unwrap();
+    f.canvas().clear(Color::rgba(0.0, 0.0, 0.0, 1.0));
+    f.canvas().draw_grid_glyph(&noriba_render::TextRun {
+        text: "a",
+        font,
+        bounds: Bounds::new(2.0, 2.0, 10.0, 18.0),
+        color: Color::rgba(1.0, 1.0, 1.0, 1.0),
+        h_align: noriba_render::HAlign::Leading,
+        v_align: noriba_render::VAlign::Top,
+        wrap: false,
+        clip: false,
+        color_glyphs: true,
+    });
+    f.end_frame().unwrap();
+    b.read_back().unwrap()
+}
+
+#[test]
+fn glyph_drop_keeps_bake_count_monotonic() {
+    let mut b = D2dBackend::new_offscreen(32, 32, 1.0).unwrap();
+    let first = draw_glyph(&mut b);
+    let n = b.glyph_bake_count();
+    assert!(n >= 1);
+    b.test_drop_device_resources();
+    assert_eq!(b.glyph_bake_count(), n, "a drop never resets the counter");
+    let second = draw_glyph(&mut b);
+    assert!(b.glyph_bake_count() > n, "the dropped glyph is re-baked");
+    assert_eq!(second, first);
+}
+
+#[test]
+fn every_store_draws_the_same_after_a_drop() {
+    let mut b = D2dBackend::new_offscreen(64, 64, 1.0).unwrap();
+    let a = b.create_shadow(&shadow_spec(8.0, 6.0)).unwrap();
+    let font = b
+        .font_loader()
+        .terminal_font("Cascadia Mono", 14.0)
+        .expect("font");
+    let scene = |b: &mut D2dBackend| {
+        let mut f = b.begin_frame(1.0).unwrap();
+        f.canvas().clear(Color::rgba(0.1, 0.2, 0.3, 1.0));
+        f.canvas().fill_rect(
+            Bounds::new(2.0, 2.0, 10.0, 10.0),
+            Color::rgba(1.0, 0.0, 0.0, 1.0),
+        );
+        f.canvas().draw_shadow(a, Bounds::new(8.0, 8.0, 28.0, 28.0));
+        f.canvas().draw_cached_layer(
+            noriba_render::LayerRequest {
+                id: 1,
+                version: 1,
+                allow_stale: false,
+            },
+            Bounds::new(32.0, 32.0, 60.0, 60.0),
+            &mut |c| {
+                c.fill_rect(
+                    Bounds::new(32.0, 32.0, 60.0, 60.0),
+                    Color::rgba(0.0, 1.0, 0.0, 1.0),
+                );
+                c.draw_grid_glyph(&noriba_render::TextRun {
+                    text: "a",
+                    font,
+                    bounds: Bounds::new(34.0, 34.0, 42.0, 50.0),
+                    color: Color::rgba(1.0, 1.0, 1.0, 1.0),
+                    h_align: noriba_render::HAlign::Leading,
+                    v_align: noriba_render::VAlign::Top,
+                    wrap: false,
+                    clip: false,
+                    color_glyphs: true,
+                });
+            },
+        );
+        f.end_frame().unwrap();
+        b.read_back().unwrap()
+    };
+    let before = scene(&mut b);
+    let layers = b.layer_bake_count();
+    b.test_drop_device_resources();
+    // Shadows are re-baked in place by the rebuild (not lazily), keeping ids.
+    b.test_rebake_shadows().unwrap();
+    let after = scene(&mut b);
+    assert!(b.layer_bake_count() > layers, "the layer is re-baked");
+    assert_eq!(after, before);
+}

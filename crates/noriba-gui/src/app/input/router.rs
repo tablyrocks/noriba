@@ -322,6 +322,10 @@ impl InputRouter {
         match app.render() {
             Ok(()) => host.cancel_sync_watchdog(),
             Err(AppError::SyncPending) => host.arm_sync_watchdog(),
+            // #397: a lost GPU device is retried by the App on its own deadline.
+            Err(other @ AppError::Render(noriba_render::RenderError::DeviceLost(_))) => {
+                tracing::warn!(error = %other, "render failed");
+            }
             Err(other) => {
                 tracing::error!(error = %other, "render failed");
             }

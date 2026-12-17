@@ -74,6 +74,8 @@ pub enum DeadlineKind {
     /// #357: show (or drop) the project mismatch notice that the 30 minute interval held back; only needs
     /// Phase A, which runs whether or not the window is hidden.
     MessagingNotice,
+    /// #397: retry rebuilding a lost GPU device; never ambient.
+    DeviceRecovery,
 }
 
 impl DeadlineKind {
@@ -108,6 +110,7 @@ pub struct FrameDeadlines {
     rail_auto_scroll: Option<Instant>,
     delivery: Option<Instant>,
     messaging_notice: Option<Instant>,
+    device_recovery: Option<Instant>,
     /// #148: the origin of the ambient grid, set by the first snap.
     ambient_origin: Option<Instant>,
 }
@@ -139,6 +142,7 @@ impl FrameDeadlines {
             DeadlineKind::RailAutoScroll => &mut self.rail_auto_scroll,
             DeadlineKind::Delivery => &mut self.delivery,
             DeadlineKind::MessagingNotice => &mut self.messaging_notice,
+            DeadlineKind::DeviceRecovery => &mut self.device_recovery,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -206,6 +210,7 @@ impl FrameDeadlines {
             DeadlineKind::RailAutoScroll => &mut self.rail_auto_scroll,
             DeadlineKind::Delivery => &mut self.delivery,
             DeadlineKind::MessagingNotice => &mut self.messaging_notice,
+            DeadlineKind::DeviceRecovery => &mut self.device_recovery,
         };
         *slot = None;
     }
@@ -236,6 +241,21 @@ impl FrameDeadlines {
             if slot.is_some_and(|at| at <= now) {
                 *slot = None;
             }
+        }
+    }
+
+    /// #397: a frame at `now` was lost (the GPU device could not be rebuilt).
+    /// Nothing reached the screen, so `rendered` did not run and every slot
+    /// that made this frame due is still armed in the past; left there, the
+    /// earliest deadline stays `<= now` and `arm` asks the window to repaint
+    /// at once, turning a lost device into a back-to-back repaint loop. The
+    /// retry frame redraws everything anyway, so this is `rendered` (the echo
+    /// fallback and the ambient output even when not yet due, every other slot
+    /// only once due) plus the `DeviceRecovery` retry that made this frame.
+    pub fn frame_lost(&mut self, now: Instant) {
+        self.rendered(now);
+        if self.device_recovery.is_some_and(|at| at <= now) {
+            self.device_recovery = None;
         }
     }
 
@@ -283,6 +303,7 @@ impl FrameDeadlines {
             DeadlineKind::RailAutoScroll => self.rail_auto_scroll,
             DeadlineKind::Delivery => self.delivery,
             DeadlineKind::MessagingNotice => self.messaging_notice,
+            DeadlineKind::DeviceRecovery => self.device_recovery,
         }
     }
 
@@ -305,6 +326,7 @@ impl FrameDeadlines {
             self.rail_auto_scroll,
             self.delivery,
             self.messaging_notice,
+            self.device_recovery,
         ]
         .into_iter()
         .flatten()
@@ -661,7 +683,7 @@ mod tests {
                 AmbientOutput | PreviewRefresh | SidebarMotion | StatusLabel => true,
                 EchoFallback | PageRequest | Mirror | SidebarAge | Bounce | Spin
                 | StatusItemAge | BrowserNotice | Tooltip | RailAutoScroll | Delivery
-                | MessagingNotice => false,
+                | MessagingNotice | DeviceRecovery => false,
             }
         }
         for k in [
@@ -681,9 +703,62 @@ mod tests {
             RailAutoScroll,
             Delivery,
             MessagingNotice,
+            DeviceRecovery,
         ] {
             assert_eq!(k.is_ambient(), expected(k), "{k:?}");
         }
+    }
+
+    #[test]
+    fn frame_lost_drops_due_slots_and_keeps_future_ones() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::EchoFallback, t0, t0);
+        d.arm(DeadlineKind::Tooltip, t0 - ms(5), t0 - ms(10));
+        d.arm(DeadlineKind::Spin, t0 + ms(80), t0);
+        d.arm(DeadlineKind::DeviceRecovery, t0 - ms(1), t0 - ms(10));
+        d.frame_lost(t0);
+        assert_eq!(d.deadline_of(DeadlineKind::EchoFallback), None);
+        assert_eq!(d.deadline_of(DeadlineKind::Tooltip), None);
+        assert_eq!(d.deadline_of(DeadlineKind::Spin), Some(t0 + ms(80)));
+        assert_eq!(
+            d.deadline_of(DeadlineKind::DeviceRecovery),
+            None,
+            "the retry that made this frame is dropped"
+        );
+        assert!(!d.due(t0));
+    }
+
+    #[test]
+    fn frame_lost_clears_a_not_yet_due_echo_and_ambient_like_rendered() {
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::EchoFallback, t0 + ms(20), t0);
+        d.arm(DeadlineKind::AmbientOutput, t0 + ms(100), t0);
+        d.arm(DeadlineKind::DeviceRecovery, t0 + ms(250), t0);
+        d.frame_lost(t0);
+        assert_eq!(d.deadline_of(DeadlineKind::EchoFallback), None);
+        assert_eq!(d.deadline_of(DeadlineKind::AmbientOutput), None);
+        assert_eq!(
+            d.deadline_of(DeadlineKind::DeviceRecovery),
+            Some(t0 + ms(250)),
+            "a retry still ahead is kept"
+        );
+    }
+
+    #[test]
+    fn device_recovery_is_not_ambient() {
+        assert!(!DeadlineKind::DeviceRecovery.is_ambient());
+        let t0 = Instant::now();
+        let mut d = FrameDeadlines::default();
+        d.arm(DeadlineKind::DeviceRecovery, t0 + ms(250), t0);
+        assert_eq!(
+            d.deadline_of(DeadlineKind::DeviceRecovery),
+            Some(t0 + ms(250))
+        );
+        assert_eq!(d.earliest(), Some(t0 + ms(250)));
+        d.disarm(DeadlineKind::DeviceRecovery);
+        assert_eq!(d.deadline_of(DeadlineKind::DeviceRecovery), None);
     }
 
     #[test]

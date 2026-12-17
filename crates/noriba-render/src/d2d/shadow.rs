@@ -24,6 +24,7 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::core::Interface;
 
+use super::recovery::lost_or_hr;
 use crate::device::GraphicsDevice;
 use crate::{Bounds, RenderError, ShadowId, ShadowLayerSpec, ShadowSpec};
 
@@ -39,7 +40,13 @@ pub(crate) struct BakedLayer {
 
 #[derive(Default)]
 pub(crate) struct ShadowStore {
+    /// Same index = same `ShadowId` as `specs`. An empty entry is a shadow
+    /// with no bake (dropped with its device, or not re-baked yet); drawing
+    /// it paints nothing.
     bakes: Vec<Vec<BakedLayer>>,
+    /// What each id was created from, so a new device can re-bake every id
+    /// that was already handed out.
+    specs: Vec<ShadowSpec>,
     index: HashMap<Vec<u32>, ShadowId>,
 }
 
@@ -60,10 +67,63 @@ impl ShadowStore {
         for layer in &spec.layers {
             baked.push(bake_layer(device, spec.corner_radius, layer)?);
         }
+        Ok(self.push(key, spec, baked))
+    }
+
+    /// Records `spec` and returns its id without baking it, for a device
+    /// that is lost: the next successful `rebake_all` bakes it, and until
+    /// then it draws nothing (like any shadow without a bake).
+    pub(crate) fn record(&mut self, spec: &ShadowSpec) -> ShadowId {
+        let key = crate::backend::shadow_spec_key(spec);
+        if let Some(id) = self.index.get(&key) {
+            return *id;
+        }
+        self.push(key, spec, Vec::new())
+    }
+
+    fn push(&mut self, key: Vec<u32>, spec: &ShadowSpec, baked: Vec<BakedLayer>) -> ShadowId {
         let id = ShadowId(self.bakes.len() as u32);
         self.bakes.push(baked);
+        self.specs.push(spec.clone());
         self.index.insert(key, id);
-        Ok(id)
+        id
+    }
+
+    /// Drops every baked bitmap (they belong to a device that is gone) but
+    /// keeps the specs and the id index, so every `ShadowId` stays valid.
+    pub(crate) fn drop_device_resources(&mut self) {
+        for baked in &mut self.bakes {
+            baked.clear();
+        }
+    }
+
+    /// Re-bakes every spec on `device` into the same index, so every
+    /// `ShadowId` already handed out keeps drawing the same shadow. On an
+    /// error the failed id and every later one are left with no bake and the
+    /// error is returned; the caller treats the rebuild as failed and calls
+    /// this again later. Same context rule as `create`.
+    pub(crate) fn rebake_all(&mut self, device: &GraphicsDevice) -> Result<(), RenderError> {
+        let mut failure = None;
+        for (baked, spec) in self.bakes.iter_mut().zip(&self.specs) {
+            baked.clear();
+            if failure.is_some() {
+                continue;
+            }
+            let mut layers = Vec::with_capacity(spec.layers.len());
+            for layer in &spec.layers {
+                match bake_layer(device, spec.corner_radius, layer) {
+                    Ok(l) => layers.push(l),
+                    Err(e) => {
+                        failure = Some(e);
+                        break;
+                    }
+                }
+            }
+            if failure.is_none() {
+                *baked = layers;
+            }
+        }
+        failure.map_or(Ok(()), Err)
     }
 
     pub(crate) fn get(&self, id: ShadowId) -> Option<&[BakedLayer]> {
@@ -89,8 +149,10 @@ fn target_bitmap_props(side_px: u32) -> (D2D_SIZE_U, D2D1_BITMAP_PROPERTIES1) {
     (size, props)
 }
 
-fn d2d_err<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
-    RenderError::Hr(format!("{msg}: {e}"))
+/// A loss code becomes `DeviceLost` (so `create_shadow` can record the spec
+/// for the rebuild), any other failure `Hr`.
+fn d2d_err(msg: &str, e: windows::core::Error) -> RenderError {
+    lost_or_hr(msg, e)
 }
 
 /// Bake one shadow layer into an `ID2D1Bitmap` (copied from
