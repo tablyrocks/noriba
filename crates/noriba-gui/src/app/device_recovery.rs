@@ -69,6 +69,12 @@ impl App {
         self.seen_device_generation = generation;
         self.preview_cache.frame_failed();
         self.invalidate();
-        // Task 7 (#397): redraw the status popup here when it is open.
+        // The status popup is its own window, outside `invalidate`: its image
+        // is gone with the old device only if it shares it, and its own
+        // backend may have rebuilt too, so draw it again (it recovers in its
+        // own `begin_frame`).
+        if self.status_popup.is_some() {
+            self.render_status_popup();
+        }
     }
 }

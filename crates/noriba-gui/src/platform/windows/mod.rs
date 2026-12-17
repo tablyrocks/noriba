@@ -1329,7 +1329,7 @@ impl Window {
         &self,
         index: usize,
         f: impl FnOnce(&mut dyn noriba_render::Canvas, (f32, f32)),
-    ) -> Result<bool, WindowError> {
+    ) -> Result<bool, noriba_render::RenderError> {
         modal::draw(self.hwnd, index, f)
     }
 

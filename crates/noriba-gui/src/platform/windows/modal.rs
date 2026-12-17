@@ -66,8 +66,8 @@ use noriba_render::{Canvas, RenderBackend, RenderFrame};
 
 use crate::modal_surface::{LiveSurface, SurfaceStep, next_surface_step};
 
-use super::WindowError;
 use super::wnd_proc::{DispatchOp, call_handler, dispatch_depth};
+use super::{Window, WindowError};
 
 pub use crate::modal_surface::ModalSurfaceSpec;
 
@@ -646,7 +646,7 @@ pub(super) fn draw(
     main: HWND,
     index: usize,
     f: impl FnOnce(&mut dyn Canvas, (f32, f32)),
-) -> Result<bool, WindowError> {
+) -> Result<bool, noriba_render::RenderError> {
     HOSTS.with(|hosts| {
         let Ok(mut hosts) = hosts.try_borrow_mut() else {
             return Ok(false);
@@ -663,13 +663,11 @@ pub(super) fn draw(
         let Some(target) = window.target.as_mut() else {
             return Ok(false);
         };
-        let mut frame = target
-            .begin_frame(scale)
-            .map_err(|e| WindowError::Create(format!("modal begin_frame: {e}")))?;
+        // The render error is kept as it is (like the macOS sheet's), so a lost
+        // device (#397) can be told from a real failure.
+        let mut frame = target.begin_frame(scale)?;
         f(frame.canvas(), size_dip);
-        frame
-            .end_frame()
-            .map_err(|e| WindowError::Create(format!("modal end_frame: {e}")))?;
+        frame.end_frame()?;
         Ok(true)
     })
 }
@@ -749,6 +747,44 @@ pub(super) mod test_seams {
 
     pub(super) fn take_creation_failure() -> bool {
         FAIL_NEXT.replace(false)
+    }
+
+    /// #397: make the next `begin_frame` of `main`'s native modal window at
+    /// `index` see a lost device (its own `D2dBackend` rebuilds it).
+    pub fn simulate_device_loss(main: windows::Win32::Foundation::HWND, index: usize) {
+        super::HOSTS.with_borrow_mut(|hosts| {
+            if let Some(target) = hosts
+                .iter_mut()
+                .find(|h| h.main == main)
+                .and_then(|h| h.live.get_mut(index))
+                .and_then(|w| w.target.as_mut())
+            {
+                target.test_simulate_device_loss();
+            }
+        });
+    }
+}
+
+impl Window {
+    /// Test-only (#397): make the native modal window at `index` see a lost
+    /// device on its next frame.
+    #[doc(hidden)]
+    pub fn test_simulate_modal_device_loss(&self, index: usize) {
+        test_seams::simulate_device_loss(self.hwnd(), index);
+    }
+
+    /// Test-only (#397): how many frames the native modal window at `index`
+    /// presented.
+    #[doc(hidden)]
+    pub fn test_modal_present_count(&self, index: usize) -> Option<u64> {
+        with_host(self.hwnd(), |h| {
+            h.live
+                .get(index)?
+                .target
+                .as_ref()
+                .map(|t| t.present_count())
+        })
+        .flatten()
     }
 }
 

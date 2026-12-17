@@ -108,6 +108,11 @@ impl App {
                 self.refresh_ime_windows();
             }
             Ok(_) => {}
+            // #397: a lost device is rebuilt by the modal's own backend on its next
+            // paint; it is expected, not a failure.
+            Err(err @ noriba_render::RenderError::DeviceLost(_)) => {
+                tracing::warn!(%err, "native modal draw lost the GPU device");
+            }
             Err(err) => tracing::error!(%err, "native modal draw failed"),
         }
     }
