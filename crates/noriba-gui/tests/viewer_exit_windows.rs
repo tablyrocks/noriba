@@ -1,8 +1,13 @@
 //! v0.5.0 plan 2 (spec §11 step 0, §9.4): a WebView2 created and then shut
 //! down leaves no crash report when the process returns from `main`.
-//! WebView2 COM objects alive at process teardown raise an exception
+//! WebView2 COM objects alive at process teardown raised an exception
 //! (0x87A, spike 2026-10-06) that noriba's SEH filter records as a crash,
-//! so the child returns from a real `main` exactly like `main_windows.rs`.
+//! until #397; since the DirectComposition device is created without a
+//! rendering device (#397, ADR 0043) a leaked WebView exits without it, and
+//! the leak roles are pinned report-free. The synthetic `teardown-exception`
+//! role is the canary that the no-report tests can fail (it proves the
+//! detector, not that `shutdown_webviews()` ran).
+//! The child returns from a real `main` exactly like `main_windows.rs`.
 //! `harness = false`: the child role runs on the main thread of this binary.
 
 #[cfg(target_os = "windows")]
