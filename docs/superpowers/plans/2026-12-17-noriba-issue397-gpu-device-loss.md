@@ -129,13 +129,13 @@
   - `RenderSurface::rebuild(&mut self, device: &GraphicsDevice) -> Result<(), RenderError>`: `SetTarget(None)`, drop the old bitmap, new swap chain at `self.size`, `root.SetContent(&new)`, `Commit`, new target bitmap at `self.dpi_scale`. Errors go through `lost_or_hr`.
   - `RenderSurface::composition()` returns clones from `CompositionTree` (unchanged public `Composition` type).
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - `swap_chain_rebuild_keeps_the_composition_tree`: `D2dBackend::new(hidden_window(), 64, 64, 1.0)`; `c0 = composition().unwrap()`; draw a frame; `test_simulate_device_loss()`; draw a frame (`Ok`); `present_count()` grew; `c1 = composition().unwrap()`; `c0.device.as_raw() == c1.device.as_raw()` and `c0.root.as_raw() == c1.root.as_raw()`.
   - `swap_chain_survives_two_rebuilds_and_a_resize`: loss, frame, resize to 80×48, loss, frame; `size() == (80, 48)`; both frames `Ok`.
-- [ ] **Step 2: Run; tests fail (the swap-chain path does not rebuild yet)**
-- [ ] **Step 3: Implement; wire `rebuild_device` to call `RenderSurface::rebuild` for `Target::Surface`**
-- [ ] **Step 4: Run `cargo test -p noriba-render`, `cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored` (WebView attach on the new tree), `cargo check-win`, `cargo check-mac`**
-- [ ] **Step 5: Commit, push, PR comment**
+- [x] **Step 2: Run; tests fail (the swap-chain path does not rebuild yet)**
+- [x] **Step 3: Implement; wire `rebuild_device` to call `RenderSurface::rebuild` for `Target::Surface`**
+- [x] **Step 4: Run `cargo test -p noriba-render`, `cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored` (WebView attach on the new tree), `cargo check-win`, `cargo check-mac`**
+- [x] **Step 5: Commit, push, PR comment**
   Commit: `feat(render): create the DirectComposition device without a rendering device and swap content on rebuild (#397)`
 
 ### Task 5: Loss from `end_frame` / `resize` / `set_dpi` / `render_offscreen`; retry and WARP policy
