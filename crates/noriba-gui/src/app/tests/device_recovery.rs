@@ -308,6 +308,16 @@ fn make_retry_due(app: &mut App) {
     app.arm_frame_deadline(DeadlineKind::DeviceRecovery, Instant::now());
 }
 
+/// Move the armed retry far ahead (and return it), so that a slow test
+/// machine cannot make the retry due while a test looks at a frame between
+/// retries.
+fn push_retry_ahead(app: &mut App) -> Instant {
+    let at = Instant::now() + Duration::from_secs(60);
+    app.frame_deadlines.disarm(DeadlineKind::DeviceRecovery);
+    app.arm_frame_deadline(DeadlineKind::DeviceRecovery, at);
+    at
+}
+
 /// Wait (bounded) until the deadline thread has forgotten the wake-up it posted.
 fn wait_until_no_pending_wake_up(app: &App) {
     let start = Instant::now();
@@ -331,10 +341,7 @@ fn a_frame_between_retries_is_held_and_re_requests_the_retry() {
     app.backend.test_simulate_device_loss();
     app.backend.test_fail_next_device_creations(1);
     assert_device_lost(app.render());
-    let retry = app
-        .frame_deadlines
-        .deadline_of(DeadlineKind::DeviceRecovery)
-        .expect("a retry is armed");
+    let retry = push_retry_ahead(&mut app);
     app.arm_frame_deadline(DeadlineKind::Tooltip, Instant::now());
     wait_until_no_pending_wake_up(&app);
     app.render().expect("a held frame is not an error");
@@ -387,12 +394,7 @@ fn a_rebuild_outside_render_ends_the_hold() {
     app.backend.test_simulate_device_loss();
     app.backend.test_fail_next_device_creations(1);
     assert_device_lost(app.render());
-    assert!(
-        app.frame_deadlines
-            .deadline_of(DeadlineKind::DeviceRecovery)
-            .is_some_and(|at| at > Instant::now()),
-        "a retry is ahead"
-    );
+    push_retry_ahead(&mut app);
     noriba_render::RenderBackend::resize(&mut app.backend, 640, 480).expect("rebuilds");
     assert_eq!(app.backend.device_generation(), 1, "the resize rebuilt it");
     let presented = app.test_presented_frames();
@@ -402,5 +404,49 @@ fn a_rebuild_outside_render_ends_the_hold() {
         app.frame_deadlines
             .deadline_of(DeadlineKind::DeviceRecovery),
         None
+    );
+}
+
+/// G1: a device rebuilt inside a frame that is then lost again (here at
+/// `EndDraw`) is gone again; its generation must not end the hold, or every
+/// frame would rebuild at once and the delay would stay at 250 ms.
+#[test]
+fn a_device_lost_again_in_the_frame_that_rebuilt_it_keeps_the_hold_and_the_backoff() {
+    let mut app = App::new_test_app().unwrap();
+    app.render().unwrap();
+    app.backend.test_simulate_device_loss();
+    app.backend.test_fail_next_end_draw();
+    assert_device_lost(app.render());
+    assert_eq!(
+        app.backend.device_generation(),
+        1,
+        "rebuilt, then lost at EndDraw"
+    );
+    let retry = push_retry_ahead(&mut app);
+    app.render().expect("a frame between retries is held");
+    assert_eq!(
+        app.backend.device_generation(),
+        1,
+        "no rebuild attempt in the held frame"
+    );
+    assert_eq!(
+        app.frame_deadlines
+            .deadline_of(DeadlineKind::DeviceRecovery),
+        Some(retry),
+        "the retry is kept"
+    );
+    // The retry frame fails the same way: the delay doubles.
+    make_retry_due(&mut app);
+    app.backend.test_fail_next_end_draw();
+    let t = Instant::now();
+    assert_device_lost(app.render());
+    let at = app
+        .frame_deadlines
+        .deadline_of(DeadlineKind::DeviceRecovery)
+        .expect("a retry is armed");
+    assert!(
+        at >= t + Duration::from_millis(500),
+        "the backoff grew to 500 ms, got {:?}",
+        at.saturating_duration_since(t)
     );
 }

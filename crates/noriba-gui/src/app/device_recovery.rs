@@ -41,8 +41,11 @@ impl App {
                 // deadline reached and repaint at once, in a loop.
                 self.frame_deadlines.frame_lost(now);
                 self.disarm_redrawn_wake_ups();
-                // The frame that failed is the retry, or a restore after a hidden
-                // spell (a frame between retries is held before it draws, see
+                // A device rebuilt inside this lost frame is gone again, so its
+                // generation must not end the hold in `sync_device_generation`.
+                self.seen_device_generation = RenderBackend::device_generation(&self.backend);
+                // The frame that failed reached `begin_frame` with no retry ahead
+                // (a frame between retries is held before it draws, see
                 // `hold_frame_for_device_retry`): a new retry replaces whatever
                 // deadline was pending, or `arm` would keep the earlier one and the
                 // delay would never grow.
@@ -61,17 +64,20 @@ impl App {
     /// rebuilt its device since the last frame, every kept card image is gone
     /// with the old device, so forget the cards (each refreshes on this
     /// frame) and repaint what the main frame does not draw (native modals).
-    /// The generation changes inside the `begin_frame` of the frame that
-    /// recovers, which already drew everything fresh; seeing it at the start
-    /// of the next frame is enough.
+    /// A change seen here comes from a presented frame, whose `begin_frame`
+    /// rebuilt the device and which already drew everything fresh (seeing it at
+    /// the start of the next frame is enough), or from a rebuild outside
+    /// `render` (a resize while lost). A device rebuilt inside a frame that was
+    /// then lost is recorded as seen by `on_frame_result_device`.
     pub(super) fn sync_device_generation(&mut self) {
         let generation = RenderBackend::device_generation(&self.backend);
         if generation == self.seen_device_generation {
             return;
         }
         self.seen_device_generation = generation;
-        // A rebuild outside `render` (a resize while lost) ended the loss: the
-        // retry is no longer needed, and the frames must not be held for it.
+        // A presented frame, or a rebuild outside `render` (a resize while lost),
+        // ended the loss: the retry is no longer needed, and the frames must not
+        // be held for it.
         self.device_retry = None;
         self.frame_deadlines.disarm(DeadlineKind::DeviceRecovery);
         self.preview_cache.frame_failed();
