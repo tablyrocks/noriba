@@ -165,7 +165,7 @@ impl RenderSurface {
             let dxgi_device: IDXGIDevice = device
                 .d3d_device
                 .cast()
-                .map_err(|e| hr("cast IDXGIDevice", e))?;
+                .map_err(|e| lost_or_hr("cast IDXGIDevice", e))?;
             let factory: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))
                 .map_err(|e| hr("CreateDXGIFactory2", e))?;
             let _ = DXGI_CREATE_FACTORY_DEBUG; // silence unused import in release mode
@@ -188,7 +188,7 @@ impl RenderSurface {
             };
             factory
                 .CreateSwapChainForComposition(&dxgi_device, &desc, None)
-                .map_err(|e| hr("CreateSwapChainForComposition", e))
+                .map_err(|e| lost_or_hr("CreateSwapChainForComposition", e))
         }
     }
 
@@ -205,20 +205,22 @@ impl RenderSurface {
     /// the device context, **and set that context's DPI**. The last part
     /// is a side effect the name does not promise, and is deliberate: this
     /// is the only place `RenderSurface` calls `SetTarget`, and `new`,
-    /// `rebuild`, `resize` and `set_dpi` all route through it, which makes it the one
-    /// choke point where the context's DPI can be kept correct.
+    /// `rebuild`, `resize` and `set_dpi` all route through it, which makes
+    /// it the one choke point where the context's DPI can be kept correct.
     unsafe fn create_target_bitmap(
         device: &GraphicsDevice,
         swapchain: &IDXGISwapChain1,
         dpi_scale: f32,
     ) -> Result<ID2D1Bitmap1, RenderError> {
         unsafe {
-            let surface: IDXGISurface = swapchain.GetBuffer(0).map_err(|e| hr("GetBuffer", e))?;
+            let surface: IDXGISurface = swapchain
+                .GetBuffer(0)
+                .map_err(|e| lost_or_hr("GetBuffer", e))?;
             let props = bitmap_props(dpi_scale);
             let bitmap = device
                 .d2d_context
                 .CreateBitmapFromDxgiSurface(&surface, Some(&props))
-                .map_err(|e| hr("CreateBitmapFromDxgiSurface", e))?;
+                .map_err(|e| lost_or_hr("CreateBitmapFromDxgiSurface", e))?;
             device.d2d_context.SetTarget(&bitmap);
             // Direct2D does NOT read the DPI off the target bitmap:
             // `SetTarget` leaves the context's own DPI untouched. Measured
@@ -272,7 +274,7 @@ impl RenderSurface {
                     0,
                     &props,
                 )
-                .map_err(|e| hr("temp CreateBitmap", e))?;
+                .map_err(|e| lost_or_hr("temp CreateBitmap", e))?;
             drop(std::mem::replace(&mut self.target_bitmap, placeholder));
 
             self.swapchain
@@ -293,6 +295,18 @@ impl RenderSurface {
 
     pub(crate) fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    /// Records a new size without touching the (dead) swap chain; the next
+    /// `rebuild` creates the swap chain at it.
+    pub(crate) fn adopt_size(&mut self, width: u32, height: u32) {
+        self.size = (width, height);
+    }
+
+    /// Records a new DPI scale without touching the (dead) bitmap; the next
+    /// `rebuild` creates the target bitmap at it.
+    pub(crate) fn adopt_dpi(&mut self, dpi_scale: f32) {
+        self.dpi_scale = dpi_scale.max(0.1);
     }
 
     /// Adopt a new DPI scale. The swap-chain buffers are unaffected —

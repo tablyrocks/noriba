@@ -5,6 +5,7 @@
 //! the shared device context can be pointed at, plus a CPU-readable
 //! staging bitmap to copy the result into.
 
+use super::recovery::lost_or_hr;
 use crate::RenderError;
 use crate::device::GraphicsDevice;
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -62,7 +63,7 @@ impl OffscreenTarget {
             let ctx = device.context();
             let target = ctx
                 .CreateBitmap(size, None, 0, &props(dpi, D2D1_BITMAP_OPTIONS_TARGET))
-                .map_err(|e| RenderError::Hr(format!("CreateBitmap target: {e}")))?;
+                .map_err(|e| lost_or_hr("CreateBitmap target", e))?;
             let staging = ctx
                 .CreateBitmap(
                     size,
@@ -73,7 +74,7 @@ impl OffscreenTarget {
                         D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
                     ),
                 )
-                .map_err(|e| RenderError::Hr(format!("CreateBitmap staging: {e}")))?;
+                .map_err(|e| lost_or_hr("CreateBitmap staging", e))?;
             Ok(Self {
                 target,
                 staging,
@@ -92,8 +93,13 @@ impl OffscreenTarget {
     /// draw at 96 DPI no matter what the bitmap says. `RenderSurface`
     /// does the same thing for the real swap-chain target. The context
     /// is shared and outlives this target, so the DPI is put back to 96
-    /// afterwards.
-    fn draw<F: FnOnce(&ID2D1DeviceContext)>(&self, device: &GraphicsDevice, f: F) {
+    /// afterwards. A lost device surfaces as `RenderError::DeviceLost`
+    /// (the context is still detached and its DPI restored).
+    fn draw<F: FnOnce(&ID2D1DeviceContext)>(
+        &self,
+        device: &GraphicsDevice,
+        f: F,
+    ) -> Result<(), RenderError> {
         // SAFETY: BeginDraw/EndDraw are correctly paired around `f`, and
         // `f` only receives `ctx` for the duration of this block.
         unsafe {
@@ -102,9 +108,10 @@ impl OffscreenTarget {
             ctx.SetDpi(self.dpi, self.dpi);
             ctx.BeginDraw();
             f(ctx);
-            ctx.EndDraw(None, None).expect("EndDraw");
+            let end = ctx.EndDraw(None, None);
             ctx.SetTarget(None);
             ctx.SetDpi(96.0, 96.0);
+            end.map_err(|e| lost_or_hr("EndDraw", e))
         }
     }
 
@@ -114,10 +121,10 @@ impl OffscreenTarget {
         &self,
         device: &GraphicsDevice,
         f: F,
-    ) -> std::time::Duration {
+    ) -> Result<std::time::Duration, RenderError> {
         let start = std::time::Instant::now();
-        self.draw(device, f);
-        start.elapsed()
+        self.draw(device, f)?;
+        Ok(start.elapsed())
     }
 
     /// Copy the target into the staging bitmap and read it back as
@@ -127,7 +134,7 @@ impl OffscreenTarget {
     /// necessarily `width * 4`, so the source is walked a `pitch` at a
     /// time while the returned buffer stays tightly packed.
     pub(crate) fn try_read_back(&self) -> Result<Vec<u8>, RenderError> {
-        let hr = |msg: &str, e: windows::core::Error| RenderError::Hr(format!("{msg}: {e}"));
+        let hr = lost_or_hr;
         // SAFETY: `mapped.bits` is valid for `mapped.pitch * height` bytes
         // for the duration of the Map/Unmap pair below, and each row read
         // (`width * 4` bytes) fits within one `pitch`-sized row.

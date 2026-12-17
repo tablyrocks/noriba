@@ -4,7 +4,9 @@
 
 #![cfg(target_os = "windows")]
 
-use noriba_render::d2d::D2dBackend;
+use std::time::Duration;
+
+use noriba_render::d2d::{D2dBackend, DeviceKind};
 use noriba_render::{
     Bounds, Color, HAlign, LayerRequest, Point, RenderBackend, RenderError, RenderFrame,
     ShadowFactory, ShadowId, ShadowLayerSpec, ShadowSpec, TextRun, VAlign,
@@ -270,6 +272,207 @@ fn failed_rebuild_keeps_the_composition_tree_and_retries() {
     let c1 = b.composition().unwrap();
     assert_eq!(c0.device.as_raw(), c1.device.as_raw());
     assert_eq!(c0.root.as_raw(), c1.root.as_raw());
+    drop(b);
+    destroy(hwnd);
+}
+
+/// Largest per-channel difference between two BGRA buffers (same length).
+fn max_channel_diff(a: &[u8], b: &[u8]) -> u8 {
+    assert_eq!(a.len(), b.len());
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| x.abs_diff(*y))
+        .max()
+        .unwrap_or(0)
+}
+
+/// WARP and the GPU driver rasterize blurs and glyph edges slightly
+/// differently, so a WARP frame is compared with a small per-channel
+/// tolerance instead of byte for byte.
+fn assert_close(a: &[u8], b: &[u8], what: &str) {
+    let diff = max_channel_diff(a, b);
+    assert!(diff <= TOLERANCE, "{what}: max channel diff {diff}");
+}
+
+const TOLERANCE: u8 = 2;
+
+fn assert_device_lost<T>(r: Result<T, RenderError>) {
+    match r {
+        Err(RenderError::DeviceLost(_)) => {}
+        Err(other) => panic!("expected DeviceLost, got {other:?}"),
+        Ok(_) => panic!("expected DeviceLost, got Ok"),
+    }
+}
+
+/// Offscreen backend on WARP after five failed hardware rebuilds, plus the
+/// hardware baseline pixels of `draw_scene`.
+fn on_warp() -> (D2dBackend, ShadowId, Vec<u8>) {
+    let (mut b, shadow) = backend();
+    let baseline = draw_scene(&mut b, shadow);
+    b.test_simulate_device_loss();
+    b.test_fail_next_device_creations(5);
+    for _ in 0..5 {
+        assert_device_lost(b.begin_frame(1.0));
+    }
+    (b, shadow, baseline)
+}
+
+#[test]
+fn five_hardware_failures_switch_to_warp() {
+    let (mut b, shadow, baseline) = on_warp();
+    assert_eq!(b.device_generation(), 0);
+    let warp = draw_scene(&mut b, shadow);
+    assert_eq!(b.test_device_kind(), DeviceKind::Warp);
+    assert_eq!(b.device_generation(), 1);
+    assert_close(&warp, &baseline, "WARP draws the hardware baseline pixels");
+}
+
+#[test]
+fn warp_returns_to_hardware_after_60_seconds() {
+    let (mut b, shadow, _) = on_warp();
+    draw_scene(&mut b, shadow);
+    assert_eq!(b.test_device_kind(), DeviceKind::Warp);
+    let generation = b.device_generation();
+    b.test_advance_clock(Duration::from_secs(59));
+    draw_scene(&mut b, shadow);
+    assert_eq!(b.test_device_kind(), DeviceKind::Warp, "59 s is too early");
+    assert_eq!(b.device_generation(), generation);
+    b.test_advance_clock(Duration::from_secs(1));
+    draw_scene(&mut b, shadow);
+    assert_eq!(b.test_device_kind(), DeviceKind::Hardware);
+    assert_eq!(b.device_generation(), generation + 1);
+}
+
+#[test]
+fn warp_stays_when_the_hardware_retry_fails() {
+    let (mut b, shadow, baseline) = on_warp();
+    draw_scene(&mut b, shadow);
+    let generation = b.device_generation();
+    b.test_advance_clock(Duration::from_secs(60));
+    b.test_fail_next_device_creations(1);
+    let pixels = draw_scene(&mut b, shadow);
+    assert_close(&pixels, &baseline, "the WARP device works");
+    assert_eq!(b.test_device_kind(), DeviceKind::Warp);
+    assert_eq!(b.device_generation(), generation, "no rebuild happened");
+    b.test_advance_clock(Duration::from_secs(60));
+    draw_scene(&mut b, shadow);
+    assert_eq!(b.test_device_kind(), DeviceKind::Hardware);
+    assert_eq!(b.device_generation(), generation + 1);
+}
+
+#[test]
+fn end_draw_loss_reports_device_lost_then_rebuilds() {
+    let (mut b, shadow) = backend();
+    let before = draw_scene(&mut b, shadow);
+    b.test_fail_next_end_draw();
+    let mut f = b.begin_frame(1.0).unwrap();
+    f.canvas().clear(Color::rgba(0.0, 0.0, 0.0, 1.0));
+    match f.end_frame() {
+        Err(RenderError::DeviceLost(s)) => assert!(s.contains("0x8899000C"), "got {s}"),
+        other => panic!("expected DeviceLost, got {other:?}"),
+    }
+    assert_eq!(b.device_generation(), 0);
+    assert_eq!(draw_scene(&mut b, shadow), before);
+    assert_eq!(b.device_generation(), 1);
+}
+
+#[test]
+fn shadow_created_while_lost_is_baked_by_the_rebuild() {
+    let (mut b, shadow) = backend();
+    b.test_fail_next_end_draw();
+    let mut f = b.begin_frame(1.0).unwrap();
+    f.canvas().clear(Color::rgba(0.0, 0.0, 0.0, 1.0));
+    assert_device_lost(f.end_frame());
+    // The device is marked lost: a new spec is only recorded.
+    let mut other = shadow_spec();
+    other.corner_radius = 12.0;
+    let late = b.create_shadow(&other).unwrap();
+    assert_ne!(late, shadow);
+    let with = draw_scene(&mut b, late);
+    let without = draw_scene_with(&mut b, None);
+    assert_eq!(b.device_generation(), 1);
+    assert_ne!(with, without, "the late shadow draws after the rebuild");
+}
+
+#[test]
+fn resize_on_lost_device_rebuilds_at_the_new_size() {
+    let hwnd = hidden_window();
+    let mut b = D2dBackend::new(hwnd, 64, 64, 1.0).unwrap();
+    frame(&mut b).unwrap();
+    b.test_fail_next_end_draw();
+    let mut f = b.begin_frame(1.0).unwrap();
+    f.canvas().clear(Color::rgba(0.0, 0.0, 0.0, 1.0));
+    assert_device_lost(f.end_frame());
+    b.resize(96, 40).unwrap();
+    assert_eq!(b.size(), (96, 40));
+    assert_eq!(b.device_generation(), 1);
+    frame(&mut b).unwrap();
+    drop(b);
+    destroy(hwnd);
+}
+
+#[test]
+fn set_dpi_records_the_scale_when_the_rebuild_fails() {
+    let hwnd = hidden_window();
+    let mut b = D2dBackend::new(hwnd, 64, 64, 1.0).unwrap();
+    frame(&mut b).unwrap();
+    b.test_fail_next_end_draw();
+    let mut f = b.begin_frame(1.0).unwrap();
+    f.canvas().clear(Color::rgba(0.0, 0.0, 0.0, 1.0));
+    assert_device_lost(f.end_frame());
+    // The loss is already marked, and a rebuild that fails still records the scale.
+    b.test_fail_next_device_creations(1);
+    assert_device_lost(b.set_dpi(1.5));
+    assert_eq!(b.dpi_scale(), 1.5);
+    let mut f = b.begin_frame(1.5).unwrap();
+    f.canvas().clear(Color::rgba(0.0, 0.0, 0.0, 1.0));
+    f.end_frame().unwrap();
+    assert_eq!(b.device_generation(), 1);
+    drop(b);
+    destroy(hwnd);
+}
+
+#[test]
+fn set_dpi_on_a_lost_device_rebuilds_at_the_new_scale() {
+    let hwnd = hidden_window();
+    let mut b = D2dBackend::new(hwnd, 64, 64, 1.0).unwrap();
+    frame(&mut b).unwrap();
+    b.test_fail_next_end_draw();
+    let mut f = b.begin_frame(1.0).unwrap();
+    f.canvas().clear(Color::rgba(0.0, 0.0, 0.0, 1.0));
+    assert_device_lost(f.end_frame());
+    b.set_dpi(1.5).unwrap();
+    assert_eq!(b.dpi_scale(), 1.5);
+    assert_eq!(b.device_generation(), 1);
+    drop(b);
+    destroy(hwnd);
+}
+
+#[test]
+fn render_offscreen_on_lost_device_reports_device_lost() {
+    let (mut b, shadow) = backend();
+    draw_scene(&mut b, shadow);
+    b.test_simulate_device_loss();
+    b.test_fail_next_device_creations(1);
+    assert_device_lost(
+        b.render_offscreen(32, 32, 1.0, |c| c.clear(Color::rgba(0.0, 0.0, 0.0, 1.0))),
+    );
+    draw_scene(&mut b, shadow);
+    assert_eq!(b.device_generation(), 1);
+}
+
+#[test]
+fn set_dpi_on_lost_device_marks_lost_and_next_frame_rebuilds() {
+    let hwnd = hidden_window();
+    let mut b = D2dBackend::new(hwnd, 64, 64, 1.0).unwrap();
+    frame(&mut b).unwrap();
+    b.test_simulate_device_loss();
+    b.set_dpi(1.5).unwrap();
+    assert_eq!(b.dpi_scale(), 1.5);
+    let mut f = b.begin_frame(1.5).unwrap();
+    f.canvas().clear(Color::rgba(0.0, 0.0, 0.0, 1.0));
+    f.end_frame().unwrap();
+    assert_eq!(b.device_generation(), 1);
     drop(b);
     destroy(hwnd);
 }

@@ -66,11 +66,26 @@ impl ShadowStore {
         for layer in &spec.layers {
             baked.push(bake_layer(device, spec.corner_radius, layer)?);
         }
+        Ok(self.push(key, spec, baked))
+    }
+
+    /// Records `spec` and returns its id without baking it, for a device
+    /// that is lost: the next successful `rebake_all` bakes it, and until
+    /// then it draws nothing (like any shadow without a bake).
+    pub(crate) fn record(&mut self, spec: &ShadowSpec) -> ShadowId {
+        let key = crate::backend::shadow_spec_key(spec);
+        if let Some(id) = self.index.get(&key) {
+            return *id;
+        }
+        self.push(key, spec, Vec::new())
+    }
+
+    fn push(&mut self, key: Vec<u32>, spec: &ShadowSpec, baked: Vec<BakedLayer>) -> ShadowId {
         let id = ShadowId(self.bakes.len() as u32);
         self.bakes.push(baked);
         self.specs.push(spec.clone());
         self.index.insert(key, id);
-        Ok(id)
+        id
     }
 
     /// Drops every baked bitmap (they belong to a device that is gone) but

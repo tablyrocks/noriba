@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, HWND};
 use windows::Win32::Graphics::Direct2D::{D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE, ID2D1DeviceContext};
 use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice, IDCompositionVisual};
 use windows::Win32::Graphics::DirectWrite::{
@@ -38,6 +38,18 @@ use crate::{
 
 fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
     RenderError::Hr(format!("{msg}: {e}"))
+}
+
+/// Marks the device lost when `e` is a `DeviceLost` (the first reason is
+/// kept), and hands `e` back so a caller can `map_err` or return it.
+fn note_loss(recovery: &mut Recovery, e: RenderError) -> RenderError {
+    if let RenderError::DeviceLost(reason) = &e
+        && recovery.lost.is_none()
+    {
+        tracing::warn!(reason = %reason, "graphics device lost");
+        recovery.lost = Some(reason.clone());
+    }
+    e
 }
 
 /// Pin the D2D context's text pipeline to ClearType + subpixel RGB +
@@ -260,14 +272,34 @@ impl D2dBackend {
     }
 
     /// Adopt a new DPI scale outside a frame (no-op when unchanged).
+    ///
+    /// A device loss does not fail the call: the new scale is recorded, the
+    /// device is rebuilt at once (target bitmap at the new scale), and
+    /// `DeviceLost` is returned only when that rebuild fails (the next
+    /// `begin_frame` retries it).
     pub fn set_dpi(&mut self, scale: f32) -> Result<(), RenderError> {
         match &mut self.target {
-            Target::Surface(s) => s.set_dpi(&self.device, scale),
+            Target::Surface(s) => {
+                if self.recovery.lost.is_some() {
+                    // The swap chain is dead: no bitmap call on it.
+                    s.adopt_dpi(scale);
+                } else {
+                    match s.set_dpi(&self.device, scale) {
+                        Ok(()) => return Ok(()),
+                        Err(e @ RenderError::DeviceLost(_)) => {
+                            note_loss(&mut self.recovery, e);
+                            s.adopt_dpi(scale);
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
             Target::Offscreen { dpi_scale, .. } => {
                 *dpi_scale = scale;
-                Ok(())
+                return Ok(());
             }
         }
+        self.ensure_device()
     }
 
     /// Drops every cached glyph bitmap (call when the terminal font or
@@ -305,6 +337,20 @@ impl D2dBackend {
         self.recovery.fail_creations = n;
     }
 
+    /// Moves the clock the WARP / hardware retry policy reads forward by
+    /// `by` (tests).
+    #[doc(hidden)]
+    pub fn test_advance_clock(&mut self, by: Duration) {
+        self.recovery.clock_offset += by;
+    }
+
+    /// Makes the next `end_frame` act as if `EndDraw` returned
+    /// `D2DERR_RECREATE_TARGET` (tests).
+    #[doc(hidden)]
+    pub fn test_fail_next_end_draw(&mut self) {
+        self.recovery.fail_end_draw = true;
+    }
+
     /// How many times the device has been rebuilt; 0 for the device the
     /// backend started with. Callers that hold device-bound resources of
     /// their own compare it to know when to recreate them.
@@ -323,8 +369,11 @@ impl D2dBackend {
     }
 
     /// Notices a lost device and rebuilds it. Does nothing while the device
-    /// is healthy (one cheap `GetDeviceRemovedReason` per call). On failure
-    /// the backend stays lost and the next call tries again.
+    /// is healthy (one cheap `GetDeviceRemovedReason` per call) except that,
+    /// on WARP, it tries the hardware driver again once 60 s have passed
+    /// since the last hardware attempt. On failure the backend stays lost
+    /// and the next call tries again; the driver is hardware for the first
+    /// five attempts and WARP from the sixth.
     fn ensure_device(&mut self) -> Result<(), RenderError> {
         if self.recovery.lost.is_none() {
             let code = if std::mem::take(&mut self.recovery.simulate_loss) {
@@ -339,38 +388,102 @@ impl D2dBackend {
             }
         }
         let Some(reason) = self.recovery.lost.clone() else {
+            self.retry_hardware_from_warp();
             return Ok(());
         };
-        // Task 5 chooses the kind (hardware, then WARP); until then always hardware.
-        self.rebuild_device(DeviceKind::Hardware)
+        let now = self.recovery.now();
+        let kind = self.recovery.next_kind(now);
+        if kind == DeviceKind::Warp && self.device.kind != DeviceKind::Warp {
+            tracing::warn!(
+                failures = self.recovery.hardware_failures,
+                "switching the graphics device to WARP"
+            );
+        }
+        self.rebuild_device(kind, None)
             .map_err(|e| RenderError::DeviceLost(format!("{reason}; rebuild failed: {e}")))
     }
 
-    /// Replaces the lost device with a new one of `kind` and re-creates
-    /// everything bound to it: text params, both bake contexts, the target
-    /// bitmap and the shadow bitmaps. The new device is installed only after
-    /// every step succeeded. A failed attempt leaves the device-bound cache
-    /// resources dropped (including shadow bitmaps partly baked on the
-    /// discarded new device), the old device, bake contexts and target in
-    /// place, and `lost` set, for the next `ensure_device` to retry.
-    fn rebuild_device(&mut self, kind: DeviceKind) -> Result<(), RenderError> {
+    /// While running on WARP with a healthy device: once 60 s have passed
+    /// since the last hardware attempt, create a hardware device first and
+    /// only if that works move everything onto it. A failure leaves the
+    /// working WARP device (and its resources) untouched.
+    fn retry_hardware_from_warp(&mut self) {
+        if self.device.kind != DeviceKind::Warp {
+            return;
+        }
+        let now = self.recovery.now();
+        if !self.recovery.hardware_retry_due(now) {
+            return;
+        }
+        self.recovery.last_hardware_try = Some(now);
+        match self.create_device(DeviceKind::Hardware) {
+            Ok(device) => {
+                // On a failed rebuild `rebuild_device` marks the backend lost,
+                // so the next frame recovers (on WARP again, if need be).
+                let _ = self.rebuild_device(DeviceKind::Hardware, Some(device));
+            }
+            Err(e) => {
+                self.recovery.note_result(DeviceKind::Hardware, false);
+                tracing::warn!(error = %e, "hardware device retry from WARP failed; staying on WARP");
+            }
+        }
+    }
+
+    /// Creates a device of `kind` (the test injection of a failed creation
+    /// applies here).
+    fn create_device(&mut self, kind: DeviceKind) -> Result<GraphicsDevice, RenderError> {
+        if self.recovery.fail_creations > 0 {
+            self.recovery.fail_creations -= 1;
+            return Err(RenderError::DeviceLost(
+                "injected device creation failure".into(),
+            ));
+        }
+        GraphicsDevice::new(&self.factories, kind)
+    }
+
+    /// Replaces the lost device with a new one of `kind` (created here, or
+    /// the `ready` one the caller already made) and re-creates everything
+    /// bound to it: text params, both bake contexts, the target bitmap and
+    /// the shadow bitmaps. The new device is installed only after every step
+    /// succeeded. A failed attempt leaves the device-bound cache resources
+    /// dropped (including shadow bitmaps partly baked on the discarded new
+    /// device), the old device, bake contexts and target in place, and
+    /// `lost` set, for the next `ensure_device` to retry.
+    fn rebuild_device(
+        &mut self,
+        kind: DeviceKind,
+        ready: Option<GraphicsDevice>,
+    ) -> Result<(), RenderError> {
         let started = Instant::now();
-        let result = self.try_rebuild_device(kind);
+        let was_warp = self.device.kind == DeviceKind::Warp;
+        let result = self.try_rebuild_device(kind, ready);
+        self.recovery.note_result(kind, result.is_ok());
         match &result {
-            Ok(()) => tracing::info!(
-                elapsed_ms = started.elapsed().as_millis() as u64,
-                ?kind,
-                "graphics device rebuilt"
-            ),
+            Ok(()) => {
+                if was_warp && kind == DeviceKind::Hardware {
+                    tracing::info!("graphics device is back on hardware");
+                }
+                tracing::info!(
+                    elapsed_ms = started.elapsed().as_millis() as u64,
+                    ?kind,
+                    "graphics device rebuilt"
+                );
+            }
             Err(e) => {
                 // `rebake_all` may have left bitmaps of the discarded new
                 // device in the shadow store; drop them so the failed state
                 // is uniform and that device is released.
                 self.drop_device_resources();
-                self.recovery.hardware_failures += 1;
+                // A rebuild that began on a healthy device (the hardware
+                // retry from WARP) has just dropped its caches: mark it lost
+                // so the next frame rebuilds them.
+                self.recovery
+                    .lost
+                    .get_or_insert_with(|| format!("rebuild failed: {e}"));
                 tracing::warn!(
                     error = %e,
-                    attempt = self.recovery.hardware_failures,
+                    hardware_failures = self.recovery.hardware_failures,
+                    warp_failures = self.recovery.warp_failures,
                     ?kind,
                     "graphics device rebuild failed"
                 );
@@ -379,15 +492,16 @@ impl D2dBackend {
         result
     }
 
-    fn try_rebuild_device(&mut self, kind: DeviceKind) -> Result<(), RenderError> {
+    fn try_rebuild_device(
+        &mut self,
+        kind: DeviceKind,
+        ready: Option<GraphicsDevice>,
+    ) -> Result<(), RenderError> {
         self.drop_device_resources();
-        if self.recovery.fail_creations > 0 {
-            self.recovery.fail_creations -= 1;
-            return Err(RenderError::DeviceLost(
-                "injected device creation failure".into(),
-            ));
-        }
-        let device = GraphicsDevice::new(&self.factories, kind)?;
+        let device = match ready {
+            Some(device) => device,
+            None => self.create_device(kind)?,
+        };
         apply_text_rendering_params(device.context(), self.factories.dwrite_factory())?;
         let glyph_bake = BakeContext::new(&device, &self.factories)?;
         let layer_bake = BakeContext::new(&device, &self.factories)?;
@@ -410,7 +524,6 @@ impl D2dBackend {
         self.glyph_bake = glyph_bake;
         self.layer_bake = layer_bake;
         self.recovery.generation += 1;
-        self.recovery.hardware_failures = 0;
         self.recovery.lost = None;
         Ok(())
     }
@@ -457,6 +570,7 @@ impl D2dBackend {
         scale: f32,
         mut f: impl FnMut(&mut dyn Canvas),
     ) -> Result<(Vec<u8>, Duration), RenderError> {
+        self.ensure_device()?;
         let Self {
             brushes,
             glyphs,
@@ -467,13 +581,16 @@ impl D2dBackend {
             target,
             fonts,
             device,
+            recovery,
             ..
         } = self;
-        let temp = OffscreenTarget::try_new(device, width_px, height_px, scale)?;
+        let temp = OffscreenTarget::try_new(device, width_px, height_px, scale)
+            .map_err(|e| note_loss(recovery, e))?;
         let mut samples = Vec::with_capacity(OFFSCREEN_RUNS);
         let mut error: Option<String> = None;
+        let mut lost_in_draw = None;
         for _ in 0..OFFSCREEN_RUNS {
-            samples.push(temp.draw_timed(device, |ctx| {
+            let timed = temp.draw_timed(device, |ctx| {
                 let mut canvas = D2dCanvas::new(
                     ctx,
                     fonts,
@@ -497,9 +614,20 @@ impl D2dBackend {
                 }
                 // Each run is one frame for the layer store.
                 canvas.end_layer_frame();
-            }));
+            });
+            match timed {
+                Ok(d) => samples.push(d),
+                Err(e) => {
+                    lost_in_draw = Some(e);
+                    break;
+                }
+            }
         }
-        let pixels = temp.try_read_back();
+        let pixels = if lost_in_draw.is_none() {
+            temp.try_read_back()
+        } else {
+            Ok(Vec::new())
+        };
 
         match target {
             Target::Surface(s) => s.rebind(device),
@@ -513,16 +641,31 @@ impl D2dBackend {
             }
         }
 
+        if let Some(e) = lost_in_draw {
+            return Err(note_loss(recovery, e));
+        }
         if let Some(e) = error {
             return Err(RenderError::Hr(e));
         }
-        Ok((pixels?, crate::snapshot::median(&mut samples)))
+        let pixels = pixels.map_err(|e| note_loss(recovery, e))?;
+        Ok((pixels, crate::snapshot::median(&mut samples)))
     }
 }
 
 impl ShadowFactory for D2dBackend {
     fn create_shadow(&mut self, spec: &ShadowSpec) -> Result<ShadowId, RenderError> {
-        self.shadows.create(&self.device, spec)
+        if self.recovery.lost.is_some() {
+            // The device is gone: record the spec only; the next successful
+            // rebuild bakes it (`rebake_all`).
+            return Ok(self.shadows.record(spec));
+        }
+        match self.shadows.create(&self.device, spec) {
+            Err(e @ RenderError::DeviceLost(_)) => {
+                note_loss(&mut self.recovery, e);
+                Ok(self.shadows.record(spec))
+            }
+            other => other,
+        }
     }
 }
 
@@ -543,13 +686,14 @@ impl RenderBackend for D2dBackend {
             present_count,
             device,
             factories: _,
-            recovery: _,
+            recovery,
         } = self;
         let surface: Option<&RenderSurface> = match target {
             Target::Surface(s) => {
                 // No-ops when the scale is unchanged, so a repeated scale
                 // never rebuilds the target bitmap.
-                s.set_dpi(device, scale)?;
+                s.set_dpi(device, scale)
+                    .map_err(|e| note_loss(recovery, e))?;
                 Some(s)
             }
             Target::Offscreen { target, dpi_scale } => {
@@ -575,6 +719,7 @@ impl RenderBackend for D2dBackend {
                 }),
             surface,
             present_count,
+            recovery,
             ended: false,
         })
     }
@@ -590,11 +735,49 @@ impl RenderBackend for D2dBackend {
         self.begin_frame(scale)
     }
 
+    /// A device loss does not fail the call: the new size is recorded, the
+    /// device is rebuilt at once (swap chain at the new size), and
+    /// `DeviceLost` is returned only when that rebuild fails (the next
+    /// `begin_frame` retries it).
     fn resize(&mut self, width_px: u32, height_px: u32) -> Result<(), RenderError> {
         match &mut self.target {
-            Target::Surface(s) => s.resize(&self.device, width_px, height_px),
+            Target::Surface(s) => {
+                if self.recovery.lost.is_some() {
+                    // The swap chain is dead: no ResizeBuffers on it.
+                    s.adopt_size(width_px, height_px);
+                } else {
+                    match s.resize(&self.device, width_px, height_px) {
+                        Ok(()) => return Ok(()),
+                        Err(e @ RenderError::DeviceLost(_)) => {
+                            note_loss(&mut self.recovery, e);
+                            s.adopt_size(width_px, height_px);
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+                self.ensure_device()
+            }
             Target::Offscreen { target, dpi_scale } => {
-                *target = OffscreenTarget::try_new(&self.device, width_px, height_px, *dpi_scale)?;
+                if self.recovery.lost.is_none() {
+                    match OffscreenTarget::try_new(&self.device, width_px, height_px, *dpi_scale) {
+                        Ok(t) => {
+                            *target = t;
+                            return Ok(());
+                        }
+                        Err(e @ RenderError::DeviceLost(_)) => {
+                            note_loss(&mut self.recovery, e);
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+                // Rebuild on a new device (at the old size), then create the
+                // target at the requested size on it.
+                self.ensure_device()?;
+                if let Target::Offscreen { target, dpi_scale } = &mut self.target {
+                    *target =
+                        OffscreenTarget::try_new(&self.device, width_px, height_px, *dpi_scale)
+                            .map_err(|e| note_loss(&mut self.recovery, e))?;
+                }
                 Ok(())
             }
         }
@@ -618,6 +801,8 @@ pub struct D2dFrame<'a> {
     /// `None` for an offscreen backend (nothing to present).
     surface: Option<&'a RenderSurface>,
     present_count: &'a AtomicU64,
+    /// Marked lost when `EndDraw` or `Present` reports a device loss.
+    recovery: &'a mut Recovery,
     /// Set by `end_frame` so the following `Drop` does not end the draw
     /// session a second time.
     ended: bool,
@@ -625,24 +810,26 @@ pub struct D2dFrame<'a> {
 
 impl D2dFrame<'_> {
     /// Unwinds leftover clips and issues `EndDraw`.
-    fn end_draw(&mut self) -> Result<(), RenderError> {
+    fn end_draw(&mut self, inject_loss: bool) -> Result<(), RenderError> {
         let leftover = self.canvas.unwind_clips();
         if leftover > 0 {
             tracing::warn!(leftover, "frame ended with unbalanced push_clip; unwound");
         }
         // SAFETY: paired with the BeginDraw issued by `begin_frame`.
-        unsafe { self.canvas.context().EndDraw(None, None) }.map_err(|e| lost_or_hr("EndDraw", e))
+        let end = unsafe { self.canvas.context().EndDraw(None, None) };
+        // The injected loss still ends the draw session above, so the context
+        // is never left inside BeginDraw.
+        let end = match end {
+            Ok(()) if inject_loss => Err(windows::core::Error::from(D2DERR_RECREATE_TARGET)),
+            other => other,
+        };
+        end.map_err(|e| lost_or_hr("EndDraw", e))
     }
-}
 
-impl RenderFrame for D2dFrame<'_> {
-    fn canvas(&mut self) -> &mut dyn Canvas {
-        &mut self.canvas
-    }
-
-    fn end_frame(mut self) -> Result<(), RenderError> {
-        self.ended = true;
-        let end = self.end_draw();
+    /// `end_frame` body; a loss it reports is recorded by the caller.
+    fn finish(&mut self) -> Result<(), RenderError> {
+        let inject = std::mem::take(&mut self.recovery.fail_end_draw);
+        let end = self.end_draw(inject);
         self.canvas.end_layer_frame();
         end?;
         // D18: a deferred canvas error means this frame is not presented.
@@ -657,6 +844,17 @@ impl RenderFrame for D2dFrame<'_> {
     }
 }
 
+impl RenderFrame for D2dFrame<'_> {
+    fn canvas(&mut self) -> &mut dyn Canvas {
+        &mut self.canvas
+    }
+
+    fn end_frame(mut self) -> Result<(), RenderError> {
+        self.ended = true;
+        self.finish().map_err(|e| note_loss(self.recovery, e))
+    }
+}
+
 impl Drop for D2dFrame<'_> {
     fn drop(&mut self) {
         if self.ended {
@@ -664,7 +862,7 @@ impl Drop for D2dFrame<'_> {
         }
         // Best effort: the caller is bailing out, so a second error has
         // nowhere useful to go. What matters is leaving the drawing state.
-        if let Err(e) = self.end_draw() {
+        if let Err(e) = self.end_draw(false) {
             tracing::warn!(error = %e, "EndDraw failed while dropping an unended frame");
         }
     }
