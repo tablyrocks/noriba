@@ -243,11 +243,11 @@
 
 The change is visible only when a TDR happens, so the look task is a real TDR.
 
-- [ ] **Step 1: Ask Yoichiro before running anything.** Claude must run **outside noriba** (e.g. Windows Terminal + `claude --resume`), because a TDR blanks any noriba that has not been fixed and a restart ends the session.
-- [ ] **Step 2: Start the branch build with an isolated profile:** `NORIBA_DEV_PROFILE=<absolute temp folder> cargo run -p noriba-gui`. Open a terminal, a Markdown file in the viewer, and a web page in the browser pane on another terminal; scroll the page and type into a page field.
-- [ ] **Step 3: From an elevated prompt, run** `C:\Windows\System32\dxcap.exe -forcetdr`.
-- [ ] **Step 4: Expected:** about 10–15 s of frozen screen (every app), then noriba draws again without a restart; the viewer and browser pages are not reloaded (scroll position and typed text kept); the log shows `warn` device lost with `0x887A0007` and `info` rebuild on `Hardware`. Open the settings modal and repeat once; the modal draws again.
-- [ ] **Step 5: Record the result** (date, GPU, outcome) as a PR comment.
+- [x] **Step 1: Ask Yoichiro before running anything.** Claude must run **outside noriba** (e.g. Windows Terminal + `claude --resume`), because a TDR blanks any noriba that has not been fixed and a restart ends the session.
+- [x] **Step 2: Start the branch build with an isolated profile:** `NORIBA_DEV_PROFILE=<absolute temp folder> cargo run -p noriba-gui`. Open a terminal, a Markdown file in the viewer, and a web page in the browser pane on another terminal; scroll the page and type into a page field.
+- [x] **Step 3: From an elevated prompt, run** `C:\Windows\System32\dxcap.exe -forcetdr`.
+- [x] **Step 4: Expected:** about 10–15 s of frozen screen (every app), then noriba draws again without a restart; the viewer and browser pages are not reloaded (scroll position and typed text kept); the log shows `warn` device lost with `0x887A0007` and `info` rebuild on `Hardware`. Open the settings modal and repeat once; the modal draws again.
+- [x] **Step 5: Record the result** (date, GPU, outcome) as a PR comment.
 
 ## After this plan
 
