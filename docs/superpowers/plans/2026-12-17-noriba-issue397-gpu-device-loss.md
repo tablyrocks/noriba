@@ -80,13 +80,13 @@
   - `ShadowStore` stores `specs: Vec<ShadowSpec>` parallel to `bakes`; `pub(crate) fn rebake_all(&mut self, device: &GraphicsDevice) -> Result<(), RenderError>` re-bakes every spec into the same index; on error the store is left with no bakes for the failed and later ids (the caller treats the rebuild as failed).
   - `D2dGlyphCache::drop_device_resources(&mut self)`, `LayerStore::drop_device_resources(&mut self)`, `BrushCache::drop_device_resources(&mut self)`, `ShadowStore::drop_device_resources(&mut self)` (drops bitmaps / brushes, keeps specs and **keeps `bake_count` counters monotonic**).
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - `rebake_all_keeps_ids` (`tests/d2d_backend.rs`, offscreen): create two different shadows (ids `a`, `b`), call `D2dBackend::test_rebake_shadows()`, draw `a` and `b`; pixels equal the pre-rebake frame; `create_shadow` with `a`'s spec still returns `a`.
   - `glyph_drop_keeps_bake_count_monotonic`: draw text, note `glyph_bake_count()` = n, call `test_drop_device_resources()`, draw the same text, `glyph_bake_count() > n`.
-- [ ] **Step 2: Run the tests; they fail (missing seams / methods)**
-- [ ] **Step 3: Implement the store methods and two `#[doc(hidden)] pub` seams on `D2dBackend`: `test_rebake_shadows(&mut self) -> Result<(), RenderError>` and `test_drop_device_resources(&mut self)` (calls the four `drop_device_resources`)**
-- [ ] **Step 4: Run `cargo test -p noriba-render`, `cargo check-win`, `cargo check-mac`**
-- [ ] **Step 5: Commit, push, post the task review verdict as a PR comment**
+- [x] **Step 2: Run the tests; they fail (missing seams / methods)**
+- [x] **Step 3: Implement the store methods and two `#[doc(hidden)] pub` seams on `D2dBackend`: `test_rebake_shadows(&mut self) -> Result<(), RenderError>` and `test_drop_device_resources(&mut self)` (calls the four `drop_device_resources`)**
+- [x] **Step 4: Run `cargo test -p noriba-render`, `cargo check-win`, `cargo check-mac`**
+- [x] **Step 5: Commit, push, post the task review verdict as a PR comment**
   Commit: `feat(render): let device-bound caches drop their resources and re-bake shadows in place (#397)`
 
 ### Task 3: `D2dBackend::rebuild_device` and loss detection at `begin_frame` (offscreen)
