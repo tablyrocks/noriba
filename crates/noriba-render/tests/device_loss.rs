@@ -256,7 +256,7 @@ fn swap_chain_survives_two_rebuilds_and_a_resize() {
 }
 
 #[test]
-fn failed_swap_chain_rebuild_retries_next_frame() {
+fn failed_rebuild_keeps_the_composition_tree_and_retries() {
     let hwnd = hidden_window();
     let mut b = D2dBackend::new(hwnd, 64, 64, 1.0).unwrap();
     let c0 = b.composition().unwrap();

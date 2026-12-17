@@ -391,24 +391,20 @@ impl D2dBackend {
         apply_text_rendering_params(device.context(), self.factories.dwrite_factory())?;
         let glyph_bake = BakeContext::new(&device, &self.factories)?;
         let layer_bake = BakeContext::new(&device, &self.factories)?;
-        let offscreen = match &self.target {
-            Target::Offscreen { target, dpi_scale } => Some(Target::Offscreen {
-                target: OffscreenTarget::try_new(&device, target.width, target.height, *dpi_scale)?,
-                dpi_scale: *dpi_scale,
-            }),
-            Target::Surface(_) => None,
-        };
         self.shadows.rebake_all(&device)?;
-        // The surface rebuild is the only step that mutates live state, so it
-        // runs last: a failure above leaves the surface on its old swap chain.
-        // If it fails itself, its own fields still hold the old swap chain
-        // (the visual may already show the new one), and `lost` stays set, so
-        // no frame is drawn or presented until the next attempt rebuilds the
-        // surface again.
-        match (&mut self.target, offscreen) {
-            (Target::Surface(s), _) => s.rebuild(&device)?,
-            (slot, Some(target)) => *slot = target,
-            (_, None) => unreachable!("an offscreen target is built for every non-surface target"),
+        // The target swap is the last fallible step and the only one that
+        // mutates live state, so it runs after `rebake_all`: a failure above
+        // leaves the target untouched. An offscreen target is assigned only on
+        // success. If the surface rebuild fails, its own fields still hold the
+        // old swap chain (the visual may already show the new one), and `lost`
+        // stays set, so no frame is drawn or presented until the next attempt
+        // rebuilds the surface again.
+        match &mut self.target {
+            Target::Surface(s) => s.rebuild(&device)?,
+            Target::Offscreen { target, dpi_scale } => {
+                *target =
+                    OffscreenTarget::try_new(&device, target.width, target.height, *dpi_scale)?;
+            }
         }
         self.device = device;
         self.glyph_bake = glyph_bake;

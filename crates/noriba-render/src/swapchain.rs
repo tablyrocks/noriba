@@ -205,7 +205,7 @@ impl RenderSurface {
     /// the device context, **and set that context's DPI**. The last part
     /// is a side effect the name does not promise, and is deliberate: this
     /// is the only place `RenderSurface` calls `SetTarget`, and `new`,
-    /// `resize` and `set_dpi` all route through it, which makes it the one
+    /// `rebuild`, `resize` and `set_dpi` all route through it, which makes it the one
     /// choke point where the context's DPI can be kept correct.
     unsafe fn create_target_bitmap(
         device: &GraphicsDevice,
@@ -226,8 +226,8 @@ impl RenderSurface {
             // still reports `GetDpi() == 96` and `GetSize()` in 1:1 pixels,
             // so every draw would land at 100% scale. The context's DPI is
             // the only thing that scales drawing, so it is set here, at the
-            // single place that owns the target: `new`, `resize` and
-            // `set_dpi` all route through this function.
+            // single place that owns the target: `new`, `rebuild`,
+            // `resize` and `set_dpi` all route through this function.
             let dpi = 96.0 * dpi_scale.max(0.1);
             device.d2d_context.SetDpi(dpi, dpi);
             Ok(bitmap)
