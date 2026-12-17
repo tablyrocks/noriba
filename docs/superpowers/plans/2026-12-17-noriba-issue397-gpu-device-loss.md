@@ -57,13 +57,13 @@
   - `GraphicsDevice::new(factories: &DeviceFactories, kind: DeviceKind) -> Result<GraphicsDevice, RenderError>`; `GraphicsDevice` keeps `d3d_device`, `d2d_device`, `d2d_context`, `kind`; `dwrite_factory()` moves to `DeviceFactories`.
   - `GraphicsDevice::removed_reason(&self) -> windows::core::Result<()>` (wraps `ID3D11Device::GetDeviceRemovedReason`).
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - In `d2d/recovery.rs` `#[cfg(test)]`: `each_loss_code_is_a_device_loss` (the five codes → `true`), `other_failures_are_not_device_loss` (`E_FAIL`, `E_OUTOFMEMORY`, `D2DERR_WRONG_STATE` 0x88990001 → `false`), `lost_or_hr_maps_loss_to_device_lost` (`lost_or_hr("EndDraw", 0x8899000C)` matches `RenderError::DeviceLost(s)` with `s.contains("0x8899000C")`; `E_FAIL` gives `RenderError::Hr`).
   - In `tests/device_smoke.rs`: `warp_device_draws_and_reads_back` — `D2dBackend::new_offscreen_with_kind(4, 4, 1.0, DeviceKind::Warp)` fills red, `read_back` gives BGRA `[0, 0, 255, 255]` at (1, 1), `test_device_kind() == DeviceKind::Warp`.
-- [ ] **Step 2: Run `cargo test -p noriba-render recovery device_smoke` and verify they fail to compile (missing items)**
-- [ ] **Step 3: Implement the items above.** `GraphicsDevice::new` passes `D3D_DRIVER_TYPE_HARDWARE` or `D3D_DRIVER_TYPE_WARP` to `D3D11CreateDevice` (same flags and feature level 11_0). `D2dBackend` gains a `factories: DeviceFactories` field (declared after `device` so it drops last) and test-only `#[doc(hidden)] pub fn new_offscreen_with_kind(w, h, scale, kind)` and `#[doc(hidden)] pub fn test_device_kind(&self) -> DeviceKind`. All existing constructors use `DeviceKind::Hardware`.
-- [ ] **Step 4: Run `cargo test -p noriba-render`, `cargo check-win`, `cargo check-mac`; all pass, no warnings**
-- [ ] **Step 5: Commit, push, create the draft PR**
+- [x] **Step 2: Run `cargo test -p noriba-render recovery device_smoke` and verify they fail to compile (missing items)**
+- [x] **Step 3: Implement the items above.** `GraphicsDevice::new` passes `D3D_DRIVER_TYPE_HARDWARE` or `D3D_DRIVER_TYPE_WARP` to `D3D11CreateDevice` (same flags and feature level 11_0). `D2dBackend` gains a `factories: DeviceFactories` field (declared after `device` so it drops last) and test-only `#[doc(hidden)] pub fn new_offscreen_with_kind(w, h, scale, kind)` and `#[doc(hidden)] pub fn test_device_kind(&self) -> DeviceKind`. All existing constructors use `DeviceKind::Hardware`.
+- [x] **Step 4: Run `cargo test -p noriba-render`, `cargo check-win`, `cargo check-mac`; all pass, no warnings**
+- [x] **Step 5: Commit, push, create the draft PR**
   Commit: `feat(render): classify device loss and split device-independent factories (#397)`
   `git push -u origin feature/issue-397-gpu-device-loss`
   `gh pr create --draft --title "Render: recover from GPU device loss (#397)" --body "Closes #397.<blank line>Spec: docs/superpowers/specs/2026-12-17-noriba-issue397-gpu-device-loss-design.md<blank line>Plan: docs/superpowers/plans/2026-12-17-noriba-issue397-gpu-device-loss.md"`
