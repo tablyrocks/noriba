@@ -21,6 +21,7 @@ use windows::Win32::Graphics::Dxgi::{
 use windows::core::Interface;
 
 use crate::RenderError;
+use crate::d2d::lost_or_hr;
 use crate::device::GraphicsDevice;
 
 fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
@@ -193,7 +194,7 @@ impl RenderSurface {
             self.swapchain
                 .Present(1, DXGI_PRESENT(0))
                 .ok()
-                .map_err(|e| hr("Present", e))?;
+                .map_err(|e| lost_or_hr("Present", e))?;
         }
         Ok(())
     }
@@ -235,7 +236,7 @@ impl RenderSurface {
                     DXGI_FORMAT_B8G8R8A8_UNORM,
                     DXGI_SWAP_CHAIN_FLAG(0),
                 )
-                .map_err(|e| hr("ResizeBuffers", e))?;
+                .map_err(|e| lost_or_hr("ResizeBuffers", e))?;
             self.target_bitmap =
                 Self::create_target_bitmap(device, &self.swapchain, self.dpi_scale)?;
             self.size = (width, height);

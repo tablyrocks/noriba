@@ -675,13 +675,13 @@ unsafe fn extract_localized_string(strings: &IDWriteLocalizedStrings) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device::GraphicsDevice;
+    use crate::device::DeviceFactories;
     use windows::Win32::Graphics::DirectWrite::DWRITE_LINE_SPACING_METHOD;
 
     #[test]
     fn format_for_applies_alignment_wrap_and_terminal_line_spacing() {
-        let device = GraphicsDevice::new().expect("device");
-        let loader = DWriteFontLoader::new(device.dwrite_factory()).expect("loader");
+        let factories = DeviceFactories::new().expect("factories");
+        let loader = DWriteFontLoader::new(factories.dwrite_factory()).expect("loader");
 
         let term = loader
             .terminal_font("Cascadia Mono", 14.0)
@@ -735,8 +735,8 @@ mod tests {
 
     #[test]
     fn with_format_serves_the_same_format_as_format_for() {
-        let device = GraphicsDevice::new().expect("device");
-        let loader = DWriteFontLoader::new(device.dwrite_factory()).expect("loader");
+        let factories = DeviceFactories::new().expect("factories");
+        let loader = DWriteFontLoader::new(factories.dwrite_factory()).expect("loader");
         let term = loader
             .terminal_font("Cascadia Mono", 14.0)
             .expect("terminal font");

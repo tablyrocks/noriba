@@ -10,8 +10,12 @@ mod fonts;
 mod glyph_cache;
 mod layer_cache;
 mod offscreen;
+mod recovery;
 mod shadow;
 
 pub use backend::{Composition, D2dBackend, D2dFrame};
 pub use canvas::D2dCanvas;
 pub use fonts::DWriteFontLoader;
+
+pub use crate::device::DeviceKind;
+pub(crate) use recovery::lost_or_hr;

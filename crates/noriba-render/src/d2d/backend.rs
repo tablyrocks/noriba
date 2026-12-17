@@ -26,8 +26,9 @@ use super::fonts::DWriteFontLoader;
 use super::glyph_cache::D2dGlyphCache;
 use super::layer_cache::{LayerAccess, LayerStore};
 use super::offscreen::OffscreenTarget;
+use super::recovery::lost_or_hr;
 use super::shadow::ShadowStore;
-use crate::device::GraphicsDevice;
+use crate::device::{DeviceFactories, DeviceKind, GraphicsDevice};
 use crate::swapchain::RenderSurface;
 use crate::{
     Canvas, FontLoader, Rect, RenderBackend, RenderError, RenderFrame, ShadowFactory, ShadowId,
@@ -120,6 +121,8 @@ pub struct D2dBackend {
     fonts: Rc<DWriteFontLoader>,
     present_count: AtomicU64,
     device: GraphicsDevice,
+    /// Device independent; declared after `device` so it drops last.
+    factories: DeviceFactories,
 }
 
 impl D2dBackend {
@@ -130,9 +133,10 @@ impl D2dBackend {
         height_px: u32,
         dpi_scale: f32,
     ) -> Result<Self, RenderError> {
-        let device = GraphicsDevice::new()?;
+        let factories = DeviceFactories::new()?;
+        let device = GraphicsDevice::new(&factories, DeviceKind::Hardware)?;
         let surface = RenderSurface::new(&device, hwnd, width_px, height_px, dpi_scale)?;
-        Self::finish(device, Target::Surface(surface))
+        Self::finish(factories, device, Target::Surface(surface))
     }
 
     /// Swap-chain backend presenting to `hwnd` through DirectComposition,
@@ -144,9 +148,10 @@ impl D2dBackend {
         dpi_scale: f32,
         fonts: Rc<DWriteFontLoader>,
     ) -> Result<Self, RenderError> {
-        let device = GraphicsDevice::new()?;
+        let factories = DeviceFactories::new()?;
+        let device = GraphicsDevice::new(&factories, DeviceKind::Hardware)?;
         let surface = RenderSurface::new(&device, hwnd, width_px, height_px, dpi_scale)?;
-        Self::finish_with_fonts(device, Target::Surface(surface), fonts)
+        Self::finish_with_fonts(factories, device, Target::Surface(surface), fonts)
     }
 
     /// Offscreen backend drawing into a CPU-readable bitmap (tests and
@@ -156,9 +161,42 @@ impl D2dBackend {
         height_px: u32,
         dpi_scale: f32,
     ) -> Result<Self, RenderError> {
-        let device = GraphicsDevice::new()?;
+        Self::new_offscreen_with_kind(width_px, height_px, dpi_scale, DeviceKind::Hardware)
+    }
+
+    /// `new_offscreen` on a chosen D3D driver (tests).
+    #[doc(hidden)]
+    pub fn new_offscreen_with_kind(
+        width_px: u32,
+        height_px: u32,
+        dpi_scale: f32,
+        kind: DeviceKind,
+    ) -> Result<Self, RenderError> {
+        let factories = DeviceFactories::new()?;
+        let device = GraphicsDevice::new(&factories, kind)?;
         let target = OffscreenTarget::try_new(&device, width_px, height_px, dpi_scale)?;
-        Self::finish(device, Target::Offscreen { target, dpi_scale })
+        Self::finish(factories, device, Target::Offscreen { target, dpi_scale })
+    }
+
+    /// `Ok` while the D3D device is healthy (tests).
+    #[doc(hidden)]
+    pub fn test_device_removed_reason(&self) -> Result<(), RenderError> {
+        self.device
+            .removed_reason()
+            .map_err(|e| lost_or_hr("GetDeviceRemovedReason", e))
+    }
+
+    /// The device-independent DirectWrite factory that outlives device
+    /// rebuilds (tests).
+    #[doc(hidden)]
+    pub fn test_dwrite_factory(&self) -> &IDWriteFactory {
+        self.factories.dwrite_factory()
+    }
+
+    /// The driver the current device runs on (tests).
+    #[doc(hidden)]
+    pub fn test_device_kind(&self) -> DeviceKind {
+        self.device.kind
     }
 
     /// The window's DirectComposition device and root visual (`None` for an
@@ -170,20 +208,25 @@ impl D2dBackend {
         }
     }
 
-    fn finish(device: GraphicsDevice, target: Target) -> Result<Self, RenderError> {
-        let fonts = DWriteFontLoader::new(device.dwrite_factory())
+    fn finish(
+        factories: DeviceFactories,
+        device: GraphicsDevice,
+        target: Target,
+    ) -> Result<Self, RenderError> {
+        let fonts = DWriteFontLoader::new(factories.dwrite_factory())
             .map_err(|e| RenderError::Init(format!("DWriteFontLoader: {e}")))?;
-        Self::finish_with_fonts(device, target, Rc::new(fonts))
+        Self::finish_with_fonts(factories, device, target, Rc::new(fonts))
     }
 
     fn finish_with_fonts(
+        factories: DeviceFactories,
         device: GraphicsDevice,
         target: Target,
         fonts: Rc<DWriteFontLoader>,
     ) -> Result<Self, RenderError> {
-        apply_text_rendering_params(device.context(), device.dwrite_factory())?;
-        let glyph_bake = BakeContext::new(&device)?;
-        let layer_bake = BakeContext::new(&device)?;
+        apply_text_rendering_params(device.context(), factories.dwrite_factory())?;
+        let glyph_bake = BakeContext::new(&device, &factories)?;
+        let layer_bake = BakeContext::new(&device, &factories)?;
         Ok(Self {
             brushes: BrushCache::default(),
             glyphs: D2dGlyphCache::new(),
@@ -195,6 +238,7 @@ impl D2dBackend {
             fonts,
             present_count: AtomicU64::new(0),
             device,
+            factories,
         })
     }
 
@@ -361,6 +405,7 @@ impl RenderBackend for D2dBackend {
             fonts,
             present_count,
             device,
+            factories: _,
         } = self;
         let surface: Option<&RenderSurface> = match target {
             Target::Surface(s) => {
@@ -448,7 +493,7 @@ impl D2dFrame<'_> {
             tracing::warn!(leftover, "frame ended with unbalanced push_clip; unwound");
         }
         // SAFETY: paired with the BeginDraw issued by `begin_frame`.
-        unsafe { self.canvas.context().EndDraw(None, None) }.map_err(|e| hr("EndDraw", e))
+        unsafe { self.canvas.context().EndDraw(None, None) }.map_err(|e| lost_or_hr("EndDraw", e))
     }
 }
 

@@ -1,7 +1,23 @@
 #![cfg(target_os = "windows")]
 
-use noriba_render::d2d::D2dBackend;
+use noriba_render::d2d::{D2dBackend, DeviceKind};
 use noriba_render::{Bounds, Color, HAlign, RenderBackend, RenderFrame, TextRun, VAlign};
+
+#[test]
+fn warp_device_draws_and_reads_back() {
+    let mut backend = D2dBackend::new_offscreen_with_kind(4, 4, 1.0, DeviceKind::Warp)
+        .expect("a WARP offscreen backend should build on Windows");
+    assert_eq!(backend.test_device_kind(), DeviceKind::Warp);
+    backend
+        .test_device_removed_reason()
+        .expect("a healthy WARP device is not removed");
+    let mut frame = backend.begin_frame(1.0).expect("begin_frame");
+    frame.canvas().clear(Color::rgba(1.0, 0.0, 0.0, 1.0));
+    frame.end_frame().expect("end_frame");
+    let pixels = backend.read_back().expect("read_back");
+    let i = (4 + 1) * 4;
+    assert_eq!(&pixels[i..i + 4], &[0, 0, 255, 255], "BGRA red at (1, 1)");
+}
 
 #[test]
 fn d2d_backend_initializes_without_error() {
