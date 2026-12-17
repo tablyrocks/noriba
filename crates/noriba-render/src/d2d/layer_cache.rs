@@ -52,7 +52,7 @@ impl LayerStore {
     }
 
     /// Whether layers are still kept as images (`false` once the bakes
-    /// failed for good and every layer is drawn directly).
+    /// failed repeatedly and every layer is drawn directly).
     pub(crate) fn caches(&self) -> bool {
         !self.failures.gave_up()
     }
@@ -97,7 +97,7 @@ fn pixel_rect(bounds: Bounds, dpi: f32) -> Option<((f32, f32), (u32, u32))> {
 
 /// `Canvas::draw_cached_layer` for `D2dCanvas`. Draws directly when the
 /// canvas has no layer store (it is baking a layer itself), when `bounds`
-/// covers no pixel, when the bake fails, or once the bakes failed for good.
+/// covers no pixel, when the bake fails, or once the bakes failed repeatedly (until a device drop).
 pub(super) fn draw_cached_layer(
     canvas: &mut D2dCanvas<'_>,
     req: LayerRequest,
@@ -170,7 +170,7 @@ pub(super) fn draw_cached_layer(
                         tracing::warn!(error = %e, "layer bake failed; drawing the layer directly");
                     }
                     FailureNote::GaveUp => {
-                        tracing::warn!(error = %e, "layer bakes keep failing; drawing every layer directly from now on");
+                        tracing::warn!(error = %e, "layer bakes keep failing; drawing every layer directly until the device is replaced");
                     }
                     FailureNote::Quiet => {}
                 }
@@ -213,6 +213,8 @@ pub(super) fn draw_cached_layer(
 
 #[cfg(test)]
 mod tests {
+    use super::LayerStore;
+    use crate::d2d::bake_failures::GIVE_UP_AFTER;
     use std::cell::Cell;
 
     use crate::d2d::D2dBackend;
@@ -220,6 +222,19 @@ mod tests {
         Affine, Bounds, Canvas, ClipShape, Color, HAlign, LayerRequest, RenderBackend, RenderFrame,
         TextRun, VAlign,
     };
+
+    #[test]
+    fn drop_device_resources_lets_a_given_up_store_cache_again() {
+        let mut s = LayerStore::default();
+        for _ in 0..GIVE_UP_AFTER {
+            s.failures.failed();
+        }
+        s.bakes = 5;
+        assert!(!s.caches());
+        s.drop_device_resources();
+        assert!(s.caches());
+        assert_eq!(s.bake_count(), 5, "the counter stays monotonic");
+    }
 
     const W: u32 = 240;
     const H: u32 = 160;

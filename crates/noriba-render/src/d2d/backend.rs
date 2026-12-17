@@ -286,7 +286,9 @@ impl D2dBackend {
     }
 
     /// Drops every device-bound cache resource, as a device rebuild does
-    /// (tests). Shadow specs are kept; the next draw re-bakes lazily.
+    /// (tests). Glyphs, layers and brushes are re-baked lazily on next use;
+    /// shadows keep their specs and ids but draw nothing until
+    /// `test_rebake_shadows` / `ShadowStore::rebake_all`.
     #[doc(hidden)]
     pub fn test_drop_device_resources(&mut self) {
         self.brushes.drop_device_resources();

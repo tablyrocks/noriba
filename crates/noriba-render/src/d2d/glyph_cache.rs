@@ -387,7 +387,7 @@ impl D2dGlyphCache {
                             tracing::warn!(error = %e, "glyph bake failed; drawing the glyph directly");
                         }
                         FailureNote::GaveUp => {
-                            tracing::warn!(error = %e, "glyph bakes keep failing; drawing every glyph directly from now on");
+                            tracing::warn!(error = %e, "glyph bakes keep failing; drawing every glyph directly until the device is replaced");
                         }
                         FailureNote::Quiet => {}
                     }
@@ -543,10 +543,25 @@ impl D2dGlyphCache {
 
 #[cfg(test)]
 mod tests {
+    use super::D2dGlyphCache;
     use crate::d2d::D2dBackend;
+    use crate::d2d::bake_failures::GIVE_UP_AFTER;
     use crate::{
         Affine, Bounds, Canvas, Color, FontHandle, HAlign, RenderBackend, TextRun, VAlign,
     };
+
+    #[test]
+    fn drop_device_resources_lets_a_given_up_cache_bake_again() {
+        let mut c = D2dGlyphCache::new();
+        for _ in 0..GIVE_UP_AFTER {
+            c.failures.failed();
+        }
+        c.bakes = 7;
+        assert!(c.failures.gave_up());
+        c.drop_device_resources();
+        assert!(!c.failures.gave_up());
+        assert_eq!(c.bake_count(), 7, "the counter stays monotonic");
+    }
 
     const FAMILY: &str = "Cascadia Mono";
     const SIZE: f32 = 14.0;
