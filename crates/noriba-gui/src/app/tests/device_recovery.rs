@@ -450,3 +450,28 @@ fn a_device_lost_again_in_the_frame_that_rebuilt_it_keeps_the_hold_and_the_backo
         at.saturating_duration_since(t)
     );
 }
+
+/// Whole-branch review F1: a DPI change while the device is lost is adopted
+/// by the backend (it records the scale even when the rebuild fails), so the
+/// painter must follow, or its pixel snapping stays at the old scale.
+#[test]
+fn a_dpi_change_while_the_device_is_lost_reaches_the_painter() {
+    let mut app = App::new_test_app().unwrap();
+    app.render().unwrap();
+    // Lose the device and fail its rebuild, so the backend stays lost.
+    app.backend.test_simulate_device_loss();
+    app.backend.test_fail_next_device_creations(1);
+    assert_device_lost(app.render());
+    // The rebuild inside `set_dpi` fails too.
+    app.backend.test_fail_next_device_creations(1);
+    let bakes = app.test_shadow_bakes();
+    app.rescale(1.5);
+    assert_eq!(app.backend.dpi_scale(), 1.5, "the backend adopted it");
+    assert_eq!(app.test_painter_dpi(), 1.5, "the painter follows");
+    assert!(app.test_shadow_bakes() > bakes, "shadows re-recorded");
+    // The next frames recover at the new scale.
+    make_retry_due(&mut app);
+    app.render().expect("the retry rebuilds the device");
+    assert_eq!(app.backend.dpi_scale(), 1.5);
+    assert_eq!(app.test_painter_dpi(), 1.5);
+}

@@ -557,9 +557,9 @@ impl App {
                 right: r.x + r.width,
                 bottom: r.y + r.height,
             });
-        // The backend's last committed DPI, not `self.dpi_scale`: if
-        // `rescale`'s `set_dpi` failed (its early return), keep drawing at
-        // the stale DPI like the old infallible `begin_frame` did.
+        // The backend's own DPI, not `self.dpi_scale`: the backend is the
+        // one that draws, and it records a new scale even while its device
+        // is lost (`rescale` then adopts it too), so the two agree.
         let scale = self.backend.dpi_scale();
         self.sync_sidebar_age_deadline(&tree, now);
         self.sync_status_motion_deadline(&tree, now);
@@ -840,9 +840,18 @@ impl App {
     /// lets `resize_all_project_sessions_to_layout` reflow the grid.
     pub fn rescale(&mut self, scale: f32) {
         self.dpi_scale = scale.max(0.1);
-        if let Err(e) = self.backend.set_dpi(self.dpi_scale) {
-            tracing::warn!(error = %e, scale, "surface DPI update failed");
-            return;
+        match self.backend.set_dpi(self.dpi_scale) {
+            Ok(()) => {}
+            // The backend records the scale before it tries the rebuild, so
+            // the scale is adopted: the painter and the shadow specs follow
+            // and the next frame retries the device.
+            Err(e @ noriba_render::RenderError::DeviceLost(_)) => {
+                tracing::warn!(error = %e, scale, "DPI adopted while the graphics device is lost");
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, scale, "surface DPI update failed");
+                return;
+            }
         }
         self.painter.set_dpi(self.dpi_scale);
         self.rebake_shadows();

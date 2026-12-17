@@ -184,6 +184,12 @@ impl GridPainter {
         self.dpi_scale = dpi_scale.max(0.1);
     }
 
+    /// The pixel-snapping DPI scale in use (tests).
+    #[doc(hidden)]
+    pub fn test_dpi_scale(&self) -> f32 {
+        self.dpi_scale
+    }
+
     /// Update font and theme settings in place.
     pub fn update_appearance(
         &mut self,

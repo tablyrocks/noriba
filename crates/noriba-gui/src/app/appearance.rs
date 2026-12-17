@@ -82,6 +82,12 @@ impl App {
         self.shadow_bakes
     }
 
+    /// Test-only: the painter's pixel-snapping DPI scale.
+    #[doc(hidden)]
+    pub fn test_painter_dpi(&self) -> f32 {
+        self.painter.test_dpi_scale()
+    }
+
     #[doc(hidden)]
     pub fn apply_theme_for_test(&mut self, theme: AppTheme) {
         self.apply_theme(theme);
