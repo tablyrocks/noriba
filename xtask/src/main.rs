@@ -7,7 +7,7 @@ const USAGE: &str = "usage: cargo xtask qa lint
        cargo xtask qa bless
        cargo xtask qa merge <ver> [--since <ref>] [--allow-mixed] [--with-manual]
        cargo xtask qa status <ver> [--allow-mixed] [--with-manual]
-       cargo xtask bundle [--install] [--sign <identity>]
+       cargo xtask bundle [--install] [--sign <identity | thumbprint>]   (macOS: .app, Windows: .msix)
        cargo xtask sync-skills";
 
 fn main() -> ExitCode {

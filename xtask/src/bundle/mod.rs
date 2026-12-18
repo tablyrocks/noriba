@@ -55,9 +55,14 @@ pub fn target_app_blocked(running: bool) -> Option<String> {
         .then(|| format!("noriba is running from {BUNDLE_DIR}/{APP_NAME}; quit it and run again"))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn bundle(_root: &Path, _opts: &BundleOptions) -> Result<u8, String> {
-    Err("cargo xtask bundle is macOS only".to_string())
+    Err("cargo xtask bundle runs on macOS and Windows only".to_string())
+}
+
+#[cfg(target_os = "windows")]
+pub fn bundle(root: &Path, opts: &BundleOptions) -> Result<u8, String> {
+    msix::bundle(root, opts)
 }
 
 #[cfg(target_os = "macos")]
@@ -182,19 +187,5 @@ mod tests {
     fn bundle_refuses_when_target_app_is_running() {
         assert!(target_app_blocked(true).unwrap().contains("quit it"));
         assert_eq!(target_app_blocked(false), None);
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn bundle_is_macos_only_elsewhere() {
-        let err = bundle(
-            &crate::repo_root(),
-            &BundleOptions {
-                install: false,
-                sign: None,
-            },
-        )
-        .unwrap_err();
-        assert!(err.contains("macOS only"), "{err}");
     }
 }

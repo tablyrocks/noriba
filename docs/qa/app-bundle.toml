@@ -86,7 +86,6 @@ tests = [
   "xtask[lib]::bundle::tests::identity_prefers_flag_then_env_then_ad_hoc",
   "xtask[lib]::bundle::tests::empty_identity_falls_back_to_ad_hoc",
   "xtask[lib]::bundle::tests::bundle_refuses_when_target_app_is_running",
-  "xtask[lib]::bundle::tests::bundle_is_macos_only_elsewhere",
 ]
 tests_macos = [
   "xtask[lib]::bundle::tests::options_parse_install_and_sign",

@@ -117,7 +117,7 @@ pub fn parse_bool_output(text: &str) -> Result<bool, String> {
 /// Single-quote a value for PowerShell, doubling every single-quote character
 /// PowerShell accepts as a delimiter: `'` and the typographic U+2018, U+2019,
 /// U+201A and U+201B (each is doubled with itself, as PowerShell does).
-fn ps_quote(s: &str) -> String {
+pub(super) fn ps_quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('\'');
     for c in s.chars() {
@@ -147,7 +147,7 @@ pub fn trust_command(cer: &Path) -> String {
 /// encoding is restored in `finally`, after a caught error was written in
 /// UTF-8, and the exit code stays 1 for a failure.
 #[cfg(any(windows, test))]
-fn wrap(body: &str) -> String {
+pub(super) fn wrap(body: &str) -> String {
     format!(
         "$ErrorActionPreference = 'Stop'; $code = 0; $enc = [Console]::OutputEncoding; \
          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); \
@@ -235,7 +235,7 @@ fn powershell_cmd(script: &str, system_root: Option<&str>, program_files: Option
 
 /// Run a script in Windows PowerShell 5.1.
 #[cfg(windows)]
-fn powershell(script: &str) -> Result<String, String> {
+pub(super) fn powershell(script: &str) -> Result<String, String> {
     let root = std::env::var("SystemRoot").ok();
     let pf = std::env::var("ProgramFiles").ok();
     let cmd = powershell_cmd(script, root.as_deref(), pf.as_deref());
