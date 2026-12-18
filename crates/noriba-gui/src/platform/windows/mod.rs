@@ -276,6 +276,7 @@ pub use open_path::platform_is_package;
 mod os_notify;
 mod package;
 pub use package::package_family_name;
+pub use single_instance::set_forwarded_toast_click;
 mod status_icon;
 mod status_item;
 mod status_popup;

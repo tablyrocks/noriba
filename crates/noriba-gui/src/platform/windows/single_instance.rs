@@ -1,14 +1,15 @@
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, WPARAM,
 };
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumWindows, GetClassNameW, GetLastActivePopup,
-    GetWindowThreadProcessId, IsIconic, PostMessageW, RegisterWindowMessageW, SW_RESTORE,
-    SetForegroundWindow, ShowWindow,
+    GetWindowThreadProcessId, IsIconic, PostMessageW, RegisterWindowMessageW, SMTO_ABORTIFHUNG,
+    SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, ShowWindow, WM_COPYDATA,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
@@ -39,6 +40,24 @@ impl Drop for SingleInstanceGuardImpl {
 pub(crate) fn activate_message() -> u32 {
     static MSG: OnceLock<u32> = OnceLock::new();
     *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(w!("noriba-single-instance-activate")) })
+}
+
+/// `COPYDATASTRUCT::dwData` of a toast click forwarded to the primary ("NRB1");
+/// `WM_COPYDATA` from any other `dwData` is ignored.
+pub(crate) const TOAST_CLICK_DATA: usize = 0x4E52_4231;
+
+/// How long a relaunched process waits for the primary to take a forwarded click.
+const FORWARD_TIMEOUT_MS: u32 = 2000;
+
+/// The identifier of the toast click this (relaunched, packaged) process was
+/// started for; `request_activation` forwards it when a primary is running.
+static PENDING_CLICK: Mutex<Option<String>> = Mutex::new(None);
+
+/// Remember the toast click this process was launched for (#399): a packaged
+/// noriba is started again by Windows on a click, with the toast's identifier
+/// as its argument, and only the running instance can act on it.
+pub fn set_forwarded_toast_click(identifier: &str) {
+    *PENDING_CLICK.lock().unwrap_or_else(PoisonError::into_inner) = Some(identifier.to_string());
 }
 
 struct TargetWindowSearch {
@@ -86,8 +105,34 @@ pub(crate) fn find_instance_window(pid: u32) -> Option<HWND> {
 /// reliably take the foreground (a launch from a terminal tab or a script
 /// has no foreground rights of its own), so the primary does the work.
 pub(crate) fn request_activation(hwnd: HWND, pid: u32) {
+    let click = PENDING_CLICK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
     unsafe {
         let _ = AllowSetForegroundWindow(pid);
+        if let Some(id) = click {
+            // A toast click: the primary treats it like an in-process click
+            // (bring forward, focus that terminal), so no plain activation.
+            let mut cds = COPYDATASTRUCT {
+                dwData: TOAST_CLICK_DATA,
+                cbData: id.len() as u32,
+                lpData: id.as_ptr() as *mut _,
+            };
+            let sent = SendMessageTimeoutW(
+                hwnd,
+                WM_COPYDATA,
+                WPARAM(0),
+                LPARAM(&mut cds as *mut COPYDATASTRUCT as isize),
+                SMTO_ABORTIFHUNG,
+                FORWARD_TIMEOUT_MS,
+                None,
+            );
+            if sent.0 != 0 {
+                return;
+            }
+            tracing::debug!("The primary did not take the forwarded toast click; activating");
+        }
         if let Err(e) = PostMessageW(Some(hwnd), activate_message(), WPARAM(0), LPARAM(0)) {
             tracing::debug!(error = %e, "Failed to post the single-instance activation request");
         }

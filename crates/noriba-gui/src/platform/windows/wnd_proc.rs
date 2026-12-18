@@ -20,9 +20,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, HMENU,
     HWND_TOP, IsIconic, KillTimer, MSG, PBT_APMPOWERSTATUSCHANGE, PostQuitMessage, SC_KEYMENU,
     SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, TranslateMessage, WM_ACTIVATE, WM_CHAR, WM_CLOSE,
-    WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
-    WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_INITMENUPOPUP, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE,
+    WM_COMMAND, WM_COPYDATA, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION,
+    WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_INITMENUPOPUP, WM_KEYDOWN,
+    WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE,
     WM_NCDESTROY, WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE,
     WM_SIZE, WM_SYSCHAR, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
 };
@@ -690,6 +690,11 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 super::single_instance::bring_to_front(hwnd);
                 LRESULT(0)
             }
+            // #399: a packaged noriba relaunched by a toast click forwards the
+            // click here; `accept_forwarded_click` validates it and only queues.
+            WM_COPYDATA => LRESULT(isize::from(super::os_notify::accept_forwarded_click(
+                hwnd, lparam,
+            ))),
             // #144: Explorer restarted; the notification-area icon must be added again.
             m if m != 0 && m == super::status_item::taskbar_created_message() => {
                 super::status_item::recreate();

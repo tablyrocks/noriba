@@ -158,9 +158,118 @@ pub fn hint_for(availability: OsNotifyAvailability) -> Option<&'static str> {
     }
 }
 
+/// The longest identifier a forwarded click may carry: the toast `Tag` limit.
+pub const MAX_FORWARDED_CLICK_BYTES: usize = 64;
+
+/// The notification identifier when a packaged process was launched by a toast
+/// click: Windows starts the packaged app again with the toast's `launch`
+/// value as its only argument. Surrounding whitespace and one pair of quotes
+/// are tolerated, nothing else. Unpackaged, or anything else: `None`.
+pub fn toast_activation_identifier(args: &[String], packaged: bool) -> Option<String> {
+    if !packaged {
+        return None;
+    }
+    let [arg] = args else { return None };
+    let arg = arg.trim();
+    let arg = arg
+        .strip_prefix('"')
+        .and_then(|a| a.strip_suffix('"'))
+        .unwrap_or(arg);
+    NotifyKey::parse(arg).map(|k| k.identifier())
+}
+
+/// The identifier in a click forwarded by a relaunched process, or `None` for
+/// anything that is not exactly one: bounded, UTF-8, and a `NotifyKey`. The
+/// sender may be any process on the desktop.
+pub fn decode_forwarded_click(bytes: &[u8]) -> Option<String> {
+    if bytes.len() > MAX_FORWARDED_CLICK_BYTES {
+        return None;
+    }
+    let s = std::str::from_utf8(bytes).ok()?;
+    let key = NotifyKey::parse(s)?;
+    // Only the canonical spelling is accepted.
+    (key.identifier() == s).then(|| s.to_string())
+}
+
+/// Queue a forwarded click on `queue` when `bytes` decode; whether it did.
+pub fn queue_forwarded_click(queue: &std::sync::Mutex<Vec<String>>, bytes: &[u8]) -> bool {
+    match decode_forwarded_click(bytes) {
+        Some(id) => {
+            queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(id);
+            true
+        }
+        None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_packaged_toast_launch_argument_is_recognised() {
+        let t = uuid::Uuid::new_v4();
+        let one = |a: &str| vec![a.to_string()];
+        assert_eq!(
+            toast_activation_identifier(&one(&t.to_string()), true).as_deref(),
+            Some(t.to_string().as_str())
+        );
+        let pm = format!("pm:{t}");
+        assert_eq!(
+            toast_activation_identifier(&one(&pm), true).as_deref(),
+            Some(pm.as_str())
+        );
+        // Windows may quote it or pad it; nothing else is tolerated.
+        assert!(toast_activation_identifier(&one(&format!("\"{t}\"")), true).is_some());
+        assert!(toast_activation_identifier(&one(&format!(" {t} ")), true).is_some());
+        assert!(toast_activation_identifier(&one(&format!("\"\"{t}\"\"")), true).is_none());
+        // Unpackaged, two arguments, none, junk: not an activation.
+        assert!(toast_activation_identifier(&one(&t.to_string()), false).is_none());
+        let two = vec![t.to_string(), t.to_string()];
+        assert!(toast_activation_identifier(&two, true).is_none());
+        assert!(toast_activation_identifier(&[], true).is_none());
+        for junk in ["--bogus", "", "garbage", "pm:garbage", "C:\\x\\a.md"] {
+            assert!(
+                toast_activation_identifier(&one(junk), true).is_none(),
+                "{junk:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_forwarded_click_payload_is_bounded_and_validated() {
+        let t = uuid::Uuid::new_v4();
+        let pm = format!("pm:{t}");
+        assert_eq!(
+            decode_forwarded_click(t.to_string().as_bytes()).as_deref(),
+            Some(t.to_string().as_str())
+        );
+        assert_eq!(
+            decode_forwarded_click(pm.as_bytes()).as_deref(),
+            Some(pm.as_str())
+        );
+        assert_eq!(
+            decode_forwarded_click(&[b'a'; MAX_FORWARDED_CLICK_BYTES + 1]),
+            None
+        );
+        assert_eq!(decode_forwarded_click(&[0xff, 0xfe, 0xfd]), None);
+        assert_eq!(decode_forwarded_click(b""), None);
+        assert_eq!(decode_forwarded_click(format!("{t} ").as_bytes()), None);
+        assert_eq!(decode_forwarded_click(format!("\"{t}\"").as_bytes()), None);
+        assert_eq!(decode_forwarded_click(b"garbage"), None);
+    }
+
+    #[test]
+    fn a_forwarded_click_reaches_the_queue_only_when_valid() {
+        let q = std::sync::Mutex::new(Vec::new());
+        let t = uuid::Uuid::new_v4().to_string();
+        assert!(queue_forwarded_click(&q, t.as_bytes()));
+        assert!(!queue_forwarded_click(&q, b"nope"));
+        assert_eq!(*q.lock().unwrap(), vec![t]);
+    }
 
     #[test]
     fn a_notification_is_possible_when_the_setting_is_on_and_the_os_does_not_refuse() {

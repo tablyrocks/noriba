@@ -13,6 +13,7 @@ use windows::UI::Notifications::{
     NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::{HSTRING, IInspectable, Interface, Ref};
@@ -401,18 +402,7 @@ fn show(
                 .and_then(|a| a.cast::<ToastActivatedEventArgs>())
                 .and_then(|a| a.Arguments())
             {
-                CLICKED
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(arg.to_string());
-                unsafe {
-                    let _ = PostMessageW(
-                        Some(HWND(raw as _)),
-                        super::timer::WM_NORIBA_OS_NOTIFY,
-                        WPARAM(0),
-                        LPARAM(0),
-                    );
-                }
+                post_click(raw, arg.to_string());
             }
             Ok(())
         },
@@ -421,6 +411,57 @@ fn show(
         .Show(&toast)?;
     host.toasts.insert(key, toast);
     Ok(())
+}
+
+/// Queue a click and wake the UI thread, from any thread: the one path both
+/// the `Activated` handler and a click forwarded by a relaunched process take.
+fn post_click(raw_hwnd: isize, id: String) {
+    CLICKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(id);
+    unsafe {
+        let _ = PostMessageW(
+            Some(HWND(raw_hwnd as _)),
+            super::timer::WM_NORIBA_OS_NOTIFY,
+            WPARAM(0),
+            LPARAM(0),
+        );
+    }
+}
+
+/// `WM_COPYDATA` in the main window's `wnd_proc`: a click forwarded by a
+/// packaged noriba that Windows relaunched for a toast click. Anyone on the
+/// desktop can send this, so only our own `dwData` and a bounded, valid
+/// identifier count, and the only effect is that of a real click: it is
+/// queued and posted, never run here (no `App` inside a handler).
+///
+/// # Safety
+/// `lparam` is the `lparam` of a `WM_COPYDATA` message.
+pub(super) unsafe fn accept_forwarded_click(hwnd: HWND, lparam: LPARAM) -> bool {
+    let cds = lparam.0 as *const COPYDATASTRUCT;
+    if cds.is_null() {
+        return false;
+    }
+    // SAFETY: for WM_COPYDATA the system passes a valid COPYDATASTRUCT.
+    let cds = unsafe { &*cds };
+    let len = cds.cbData as usize;
+    if cds.dwData != super::single_instance::TOAST_CLICK_DATA
+        || len > crate::os_notify::MAX_FORWARDED_CLICK_BYTES
+        || cds.lpData.is_null()
+    {
+        return false;
+    }
+    // SAFETY: `lpData` points at `cbData` readable bytes for the message call,
+    // and `len` is bounded above.
+    let bytes = unsafe { std::slice::from_raw_parts(cds.lpData as *const u8, len) };
+    match crate::os_notify::decode_forwarded_click(bytes) {
+        Some(id) => {
+            post_click(hwnd.0 as isize, id);
+            true
+        }
+        None => false,
+    }
 }
 
 /// Identifiers (`NotifyKey::identifier`) of clicked toasts since the last call.
