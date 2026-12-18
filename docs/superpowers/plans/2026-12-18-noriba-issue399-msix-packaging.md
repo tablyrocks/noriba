@@ -486,7 +486,7 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
   #[cfg(windows)] pub fn find_sdk() -> Result<SdkTools, String>;
   ```
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
 
 ```rust
     fn c(v: &str, ok: bool) -> (String, bool) { (v.to_string(), ok) }
@@ -510,10 +510,10 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
     }
 ```
 
-- [ ] **Step 2: Verify failure:** `cargo test -p xtask --lib bundle::msix::sdk`.
-- [ ] **Step 3: Implement** `pick_sdk_version` (keep names starting with `10.` whose dot-separated parts all parse as `u32`, compare as `Vec<u32>`, require the flag) and `find_sdk` (read `%ProgramFiles(x86)%\Windows Kits\10\bin`, flag = `x64\makeappx.exe` and `x64\signtool.exe` both exist; error text: `Windows SDK not found under <dir>: install the Windows SDK with "MSIX Packaging Tools" and "Signing Tools"`).
-- [ ] **Step 4: Run tests and checks** (`cargo check-win`, `cargo check-mac`).
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 2: Verify failure:** `cargo test -p xtask --lib bundle::msix::sdk`.
+- [x] **Step 3: Implement** `pick_sdk_version` (keep names starting with `10.` whose dot-separated parts all parse as `u32`, compare as `Vec<u32>`, require the flag) and `find_sdk` (read `%ProgramFiles(x86)%\Windows Kits\10\bin`, flag = `x64\makeappx.exe` and `x64\signtool.exe` both exist; error text: `Windows SDK not found under <dir>: install the Windows SDK with "MSIX Packaging Tools" and "Signing Tools"`).
+- [x] **Step 4: Run tests and checks** (`cargo check-win`, `cargo check-mac`).
+- [x] **Step 5: Commit, push, post the review verdict**
   Commit: `feat(xtask): find makeappx and signtool in the newest Windows SDK (#399)`
 
 ### Task 7: Signing certificate
