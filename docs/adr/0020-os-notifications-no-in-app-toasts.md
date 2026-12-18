@@ -1,6 +1,6 @@
 # ADR 0020: Notices outside the window are OS-native notifications (decided by one OS-independent planner); in-app toasts are removed and notices inside the window go in the header
 
-**Status:** Accepted
+**Status:** Accepted (partly narrowed by [ADR 0044](0044-windows-msix-distribution.md); see "Later changes")
 **Date:** 2026-10-09 (toasts removed on 2026-11-12)
 **Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
 **Deciders:** Yoichiro
@@ -53,3 +53,7 @@ After v0.5.2, in-app toasts remained for 4 uses. The #213 design spec listed 3 p
 - #144 design spec [`2026-10-28-noriba-issue144-tray-status-design.md`](../superpowers/specs/2026-10-28-noriba-issue144-tray-status-design.md) (D1)
 - v0.4.2 design spec [`2026-09-19-noriba-v0.4.2-session-crash-recovery-design.md`](../superpowers/specs/2026-09-19-noriba-v0.4.2-session-crash-recovery-design.md) (§1.2, §3.1, §3.3)
 - [ADR 0010](0010-shared-os-neutral-core-thin-platform-layer.md) (OS-independent core + thin OS layer), [ADR 0014](0014-local-in-process-crash-diagnostics.md) (how the previous crash is reported), [ADR 0019](0019-links-deny-by-default.md) (the notice when a link is refused)
+
+## Later changes (added 2026-12-18, Issue #399)
+
+[ADR 0044](0044-windows-msix-distribution.md) narrows D4 / §4.1 for a packaged (MSIX) Windows process: toasts are posted under the package AUMID `<PackageFamilyName>!noriba` and the HKCU AUMID `rocks.tably.noriba` is not written (`platform::toast_identity`). An unpackaged process is unchanged.

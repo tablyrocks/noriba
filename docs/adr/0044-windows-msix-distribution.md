@@ -4,7 +4,7 @@
 **Date:** 2026-12-18
 **Deciders:** Yoichiro
 **Consulted:** Claude Code (design spec, spike, implementation)
-**Supersedes:** — (it narrows three invariants for a packaged process: the HKCU AUMID, the exe-path keys and "One Icon per Exe Path", see "Consequences")
+**Supersedes:** [ADR 0020](0020-os-notifications-no-in-app-toasts.md) (D4 / §4.1 in part: for a packaged process the toast AUMID is the package's own and HKCU is not written) and [ADR 0017](0017-noriba-cli-drives-gui-over-local-ipc.md) (D12 in part: for a packaged process the instance key is the FNV-1a of `package:<PackageFamilyName>`). It also narrows three invariants and extends App Bundle Installation, see "Consequences".
 
 ## Context
 
@@ -18,7 +18,7 @@ Issue #399: Windows noriba could only be installed by building from source, whil
 
 ## Decision
 
-- **`cargo xtask bundle` builds an MSIX on Windows** (`xtask/src/bundle/msix/`: `manifest`, `sdk`, `cert`, `install`, `driver`), `target/bundle/noriba-<A.B.C>-x64.msix`. The manifest is assembled by a pure Rust function and pinned by unit tests, as `plist.rs` does for macOS. The only external tools are `makeappx` and `signtool` from the Windows SDK and PowerShell. `--install` sideloads with `Add-AppxPackage` and touches only the package `TablyRocks.noriba`: it refuses while that package runs, and while its certificate is not trusted. It never touches an unpackaged noriba.
+- **`cargo xtask bundle` builds an MSIX on Windows** (`xtask/src/bundle/msix/`: `manifest`, `sdk`, `cert`, `install`, and the driver in `mod.rs`), `target/bundle/noriba-<A.B.C>-x64.msix`. The manifest is assembled by a pure Rust function and pinned by unit tests, as `plist.rs` does for macOS. The only external tools are `makeappx` and `signtool` from the Windows SDK and PowerShell. `--install` sideloads with `Add-AppxPackage` and touches only the package `TablyRocks.noriba`: it refuses while that package runs, and while its certificate is not trusted. It never touches an unpackaged noriba.
 - **Full trust, write virtualization off.** `runFullTrust` plus `unvirtualizedResources`, with `desktop6:RegistryWriteVirtualization` and `desktop6:FileSystemWriteVirtualization` disabled. The only reason is that noriba's own data stays in the real `%APPDATA%\noriba`, shared with an unpackaged noriba (not for the shells, which run outside the package anyway).
 - **Firewall rules in the manifest.** `desktop2:FirewallRules` at the `Package` level (inside `Application` `makeappx` rejects it), for `noriba.exe` only, inbound, TCP and UDP, all profiles. They are keyed on the package, not the versioned path, so an update brings no prompt. The ports are not narrowed: the TCP port is chosen by the OS and the UDP lookup port is a setting ([ADR 0040](0040-named-peers-lookup-port-and-tunnel-scope.md)). The protection stays the CPace authentication of [ADR 0038](0038-cpace-handshake-tickets-and-guess-budgets.md), not the firewall.
 - **Aliases keep today's names**: `noriba.exe` and `noriba-cli.exe` as execution aliases (one per `Application`, so `noriba-cli.exe` is a second hidden `Application` with `AppListEntry="none"`).
@@ -40,7 +40,7 @@ Issue #399: Windows noriba could only be installed by building from source, whil
 
 ## Consequences
 
-- **Narrowed invariants** (`.agents/rules/invariants.md` §11, §15): the HKCU AUMID is written only when unpackaged; "One Icon per Exe Path" is now per instance key; the single-instance key is the exe-path FNV-1a only when unpackaged; "App Bundle Installation" now covers the Windows `--install`.
+- **Narrowed and extended invariants** (`.agents/rules/invariants.md` §11, §15): the HKCU AUMID is written only when unpackaged; "One Icon per Exe Path" is now per instance key; the single-instance key is the exe-path FNV-1a only when unpackaged; "App Bundle Installation" now covers the Windows `--install`.
 - **Packaged and unpackaged noriba differ in key.** Both can run at once and both read the same `%APPDATA%\noriba`, so a user should run one at a time. A `cargo install` copy and the package both provide `noriba-cli`; the earlier PATH entry wins.
 - **Certificate trust is a manual administrator step**, repeated when the 5-year certificate is replaced (the Publisher is unchanged, so the new certificate installs as an update once trusted).
 - **Store submission is deferred** (own Issue with #365): the identity, Publisher and name are those of the sideload and change at Partner Center.
