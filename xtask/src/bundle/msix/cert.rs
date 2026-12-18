@@ -222,15 +222,16 @@ fn script_is_trusted(tp: &str) -> Result<String, String> {
 fn powershell_cmd(script: &str, system_root: Option<&str>, program_files: Option<&str>) -> Cmd {
     let root = system_root.unwrap_or(r"C:\Windows");
     let pf = program_files.unwrap_or(r"C:\Program Files");
-    Cmd::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .env(
-            "PSModulePath",
-            format!(
-                r"{root}\system32\WindowsPowerShell\v1.0\Modules;{pf}\WindowsPowerShell\Modules"
-            ),
-        )
-        .timeout(Duration::from_secs(120))
+    // By absolute path: a `powershell.exe` earlier on the PATH is never run.
+    Cmd::new(format!(
+        r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe"
+    ))
+    .args(["-NoProfile", "-NonInteractive", "-Command", script])
+    .env(
+        "PSModulePath",
+        format!(r"{root}\system32\WindowsPowerShell\v1.0\Modules;{pf}\WindowsPowerShell\Modules"),
+    )
+    .timeout(Duration::from_secs(120))
 }
 
 /// Run a script in Windows PowerShell 5.1.
@@ -512,7 +513,11 @@ mod tests {
     #[test]
     fn powershell_runs_with_a_windows_only_module_path() {
         let cmd = powershell_cmd("Test-Path x", Some(r"D:\Win"), Some(r"D:\PF"));
-        assert_eq!(cmd.program, std::path::PathBuf::from("powershell.exe"));
+        // By absolute path, so a `powershell.exe` earlier on the PATH is never run.
+        assert_eq!(
+            cmd.program,
+            std::path::PathBuf::from(r"D:\Win\System32\WindowsPowerShell\v1.0\powershell.exe")
+        );
         assert_eq!(
             cmd.args,
             ["-NoProfile", "-NonInteractive", "-Command", "Test-Path x"]
@@ -527,6 +532,10 @@ mod tests {
             )]
         );
         let d = powershell_cmd("x", None, None);
+        assert_eq!(
+            d.program,
+            std::path::PathBuf::from(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
+        );
         assert!(
             d.env[0].1.starts_with(r"C:\Windows\system32\"),
             "{:?}",

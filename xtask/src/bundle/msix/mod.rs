@@ -5,11 +5,13 @@ pub mod install;
 pub mod manifest;
 pub mod sdk;
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 use std::path::{Path, PathBuf};
 
+#[cfg(any(windows, test))]
+use super::BUNDLE_DIR;
 #[cfg(windows)]
-use super::{BUNDLE_DIR, BundleOptions, plist};
+use super::{BundleOptions, plist};
 #[cfg(windows)]
 use crate::exec::{Cmd, run};
 
@@ -30,6 +32,28 @@ pub fn install_gate(running: bool, trusted: bool, trust_cmd: &str) -> Result<(),
         ));
     }
     Ok(())
+}
+
+/// `BUNDLE_DIR` under `root`, joined component by component so every path the
+/// driver prints has the host's separator and no mixed `target/bundle` style.
+#[cfg(any(windows, test))]
+fn bundle_dir(root: &Path) -> PathBuf {
+    BUNDLE_DIR
+        .split('/')
+        .fold(root.to_path_buf(), |dir, part| dir.join(part))
+}
+
+/// What a plain `bundle` prints when the certificate is not trusted: the reason
+/// and the command. With `--install` it is `None`, because `install_gate`
+/// refuses with the same command and printing it here too would show it twice.
+#[cfg(any(windows, test))]
+fn untrusted_notice(trusted: bool, install: bool, trust_cmd: &str) -> Option<String> {
+    if trusted || install {
+        return None;
+    }
+    Some(format!(
+        "bundle: the signing certificate is not trusted on this PC; to trust it, run this in an administrator PowerShell:\n  {trust_cmd}"
+    ))
 }
 
 /// `0.14.0.0` becomes `noriba-0.14.0-x64.msix`.
@@ -125,7 +149,7 @@ fn build_msix(root: &Path, opts: &BundleOptions) -> Result<u8, String> {
     // 4. The signing certificate (spec 5.4).
     let cert = cert::resolve(opts.sign.as_deref())?;
     // 5. The layout.
-    let dir = root.join(BUNDLE_DIR);
+    let dir = bundle_dir(root);
     let layout = dir.join("msix");
     std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     build_layout(root, &layout, &version4, &cert.subject)?;
@@ -153,11 +177,8 @@ fn build_msix(root: &Path, opts: &BundleOptions) -> Result<u8, String> {
     let trusted = cert::is_trusted(&cert)?;
     let trust_cmd = cert::trust_command(&cer);
     println!("bundle: {}", msix.display());
-    if !trusted {
-        println!(
-            "bundle: the signing certificate is not trusted on this PC; to trust it, run this in an administrator PowerShell:"
-        );
-        println!("  {trust_cmd}");
+    if let Some(notice) = untrusted_notice(trusted, opts.install, &trust_cmd) {
+        println!("{notice}");
     }
     // 10. Sideload on request.
     if opts.install {
@@ -195,6 +216,30 @@ mod tests {
     fn running_is_checked_before_trust() {
         let e = install_gate(true, false, "cmd").unwrap_err();
         assert!(e.contains("quit noriba"), "{e}");
+    }
+
+    /// A plain `bundle` prints the trust command; with `--install` the
+    /// `install_gate` error carries it, so printing it earlier would show it twice.
+    #[test]
+    fn the_trust_command_is_printed_once() {
+        let plain = untrusted_notice(false, false, "TRUST-CMD").unwrap();
+        assert_eq!(plain.matches("TRUST-CMD").count(), 1, "{plain}");
+        assert!(plain.contains("not trusted"), "{plain}");
+        assert_eq!(untrusted_notice(false, true, "TRUST-CMD"), None);
+        assert_eq!(untrusted_notice(true, false, "TRUST-CMD"), None);
+        assert_eq!(untrusted_notice(true, true, "TRUST-CMD"), None);
+        let gate = install_gate(false, false, "TRUST-CMD").unwrap_err();
+        assert_eq!(gate.matches("TRUST-CMD").count(), 1, "{gate}");
+    }
+
+    /// The paths the driver prints share the host's separator.
+    #[test]
+    fn the_bundle_dir_uses_one_separator_style() {
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(
+            bundle_dir(Path::new("ROOT")).display().to_string(),
+            format!("ROOT{sep}target{sep}bundle")
+        );
     }
 
     #[test]
