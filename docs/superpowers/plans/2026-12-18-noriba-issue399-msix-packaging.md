@@ -286,7 +286,7 @@ Re-export `this_instance_key` from `platform/mod.rs`. Replace the call sites:
 - Consumes: `ToastIdentity`, `toast_identity`, `package_family_name` (Tasks 1–2)
 - Produces: `pub fn init(instance_key: &str, identity: &ToastIdentity)` (still re-exported as `init_os_notifications` on Windows; macOS keeps `set_instance_key(&str)`)
 
-- [ ] **Step 1: Write the failing tests** in the `os_notify.rs` tests module:
+- [x] **Step 1: Write the failing tests** in the `os_notify.rs` tests module:
 
 ```rust
     #[test]
@@ -310,9 +310,9 @@ Re-export `this_instance_key` from `platform/mod.rs`. Replace the call sites:
 
 Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host` (around :507) to add `aumid: "rocks.tably.noriba".into(),`.
 
-- [ ] **Step 2: Run to verify failure:** `cargo test -p noriba-gui --lib os_notify` → `registration` not found / `aumid` field unknown.
+- [x] **Step 2: Run to verify failure:** `cargo test -p noriba-gui --lib os_notify` → `registration` not found / `aumid` field unknown.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
   - Remove `pub const AUMID` (keep its doc comment's meaning on `UNPACKAGED_AUMID` in identity.rs, which already says it). Add `aumid: String` to `Host`.
   - Add:
     ```rust
@@ -329,9 +329,9 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
   - `main_windows.rs`: `noriba_gui::window::init_os_notifications(&notify_key, &noriba_gui::platform::toast_identity(noriba_gui::platform::package_family_name().as_deref()));`
   - `grep -n "AUMID" crates/noriba-gui/src` → only `UNPACKAGED_AUMID` and comments remain.
 
-- [ ] **Step 4: Run tests and checks:** `cargo test -p noriba-gui --lib os_notify`, `cargo test -p noriba-gui --lib platform::`, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 4: Run tests and checks:** `cargo test -p noriba-gui --lib os_notify`, `cargo test -p noriba-gui --lib platform::`, `cargo check-win`, `cargo check-mac`.
 
-- [ ] **Step 5: Commit, push, post the review verdict to the PR**
+- [x] **Step 5: Commit, push, post the review verdict to the PR**
   Commit: `fix(gui): post toasts under the package AUMID when packaged instead of a silently dropped custom one (#399)`
 
 ### Task 4: exe version resource says `noriba`
