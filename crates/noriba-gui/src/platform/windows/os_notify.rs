@@ -523,6 +523,43 @@ mod tests {
         assert_eq!(QUEUE.with(|q| q.borrow().len()), 0);
     }
 
+    /// #399: the production path of a click forwarded by a relaunched packaged
+    /// noriba, called in-process with a `COPYDATASTRUCT` (no message is sent
+    /// to any other process): only our own `dwData` and a bounded, valid
+    /// identifier are queued.
+    #[test]
+    fn a_forwarded_click_is_queued_only_when_it_is_ours_bounded_and_valid() {
+        use windows::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW};
+        let w = crate::window::Window::create_test().unwrap();
+        let accept = |data: usize, cb: u32, p: *mut std::ffi::c_void| unsafe {
+            let cds = COPYDATASTRUCT {
+                dwData: data,
+                cbData: cb,
+                lpData: p,
+            };
+            accept_forwarded_click(w.hwnd(), LPARAM(&cds as *const COPYDATASTRUCT as isize))
+        };
+        let ours = super::super::single_instance::TOAST_CLICK_DATA;
+        let id = crate::state::ids::TerminalId::new().into_uuid().to_string();
+        let bad = crate::state::ids::TerminalId::new().into_uuid().to_string();
+        let long = vec![b'a'; 65];
+
+        assert!(!accept(ours + 1, id.len() as u32, id.as_ptr() as *mut _));
+        assert!(!accept(ours, 65, long.as_ptr() as *mut _));
+        assert!(!accept(ours, id.len() as u32, std::ptr::null_mut()));
+        assert!(!accept(ours, 7, b"garbage".as_ptr() as *mut _));
+        assert!(!unsafe { accept_forwarded_click(w.hwnd(), LPARAM(0)) });
+        assert!(accept(ours, id.len() as u32, id.as_ptr() as *mut _));
+
+        let clicked = take_clicked();
+        assert!(clicked.contains(&id), "{clicked:?}");
+        assert!(!clicked.contains(&bad));
+        assert!(clicked.iter().all(|c| c != "garbage"), "{clicked:?}");
+        // Drain the wake the accepted click posted.
+        let mut msg = MSG::default();
+        while unsafe { PeekMessageW(&mut msg, Some(w.hwnd()), 0, 0, PM_REMOVE) }.as_bool() {}
+    }
+
     #[test]
     fn availability_is_cached_and_never_reads_winrt() {
         AVAILABILITY.with(|a| a.set(OsNotifyAvailability::Available));

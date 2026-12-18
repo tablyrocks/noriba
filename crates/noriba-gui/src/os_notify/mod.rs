@@ -175,7 +175,9 @@ pub fn toast_activation_identifier(args: &[String], packaged: bool) -> Option<St
         .strip_prefix('"')
         .and_then(|a| a.strip_suffix('"'))
         .unwrap_or(arg);
-    NotifyKey::parse(arg).map(|k| k.identifier())
+    let key = NotifyKey::parse(arg)?;
+    // Only the canonical spelling, as `decode_forwarded_click` does.
+    (key.identifier() == arg).then(|| arg.to_string())
 }
 
 /// The identifier in a click forwarded by a relaunched process, or `None` for
@@ -189,20 +191,6 @@ pub fn decode_forwarded_click(bytes: &[u8]) -> Option<String> {
     let key = NotifyKey::parse(s)?;
     // Only the canonical spelling is accepted.
     (key.identifier() == s).then(|| s.to_string())
-}
-
-/// Queue a forwarded click on `queue` when `bytes` decode; whether it did.
-pub fn queue_forwarded_click(queue: &std::sync::Mutex<Vec<String>>, bytes: &[u8]) -> bool {
-    match decode_forwarded_click(bytes) {
-        Some(id) => {
-            queue
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(id);
-            true
-        }
-        None => false,
-    }
 }
 
 #[cfg(test)]
@@ -231,6 +219,8 @@ mod tests {
         let two = vec![t.to_string(), t.to_string()];
         assert!(toast_activation_identifier(&two, true).is_none());
         assert!(toast_activation_identifier(&[], true).is_none());
+        // A UUID in a spelling `Uuid::parse_str` accepts but noriba never writes.
+        assert!(toast_activation_identifier(&one(&t.simple().to_string()), true).is_none());
         for junk in ["--bogus", "", "garbage", "pm:garbage", "C:\\x\\a.md"] {
             assert!(
                 toast_activation_identifier(&one(junk), true).is_none(),
@@ -260,15 +250,6 @@ mod tests {
         assert_eq!(decode_forwarded_click(format!("{t} ").as_bytes()), None);
         assert_eq!(decode_forwarded_click(format!("\"{t}\"").as_bytes()), None);
         assert_eq!(decode_forwarded_click(b"garbage"), None);
-    }
-
-    #[test]
-    fn a_forwarded_click_reaches_the_queue_only_when_valid() {
-        let q = std::sync::Mutex::new(Vec::new());
-        let t = uuid::Uuid::new_v4().to_string();
-        assert!(queue_forwarded_click(&q, t.as_bytes()));
-        assert!(!queue_forwarded_click(&q, b"nope"));
-        assert_eq!(*q.lock().unwrap(), vec![t]);
     }
 
     #[test]
