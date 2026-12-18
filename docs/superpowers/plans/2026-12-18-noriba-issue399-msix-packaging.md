@@ -656,14 +656,14 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
 - Modify: `docs/adr/README.md` (index row)
 - Modify: `.agents/rules/invariants.md` §11 (Windows Notification Requirements, One Icon per Exe Path) and §15 (Single Instance Enforcement, App Bundle Installation)
 
-- [ ] **Step 1: Write ADR 0044**: Status Accepted, Date 2026-12-18, Deciders Yoichiro, Consulted Claude Code; Context (spec §1, spike), Decision (spec §3.1 / §3.2 / §5.1–§5.5), Alternatives (zip, MSI / Inno, a manifest template file, `cargo-packager`, no firewall rules, Private-only rules, renamed aliases, hand-made certificates), Consequences (packaged keys, Store deferred, certificate trust, PATH clash with `cargo install`, invariants narrowed), References (spec, spike, ADR 0012, 0015, 0038).
-- [ ] **Step 2: Update invariants**:
+- [x] **Step 1: Write ADR 0044**: Status Accepted, Date 2026-12-18, Deciders Yoichiro, Consulted Claude Code; Context (spec §1, spike), Decision (spec §3.1 / §3.2 / §5.1–§5.5), Alternatives (zip, MSI / Inno, a manifest template file, `cargo-packager`, no firewall rules, Private-only rules, renamed aliases, hand-made certificates), Consequences (packaged keys, Store deferred, certificate trust, PATH clash with `cargo install`, invariants narrowed), References (spec, spike, ADR 0012, 0015, 0038).
+- [x] **Step 2: Update invariants**:
   - §11: "The HKCU AUMID `rocks.tably.noriba` is written on every boot **when unpackaged; a packaged noriba (MSIX) never writes it and posts under its package AUMID `<PackageFamilyName>!noriba` (`platform::toast_identity`)**".
   - §11 One Icon per Exe Path → "One Icon per Instance Key: the tray `guidItem` derives from `this_instance_key` (the exe path when unpackaged, the PackageFamilyName when packaged) ...".
   - §15: "The key is `this_instance_key`: a fixed FNV-1a of the canonical exe path (never `DefaultHasher`) when unpackaged, of `package:<PackageFamilyName>` when packaged ...".
   - §15 App Bundle Installation: add "On Windows, `--install` sideloads only `TablyRocks.noriba` and refuses while that package runs or while its certificate is untrusted."
-- [ ] **Step 3: Verify** `cargo xtask qa lint` and that every changed invariant names a function that exists (`grep -rn "fn this_instance_key\|fn toast_identity" crates`).
-- [ ] **Step 4: Commit, push**
+- [x] **Step 3: Verify** `cargo xtask qa lint` and that every changed invariant names a function that exists (`grep -rn "fn this_instance_key\|fn toast_identity" crates`).
+- [x] **Step 4: Commit, push**
   Commit: `docs: record ADR 0044 and the packaged-identity invariants for the Windows MSIX (#399)`
 
 ### Task 11: Build, sideload and look (Windows, with the user)
