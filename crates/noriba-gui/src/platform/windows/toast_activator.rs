@@ -11,7 +11,7 @@
 use std::ffi::c_void;
 use std::sync::Once;
 
-use windows::Win32::Foundation::E_POINTER;
+use windows::Win32::Foundation::{CLASS_E_NOAGGREGATION, E_POINTER};
 use windows::Win32::System::Com::{
     CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoInitializeEx, CoRegisterClassObject,
     IClassFactory, IClassFactory_Impl, REGCLS_MULTIPLEUSE,
@@ -26,10 +26,6 @@ use crate::os_notify::{MAX_CLICK_IDENTIFIER_BYTES, decode_click_identifier};
 
 /// `platform::identity::TOAST_ACTIVATOR_CLSID` (the manifest's CLSID) as a GUID.
 const CLSID_TOAST_ACTIVATOR: GUID = GUID::from_u128(0x5BE4FBAB_4319_4E28_81E6_EE20C3FA2429);
-
-/// `CLASS_E_NOAGGREGATION`.
-const CLASS_E_NOAGGREGATION: windows::core::HRESULT =
-    windows::core::HRESULT(0x8004_0110_u32 as i32);
 
 /// Read the NUL-terminated UTF-16 string at `p`, looking at no more than
 /// `MAX_CLICK_IDENTIFIER_BYTES + 1` units: a longer (or unterminated) string
@@ -74,7 +70,8 @@ impl INotificationActivationCallback_Impl for Activator_Impl {
         _data: *const NOTIFICATION_USER_INPUT_DATA,
         _count: u32,
     ) -> Result<()> {
-        // SAFETY: `invokedargs` is the argument Windows passed to `Activate`.
+        // SAFETY: COM marshals `invokedArgs` as an `[in, string]` LPCWSTR: null or
+        // NUL-terminated, which is the contract of `read_bounded_utf16`.
         let id = unsafe { read_bounded_utf16(invokedargs.0) }
             .and_then(|s| decode_click_identifier(s.as_bytes()));
         let Some(id) = id else {
@@ -232,5 +229,30 @@ mod tests {
         // Drain the wakes the accepted clicks posted.
         let mut msg = MSG::default();
         while unsafe { PeekMessageW(&mut msg, Some(w.hwnd()), 0, 0, PM_REMOVE) }.as_bool() {}
+    }
+
+    /// The class factory, called in-process (no registration): it hands out the
+    /// activator, refuses aggregation, and an activator with no target in a
+    /// test process finds no main window and drops the click.
+    #[test]
+    fn the_factory_creates_the_activator_and_refuses_aggregation() {
+        let _clicked = super::super::os_notify::CLICKED_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let f: IClassFactory = Factory.into();
+        let a =
+            unsafe { f.CreateInstance::<Option<&IUnknown>, INotificationActivationCallback>(None) }
+                .expect("an activator");
+        let id = TerminalId::new().into_uuid().to_string();
+        call(&a, &HSTRING::from(id.as_str()));
+        assert!(
+            super::super::os_notify::take_clicked().is_empty(),
+            "no main window in a test process: dropped"
+        );
+
+        let outer: IUnknown = Factory.into();
+        let err = unsafe { f.CreateInstance::<_, INotificationActivationCallback>(&outer) }
+            .expect_err("aggregation is refused");
+        assert_eq!(err.code(), CLASS_E_NOAGGREGATION);
     }
 }
