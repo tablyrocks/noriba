@@ -90,7 +90,7 @@ spike で、今の noriba を MSIX にすると次のことが起きると分か
 4. xtask は `LocalMachine` の証明書ストアに書かない (管理者の操作は、コマンドを表示するだけ)。README に、spike 用でない限り証明書を信頼に入れたままにする意味と、消し方を書く。
 5. 仮想化を切る理由が、noriba 本体のデータをパッケージでない noriba と同じ場所に置くことだけであること (シェルのためではない)。
 6. `noriba-cli` のエイリアスは、パッケージの `noriba-cli.exe` だけを指す。noriba が子の PATH に足すフォルダーは、パッケージでは `%LOCALAPPDATA%\Microsoft\WindowsApps` で、末尾に足すだけ。
-7. COM の通知アクティベーター (`platform/windows/toast_activator.rs`) の `Activate` は、引数を 64 UTF-16 単位までしか読まず、正規の綴りの `NotifyKey` だけを通す。キューに積んで `WM_NORIBA_OS_NOTIFY` を投げるだけで、`App` には触れない。登録するのはパッケージの noriba だけで、パッケージでない noriba は何も登録しない。2 つ目の起動の引数は捨てる (パッケージでは `-ToastActivated` だけが不明な引数にならない)。
+7. COM の通知アクティベーター (`platform/windows/toast_activator.rs`) の `Activate` は、引数を 64 UTF-16 単位までしか受け付けず、正規の綴りの `NotifyKey` だけを通す。キューに積んで `WM_NORIBA_OS_NOTIFY` を投げるだけで、`App` には触れない。登録するのはパッケージの noriba だけで、パッケージでない noriba は何も登録しない。2 つ目の起動の引数は捨てる (パッケージでは `-ToastActivated` だけが不明な引数にならない)。
 8. PowerShell は `-NoProfile -NonInteractive` で呼び、利用者のプロファイルや履歴に触らない。
 
 ## 5. 詳細設計
@@ -227,7 +227,7 @@ spike で表示を確かめたのは `CreateToastNotifier()` (ID なし) だけ�
 
 ### 5.6 exe のリソース
 
-`crates/noriba-gui/build.rs` の winres (0.1.12) に次を足す。今は `set_icon` だけで、FileDescription と ProductName は winres の既定の `CARGO_PKG_NAME` (`noriba-gui`) になっている。winres のリソースは 1 つのクレートのすべての bin にリンクされるので、`noriba.exe` と `noriba-cli.exe` は同じ値になる。spike の推奨 5 にあった「`noriba-cli` には別の FileDescription」は、この仕組みではできないので見送る。
+`crates/noriba-gui/build.rs` の winres (0.1.12) に次を足す。今は `set_icon` だけで、FileDescription と ProductName は winres の既定の `CARGO_PKG_NAME` (`noriba-gui`) になっている。winres のリソースは `noriba.exe` にだけリンクされる (main と同じ) ので、`noriba-cli.exe` には版情報のリソースがない。`noriba-cli` は待ち受けないので、ファイアウォールの確認に名前が出ることもない。spike の推奨 5 にあった「`noriba-cli` には別の FileDescription」は、この仕組みではできないので見送る。
 
 | キー | 値 |
 |---|---|

@@ -346,7 +346,7 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
         res.set("FileDescription", "noriba");
         res.set("ProductName", "noriba");
   ```
-- [x] **Step 3: Verify:** rebuild, re-run the PowerShell line for `noriba.exe` and `noriba-cli.exe` → `noriba`, `noriba`, `0.14.0` for both. `cargo check-win`, `cargo check-mac`.
+- [x] **Step 3: Verify:** rebuild, re-run the PowerShell line for `noriba.exe` → `noriba`, `noriba`, `0.14.0`. `noriba-cli.exe` has no version resource (winres links it into `noriba.exe` only, as on main; `noriba-cli` never listens, so no firewall prompt names it): all three values are empty there. `cargo check-win`, `cargo check-mac`.
 - [x] **Step 4: Commit, push, post the review verdict to the PR**
   Commit: `build(gui): name the Windows exes noriba in their version resource (#399)`
 
@@ -673,7 +673,7 @@ This task changes what a user sees, so it ends with a look at the real app. A re
 - [x] **Step 1: Release MSIX, install only (no launch yet):** `cargo xtask bundle` → the user runs the printed `Import-Certificate` line in an administrator PowerShell → `cargo xtask bundle --install`. Expect: `Get-AppxPackage TablyRocks.noriba` shows the version `0.14.0.0` and `SignatureKind Developer`; `Get-NetFirewallApplicationFilter -Program '<InstallLocation>\noriba.exe' | Get-NetFirewallRule` shows two inbound Allow rules (TCP, UDP) before any launch; `noriba-cli --help` from a fresh PowerShell resolves through `%LOCALAPPDATA%\Microsoft\WindowsApps` only when it comes first on PATH (on this PC `~/.cargo/bin` wins: check `Get-Command noriba-cli -All`).
 - [x] **Step 2: Ask the user before launching the release package.** It shares `%APPDATA%\noriba` and the Credential Manager passcodes with the user's own noriba; its instance key differs, so both would run at once and both would write `workspace.toml`. Offer: (a) the user quits their own noriba for the duration, or (b) skip the launch and check spec §6.2 items 2–6 only with the debug check in Step 3. Wait for the answer.
 - [x] **Step 3: Debug check with an isolated profile** (only if the user chose (b) or after (a)): copy `target\debug\noriba.exe`/`noriba-cli.exe` over the layout in `target\bundle\msix`, re-pack and re-sign with the same steps the driver printed (or temporarily via the spike scripts), install, and launch through the alias with `NORIBA_DEV_PROFILE=<scratchpad>\profile` and `NORIBA_TRACE_LOG=<scratchpad>\trace.log` as in the spike. Then, with the user watching:
-  1. `noriba-cli view open README.md` in a noriba PowerShell tab shows the README; the same from a WSL tab (`NORIBA_CLI` under `/mnt/c/Program Files/WindowsApps/...`).
+  1. `noriba-cli view open README.md` in a noriba PowerShell tab shows the README; the same from a WSL tab (`NORIBA_CLI` is the alias folder `/mnt/c/Users/<user>/AppData/Local/Microsoft/WindowsApps/noriba-cli.exe`, run through the `noriba-cli` wrapper).
   2. OSC 9 after 5 s with the focus elsewhere shows a toast (the `CreateToastNotifierWithId("<pfn>!noriba")` path, spec §5.5); clicking it brings noriba forward. If no toast shows, stop and report: the fallback is `CreateToastNotifier()` without an id.
   3. `%LOCALAPPDATA%\Packages\TablyRocks.noriba_*\LocalCache` has no `noriba` folder.
   4. Messaging with the other PC (project `msix-check`, a generated passcode): no firewall prompt, `msg send` arrives.
