@@ -52,7 +52,7 @@
   pub fn toast_identity(package_family: Option<&str>) -> ToastIdentity;
   ```
 
-- [ ] **Step 1: Write the failing tests** in `identity.rs`:
+- [x] **Step 1: Write the failing tests** in `identity.rs`:
 
 ```rust
 //! Which identity this noriba process runs under: the canonical exe path
@@ -107,9 +107,9 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run to verify failure:** `cargo test -p noriba-gui --lib platform::identity` → compile errors (`instance_key` / `toast_identity` / `ToastIdentity` not found).
+- [x] **Step 2: Run to verify failure:** `cargo test -p noriba-gui --lib platform::identity` → compile errors (`instance_key` / `toast_identity` / `ToastIdentity` not found).
 
-- [ ] **Step 3: Implement** above the tests module:
+- [x] **Step 3: Implement** above the tests module:
 
 ```rust
 /// The AUMID an unpackaged noriba registers in HKCU (same id as the macOS bundle).
@@ -147,9 +147,9 @@ pub fn toast_identity(package_family: Option<&str>) -> ToastIdentity {
 
 In `platform/mod.rs` add `pub mod identity;` next to `pub mod single_instance;` and `pub use identity::{instance_key, toast_identity, ToastIdentity};`. `fnv1a_64` is already `pub(crate)`.
 
-- [ ] **Step 4: Run tests and cross-target checks:** `cargo test -p noriba-gui --lib platform::identity` (5 pass), `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 4: Run tests and cross-target checks:** `cargo test -p noriba-gui --lib platform::identity` (5 pass), `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
 
-- [ ] **Step 5: Commit, push, create the draft PR**
+- [x] **Step 5: Commit, push, create the draft PR**
   Commit: `feat(gui): derive the instance key and toast identity from the MSIX package when packaged (#399)`
   Push: `git push -u origin feature/issue-399-msix-packaging`
   Draft PR: `gh pr create --draft --title "Windows: package noriba as an MSIX (#399)" --body-file -` with body starting `Closes #399.`, a summary of the spec, links to the spike / spec / plan, and `Security Review: Required` with the spec §4 checklist.
