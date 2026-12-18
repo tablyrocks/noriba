@@ -585,10 +585,10 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
 **Files:**
 - Create: `crates/noriba-gui/assets/msix/StoreLogo.png` (50×50), `Square44x44Logo.png` (44×44), `Square150x150Logo.png` (150×150), `README.md`
 
-- [ ] **Step 1: Generate once** from `crates/noriba-gui/assets/noriba-1024.png` with a throwaway script in the scratchpad (System.Drawing, `HighQualityBicubic`), as in the spike.
-- [ ] **Step 2: Verify** sizes: `powershell.exe -NoProfile -Command "Add-Type -A System.Drawing; Get-ChildItem crates\noriba-gui\assets\msix\*.png | % { $i=[Drawing.Image]::FromFile($_.FullName); '{0} {1}x{2}' -f $_.Name,$i.Width,$i.Height; $i.Dispose() }"`.
-- [ ] **Step 3: Write `README.md`** (2 lines): the three files are the MSIX logos copied by `cargo xtask bundle`, resized once from `../noriba-1024.png`; regenerate them by hand if the icon changes.
-- [ ] **Step 4: Commit, push**
+- [x] **Step 1: Generate once** from `crates/noriba-gui/assets/noriba-1024.png` with a throwaway script in the scratchpad (System.Drawing, `HighQualityBicubic`), as in the spike.
+- [x] **Step 2: Verify** sizes: `powershell.exe -NoProfile -Command "Add-Type -A System.Drawing; Get-ChildItem crates\noriba-gui\assets\msix\*.png | % { $i=[Drawing.Image]::FromFile($_.FullName); '{0} {1}x{2}' -f $_.Name,$i.Width,$i.Height; $i.Dispose() }"`.
+- [x] **Step 3: Write `README.md`** (2 lines): the three files are the MSIX logos copied by `cargo xtask bundle`, resized once from `../noriba-1024.png`; regenerate them by hand if the icon changes.
+- [x] **Step 4: Commit, push**
   Commit: `assets: add the MSIX logos (#399)`
 
 ### Task 9: The Windows `bundle` driver and the install gate
