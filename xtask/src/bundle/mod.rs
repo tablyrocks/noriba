@@ -4,6 +4,7 @@
 
 pub mod icon;
 pub mod install;
+pub mod msix;
 pub mod plist;
 pub mod sign;
 
