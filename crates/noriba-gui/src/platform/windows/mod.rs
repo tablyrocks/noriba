@@ -294,6 +294,7 @@ pub use os_notify::{
     init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
 };
 mod timer;
+mod toast_activator;
 pub use timer::{
     WAKE_WPARAM_DEFERRED_WAKE, WAKE_WPARAM_EXPLICIT, WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK,
     WM_NORIBA_DEADLINE, WM_NORIBA_OS_NOTIFY, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_TRAY,

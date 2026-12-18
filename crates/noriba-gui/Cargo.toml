@@ -74,6 +74,7 @@ windows = { workspace = true, features = [
     "Win32_Storage_Packaging_Appx",
     "Wdk_System_SystemServices",
     "Win32_System_Com",
+    "Win32_UI_Notifications",
     "Win32_Graphics_DirectComposition",
     "Foundation",
     "Data_Xml_Dom",
@@ -84,6 +85,12 @@ windows = { workspace = true, features = [
 ] }
 # v0.5.0 plan 2: the viewer WebView2 (visual hosting); built on windows 0.62.
 webview2-com = "0.39.1"
+
+# The `#[implement]` macro (the COM toast activator, #399, and the fake WebView2
+# args in the browser event tests) expands to `::windows_core` paths (same
+# version `windows` already uses).
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.62.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -138,10 +145,6 @@ test-support = ["noriba-messaging/test-support"]
 tempfile = "3"
 noriba-gui = { path = ".", features = ["test-support"] }
 
-# The `#[implement]` macro of the fake WebView2 args in the browser event
-# tests expands to `::windows_core` paths (same version `windows` already uses).
-[target.'cfg(windows)'.dev-dependencies]
-windows-core = "0.62.2"
 
 # v0.4.18: AppKit tests must run on the process main thread, which libtest
 # never gives a test; this binary runs them through `noriba_gui::test_runner`.

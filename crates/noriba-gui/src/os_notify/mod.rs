@@ -175,9 +175,33 @@ pub fn decode_click_identifier(bytes: &[u8]) -> Option<String> {
     (key.identifier() == s).then(|| s.to_string())
 }
 
+/// The one argument Windows adds when it starts the packaged noriba as the
+/// COM toast activator server (the manifest's `Arguments`).
+pub const TOAST_ACTIVATED_ARG: &str = "-ToastActivated";
+
+/// Whether this launch is the packaged COM toast activator's: exactly the one
+/// argument `TOAST_ACTIVATED_ARG`, and only when packaged. Everything else,
+/// and an unpackaged noriba, keep it an unknown argument.
+pub fn is_toast_activated_launch(args: &[String], packaged: bool) -> bool {
+    packaged && matches!(args, [a] if a == TOAST_ACTIVATED_ARG)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_toast_activated_argument_is_accepted_only_alone_and_when_packaged() {
+        let one = |a: &str| vec![a.to_string()];
+        assert!(is_toast_activated_launch(&one("-ToastActivated"), true));
+        assert!(!is_toast_activated_launch(&one("-ToastActivated"), false));
+        assert!(!is_toast_activated_launch(&[], true));
+        let two = vec!["-ToastActivated".to_string(), "--shell".to_string()];
+        assert!(!is_toast_activated_launch(&two, true));
+        for other in ["--toastactivated", "-toastactivated", "ToastActivated", ""] {
+            assert!(!is_toast_activated_launch(&one(other), true), "{other:?}");
+        }
+    }
 
     #[test]
     fn a_click_identifier_is_bounded_and_validated() {

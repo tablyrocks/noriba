@@ -134,6 +134,11 @@ thread_local! {
 /// thread by `WM_NORIBA_OS_NOTIFY`.
 static CLICKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Serializes the lib tests that read or write `CLICKED` (the process-wide
+/// queue): each holds it for its whole body.
+#[cfg(test)]
+pub(crate) static CLICKED_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 pub fn group_for(instance_key: &str) -> String {
     format!("noriba-{instance_key}")
 }
@@ -219,6 +224,10 @@ pub fn init(instance_key: &str, identity: &ToastIdentity) {
     // No App exists yet, so reading `Setting()` here cannot re-enter it.
     refresh_availability(&mut host);
     put_host(host);
+    // A packaged noriba gets its toast clicks from a COM activator (#399).
+    if super::package_family_name().is_some() {
+        super::toast_activator::start();
+    }
 }
 
 /// After the event loop: remove what this instance still shows (spec D7).

@@ -69,6 +69,13 @@ pub(crate) fn main() -> anyhow::Result<()> {
 
     // Skip argv[0] (the program name) before handing the rest to cli::parse.
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    // #399: a packaged noriba is also started by Windows as the COM toast
+    // activator server (the manifest's `-ToastActivated`); that is a normal
+    // launch, not an unknown argument.
+    let toast_activated = noriba_gui::os_notify::is_toast_activated_launch(
+        &raw_args,
+        noriba_gui::platform::package_family_name().is_some(),
+    );
     let parsed = cli::parse(raw_args);
 
     if parsed.show_help {
@@ -100,7 +107,7 @@ pub(crate) fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    if let Some(bad) = parsed.unknown_arg.as_deref() {
+    if let Some(bad) = parsed.unknown_arg.as_deref().filter(|_| !toast_activated) {
         // v0.4.9: see the `show_help` branch for why we use writeln! + .ok().
         // Explorer drag-drop of a file onto noriba.exe reaches here (Explorer
         // passes the dropped file's path as argv), so this branch MUST NOT
