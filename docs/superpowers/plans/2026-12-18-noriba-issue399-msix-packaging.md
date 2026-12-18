@@ -167,7 +167,7 @@ In `platform/mod.rs` add `pub mod identity;` next to `pub mod single_instance;` 
 - Consumes: `instance_key` (Task 1)
 - Produces: `pub fn package_family_name() -> Option<String>` (Windows), `pub fn this_instance_key() -> String` (both OSes)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `package.rs`:
 
@@ -191,9 +191,9 @@ In `identity.rs` tests:
     }
 ```
 
-- [ ] **Step 2: Run to verify failure:** `cargo test -p noriba-gui --lib platform::` → compile errors.
+- [x] **Step 2: Run to verify failure:** `cargo test -p noriba-gui --lib platform::` → compile errors.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `Cargo.toml`: add `"Win32_Storage_Packaging_Appx",` to the noriba-gui `windows` feature list (keep the list sorted as it is).
 
@@ -271,9 +271,9 @@ Re-export `this_instance_key` from `platform/mod.rs`. Replace the call sites:
 - `viewer/ipc.rs` `endpoint_for_this_process`: `ipc_endpoint_name(&crate::platform::this_instance_key(), ...)` (keep the pid part). Remove the now-unused `exe` binding only if nothing else uses it.
 - Comment in `platform/macos/os_notify.rs:60`: name `platform::this_instance_key`.
 
-- [ ] **Step 4: Run tests and checks:** `cargo test -p noriba-gui --lib platform::`, `cargo test -p noriba-gui --lib status_item`, `cargo test -p noriba-gui --lib viewer::ipc`, then `grep -rn "instance_key_for_exe(&std::env::current_exe\|current_exe().*instance_key_for_exe" crates` (expect no hits), `cargo check-win`, `cargo check-mac`.
+- [x] **Step 4: Run tests and checks:** `cargo test -p noriba-gui --lib platform::`, `cargo test -p noriba-gui --lib status_item`, `cargo test -p noriba-gui --lib viewer::ipc`, then `grep -rn "instance_key_for_exe(&std::env::current_exe\|current_exe().*instance_key_for_exe" crates` (expect no hits), `cargo check-win`, `cargo check-mac`.
 
-- [ ] **Step 5: Commit, push, post the review verdict to the PR**
+- [x] **Step 5: Commit, push, post the review verdict to the PR**
   Commit: `feat(gui): key single instance, tray, notifications and IPC on the package family when packaged (#399)`
 
 ### Task 3: Toasts under the package identity
