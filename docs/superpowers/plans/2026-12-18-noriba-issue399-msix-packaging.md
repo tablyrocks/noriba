@@ -537,7 +537,7 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
   #[cfg(windows)] pub fn is_trusted(cert: &Cert) -> Result<bool, String>;
   ```
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
 
 ```rust
     #[test]
@@ -568,16 +568,16 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
     }
 ```
 
-- [ ] **Step 2: Verify failure:** `cargo test -p xtask --lib bundle::msix::cert`.
-- [ ] **Step 3: Implement.** Pure parts as tested (thumbprints are trimmed and upper-cased). Windows parts run `powershell.exe -NoProfile -NonInteractive -Command <script>` through `crate::exec::Cmd` with a 120 s timeout and end each script with `| ConvertTo-Json -Compress`:
+- [x] **Step 2: Verify failure:** `cargo test -p xtask --lib bundle::msix::cert`.
+- [x] **Step 3: Implement.** Pure parts as tested (thumbprints are trimmed and upper-cased). Windows parts run `powershell.exe -NoProfile -NonInteractive -Command <script>` through `crate::exec::Cmd` with a 120 s timeout and end each script with `| ConvertTo-Json -Compress`:
   - by thumbprint: `Get-Item Cert:\CurrentUser\My\<tp>`; refuse when missing or when `EnhancedKeyUsageList.ObjectId` lacks `1.3.6.1.5.5.7.3.3`.
   - by friendly name: newest `NotAfter` among `Get-ChildItem Cert:\CurrentUser\My | ? { $_.FriendlyName -eq 'noriba MSIX signing' -and $_.NotAfter -gt (Get-Date) -and $_.HasPrivateKey }`.
   - create: the spec §5.4 `New-SelfSignedCertificate` line (`-KeyExportPolicy NonExportable -NotAfter (Get-Date).AddYears(5)`), printing `created signing certificate <thumbprint> (CN=noriba self-signed)`.
   - `export_cer`: `Export-Certificate -Cert Cert:\CurrentUser\My\<tp> -FilePath <cer> -Type CERT`.
   - `is_trusted`: `Test-Path Cert:\LocalMachine\TrustedPeople\<tp>` or `Cert:\LocalMachine\Root\<tp>`.
   - Before writing these, run `powershell.exe -NoProfile -NonInteractive -Command "Get-Command New-SelfSignedCertificate,Export-Certificate | Select -Expand Source"` once; if 5.1 cannot load the PKI module, switch the program to `pwsh.exe` and note it in the commit body.
-- [ ] **Step 4: Run tests and checks.**
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 4: Run tests and checks.**
+- [x] **Step 5: Commit, push, post the review verdict**
   Commit: `feat(xtask): resolve or create the MSIX signing certificate (#399)`
 
 ### Task 8: Logos
