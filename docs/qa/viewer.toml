@@ -1521,3 +1521,13 @@ steps = """
 5. Swipe two fingers left and right over the terminal, then up and down
 """
 expect = "2-4: the page scrolls sideways with the swipe; 5: the sideways swipe does nothing and vertical scrolling works as before"
+
+[[item]]
+id = "VIEW-075"
+title = "Packaged CLI folder (#399): the folder appended to a shell's PATH and used for the WSL NORIBA_CLI is %LOCALAPPDATA%\\Microsoft\\WindowsApps (the execution alias) only when packaged and LOCALAPPDATA is set, else the exe's folder"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::viewer::session_env::tests::cli_dir_is_the_alias_folder_only_when_packaged",
+]

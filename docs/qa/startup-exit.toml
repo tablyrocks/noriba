@@ -192,3 +192,23 @@ introduced = "v0.5.23"
 os = ["windows", "macos"]
 kind = "auto"
 tests = ["noriba-gui[lib]::cli::v0_4_6_tests::inbox_conpty_is_requested_by_1_or_true_only"]
+
+[[item]]
+id = "START-013"
+title = "Instance key (#399): an unpackaged process keys on its exe path as before, and a packaged one keys on its package family name (16 hex digits, independent of the exe path and different from any exe-path key); a test process is unpackaged, so this_instance_key is its exe key"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::platform::identity::tests::unpackaged_key_is_the_exe_path_key",
+  "noriba-gui[lib]::platform::identity::tests::packaged_key_ignores_the_exe_path_and_differs_from_unpackaged",
+  "noriba-gui[lib]::platform::identity::tests::packaged_key_is_16_hex_digits",
+  "noriba-gui[lib]::platform::identity::tests::this_instance_key_is_the_exe_key_in_an_unpackaged_test_process",
+]
+tests_windows = [
+  "noriba-gui[lib]::platform::identity::tests::unpackaged_key_is_the_exe_path_key",
+  "noriba-gui[lib]::platform::identity::tests::packaged_key_ignores_the_exe_path_and_differs_from_unpackaged",
+  "noriba-gui[lib]::platform::identity::tests::packaged_key_is_16_hex_digits",
+  "noriba-gui[lib]::platform::identity::tests::this_instance_key_is_the_exe_key_in_an_unpackaged_test_process",
+  "noriba-gui[lib]::platform::windows::package::tests::a_test_process_is_not_packaged",
+]
