@@ -9,6 +9,9 @@ use super::single_instance::{fnv1a_64, instance_key_for_exe};
 pub const UNPACKAGED_AUMID: &str = "rocks.tably.noriba";
 /// The `<Application Id>` of `noriba.exe` in the MSIX manifest (xtask `bundle::msix::manifest`).
 pub const PACKAGE_APP_ID: &str = "noriba";
+/// The CLSID of the COM toast activator a packaged noriba registers and the MSIX manifest declares
+/// (xtask `bundle::msix::manifest::TOAST_ACTIVATOR_CLSID`, compared by a test there).
+pub const TOAST_ACTIVATOR_CLSID: &str = "5BE4FBAB-4319-4E28-81E6-EE20C3FA2429";
 
 /// The AUMID toasts are posted under, and whether noriba registers it in HKCU itself.
 #[derive(Debug, Clone, PartialEq, Eq)]

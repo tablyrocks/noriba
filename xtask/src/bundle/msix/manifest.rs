@@ -34,12 +34,18 @@ fn xml_attr_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// The CLSID of noriba's COM toast activator. The same string is
+/// `TOAST_ACTIVATOR_CLSID` in `crates/noriba-gui/src/platform/identity.rs`
+/// (a test below reads that file and compares).
+pub const TOAST_ACTIVATOR_CLSID: &str = "5BE4FBAB-4319-4E28-81E6-EE20C3FA2429";
+
 /// The whole manifest. Firewall rules sit under the package-level
 /// `<Extensions>` and name `noriba.exe` only, inbound only.
 pub fn appx_manifest(input: &ManifestInput) -> String {
     let name = IDENTITY_NAME;
     let publisher = xml_attr_escape(input.publisher);
     let version = xml_attr_escape(input.version);
+    let clsid = TOAST_ACTIVATOR_CLSID;
     format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -48,8 +54,9 @@ pub fn appx_manifest(input: &ManifestInput) -> String {
          xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
          xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
          xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+         xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         IgnorableNamespaces="uap uap3 desktop desktop2 desktop6 rescap">
+         IgnorableNamespaces="uap uap3 desktop desktop2 desktop6 com rescap">
   <Identity Name="{name}" Publisher="{publisher}" Version="{version}" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>noriba</DisplayName>
@@ -72,6 +79,16 @@ pub fn appx_manifest(input: &ManifestInput) -> String {
         <uap3:Extension Category="windows.appExecutionAlias" Executable="noriba.exe" EntryPoint="Windows.FullTrustApplication">
           <uap3:AppExecutionAlias><desktop:ExecutionAlias Alias="noriba.exe" /></uap3:AppExecutionAlias>
         </uap3:Extension>
+        <desktop:Extension Category="windows.toastNotificationActivation">
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="{{{clsid}}}" />
+        </desktop:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="noriba.exe" Arguments="-ToastActivated" DisplayName="noriba toast activator">
+              <com:Class Id="{{{clsid}}}" DisplayName="noriba toast activator" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
       </Extensions>
     </Application>
     <Application Id="cli" Executable="noriba-cli.exe" EntryPoint="Windows.FullTrustApplication">
@@ -150,7 +167,9 @@ mod tests {
         assert!(m.contains(r#"<rescap:Capability Name="runFullTrust" />"#));
         assert!(m.contains(r#"<Capability Name="internetClientServer" />"#));
         assert!(m.contains(r#"<Capability Name="privateNetworkClientServer" />"#));
-        assert!(m.contains(r#"IgnorableNamespaces="uap uap3 desktop desktop2 desktop6 rescap""#));
+        assert!(
+            m.contains(r#"IgnorableNamespaces="uap uap3 desktop desktop2 desktop6 com rescap""#)
+        );
     }
 
     #[test]
@@ -186,6 +205,50 @@ mod tests {
         assert_eq!(m.matches("<desktop2:Rule ").count(), 2);
         assert_eq!(m.matches("<desktop2:FirewallRules ").count(), 1);
         assert!(!m.contains(r#"FirewallRules Executable="noriba-cli.exe""#));
+    }
+
+    /// #399: a packaged toast click is delivered by a COM activator that the
+    /// GUI Application declares (and noriba registers at run time), not by a
+    /// relaunch with the identifier as an argument.
+    #[test]
+    fn the_gui_application_declares_the_toast_activator_com_server() {
+        let m = m();
+        let app_end = m.find(r#"<Application Id="cli""#).unwrap();
+        let gui = &m[..app_end];
+        assert!(
+            m.contains(r#"xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10""#)
+        );
+        assert!(
+            gui.contains(r#"<desktop:Extension Category="windows.toastNotificationActivation">"#)
+        );
+        assert!(gui.contains(&format!(
+            r#"<desktop:ToastNotificationActivation ToastActivatorCLSID="{{{TOAST_ACTIVATOR_CLSID}}}" />"#
+        )));
+        assert!(gui.contains(r#"<com:Extension Category="windows.comServer">"#));
+        assert!(gui.contains(
+            r#"<com:ExeServer Executable="noriba.exe" Arguments="-ToastActivated" DisplayName="noriba toast activator">"#
+        ));
+        assert!(gui.contains(&format!(
+            r#"<com:Class Id="{{{TOAST_ACTIVATOR_CLSID}}}" DisplayName="noriba toast activator" />"#
+        )));
+        assert_eq!(m.matches("windows.comServer").count(), 1);
+        assert_eq!(m.matches("windows.toastNotificationActivation").count(), 1);
+    }
+
+    /// The same CLSID is written in the GUI (`platform/identity.rs`); the two
+    /// copies must not drift.
+    #[test]
+    fn the_clsid_matches_the_one_in_the_gui_identity_module() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../crates/noriba-gui/src/platform/identity.rs");
+        let src = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            src.contains(&format!(
+                r#"TOAST_ACTIVATOR_CLSID: &str = "{TOAST_ACTIVATOR_CLSID}""#
+            )),
+            "{} must define TOAST_ACTIVATOR_CLSID as {TOAST_ACTIVATOR_CLSID}",
+            path.display()
+        );
     }
 
     #[test]
