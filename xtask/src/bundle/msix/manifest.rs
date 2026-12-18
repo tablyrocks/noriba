@@ -80,12 +80,12 @@ pub fn appx_manifest(input: &ManifestInput) -> String {
           <uap3:AppExecutionAlias><desktop:ExecutionAlias Alias="noriba.exe" /></uap3:AppExecutionAlias>
         </uap3:Extension>
         <desktop:Extension Category="windows.toastNotificationActivation">
-          <desktop:ToastNotificationActivation ToastActivatorCLSID="{{{clsid}}}" />
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="{clsid}" />
         </desktop:Extension>
         <com:Extension Category="windows.comServer">
           <com:ComServer>
             <com:ExeServer Executable="noriba.exe" Arguments="-ToastActivated" DisplayName="noriba toast activator">
-              <com:Class Id="{{{clsid}}}" DisplayName="noriba toast activator" />
+              <com:Class Id="{clsid}" DisplayName="noriba toast activator" />
             </com:ExeServer>
           </com:ComServer>
         </com:Extension>
@@ -222,15 +222,18 @@ mod tests {
             gui.contains(r#"<desktop:Extension Category="windows.toastNotificationActivation">"#)
         );
         assert!(gui.contains(&format!(
-            r#"<desktop:ToastNotificationActivation ToastActivatorCLSID="{{{TOAST_ACTIVATOR_CLSID}}}" />"#
+            r#"<desktop:ToastNotificationActivation ToastActivatorCLSID="{TOAST_ACTIVATOR_CLSID}" />"#
         )));
         assert!(gui.contains(r#"<com:Extension Category="windows.comServer">"#));
         assert!(gui.contains(
             r#"<com:ExeServer Executable="noriba.exe" Arguments="-ToastActivated" DisplayName="noriba toast activator">"#
         ));
         assert!(gui.contains(&format!(
-            r#"<com:Class Id="{{{TOAST_ACTIVATOR_CLSID}}}" DisplayName="noriba toast activator" />"#
+            r#"<com:Class Id="{TOAST_ACTIVATOR_CLSID}" DisplayName="noriba toast activator" />"#
         )));
+        // The schema pattern is a bare GUID: no braces around it.
+        assert!(!m.contains(&format!("{{{TOAST_ACTIVATOR_CLSID}")));
+        assert!(!m.contains(&format!("{TOAST_ACTIVATOR_CLSID}}}")));
         assert_eq!(m.matches("windows.comServer").count(), 1);
         assert_eq!(m.matches("windows.toastNotificationActivation").count(), 1);
     }
