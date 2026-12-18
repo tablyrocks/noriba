@@ -72,7 +72,7 @@ spike で、今の noriba を MSIX にすると次のことが起きると分か
 
 | 観点 | 判定 | 内容 |
 |---|---|---|
-| IPC (Named Pipe / DACL) | 一部変わる | `noriba-cli` の IPC の仕組みは変えない。エイリアスで呼んでも、noriba の中のシェルからは `NORIBA_IPC` などの環境変数が今と同じに渡る (spike H4)。変わるのは、パッケージの通知クリックの受け取り方だけ: Windows はクリックのたびに noriba を引数 1 個 (通知の識別子) で起動し直すので、その 2 つ目のプロセスが起動中の noriba のメインウィンドウへ `WM_COPYDATA` (`dwData` = "NRB1") で識別子を渡して終わる。`WM_COPYDATA` はデスクトップ上のどのプロセスからも送れるので、受け取り側は自分の `dwData` だけを見て、64 バイトまでの正規の `NotifyKey` の識別子だけを通し、`App` には触れずキューに積むだけにする。効果は本物のクリック (前に出す、既存の端末を選ぶ) と同じ範囲に限る |
+| IPC (Named Pipe / DACL) | 一部変わる | `noriba-cli` の IPC の仕組みは変えない。エイリアスで呼んでも、noriba の中のシェルからは `NORIBA_IPC` などの環境変数が今と同じに渡る (spike H4)。変わるのは、パッケージの通知クリックの受け取り方だけ: パッケージの noriba は COM のクラス (`ToastActivatorCLSID`、`noriba.exe` のローカルサーバー) を起動時に登録し、Windows が通知のクリックでその `Activate` を呼ぶ。このクラスは同じ利用者のプロセスなら呼べるので、受け取り側は引数を 64 バイトまでの正規の `NotifyKey` の識別子に限り、それ以外は無視して S_OK を返す。COM のスレッドで動くので `App` には触れず、キューに積んで `WM_NORIBA_OS_NOTIFY` を投げるだけにする。効果は本物のクリック (前に出す、既存の端末を選ぶ) と同じ範囲に限る |
 | PTY / シェル / 環境変数 | 一部変わる | シェルはパッケージの外で動く (spike H1)。子の PATH の作り方 (`viewer/session_env.rs`、フォルダーを末尾に足す) と WSL に渡す `NORIBA_CLI=<フォルダー>\noriba-cli.exe` の形は変えない。変わるのはフォルダーだけ: パッケージでは `%LOCALAPPDATA%\Microsoft\WindowsApps` (エイリアスのフォルダー) にする。exe のある版番号入りの `Program Files\WindowsApps` の下は WSL から実行できない (`Permission denied`、実測) が、エイリアスは WSL から動く。パッケージでなければ今まで通り exe のフォルダー |
 | 暗号 (`noriba-messaging`) | 変更なし | |
 | WebView2 | 変更なし | `msedgewebview2.exe` は noriba と同じパッケージ ID で動き、ビューアは今と同じく動く (spike H6) |
@@ -90,7 +90,7 @@ spike で、今の noriba を MSIX にすると次のことが起きると分か
 4. xtask は `LocalMachine` の証明書ストアに書かない (管理者の操作は、コマンドを表示するだけ)。README に、spike 用でない限り証明書を信頼に入れたままにする意味と、消し方を書く。
 5. 仮想化を切る理由が、noriba 本体のデータをパッケージでない noriba と同じ場所に置くことだけであること (シェルのためではない)。
 6. `noriba-cli` のエイリアスは、パッケージの `noriba-cli.exe` だけを指す。noriba が子の PATH に足すフォルダーは、パッケージでは `%LOCALAPPDATA%\Microsoft\WindowsApps` で、末尾に足すだけ。
-7. `WM_COPYDATA` の受け取り (`accept_forwarded_click`) は、自分の `dwData` ("NRB1") 以外を無視し、64 バイトを超える長さと null のポインターを断り、正規の綴りの `NotifyKey` だけを通す。キューに積んで `WM_NORIBA_OS_NOTIFY` を投げるだけで、`App` には触れない。2 つ目の起動の引数は捨てるが、パッケージの通知の識別子 (引数がちょうど 1 個) だけは起動中の noriba に渡す。
+7. COM の通知アクティベーター (`platform/windows/toast_activator.rs`) の `Activate` は、引数を 64 UTF-16 単位までしか読まず、正規の綴りの `NotifyKey` だけを通す。キューに積んで `WM_NORIBA_OS_NOTIFY` を投げるだけで、`App` には触れない。登録するのはパッケージの noriba だけで、パッケージでない noriba は何も登録しない。2 つ目の起動の引数は捨てる (パッケージでは `-ToastActivated` だけが不明な引数にならない)。
 8. PowerShell は `-NoProfile -NonInteractive` で呼び、利用者のプロファイルや履歴に触らない。
 
 ## 5. 詳細設計
@@ -198,6 +198,8 @@ pub fn toast_identity(package_family: Option<&str>) -> ToastIdentity // { aumid:
 - `toast_identity(None)` は `{ aumid: "rocks.tably.noriba", register_in_hkcu: true }` (今のまま)。
 - `toast_identity(Some(pfn))` は `{ aumid: "<pfn>!noriba", register_in_hkcu: false }`。`noriba` は §5.2 の `Application Id`。
 
+**通知のクリック (パッケージ)。** パッケージのアプリの通知のクリックは、トースト・オブジェクトの `Activated` ではなく、マニフェストの `ToastNotificationActivation` が指す COM のクラスに届く。CLSID は `{5BE4FBAB-4319-4E28-81E6-EE20C3FA2429}` で、`platform/identity.rs` の `TOAST_ACTIVATOR_CLSID` と xtask のマニフェストに 1 つずつ書き (xtask のテストが両方の一致を確かめる)、マニフェストは `windows.toastNotificationActivation` と `windows.comServer` (`noriba.exe`、`Arguments="-ToastActivated"`) を `noriba` の `Application` に宣言する。noriba は起動時 (`os_notify::init`、パッケージのときだけ) に専用のスレッドで MTA を初期化し、`CoRegisterClassObject(CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE)` でクラスを登録してスレッドを止めておく。`Activate` は COM のスレッドで呼ばれるので、識別子を検証して `CLICKED` に積み、メインウィンドウへ `WM_NORIBA_OS_NOTIFY` を投げるだけにする (メインウィンドウは、クリックのときに `noribaWindowClass` を探す。まだなければ捨てる)。登録に失敗したら warn を出して続ける。そのときクリックは `noriba.exe -ToastActivated` を起動し、起動中の noriba があれば、今までの単一起動の仕組みで前に出るだけ。`WM_COPYDATA` で 2 つ目のプロセスから渡す案は試したが、再起動したプロセス経由ではフォアグラウンド権が安定せず (通知センターからのクリックでタスクバーが点滅するだけ)、やめた。
+
 さらに、このプロセスのキーを 1 か所で決める `pub fn this_instance_key() -> String` を `platform` に置く。中身は `instance_key(<Windows では package_family_name()、macOS では None>, current_exe())` を `OnceLock` にしまったもの。今 `instance_key_for_exe(current_exe)` を呼んでいる所は、すべてこれに置き換える。
 
 | 所 | 変更 |
@@ -271,7 +273,7 @@ xtask の増分はテスト込みで 800〜900 行。触るほかのファイル
 
 1. `cargo xtask bundle` → 表示されたコマンドで証明書を信頼 → `cargo xtask bundle --install` → スタートメニューから noriba を起動できる。
 2. 外のシェルで `noriba-cli --help` が動く (エイリアス)。noriba の中のシェルで `noriba-cli view open README.md` が動く。WSL のシェルでも動く (`NORIBA_CLI` が `/mnt/c/Users/<user>/AppData/Local/Microsoft/WindowsApps/noriba-cli.exe` を指す。`Program Files\WindowsApps` の下は WSL から実行できないので、エイリアスのフォルダーにする)。
-3. 通知が出て、クリックで noriba が前に出て、その端末が選ばれる (§5.5 の `WithId` の確認を含む)。パッケージではクリックで noriba が引数 1 個で起動し直され、その 2 つ目のプロセスが起動中の noriba へ `WM_COPYDATA` で渡して終わる。バナーと通知センターの両方で見る。
+3. 通知が出て、クリックで noriba が前に出て、その端末が選ばれる (§5.5 の `WithId` の確認を含む)。パッケージでは、クリックは COM の通知アクティベーター (§5.5) が受け取る。バナーと通知センターの両方で見る。
 4. 初めて入れた状態 (`%APPDATA%\noriba` がない) でも、設定が `%APPDATA%\noriba` に作られる。`%LOCALAPPDATA%\Packages\TablyRocks.noriba_*\LocalCache` に noriba のフォルダーができない。
 5. 他の PC とメッセージングがつながり、ファイアウォールの確認画面が出ない。版を上げて入れ直しても出ない。
 6. tray アイコンを「常に表示」にし、版を上げて入れ直しても表示されたまま。
