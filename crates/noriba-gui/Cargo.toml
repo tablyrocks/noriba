@@ -145,7 +145,6 @@ test-support = ["noriba-messaging/test-support"]
 tempfile = "3"
 noriba-gui = { path = ".", features = ["test-support"] }
 
-
 # v0.4.18: AppKit tests must run on the process main thread, which libtest
 # never gives a test; this binary runs them through `noriba_gui::test_runner`.
 [[test]]
