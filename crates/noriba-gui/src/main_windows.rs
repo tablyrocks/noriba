@@ -69,13 +69,6 @@ pub(crate) fn main() -> anyhow::Result<()> {
 
     // Skip argv[0] (the program name) before handing the rest to cli::parse.
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
-    // #399: a click on a packaged noriba's toast starts noriba again with the
-    // toast's identifier as its only argument. That is not an unknown
-    // argument; it is forwarded to the running instance below.
-    let toast_click = noriba_gui::os_notify::toast_activation_identifier(
-        &raw_args,
-        noriba_gui::platform::package_family_name().is_some(),
-    );
     let parsed = cli::parse(raw_args);
 
     if parsed.show_help {
@@ -107,11 +100,7 @@ pub(crate) fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    if let Some(bad) = parsed
-        .unknown_arg
-        .as_deref()
-        .filter(|_| toast_click.is_none())
-    {
+    if let Some(bad) = parsed.unknown_arg.as_deref() {
         // v0.4.9: see the `show_help` branch for why we use writeln! + .ok().
         // Explorer drag-drop of a file onto noriba.exe reaches here (Explorer
         // passes the dropped file's path as argv), so this branch MUST NOT
@@ -150,11 +139,6 @@ pub(crate) fn main() -> anyhow::Result<()> {
 
     if let Some(profile) = noriba_config::paths::dev_profile() {
         tracing::info!(target: "noriba", path = %profile.display(), "dev profile in use (NORIBA_DEV_PROFILE)");
-    }
-    if let Some(id) = toast_click.as_deref() {
-        // Delivered by `request_activation` when a primary is running; with
-        // none (the toast outlived noriba) this is a normal launch.
-        noriba_gui::platform::set_forwarded_toast_click(id);
     }
     let _single_instance_guard = if !bypass {
         match noriba_gui::platform::acquire_single_instance() {

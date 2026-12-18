@@ -158,33 +158,15 @@ pub fn hint_for(availability: OsNotifyAvailability) -> Option<&'static str> {
     }
 }
 
-/// The longest identifier a forwarded click may carry: the toast `Tag` limit.
-pub const MAX_FORWARDED_CLICK_BYTES: usize = 64;
+/// The longest notification identifier a click may carry: the toast `Tag` limit.
+pub const MAX_CLICK_IDENTIFIER_BYTES: usize = 64;
 
-/// The notification identifier when a packaged process was launched by a toast
-/// click: Windows starts the packaged app again with the toast's `launch`
-/// value as its only argument. Surrounding whitespace and one pair of quotes
-/// are tolerated, nothing else. Unpackaged, or anything else: `None`.
-pub fn toast_activation_identifier(args: &[String], packaged: bool) -> Option<String> {
-    if !packaged {
-        return None;
-    }
-    let [arg] = args else { return None };
-    let arg = arg.trim();
-    let arg = arg
-        .strip_prefix('"')
-        .and_then(|a| a.strip_suffix('"'))
-        .unwrap_or(arg);
-    let key = NotifyKey::parse(arg)?;
-    // Only the canonical spelling, as `decode_forwarded_click` does.
-    (key.identifier() == arg).then(|| arg.to_string())
-}
-
-/// The identifier in a click forwarded by a relaunched process, or `None` for
-/// anything that is not exactly one: bounded, UTF-8, and a `NotifyKey`. The
-/// sender may be any process on the desktop.
-pub fn decode_forwarded_click(bytes: &[u8]) -> Option<String> {
-    if bytes.len() > MAX_FORWARDED_CLICK_BYTES {
+/// The identifier in a click delivered by the packaged COM toast activator, or
+/// `None` for anything that is not exactly one: bounded, UTF-8, and a
+/// `NotifyKey` in its canonical spelling. The caller may be any process of the
+/// user.
+pub fn decode_click_identifier(bytes: &[u8]) -> Option<String> {
+    if bytes.len() > MAX_CLICK_IDENTIFIER_BYTES {
         return None;
     }
     let s = std::str::from_utf8(bytes).ok()?;
@@ -198,58 +180,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_packaged_toast_launch_argument_is_recognised() {
-        let t = uuid::Uuid::new_v4();
-        let one = |a: &str| vec![a.to_string()];
-        assert_eq!(
-            toast_activation_identifier(&one(&t.to_string()), true).as_deref(),
-            Some(t.to_string().as_str())
-        );
-        let pm = format!("pm:{t}");
-        assert_eq!(
-            toast_activation_identifier(&one(&pm), true).as_deref(),
-            Some(pm.as_str())
-        );
-        // Windows may quote it or pad it; nothing else is tolerated.
-        assert!(toast_activation_identifier(&one(&format!("\"{t}\"")), true).is_some());
-        assert!(toast_activation_identifier(&one(&format!(" {t} ")), true).is_some());
-        assert!(toast_activation_identifier(&one(&format!("\"\"{t}\"\"")), true).is_none());
-        // Unpackaged, two arguments, none, junk: not an activation.
-        assert!(toast_activation_identifier(&one(&t.to_string()), false).is_none());
-        let two = vec![t.to_string(), t.to_string()];
-        assert!(toast_activation_identifier(&two, true).is_none());
-        assert!(toast_activation_identifier(&[], true).is_none());
-        // A UUID in a spelling `Uuid::parse_str` accepts but noriba never writes.
-        assert!(toast_activation_identifier(&one(&t.simple().to_string()), true).is_none());
-        for junk in ["--bogus", "", "garbage", "pm:garbage", "C:\\x\\a.md"] {
-            assert!(
-                toast_activation_identifier(&one(junk), true).is_none(),
-                "{junk:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_forwarded_click_payload_is_bounded_and_validated() {
+    fn a_click_identifier_is_bounded_and_validated() {
         let t = uuid::Uuid::new_v4();
         let pm = format!("pm:{t}");
         assert_eq!(
-            decode_forwarded_click(t.to_string().as_bytes()).as_deref(),
+            decode_click_identifier(t.to_string().as_bytes()).as_deref(),
             Some(t.to_string().as_str())
         );
         assert_eq!(
-            decode_forwarded_click(pm.as_bytes()).as_deref(),
+            decode_click_identifier(pm.as_bytes()).as_deref(),
             Some(pm.as_str())
         );
         assert_eq!(
-            decode_forwarded_click(&[b'a'; MAX_FORWARDED_CLICK_BYTES + 1]),
+            decode_click_identifier(&[b'a'; MAX_CLICK_IDENTIFIER_BYTES + 1]),
             None
         );
-        assert_eq!(decode_forwarded_click(&[0xff, 0xfe, 0xfd]), None);
-        assert_eq!(decode_forwarded_click(b""), None);
-        assert_eq!(decode_forwarded_click(format!("{t} ").as_bytes()), None);
-        assert_eq!(decode_forwarded_click(format!("\"{t}\"").as_bytes()), None);
-        assert_eq!(decode_forwarded_click(b"garbage"), None);
+        assert_eq!(decode_click_identifier(&[0xff, 0xfe, 0xfd]), None);
+        assert_eq!(decode_click_identifier(b""), None);
+        assert_eq!(decode_click_identifier(format!("{t} ").as_bytes()), None);
+        assert_eq!(decode_click_identifier(format!("\"{t}\"").as_bytes()), None);
+        assert_eq!(decode_click_identifier(b"garbage"), None);
     }
 
     #[test]

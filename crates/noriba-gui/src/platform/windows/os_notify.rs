@@ -13,7 +13,6 @@ use windows::UI::Notifications::{
     NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::{HSTRING, IInspectable, Interface, Ref};
@@ -134,11 +133,6 @@ thread_local! {
 /// Notification identifiers from `Activated` (WinRT worker threads), drained on the UI
 /// thread by `WM_NORIBA_OS_NOTIFY`.
 static CLICKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-/// Serializes the lib tests that read or write `CLICKED` (the process-wide
-/// queue): each holds it for its whole body.
-#[cfg(test)]
-pub(crate) static CLICKED_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn group_for(instance_key: &str) -> String {
     format!("noriba-{instance_key}")
@@ -418,9 +412,9 @@ fn show(
     Ok(())
 }
 
-/// Queue a click and wake the UI thread, from any thread: the one path both
-/// the `Activated` handler and a click forwarded by a relaunched process take.
-fn post_click(raw_hwnd: isize, id: String) {
+/// Queue a click and wake the UI thread, from any thread: the one path the
+/// in-process `Activated` handler and the packaged COM activator take.
+pub(super) fn post_click(raw_hwnd: isize, id: String) {
     CLICKED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -432,40 +426,6 @@ fn post_click(raw_hwnd: isize, id: String) {
             WPARAM(0),
             LPARAM(0),
         );
-    }
-}
-
-/// `WM_COPYDATA` in the main window's `wnd_proc`: a click forwarded by a
-/// packaged noriba that Windows relaunched for a toast click. Anyone on the
-/// desktop can send this, so only our own `dwData` and a bounded, valid
-/// identifier count, and the only effect is that of a real click: it is
-/// queued and posted, never run here (no `App` inside a handler).
-///
-/// # Safety
-/// `lparam` is the `lparam` of a `WM_COPYDATA` message.
-pub(super) unsafe fn accept_forwarded_click(hwnd: HWND, lparam: LPARAM) -> bool {
-    let cds = lparam.0 as *const COPYDATASTRUCT;
-    if cds.is_null() {
-        return false;
-    }
-    // SAFETY: for WM_COPYDATA the system passes a valid COPYDATASTRUCT.
-    let cds = unsafe { &*cds };
-    let len = cds.cbData as usize;
-    if cds.dwData != super::single_instance::TOAST_CLICK_DATA
-        || len > crate::os_notify::MAX_FORWARDED_CLICK_BYTES
-        || cds.lpData.is_null()
-    {
-        return false;
-    }
-    // SAFETY: `lpData` points at `cbData` readable bytes for the message call,
-    // and `len` is bounded above.
-    let bytes = unsafe { std::slice::from_raw_parts(cds.lpData as *const u8, len) };
-    match crate::os_notify::decode_forwarded_click(bytes) {
-        Some(id) => {
-            post_click(hwnd.0 as isize, id);
-            true
-        }
-        None => false,
     }
 }
 
@@ -526,46 +486,6 @@ mod tests {
         });
         assert_eq!(applied, vec![0x1234, 0x1234, 0x1234]);
         assert_eq!(QUEUE.with(|q| q.borrow().len()), 0);
-    }
-
-    /// #399: the production path of a click forwarded by a relaunched packaged
-    /// noriba, called in-process with a `COPYDATASTRUCT` (no message is sent
-    /// to any other process): only our own `dwData` and a bounded, valid
-    /// identifier are queued.
-    #[test]
-    fn a_forwarded_click_is_queued_only_when_it_is_ours_bounded_and_valid() {
-        let _clicked = CLICKED_TEST_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        use windows::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW};
-        let w = crate::window::Window::create_test().unwrap();
-        let accept = |data: usize, cb: u32, p: *mut std::ffi::c_void| unsafe {
-            let cds = COPYDATASTRUCT {
-                dwData: data,
-                cbData: cb,
-                lpData: p,
-            };
-            accept_forwarded_click(w.hwnd(), LPARAM(&cds as *const COPYDATASTRUCT as isize))
-        };
-        let ours = super::super::single_instance::TOAST_CLICK_DATA;
-        let id = crate::state::ids::TerminalId::new().into_uuid().to_string();
-        let bad = crate::state::ids::TerminalId::new().into_uuid().to_string();
-        let long = [b'a'; crate::os_notify::MAX_FORWARDED_CLICK_BYTES + 1];
-
-        assert!(!accept(ours + 1, bad.len() as u32, bad.as_ptr() as *mut _));
-        assert!(!accept(ours, long.len() as u32, long.as_ptr() as *mut _));
-        assert!(!accept(ours, id.len() as u32, std::ptr::null_mut()));
-        assert!(!accept(ours, 7, b"garbage".as_ptr() as *mut _));
-        assert!(!unsafe { accept_forwarded_click(w.hwnd(), LPARAM(0)) });
-        assert!(accept(ours, id.len() as u32, id.as_ptr() as *mut _));
-
-        let clicked = take_clicked();
-        assert!(clicked.contains(&id), "{clicked:?}");
-        assert!(!clicked.contains(&bad));
-        assert!(clicked.iter().all(|c| c != "garbage"), "{clicked:?}");
-        // Drain the wake the accepted click posted.
-        let mut msg = MSG::default();
-        while unsafe { PeekMessageW(&mut msg, Some(w.hwnd()), 0, 0, PM_REMOVE) }.as_bool() {}
     }
 
     #[test]

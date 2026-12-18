@@ -1,15 +1,14 @@
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, WPARAM,
 };
-use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumWindows, GetClassNameW, GetLastActivePopup,
-    GetWindowThreadProcessId, IsIconic, PostMessageW, RegisterWindowMessageW, SMTO_ABORTIFHUNG,
-    SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, ShowWindow, WM_COPYDATA,
+    GetWindowThreadProcessId, IsIconic, PostMessageW, RegisterWindowMessageW, SW_RESTORE,
+    SetForegroundWindow, ShowWindow,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
@@ -40,24 +39,6 @@ impl Drop for SingleInstanceGuardImpl {
 pub(crate) fn activate_message() -> u32 {
     static MSG: OnceLock<u32> = OnceLock::new();
     *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(w!("noriba-single-instance-activate")) })
-}
-
-/// `COPYDATASTRUCT::dwData` of a toast click forwarded to the primary ("NRB1");
-/// `WM_COPYDATA` from any other `dwData` is ignored.
-pub(crate) const TOAST_CLICK_DATA: usize = 0x4E52_4231;
-
-/// How long a relaunched process waits for the primary to take a forwarded click.
-const FORWARD_TIMEOUT_MS: u32 = 2000;
-
-/// The identifier of the toast click this (relaunched, packaged) process was
-/// started for; `request_activation` forwards it when a primary is running.
-static PENDING_CLICK: Mutex<Option<String>> = Mutex::new(None);
-
-/// Remember the toast click this process was launched for (#399): a packaged
-/// noriba is started again by Windows on a click, with the toast's identifier
-/// as its argument, and only the running instance can act on it.
-pub fn set_forwarded_toast_click(identifier: &str) {
-    *PENDING_CLICK.lock().unwrap_or_else(PoisonError::into_inner) = Some(identifier.to_string());
 }
 
 struct TargetWindowSearch {
@@ -105,37 +86,8 @@ pub(crate) fn find_instance_window(pid: u32) -> Option<HWND> {
 /// reliably take the foreground (a launch from a terminal tab or a script
 /// has no foreground rights of its own), so the primary does the work.
 pub(crate) fn request_activation(hwnd: HWND, pid: u32) {
-    let click = PENDING_CLICK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take();
     unsafe {
         let _ = AllowSetForegroundWindow(pid);
-        if let Some(id) = click {
-            // A toast click: the primary treats it like an in-process click
-            // (bring forward, focus that terminal), so no plain activation.
-            let mut cds = COPYDATASTRUCT {
-                dwData: TOAST_CLICK_DATA,
-                cbData: id.len() as u32,
-                lpData: id.as_ptr() as *mut _,
-            };
-            // The primary answers TRUE only when it took the click; an older
-            // build without the handler answers 0 through DefWindowProc.
-            let mut result = 0usize;
-            let sent = SendMessageTimeoutW(
-                hwnd,
-                WM_COPYDATA,
-                WPARAM(0),
-                LPARAM(&mut cds as *mut COPYDATASTRUCT as isize),
-                SMTO_ABORTIFHUNG,
-                FORWARD_TIMEOUT_MS,
-                Some(&mut result),
-            );
-            if sent.0 != 0 && result != 0 {
-                return;
-            }
-            tracing::debug!("The primary did not take the forwarded toast click; activating");
-        }
         if let Err(e) = PostMessageW(Some(hwnd), activate_message(), WPARAM(0), LPARAM(0)) {
             tracing::debug!(error = %e, "Failed to post the single-instance activation request");
         }
@@ -160,9 +112,6 @@ pub(crate) fn bring_to_front(hwnd: HWND) {
     }
 }
 
-/// Takes the single-instance lock. When another instance holds it, asks that
-/// primary to come forward, and forwards a pending toast click
-/// (`set_forwarded_toast_click`) to it as well.
 pub fn acquire_single_instance_impl(key: &str) -> anyhow::Result<SingleInstanceStatus> {
     let mutex_name = format!("Local\\noriba-instance-{key}\0");
     let mutex_wide: Vec<u16> = mutex_name.encode_utf16().collect();
@@ -239,50 +188,5 @@ mod tests {
                 panic!("third acquire after drop should succeed")
             }
         }
-    }
-
-    /// #399: a forwarded toast click the primary refuses falls back to the
-    /// plain activation; one it takes is not followed by an activation. Same
-    /// thread, own test window with the real `wnd_proc`: `SendMessageTimeoutW`
-    /// runs its `wnd_proc` directly, and nothing is sent to another process.
-    #[test]
-    fn a_refused_forwarded_click_falls_back_to_the_activation_and_a_taken_one_does_not() {
-        let _clicked = super::super::os_notify::CLICKED_TEST_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        use windows::Win32::UI::WindowsAndMessaging::{
-            DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
-        };
-        let w = crate::window::Window::create_test_with_real_proc().unwrap();
-        let pump = || {
-            let mut msg = MSG::default();
-            while unsafe { PeekMessageW(&mut msg, Some(w.hwnd()), 0, 0, PM_REMOVE) }.as_bool() {
-                unsafe { DispatchMessageW(&msg) };
-            }
-        };
-        pump();
-        let before = w.test_activation_requests();
-
-        set_forwarded_toast_click("garbage");
-        request_activation(w.hwnd(), std::process::id());
-        pump();
-        assert_eq!(
-            w.test_activation_requests(),
-            before + 1,
-            "refused -> activate"
-        );
-
-        let id = crate::state::ids::TerminalId::new().into_uuid().to_string();
-        set_forwarded_toast_click(&id);
-        request_activation(w.hwnd(), std::process::id());
-        // Before pumping: the posted wake is what drains the queue.
-        let clicked = super::super::os_notify::take_clicked();
-        assert!(clicked.contains(&id), "{clicked:?}");
-        pump();
-        assert_eq!(
-            w.test_activation_requests(),
-            before + 1,
-            "taken -> no activate"
-        );
     }
 }
