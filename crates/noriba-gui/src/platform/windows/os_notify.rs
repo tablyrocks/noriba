@@ -135,6 +135,11 @@ thread_local! {
 /// thread by `WM_NORIBA_OS_NOTIFY`.
 static CLICKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Serializes the lib tests that read or write `CLICKED` (the process-wide
+/// queue): each holds it for its whole body.
+#[cfg(test)]
+pub(crate) static CLICKED_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 pub fn group_for(instance_key: &str) -> String {
     format!("noriba-{instance_key}")
 }
@@ -529,6 +534,9 @@ mod tests {
     /// identifier are queued.
     #[test]
     fn a_forwarded_click_is_queued_only_when_it_is_ours_bounded_and_valid() {
+        let _clicked = CLICKED_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         use windows::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW};
         let w = crate::window::Window::create_test().unwrap();
         let accept = |data: usize, cb: u32, p: *mut std::ffi::c_void| unsafe {

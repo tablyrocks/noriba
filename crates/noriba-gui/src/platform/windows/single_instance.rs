@@ -243,10 +243,13 @@ mod tests {
 
     /// #399: a forwarded toast click the primary refuses falls back to the
     /// plain activation; one it takes is not followed by an activation. Same
-    /// thread, own test window with the real `wnd_proc`: `SendMessageTimeoutW` runs its `wnd_proc`
-    /// directly, and nothing is sent to another process.
+    /// thread, own test window with the real `wnd_proc`: `SendMessageTimeoutW`
+    /// runs its `wnd_proc` directly, and nothing is sent to another process.
     #[test]
     fn a_refused_forwarded_click_falls_back_to_the_activation_and_a_taken_one_does_not() {
+        let _clicked = super::super::os_notify::CLICKED_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         use windows::Win32::UI::WindowsAndMessaging::{
             DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
         };
