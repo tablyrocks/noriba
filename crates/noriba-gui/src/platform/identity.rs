@@ -43,6 +43,34 @@ pub fn toast_identity(package_family: Option<&str>) -> ToastIdentity {
     }
 }
 
+/// This process's key (see `instance_key`), computed once. Falls back to
+/// `"unknown"` when the exe path cannot be read and the process is not packaged.
+pub fn this_instance_key() -> String {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        let pfn = current_package_family();
+        match std::env::current_exe() {
+            Ok(exe) => instance_key(pfn.as_deref(), &exe),
+            Err(_) => pfn.map_or_else(
+                || "unknown".to_string(),
+                |p| instance_key(Some(&p), Path::new("")),
+            ),
+        }
+    })
+    .clone()
+}
+
+fn current_package_family() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        crate::platform::windows::package_family_name()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,6 +96,12 @@ mod tests {
             instance_key(Some(pfn), a),
             instance_key(Some("Other_abc123"), a)
         );
+    }
+
+    #[test]
+    fn this_instance_key_is_the_exe_key_in_an_unpackaged_test_process() {
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(this_instance_key(), instance_key_for_exe(&exe));
     }
 
     #[test]

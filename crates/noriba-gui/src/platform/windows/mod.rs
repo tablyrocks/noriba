@@ -274,6 +274,8 @@ mod frame_flags;
 mod open_path;
 pub use open_path::platform_is_package;
 mod os_notify;
+mod package;
+pub use package::package_family_name;
 mod status_icon;
 mod status_item;
 mod status_popup;

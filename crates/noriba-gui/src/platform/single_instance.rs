@@ -97,7 +97,7 @@ pub fn instance_key_for_exe(exe: &Path) -> String {
 /// If another instance exists, asks it to come forward and returns
 /// `SingleInstanceStatus::AlreadyRunning`.
 pub fn acquire_single_instance() -> anyhow::Result<SingleInstanceStatus> {
-    let key = instance_key_for_exe(&std::env::current_exe()?);
+    let key = crate::platform::identity::this_instance_key();
     acquire_single_instance_with_key(&key)
 }
 

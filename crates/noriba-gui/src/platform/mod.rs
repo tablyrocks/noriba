@@ -5,7 +5,7 @@ pub(crate) mod frame_cause;
 pub use frame_cause::FrameCause;
 
 pub mod identity;
-pub use identity::{ToastIdentity, instance_key, toast_identity};
+pub use identity::{ToastIdentity, instance_key, this_instance_key, toast_identity};
 
 pub mod single_instance;
 pub use single_instance::{

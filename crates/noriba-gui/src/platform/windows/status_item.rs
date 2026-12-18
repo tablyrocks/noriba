@@ -137,8 +137,9 @@ const TRAY_GUID_NAMESPACE: u64 = 0x6e6f_7269_6261_4a51;
 /// The `uID` of the icon (its identity when it was added without a GUID).
 const TRAY_UID: u32 = 1;
 
-/// The `guidItem` of the icon of the noriba at the exe path of `instance_key` (16 hex digits,
-/// `instance_key_for_exe`): stable across launches of one path, so Windows keeps its pin (D18).
+/// The `guidItem` of the icon of the noriba of `instance_key` (16 hex digits,
+/// `this_instance_key`): stable across launches of one path, or of one package across versions,
+/// so Windows keeps its pin (D18).
 pub fn tray_guid(instance_key: &str) -> GUID {
     let low = u64::from_str_radix(instance_key, 16)
         .unwrap_or_else(|_| crate::platform::single_instance::fnv1a_64(instance_key.as_bytes()));
@@ -149,9 +150,7 @@ pub fn tray_guid(instance_key: &str) -> GUID {
 fn this_tray_guid() -> GUID {
     static GUID_OF_EXE: OnceLock<GUID> = OnceLock::new();
     *GUID_OF_EXE.get_or_init(|| {
-        let key = std::env::current_exe()
-            .map(|exe| crate::platform::instance_key_for_exe(&exe))
-            .unwrap_or_else(|_| "unknown".to_string());
+        let key = crate::platform::this_instance_key();
         tray_guid(&key)
     })
 }
