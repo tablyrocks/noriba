@@ -143,6 +143,7 @@ noriba-gui | Inbound | Allow | Private, Public | program = C:\Program Files\Wind
 - 1 つの `Application` に置ける `windows.appExecutionAlias` の `Extension` は 1 つだけ (`Category 属性の値が "windows.appExecutionAlias" の Extension 要素は、1 度のみ宣言する必要があります`)。`noriba.exe` と `noriba-cli.exe` の両方にエイリアスを付けるには、`noriba-cli` 用に `AppListEntry="none"` の `Application` を別に置く。
 - 実行エイリアスは `%LOCALAPPDATA%\Microsoft\WindowsApps\` に置かれ、ここは PATH に入っている。`cargo install` した noriba の `noriba-cli` (`~/.cargo/bin`) と同じ名前のエイリアスを置くと、PATH の順番でどちらかが隠れる。
 - `WindowsApps` の下のパッケージのフォルダーは、管理者でなくても中身を一覧できた。
+- 署名のスクリプトを Git Bash から `powershell.exe` (5.1) で動かすと、`ConvertTo-SecureString` が「モジュール 'Microsoft.PowerShell.Security' を読み込むことができませんでした」で失敗した。同じスクリプトを PowerShell 7 から動かすと通った。
 - `makeappx` は MinVersion `10.0.19045.0`、MaxVersionTested `10.0.26100.0` で通った。Windows 10 の実機と ARM64 は試していない。
 - 試したのは debug ビルドと dev profile だけ。乗り換えた人の本物の `%APPDATA%\noriba` と Credential Manager の `noriba/passcode/<uuid>` を、パッケージの release ビルドが読むことは試していない (`all` では AppData が仮想化されないので、そのまま読めるはず)。
 - `UDP 41100` (名前で指定した PC) は試していない。ただし `desktop2:Rule` の UDP は全ポートを許すので、規則としては含まれる。
