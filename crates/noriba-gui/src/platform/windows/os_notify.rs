@@ -134,6 +134,11 @@ thread_local! {
 /// thread by `WM_NORIBA_OS_NOTIFY`.
 static CLICKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The most clicks `CLICKED` holds between two drains: the packaged COM
+/// activator is callable by any process of the same user, so the queue is
+/// bounded and a click beyond it is dropped.
+const MAX_PENDING_CLICKS: usize = 64;
+
 /// Serializes the lib tests that read or write `CLICKED` (the process-wide
 /// queue): each holds it for its whole body.
 #[cfg(test)]
@@ -421,13 +426,24 @@ fn show(
     Ok(())
 }
 
+/// Push a click unless `CLICKED` already holds `MAX_PENDING_CLICKS`; whether it
+/// was queued.
+fn queue_click(id: String) -> bool {
+    let mut clicked = CLICKED.lock().unwrap_or_else(PoisonError::into_inner);
+    if clicked.len() >= MAX_PENDING_CLICKS {
+        return false;
+    }
+    clicked.push(id);
+    true
+}
+
 /// Queue a click and wake the UI thread, from any thread: the one path the
 /// in-process `Activated` handler and the packaged COM activator take.
 pub(super) fn post_click(raw_hwnd: isize, id: String) {
-    CLICKED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(id);
+    if !queue_click(id) {
+        // The queue is full: drop the click and do not wake the UI thread.
+        return;
+    }
     unsafe {
         let _ = PostMessageW(
             Some(HWND(raw_hwnd as _)),
@@ -455,6 +471,26 @@ pub fn test_push_os_notify_click(id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The clicked-toast queue holds at most `MAX_PENDING_CLICKS`: the 65th
+    /// click (from the in-process handler or the COM activator) is dropped.
+    #[test]
+    fn the_clicked_queue_is_bounded() {
+        let _clicked = CLICKED_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        take_clicked();
+        for i in 0..MAX_PENDING_CLICKS {
+            assert!(queue_click(format!("id-{i}")), "click {i} is queued");
+        }
+        assert!(!queue_click("one-too-many".to_string()));
+        let queued = take_clicked();
+        assert_eq!(queued.len(), MAX_PENDING_CLICKS);
+        assert!(!queued.iter().any(|id| id == "one-too-many"));
+        // Drained: the queue accepts clicks again.
+        assert!(queue_click("after-drain".to_string()));
+        assert_eq!(take_clicked(), vec!["after-drain".to_string()]);
+    }
 
     #[test]
     fn toast_xml_escapes_markup() {
