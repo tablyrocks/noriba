@@ -342,7 +342,7 @@ tests_windows = [
 
 [[item]]
 id = "OSNOTIFY-019"
-title = "Packaged toast clicks (#399): -ToastActivated is accepted only alone and only when packaged; a click identifier is accepted only when it is at most 64 bytes and a canonical NotifyKey; the COM activator (created in-process, never registered by a test) reads its argument bounded by the NUL or 65 UTF-16 units, queues only a valid identifier, and its factory hands out the activator and refuses aggregation; its CLSID is the one the manifest declares; the clicked-toast queue holds at most 64 identifiers"
+title = "Packaged toast clicks (#399): -ToastActivated is accepted only alone and only when packaged; a click identifier is accepted only when it is at most 64 bytes and a canonical NotifyKey; the COM activator (created in-process, never registered by a test) reads its argument bounded by the NUL or 65 UTF-16 units, queues only a valid identifier, and its factory hands out the activator and refuses aggregation; its CLSID is the one the manifest declares; the clicked-toast queue holds at most 64 identifiers, and a click that finds it full is dropped but still wakes the UI thread"
 introduced = "v0.15.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -358,4 +358,5 @@ tests_windows = [
   "noriba-gui[lib]::platform::windows::toast_activator::tests::the_factory_creates_the_activator_and_refuses_aggregation",
   "noriba-gui[lib]::platform::windows::toast_activator::tests::the_clsid_is_the_one_the_manifest_declares",
   "noriba-gui[lib]::platform::windows::os_notify::tests::the_clicked_queue_is_bounded",
+  "noriba-gui[lib]::platform::windows::os_notify::tests::a_click_on_a_full_queue_is_dropped_but_still_wakes_the_ui_thread",
 ]

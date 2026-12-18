@@ -440,10 +440,12 @@ fn queue_click(id: String) -> bool {
 /// Queue a click and wake the UI thread, from any thread: the one path the
 /// in-process `Activated` handler and the packaged COM activator take.
 pub(super) fn post_click(raw_hwnd: isize, id: String) {
-    if !queue_click(id) {
-        // The queue is full: drop the click and do not wake the UI thread.
-        return;
-    }
+    // A full queue drops this click (the memory bound holds), but the UI
+    // thread is woken all the same. `CLICKED` is drained only by
+    // `WM_NORIBA_OS_NOTIFY`, so if every post of the 64 queued clicks failed,
+    // returning early here would leave the queue full and drop every later
+    // click until restart; a later successful post drains it.
+    let _ = queue_click(id);
     unsafe {
         let _ = PostMessageW(
             Some(HWND(raw_hwnd as _)),
@@ -490,6 +492,41 @@ mod tests {
         // Drained: the queue accepts clicks again.
         assert!(queue_click("after-drain".to_string()));
         assert_eq!(take_clicked(), vec!["after-drain".to_string()]);
+    }
+
+    /// A click that finds the queue full is dropped, but still wakes the UI
+    /// thread: the queue is drained only by `WM_NORIBA_OS_NOTIFY`, so a full
+    /// queue whose posts all failed must not stay full forever.
+    #[test]
+    fn a_click_on_a_full_queue_is_dropped_but_still_wakes_the_ui_thread() {
+        use windows::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW};
+        let _clicked = CLICKED_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let w = crate::window::Window::create_test().unwrap();
+        let pending = || {
+            let mut msg = MSG::default();
+            unsafe {
+                PeekMessageW(
+                    &mut msg,
+                    Some(w.hwnd()),
+                    super::super::timer::WM_NORIBA_OS_NOTIFY,
+                    super::super::timer::WM_NORIBA_OS_NOTIFY,
+                    PM_REMOVE,
+                )
+            }
+            .as_bool()
+        };
+        take_clicked();
+        for i in 0..MAX_PENDING_CLICKS {
+            post_click(w.hwnd().0 as isize, format!("id-{i}"));
+        }
+        while pending() {}
+        post_click(w.hwnd().0 as isize, "one-too-many".to_string());
+        let queued = take_clicked();
+        assert_eq!(queued.len(), MAX_PENDING_CLICKS);
+        assert!(!queued.iter().any(|id| id == "one-too-many"));
+        assert!(pending(), "the full-queue click still posted the wake");
     }
 
     #[test]
