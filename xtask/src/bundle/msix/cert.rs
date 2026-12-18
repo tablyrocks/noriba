@@ -6,11 +6,13 @@
 //! `.cer` there.
 
 use std::path::Path;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 use std::time::Duration;
 
+#[cfg(any(windows, test))]
+use crate::exec::Cmd;
 #[cfg(windows)]
-use crate::exec::{Cmd, run};
+use crate::exec::run;
 
 /// Environment variable naming the certificate thumbprint to sign with.
 pub const CERT_ENV: &str = "NORIBA_MSIX_CERT";
@@ -56,12 +58,15 @@ pub fn cert_source(flag: Option<&str>, env: Option<&str>, found_by_name: bool) -
     }
 }
 
-/// Trim and upper-case a thumbprint and accept it only when it is hex, so it
+/// Trim and upper-case a thumbprint and accept it only when it is 40 hex digits
+/// (a SHA-1 thumbprint), so it
 /// can go into a PowerShell `-Command` text without any injection.
 pub fn normalize_thumbprint(raw: &str) -> Result<String, String> {
     let tp = raw.trim().to_ascii_uppercase();
-    if tp.is_empty() || tp.len() > 64 || !tp.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(format!("not a certificate thumbprint (hex only): {raw:?}"));
+    if tp.len() != 40 || !tp.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!(
+            "not a certificate thumbprint (40 hex digits, SHA-1): {raw:?}"
+        ));
     }
     Ok(tp)
 }
@@ -109,9 +114,20 @@ pub fn parse_bool_output(text: &str) -> Result<bool, String> {
     }
 }
 
-/// Single-quote a value for PowerShell, doubling every `'`.
+/// Single-quote a value for PowerShell, doubling every single-quote character
+/// PowerShell accepts as a delimiter: `'` and the typographic U+2018, U+2019,
+/// U+201A and U+201B (each is doubled with itself, as PowerShell does).
 fn ps_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    for c in s.chars() {
+        out.push(c);
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(c);
+        }
+    }
+    out.push('\'');
+    out
 }
 
 /// The administrator command that trusts the `.cer` for sideloading. xtask
@@ -123,6 +139,13 @@ pub fn trust_command(cer: &Path) -> String {
     )
 }
 
+/// Start of every script: stop on errors, no progress records, UTF-8 output
+/// (Windows PowerShell 5.1 would write the console code page), and fail loudly
+/// when the `Cert:` drive is missing instead of answering `False`.
+#[cfg(any(windows, test))]
+const PS_PREFIX: &str = "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; \
+     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $null = Get-PSDrive -Name Cert; ";
+
 #[cfg(any(windows, test))]
 const TO_JSON: &str = "[pscustomobject]@{ thumbprint = $c.Thumbprint; subject = $c.Subject } | ConvertTo-Json -Compress";
 
@@ -130,7 +153,7 @@ const TO_JSON: &str = "[pscustomobject]@{ thumbprint = $c.Thumbprint; subject = 
 fn script_by_thumbprint(tp: &str) -> Result<String, String> {
     let tp = normalize_thumbprint(tp)?;
     Ok(format!(
-        "$ErrorActionPreference = 'Stop'; \
+        "{PS_PREFIX}\
          $c = Get-Item -LiteralPath 'Cert:\\CurrentUser\\My\\{tp}'; \
          if (-not $c.HasPrivateKey) {{ throw 'the certificate has no private key' }}; \
          if ($c.EnhancedKeyUsageList.ObjectId -notcontains '{CODE_SIGNING_EKU}') {{ \
@@ -142,7 +165,7 @@ fn script_by_thumbprint(tp: &str) -> Result<String, String> {
 #[cfg(any(windows, test))]
 fn script_by_friendly_name() -> String {
     format!(
-        "$ErrorActionPreference = 'Stop'; \
+        "{PS_PREFIX}\
          $c = Get-ChildItem Cert:\\CurrentUser\\My | Where-Object {{ \
          $_.FriendlyName -eq {name} -and $_.NotAfter -gt (Get-Date) -and $_.HasPrivateKey -and \
          $_.EnhancedKeyUsageList.ObjectId -contains '{CODE_SIGNING_EKU}' }} | \
@@ -155,7 +178,7 @@ fn script_by_friendly_name() -> String {
 #[cfg(any(windows, test))]
 fn script_create() -> String {
     format!(
-        "$ErrorActionPreference = 'Stop'; \
+        "{PS_PREFIX}\
          $c = New-SelfSignedCertificate -Type Custom -Subject {subject} \
          -FriendlyName {name} -KeyUsage DigitalSignature -KeyExportPolicy NonExportable \
          -NotAfter (Get-Date).AddYears(5) -CertStoreLocation 'Cert:\\CurrentUser\\My' \
@@ -170,7 +193,7 @@ fn script_create() -> String {
 fn script_export(tp: &str, cer: &Path) -> Result<String, String> {
     let tp = normalize_thumbprint(tp)?;
     Ok(format!(
-        "$ErrorActionPreference = 'Stop'; \
+        "{PS_PREFIX}\
          Export-Certificate -Cert 'Cert:\\CurrentUser\\My\\{tp}' -FilePath {} -Type CERT | Out-Null",
         ps_quote(&cer.display().to_string())
     ))
@@ -180,17 +203,35 @@ fn script_export(tp: &str, cer: &Path) -> Result<String, String> {
 fn script_is_trusted(tp: &str) -> Result<String, String> {
     let tp = normalize_thumbprint(tp)?;
     Ok(format!(
-        "(Test-Path 'Cert:\\LocalMachine\\TrustedPeople\\{tp}') -or \
+        "{PS_PREFIX}(Test-Path 'Cert:\\LocalMachine\\TrustedPeople\\{tp}') -or \
          (Test-Path 'Cert:\\LocalMachine\\Root\\{tp}')"
     ))
 }
 
-/// Run a script in Windows PowerShell 5.1 (it provides the PKI module).
+/// The command that runs `script` in Windows PowerShell 5.1 (it provides the
+/// PKI module). The child gets a Windows-only `PSModulePath`: one inherited from
+/// a PowerShell 7 parent makes 5.1 lose its `Cert:` drive.
+#[cfg(any(windows, test))]
+fn powershell_cmd(script: &str, system_root: Option<&str>, program_files: Option<&str>) -> Cmd {
+    let root = system_root.unwrap_or(r"C:\Windows");
+    let pf = program_files.unwrap_or(r"C:\Program Files");
+    Cmd::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env(
+            "PSModulePath",
+            format!(
+                r"{root}\system32\WindowsPowerShell\v1.0\Modules;{pf}\WindowsPowerShell\Modules"
+            ),
+        )
+        .timeout(Duration::from_secs(120))
+}
+
+/// Run a script in Windows PowerShell 5.1.
 #[cfg(windows)]
 fn powershell(script: &str) -> Result<String, String> {
-    let cmd = Cmd::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .timeout(Duration::from_secs(120));
+    let root = std::env::var("SystemRoot").ok();
+    let pf = std::env::var("ProgramFiles").ok();
+    let cmd = powershell_cmd(script, root.as_deref(), pf.as_deref());
     let out = run(&cmd).map_err(|e| format!("cannot run powershell.exe: {e}"))?;
     if out.exit.success() {
         Ok(out.text)
@@ -209,13 +250,9 @@ fn powershell(script: &str) -> Result<String, String> {
 pub fn resolve(flag: Option<&str>) -> Result<Cert, String> {
     let env = std::env::var(CERT_ENV).ok();
     // Look by friendly name only when no thumbprint was given.
-    let named = if non_blank(flag)
-        .or_else(|| non_blank(env.as_deref()))
-        .is_some()
-    {
-        None
-    } else {
-        parse_optional_cert_json(&powershell(&script_by_friendly_name())?)?
+    let named = match cert_source(flag, env.as_deref(), false) {
+        CertSource::Thumbprint(_) => None,
+        _ => parse_optional_cert_json(&powershell(&script_by_friendly_name())?)?,
     };
     match cert_source(flag, env.as_deref(), named.is_some()) {
         CertSource::Thumbprint(tp) => parse_cert_json(&powershell(&script_by_thumbprint(&tp)?)?),
@@ -247,6 +284,8 @@ pub fn is_trusted(cert: &Cert) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TP: &str = "AB12CD34EF56AB12CD34EF56AB12CD34EF56AB12";
 
     #[test]
     fn flag_then_env_then_friendly_name_then_create() {
@@ -299,10 +338,12 @@ mod tests {
     #[test]
     fn thumbprints_are_trimmed_uppercased_and_hex_only() {
         assert_eq!(
-            normalize_thumbprint("  ab12cd34 ").unwrap(),
-            "AB12CD34".to_string()
+            normalize_thumbprint(&format!("  {} ", TP.to_lowercase())).unwrap(),
+            TP.to_string()
         );
-        for bad in ["AB; rm", "", "  ", "AB'CD", "AB CD", "ZZ", "$(x)", "AB\nCD"] {
+        for bad in [
+            "AB12", "AB; rm", "", "  ", "AB'CD", "AB CD", "ZZ", "$(x)", "AB\nCD",
+        ] {
             assert!(normalize_thumbprint(bad).is_err(), "{bad:?}");
         }
     }
@@ -340,16 +381,19 @@ mod tests {
 
     #[test]
     fn scripts_check_the_code_signing_eku_and_never_write_local_machine() {
-        let by_tp = script_by_thumbprint("ab12").unwrap();
-        assert!(by_tp.contains(r"Cert:\CurrentUser\My\AB12"), "{by_tp}");
+        let by_tp = script_by_thumbprint(&TP.to_lowercase()).unwrap();
+        assert!(
+            by_tp.contains(&format!(r"Cert:\CurrentUser\My\{TP}")),
+            "{by_tp}"
+        );
         assert!(by_tp.contains("1.3.6.1.5.5.7.3.3"), "{by_tp}");
-        let trusted = script_is_trusted("AB12").unwrap();
+        let trusted = script_is_trusted(TP).unwrap();
         assert!(!trusted.contains("Import-") && !trusted.contains("Remove-"));
     }
 
     #[test]
     fn paths_are_single_quoted_with_quotes_doubled() {
-        let s = script_export("AB12", Path::new("C:\\it's\\n.cer")).unwrap();
+        let s = script_export(TP, Path::new("C:\\it's\\n.cer")).unwrap();
         assert!(s.contains("-FilePath 'C:\\it''s\\n.cer'"), "{s}");
         assert!(s.contains("-Type CERT"), "{s}");
     }
@@ -390,5 +434,81 @@ mod tests {
             }))
         );
         assert!(parse_optional_cert_json("{not json").is_err());
+    }
+
+    #[test]
+    fn typographic_single_quotes_are_doubled_too() {
+        let s = script_export(TP, Path::new("C:\\O\u{2019}Brien\\n.cer")).unwrap();
+        assert!(
+            s.contains("-FilePath 'C:\\O\u{2019}\u{2019}Brien\\n.cer'"),
+            "{s}"
+        );
+        let t = trust_command(Path::new("C:\\a\u{2018}b\u{201A}c\u{201B}d\\n.cer"));
+        assert!(
+            t.contains("'C:\\a\u{2018}\u{2018}b\u{201A}\u{201A}c\u{201B}\u{201B}d\\n.cer'"),
+            "{t}"
+        );
+        assert_eq!(ps_quote("it's"), "'it''s'");
+    }
+
+    #[test]
+    fn every_script_starts_with_the_shared_prefix() {
+        let scripts = [
+            script_by_thumbprint(TP).unwrap(),
+            script_by_friendly_name(),
+            script_create(),
+            script_export(TP, Path::new("x.cer")).unwrap(),
+            script_is_trusted(TP).unwrap(),
+        ];
+        for s in &scripts {
+            assert!(s.starts_with(PS_PREFIX), "{s}");
+        }
+        for want in [
+            "$ErrorActionPreference = 'Stop'",
+            "$ProgressPreference = 'SilentlyContinue'",
+            "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)",
+            "$null = Get-PSDrive -Name Cert",
+        ] {
+            assert!(PS_PREFIX.contains(want), "missing {want}");
+        }
+    }
+
+    #[test]
+    fn powershell_runs_with_a_windows_only_module_path() {
+        let cmd = powershell_cmd("Test-Path x", Some(r"D:\Win"), Some(r"D:\PF"));
+        assert_eq!(cmd.program, std::path::PathBuf::from("powershell.exe"));
+        assert_eq!(
+            cmd.args,
+            ["-NoProfile", "-NonInteractive", "-Command", "Test-Path x"]
+        );
+        assert_eq!(cmd.timeout, Duration::from_secs(120));
+        assert_eq!(
+            cmd.env,
+            [(
+                "PSModulePath".to_string(),
+                r"D:\Win\system32\WindowsPowerShell\v1.0\Modules;D:\PF\WindowsPowerShell\Modules"
+                    .to_string()
+            )]
+        );
+        let d = powershell_cmd("x", None, None);
+        assert!(
+            d.env[0].1.starts_with(r"C:\Windows\system32\"),
+            "{:?}",
+            d.env
+        );
+        assert!(
+            d.env[0]
+                .1
+                .ends_with(r"C:\Program Files\WindowsPowerShell\Modules")
+        );
+    }
+
+    #[test]
+    fn thumbprint_script_refuses_a_key_less_certificate() {
+        let s = script_by_thumbprint(TP).unwrap();
+        assert!(s.contains("if (-not $c.HasPrivateKey)"), "{s}");
+        for s in [script_by_thumbprint(TP).unwrap(), script_by_friendly_name()] {
+            assert!(!s.contains("LocalMachine") && !s.contains("Import-"), "{s}");
+        }
     }
 }
