@@ -370,7 +370,7 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
   pub fn appx_manifest(input: &ManifestInput) -> String;
   ```
 
-- [ ] **Step 1: Write the failing tests** (`manifest.rs`, `#[cfg(test)] mod tests`):
+- [x] **Step 1: Write the failing tests** (`manifest.rs`, `#[cfg(test)] mod tests`):
 
 ```rust
     fn m() -> String {
@@ -464,13 +464,13 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
     }
 ```
 
-- [ ] **Step 2: Run to verify failure:** `cargo test -p xtask --lib bundle::msix::manifest` → compile errors.
+- [x] **Step 2: Run to verify failure:** `cargo test -p xtask --lib bundle::msix::manifest` → compile errors.
 
-- [ ] **Step 3: Implement** `msix_version` (reuse `super::super::plist::bundle_version` to drop the suffix, then require exactly 3 `u16`-parsable parts and append `.0`) and `appx_manifest` producing exactly the spike's final manifest without the probe applications, with the spec §5.2 values (DisplayName `noriba` / `noriba-cli`, Description the same, PublisherDisplayName `tablyrocks`). Add a private `xml_attr_escape` that escapes `& < > "`. Write the document as one `format!` raw string so the layout stays reviewable.
+- [x] **Step 3: Implement** `msix_version` (reuse `super::super::plist::bundle_version` to drop the suffix, then require exactly 3 `u16`-parsable parts and append `.0`) and `appx_manifest` producing exactly the spike's final manifest without the probe applications, with the spec §5.2 values (DisplayName `noriba` / `noriba-cli`, Description the same, PublisherDisplayName `tablyrocks`). Add a private `xml_attr_escape` that escapes `& < > "`. Write the document as one `format!` raw string so the layout stays reviewable.
 
-- [ ] **Step 4: Run tests and checks:** `cargo test -p xtask --lib bundle::msix` (8 pass), `cargo check-win`, `cargo check-mac`.
+- [x] **Step 4: Run tests and checks:** `cargo test -p xtask --lib bundle::msix` (8 pass), `cargo check-win`, `cargo check-mac`.
 
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 5: Commit, push, post the review verdict**
   Commit: `feat(xtask): generate the MSIX manifest and version (#399)`
 
 ### Task 6: Windows SDK lookup
