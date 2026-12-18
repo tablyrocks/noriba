@@ -339,15 +339,15 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
 **Files:**
 - Modify: `crates/noriba-gui/build.rs:3-4`
 
-- [ ] **Step 1: Record the current value (the "failing" check):** `cargo build -p noriba-gui` then `powershell.exe -NoProfile -NonInteractive -Command "(Get-Item target\debug\noriba.exe).VersionInfo | Select FileDescription,ProductName,FileVersion"` → `noriba-gui`, `noriba-gui`, `0.14.0`.
-- [ ] **Step 2: Implement:** after `res.set_icon(...)`:
+- [x] **Step 1: Record the current value (the "failing" check):** `cargo build -p noriba-gui` then `powershell.exe -NoProfile -NonInteractive -Command "(Get-Item target\debug\noriba.exe).VersionInfo | Select FileDescription,ProductName,FileVersion"` → `noriba-gui`, `noriba-gui`, `0.14.0`.
+- [x] **Step 2: Implement:** after `res.set_icon(...)`:
   ```rust
         // #399: the firewall prompt and Task Manager show these, not the crate name.
         res.set("FileDescription", "noriba");
         res.set("ProductName", "noriba");
   ```
-- [ ] **Step 3: Verify:** rebuild, re-run the PowerShell line for `noriba.exe` and `noriba-cli.exe` → `noriba`, `noriba`, `0.14.0` for both. `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 4: Commit, push, post the review verdict to the PR**
+- [x] **Step 3: Verify:** rebuild, re-run the PowerShell line for `noriba.exe` and `noriba-cli.exe` → `noriba`, `noriba`, `0.14.0` for both. `cargo check-win`, `cargo check-mac`.
+- [x] **Step 4: Commit, push, post the review verdict to the PR**
   Commit: `build(gui): name the Windows exes noriba in their version resource (#399)`
 
 ---

@@ -2,6 +2,9 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winres::WindowsResource::new();
         res.set_icon("assets/noriba.ico");
+        // #399: the firewall prompt and Task Manager show these, not the crate name.
+        res.set("FileDescription", "noriba");
+        res.set("ProductName", "noriba");
         if let Err(e) = res.compile() {
             eprintln!("cargo:warning=Failed to compile Windows resources: {}", e);
         }
