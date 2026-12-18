@@ -542,7 +542,7 @@ mod tests {
         let ours = super::super::single_instance::TOAST_CLICK_DATA;
         let id = crate::state::ids::TerminalId::new().into_uuid().to_string();
         let bad = crate::state::ids::TerminalId::new().into_uuid().to_string();
-        let long = vec![b'a'; 65];
+        let long = [b'a'; 65];
 
         assert!(!accept(ours + 1, id.len() as u32, id.as_ptr() as *mut _));
         assert!(!accept(ours, 65, long.as_ptr() as *mut _));
