@@ -58,9 +58,9 @@ pub fn cert_source(flag: Option<&str>, env: Option<&str>, found_by_name: bool) -
     }
 }
 
-/// Trim and upper-case a thumbprint and accept it only when it is 40 hex digits
-/// (a SHA-1 thumbprint), so it
-/// can go into a PowerShell `-Command` text without any injection.
+/// Trim and upper-case a thumbprint and accept it only when it is 40 hex
+/// digits (a SHA-1 thumbprint), so it can go into a PowerShell `-Command` text
+/// without any injection.
 pub fn normalize_thumbprint(raw: &str) -> Result<String, String> {
     let tp = raw.trim().to_ascii_uppercase();
     if tp.len() != 40 || !tp.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -139,12 +139,23 @@ pub fn trust_command(cer: &Path) -> String {
     )
 }
 
-/// Start of every script: stop on errors, no progress records, UTF-8 output
-/// (Windows PowerShell 5.1 would write the console code page), and fail loudly
-/// when the `Cert:` drive is missing instead of answering `False`.
+/// Wrap a script body in the shared frame every certificate script runs in.
+/// It stops on errors, silences progress records and fails loudly when the
+/// `Cert:` drive is missing (instead of answering `False`). Output is UTF-8
+/// (Windows PowerShell 5.1 would write the console code page), but only for the
+/// script's lifetime: the child shares the caller's console, so the saved
+/// encoding is restored in `finally`, after a caught error was written in
+/// UTF-8, and the exit code stays 1 for a failure.
 #[cfg(any(windows, test))]
-const PS_PREFIX: &str = "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; \
-     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $null = Get-PSDrive -Name Cert; ";
+fn wrap(body: &str) -> String {
+    format!(
+        "$ErrorActionPreference = 'Stop'; $code = 0; $enc = [Console]::OutputEncoding; \
+         [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); \
+         try {{ $ProgressPreference = 'SilentlyContinue'; $null = Get-PSDrive -Name Cert; {body} }} \
+         catch {{ [Console]::Error.WriteLine($_.ToString()); $code = 1 }} \
+         finally {{ [Console]::OutputEncoding = $enc }}; exit $code"
+    )
+}
 
 #[cfg(any(windows, test))]
 const TO_JSON: &str = "[pscustomobject]@{ thumbprint = $c.Thumbprint; subject = $c.Subject } | ConvertTo-Json -Compress";
@@ -152,60 +163,56 @@ const TO_JSON: &str = "[pscustomobject]@{ thumbprint = $c.Thumbprint; subject = 
 #[cfg(any(windows, test))]
 fn script_by_thumbprint(tp: &str) -> Result<String, String> {
     let tp = normalize_thumbprint(tp)?;
-    Ok(format!(
-        "{PS_PREFIX}\
-         $c = Get-Item -LiteralPath 'Cert:\\CurrentUser\\My\\{tp}'; \
+    Ok(wrap(&format!(
+        "$c = Get-Item -LiteralPath 'Cert:\\CurrentUser\\My\\{tp}'; \
          if (-not $c.HasPrivateKey) {{ throw 'the certificate has no private key' }}; \
          if ($c.EnhancedKeyUsageList.ObjectId -notcontains '{CODE_SIGNING_EKU}') {{ \
          throw 'the certificate is not a code-signing certificate' }}; \
          {TO_JSON}"
-    ))
+    )))
 }
 
 #[cfg(any(windows, test))]
 fn script_by_friendly_name() -> String {
-    format!(
-        "{PS_PREFIX}\
-         $c = Get-ChildItem Cert:\\CurrentUser\\My | Where-Object {{ \
+    wrap(&format!(
+        "$c = Get-ChildItem Cert:\\CurrentUser\\My | Where-Object {{ \
          $_.FriendlyName -eq {name} -and $_.NotAfter -gt (Get-Date) -and $_.HasPrivateKey -and \
          $_.EnhancedKeyUsageList.ObjectId -contains '{CODE_SIGNING_EKU}' }} | \
          Sort-Object NotAfter -Descending | Select-Object -First 1; \
          if ($c) {{ {TO_JSON} }}",
         name = ps_quote(FRIENDLY_NAME)
-    )
+    ))
 }
 
 #[cfg(any(windows, test))]
 fn script_create() -> String {
-    format!(
-        "{PS_PREFIX}\
-         $c = New-SelfSignedCertificate -Type Custom -Subject {subject} \
+    wrap(&format!(
+        "$c = New-SelfSignedCertificate -Type Custom -Subject {subject} \
          -FriendlyName {name} -KeyUsage DigitalSignature -KeyExportPolicy NonExportable \
          -NotAfter (Get-Date).AddYears(5) -CertStoreLocation 'Cert:\\CurrentUser\\My' \
          -TextExtension @('2.5.29.37={{text}}{CODE_SIGNING_EKU}', '2.5.29.19={{text}}'); \
          {TO_JSON}",
         subject = ps_quote(SUBJECT),
         name = ps_quote(FRIENDLY_NAME)
-    )
+    ))
 }
 
 #[cfg(any(windows, test))]
 fn script_export(tp: &str, cer: &Path) -> Result<String, String> {
     let tp = normalize_thumbprint(tp)?;
-    Ok(format!(
-        "{PS_PREFIX}\
-         Export-Certificate -Cert 'Cert:\\CurrentUser\\My\\{tp}' -FilePath {} -Type CERT | Out-Null",
+    Ok(wrap(&format!(
+        "Export-Certificate -Cert 'Cert:\\CurrentUser\\My\\{tp}' -FilePath {} -Type CERT | Out-Null",
         ps_quote(&cer.display().to_string())
-    ))
+    )))
 }
 
 #[cfg(any(windows, test))]
 fn script_is_trusted(tp: &str) -> Result<String, String> {
     let tp = normalize_thumbprint(tp)?;
-    Ok(format!(
-        "{PS_PREFIX}(Test-Path 'Cert:\\LocalMachine\\TrustedPeople\\{tp}') -or \
+    Ok(wrap(&format!(
+        "(Test-Path 'Cert:\\LocalMachine\\TrustedPeople\\{tp}') -or \
          (Test-Path 'Cert:\\LocalMachine\\Root\\{tp}')"
-    ))
+    )))
 }
 
 /// The command that runs `script` in Windows PowerShell 5.1 (it provides the
@@ -416,7 +423,12 @@ mod tests {
     fn bool_output_is_read_from_the_last_non_empty_line() {
         assert_eq!(parse_bool_output("WARNING: x\nTrue\n"), Ok(true));
         assert_eq!(parse_bool_output("False"), Ok(false));
-        assert_eq!(parse_bool_output("#< CLIXML\nfalse\n\n"), Ok(false));
+        assert_eq!(
+            parse_bool_output(
+                "#< CLIXML\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj S=\"progress\" RefId=\"0\"><TN RefId=\"0\"><T>System.Management.Automation.PSCustomObject</T></TN></Obj></Objs>\nfalse\n\n"
+            ),
+            Ok(false)
+        );
         assert!(parse_bool_output("").is_err());
         assert!(parse_bool_output("maybe").is_err());
     }
@@ -452,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn every_script_starts_with_the_shared_prefix() {
+    fn every_script_runs_in_the_shared_frame() {
         let scripts = [
             script_by_thumbprint(TP).unwrap(),
             script_by_friendly_name(),
@@ -460,17 +472,41 @@ mod tests {
             script_export(TP, Path::new("x.cer")).unwrap(),
             script_is_trusted(TP).unwrap(),
         ];
+        let at = |s: &str, needle: &str| {
+            s.find(needle)
+                .unwrap_or_else(|| panic!("missing {needle}: {s}"))
+        };
         for s in &scripts {
-            assert!(s.starts_with(PS_PREFIX), "{s}");
+            assert!(
+                s.starts_with("$ErrorActionPreference = 'Stop'; $code = 0; "),
+                "{s}"
+            );
+            // The encoding is saved before it is set, and set before the try.
+            let save = at(s, "$enc = [Console]::OutputEncoding");
+            let set = at(
+                s,
+                "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)",
+            );
+            let try_ = at(s, "try {");
+            let progress = at(s, "$ProgressPreference = 'SilentlyContinue'");
+            let guard = at(s, "$null = Get-PSDrive -Name Cert");
+            let catch = at(
+                s,
+                "catch { [Console]::Error.WriteLine($_.ToString()); $code = 1 }",
+            );
+            let finally = at(s, "finally { [Console]::OutputEncoding = $enc }");
+            assert!(
+                save < set && set < try_ && try_ < progress && progress < guard,
+                "{s}"
+            );
+            assert!(guard < catch && catch < finally, "{s}");
+            assert!(s.ends_with("exit $code"), "{s}");
         }
-        for want in [
-            "$ErrorActionPreference = 'Stop'",
-            "$ProgressPreference = 'SilentlyContinue'",
-            "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)",
-            "$null = Get-PSDrive -Name Cert",
-        ] {
-            assert!(PS_PREFIX.contains(want), "missing {want}");
-        }
+        // The body sits between the guard and the catch.
+        let s = script_is_trusted(TP).unwrap();
+        assert!(
+            at(&s, "Test-Path") > at(&s, "Get-PSDrive") && at(&s, "Test-Path") < at(&s, "catch")
+        );
     }
 
     #[test]
