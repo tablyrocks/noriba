@@ -19,6 +19,7 @@ use windows::core::{HSTRING, IInspectable, Interface, Ref};
 
 use super::Window;
 use crate::os_notify::{NotifyKey, OsNotifyAvailability, OsNotifyCommand, UnavailableReason};
+use crate::platform::ToastIdentity;
 
 /// Commands and availability of `Window::create_test*` windows.
 mod recorder {
@@ -111,8 +112,6 @@ impl Window {
     }
 }
 
-/// Same id as the macOS bundle (spec §4.1).
-pub const AUMID: &str = "rocks.tably.noriba";
 const ICON_PNG: &[u8] = include_bytes!("../../../assets/noriba-256.png");
 /// How often `Setting()` is re-read (the user may turn noriba off in
 /// Windows Settings while it runs).
@@ -120,6 +119,8 @@ const SETTING_TTL: Duration = Duration::from_secs(2);
 
 struct Host {
     group: String,
+    /// The AUMID toasts are posted under (`ToastIdentity::aumid`).
+    aumid: String,
     registered: bool,
     setting: Option<(Instant, bool)>,
     toasts: HashMap<NotifyKey, ToastNotification>,
@@ -154,8 +155,8 @@ pub fn toast_xml(title: &str, body: &str, launch: &str) -> String {
     )
 }
 
-fn set_reg(value: &str, data: &str) -> windows::core::Result<()> {
-    let key = HSTRING::from(format!(r"Software\Classes\AppUserModelId\{AUMID}"));
+fn set_reg(aumid: &str, value: &str, data: &str) -> windows::core::Result<()> {
+    let key = HSTRING::from(format!(r"Software\Classes\AppUserModelId\{aumid}"));
     let wide: Vec<u16> = data.encode_utf16().chain(Some(0)).collect();
     unsafe {
         RegSetKeyValueW(
@@ -184,24 +185,33 @@ fn write_icon() -> std::io::Result<std::path::PathBuf> {
     Ok(path)
 }
 
+/// Whether toasts can be posted under `identity`. A packaged identity needs
+/// no registration (the package declares it); an unpackaged one is
+/// registered in HKCU by `register` on every boot.
+fn registration(identity: &ToastIdentity, register: impl FnOnce() -> bool) -> bool {
+    !identity.register_in_hkcu || register()
+}
+
 /// Boot (after the single-instance check, before App): register the AUMID
 /// every time (an unregistered AUMID drops toasts silently; spike §3) and
-/// clear this instance's leftovers from a crash.
-pub fn init(instance_key: &str) {
-    let registered = match write_icon() {
-        Ok(icon) => set_reg("DisplayName", "noriba")
-            .and_then(|()| set_reg("IconUri", &icon.to_string_lossy()))
+/// clear this instance's leftovers from a crash. A packaged noriba skips the
+/// registration: its package already declares the AUMID (#399).
+pub fn init(instance_key: &str, identity: &ToastIdentity) {
+    let registered = registration(identity, || match write_icon() {
+        Ok(icon) => set_reg(&identity.aumid, "DisplayName", "noriba")
+            .and_then(|()| set_reg(&identity.aumid, "IconUri", &icon.to_string_lossy()))
             .map_err(|e| tracing::warn!(?e, "failed to register the notification AUMID"))
             .is_ok(),
         Err(e) => {
             tracing::warn!(?e, "failed to write the notification icon");
             false
         }
-    };
+    });
     let group = group_for(instance_key);
-    remove_group(&group);
+    remove_group(&group, &identity.aumid);
     let mut host = Host {
         group,
+        aumid: identity.aumid.clone(),
         registered,
         setting: None,
         toasts: HashMap::new(),
@@ -217,13 +227,13 @@ pub fn init(instance_key: &str) {
 pub fn shutdown() {
     QUEUE.with(|q| q.borrow_mut().clear());
     if let Some(host) = take_host() {
-        remove_group(&host.group);
+        remove_group(&host.group, &host.aumid);
     }
 }
 
-fn remove_group(group: &str) {
+fn remove_group(group: &str, aumid: &str) {
     let r = ToastNotificationManager::History()
-        .and_then(|h| h.RemoveGroupWithId(&HSTRING::from(group), &HSTRING::from(AUMID)));
+        .and_then(|h| h.RemoveGroupWithId(&HSTRING::from(group), &HSTRING::from(aumid)));
     if let Err(e) = r {
         tracing::debug!(?e, "RemoveGroup failed");
     }
@@ -285,11 +295,12 @@ fn refresh_availability(host: &mut Host) {
         let enabled = match host.setting {
             Some((at, enabled)) if at.elapsed() < SETTING_TTL => enabled,
             _ => {
-                let enabled =
-                    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))
-                        .and_then(|n| n.Setting())
-                        .map(|s| s == NotificationSetting::Enabled)
-                        .unwrap_or(true);
+                let enabled = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(
+                    host.aumid.as_str(),
+                ))
+                .and_then(|n| n.Setting())
+                .map(|s| s == NotificationSetting::Enabled)
+                .unwrap_or(true);
                 host.setting = Some((Instant::now(), enabled));
                 enabled
             }
@@ -353,13 +364,13 @@ fn apply_one(host: &mut Host, hwnd: HWND, cmd: OsNotifyCommand) {
                 hist.RemoveGroupedTagWithId(
                     &HSTRING::from(NotifyKey::Terminal(tid).identifier()),
                     &HSTRING::from(host.group.as_str()),
-                    &HSTRING::from(AUMID),
+                    &HSTRING::from(host.aumid.as_str()),
                 )
             })
         }
         OsNotifyCommand::RemoveAll => {
             host.toasts.clear();
-            remove_group(&host.group);
+            remove_group(&host.group, &host.aumid);
             Ok(())
         }
     };
@@ -406,7 +417,8 @@ fn show(
             Ok(())
         },
     ))?;
-    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))?.Show(&toast)?;
+    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(host.aumid.as_str()))?
+        .Show(&toast)?;
     host.toasts.insert(key, toast);
     Ok(())
 }
@@ -505,6 +517,7 @@ mod tests {
         // Unregistered: `refresh_availability` never reaches WinRT.
         put_host(Host {
             group: group_for("test"),
+            aumid: "rocks.tably.noriba".into(),
             registered: false,
             setting: None,
             toasts: HashMap::new(),
@@ -519,6 +532,24 @@ mod tests {
         assert_eq!(wakes(), 0, "an unchanged availability posts nothing");
         let _ = take_host();
         READER.with(|r| r.set(0));
+    }
+
+    #[test]
+    fn a_packaged_identity_is_registered_without_touching_hkcu() {
+        let id = crate::platform::toast_identity(Some("TablyRocks.noriba_abc123"));
+        let mut called = false;
+        assert!(registration(&id, || {
+            called = true;
+            false
+        }));
+        assert!(!called, "a packaged noriba never writes the HKCU AUMID");
+    }
+
+    #[test]
+    fn an_unpackaged_identity_is_registered_only_when_hkcu_succeeds() {
+        let id = crate::platform::toast_identity(None);
+        assert!(registration(&id, || true));
+        assert!(!registration(&id, || false));
     }
 
     #[test]

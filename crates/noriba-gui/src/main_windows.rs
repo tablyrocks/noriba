@@ -161,7 +161,10 @@ pub(crate) fn main() -> anyhow::Result<()> {
     // single-instance lock is bypassed. The host is thread-local: this is
     // the thread that later runs the event loop.
     let notify_key = noriba_gui::platform::this_instance_key();
-    noriba_gui::window::init_os_notifications(&notify_key);
+    let toast_identity = noriba_gui::platform::toast_identity(
+        noriba_gui::platform::package_family_name().as_deref(),
+    );
+    noriba_gui::window::init_os_notifications(&notify_key, &toast_identity);
 
     // v0.5.0: the `noriba-cli` endpoint must exist before `App::new`, because
     // boot spawns shells inside it and they read `NORIBA_IPC` at spawn time.
