@@ -608,7 +608,7 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
   #[cfg(windows)] pub fn bundle(root: &Path, opts: &BundleOptions) -> Result<u8, String>;
   ```
 
-- [ ] **Step 1: Failing tests** (`msix/mod.rs`):
+- [x] **Step 1: Failing tests** (`msix/mod.rs`):
 
 ```rust
     #[test]
@@ -634,15 +634,15 @@ Update the existing `Host { .. }` literal in `test_windows_never_reach_the_host`
     }
 ```
 
-- [ ] **Step 2: Verify failure:** `cargo test -p xtask --lib bundle::msix`.
-- [ ] **Step 3: Implement**
+- [x] **Step 2: Verify failure:** `cargo test -p xtask --lib bundle::msix`.
+- [x] **Step 3: Implement**
   - `install_gate`: running → `Err("noriba (MSIX) is running; quit noriba and run again")`; untrusted → `Err(format!("the signing certificate is not trusted on this PC; run this in an administrator PowerShell, then run again:\n  {trust_cmd}"))`.
   - `bundle` (Windows) follows spec §5.1 steps 1–10 in order: `sdk::find_sdk` → `plist::read_gui_version` + `manifest::msix_version` → `cargo build --release -p noriba-gui --target-dir <root>/target` (same as macOS) → `cert::resolve(opts.sign)` → recreate `target/bundle/msix/` and copy `noriba.exe`, `noriba-cli.exe`, `crates/noriba-gui/assets/msix/*.png` into `Assets/`, write `AppxManifest.xml` → `makeappx pack /o /d <layout> /p <msix>` → `signtool sign /fd SHA256 /sha1 <tp> /s My <msix>` → `cert::export_cer` to `target/bundle/noriba-msix-signing.cer` → `cert::is_trusted`; print `bundle: <msix>` and, when untrusted, the trust command → with `--install`: query `Get-AppxPackage -Name TablyRocks.noriba` + `Get-Process noriba,noriba-cli` whose `Path` is under its `InstallLocation` for `running`, run `install_gate`, then `Add-AppxPackage <msix>`. Each failing step prints `bundle: <message>` and returns `Ok(1)` like macOS.
   - `bundle/mod.rs`: `#[cfg(target_os = "windows")] pub fn bundle(root, opts) -> Result<u8, String> { msix::bundle(root, opts) }`; change the stub to `#[cfg(not(any(target_os = "macos", target_os = "windows")))]` with message `cargo xtask bundle runs on macOS and Windows only`; delete the `bundle_is_macos_only_elsewhere` test (it would now run a release build on Windows).
   - `main.rs` usage: `cargo xtask bundle [--install] [--sign <identity | thumbprint>]   (macOS: .app, Windows: .msix)`.
   - `docs/qa/app-bundle.toml`: remove the `bundle_is_macos_only_elsewhere` line from BUNDLE-007.
-- [ ] **Step 4: Run** `cargo test -p xtask`, `cargo xtask qa lint`, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 4: Run** `cargo test -p xtask`, `cargo xtask qa lint`, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push, post the review verdict**
   Commit: `feat(xtask): build, sign and sideload the Windows MSIX with cargo xtask bundle (#399)`
 
 ---
