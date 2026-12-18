@@ -89,7 +89,8 @@ pub fn apply_session_env(
     }
     if is_wsl {
         // WSL with `appendWindowsPath=false` sees no Windows PATH, so the
-        // hook's `noriba-cli()` needs the exe's own path; `/p` in WSLENV
+        // hook's `noriba-cli()` needs the exe's own path (the alias folder when
+        // packaged, see `cli_dir`); `/p` in WSLENV
         // translates it to `/mnt/<drive>/...`.
         let cli = base.exe_dir.as_ref().map(|d| d.join("noriba-cli.exe"));
         if let Some(cli) = &cli {

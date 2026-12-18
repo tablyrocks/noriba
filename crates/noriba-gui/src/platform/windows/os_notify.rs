@@ -542,10 +542,10 @@ mod tests {
         let ours = super::super::single_instance::TOAST_CLICK_DATA;
         let id = crate::state::ids::TerminalId::new().into_uuid().to_string();
         let bad = crate::state::ids::TerminalId::new().into_uuid().to_string();
-        let long = [b'a'; 65];
+        let long = [b'a'; crate::os_notify::MAX_FORWARDED_CLICK_BYTES + 1];
 
-        assert!(!accept(ours + 1, id.len() as u32, id.as_ptr() as *mut _));
-        assert!(!accept(ours, 65, long.as_ptr() as *mut _));
+        assert!(!accept(ours + 1, bad.len() as u32, bad.as_ptr() as *mut _));
+        assert!(!accept(ours, long.len() as u32, long.as_ptr() as *mut _));
         assert!(!accept(ours, id.len() as u32, std::ptr::null_mut()));
         assert!(!accept(ours, 7, b"garbage".as_ptr() as *mut _));
         assert!(!unsafe { accept_forwarded_click(w.hwnd(), LPARAM(0)) });

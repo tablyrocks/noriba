@@ -119,6 +119,9 @@ pub(crate) fn request_activation(hwnd: HWND, pid: u32) {
                 cbData: id.len() as u32,
                 lpData: id.as_ptr() as *mut _,
             };
+            // The primary answers TRUE only when it took the click; an older
+            // build without the handler answers 0 through DefWindowProc.
+            let mut result = 0usize;
             let sent = SendMessageTimeoutW(
                 hwnd,
                 WM_COPYDATA,
@@ -126,9 +129,9 @@ pub(crate) fn request_activation(hwnd: HWND, pid: u32) {
                 LPARAM(&mut cds as *mut COPYDATASTRUCT as isize),
                 SMTO_ABORTIFHUNG,
                 FORWARD_TIMEOUT_MS,
-                None,
+                Some(&mut result),
             );
-            if sent.0 != 0 {
+            if sent.0 != 0 && result != 0 {
                 return;
             }
             tracing::debug!("The primary did not take the forwarded toast click; activating");
@@ -157,6 +160,9 @@ pub(crate) fn bring_to_front(hwnd: HWND) {
     }
 }
 
+/// Takes the single-instance lock. When another instance holds it, asks that
+/// primary to come forward, and forwards a pending toast click
+/// (`set_forwarded_toast_click`) to it as well.
 pub fn acquire_single_instance_impl(key: &str) -> anyhow::Result<SingleInstanceStatus> {
     let mutex_name = format!("Local\\noriba-instance-{key}\0");
     let mutex_wide: Vec<u16> = mutex_name.encode_utf16().collect();
@@ -233,5 +239,47 @@ mod tests {
                 panic!("third acquire after drop should succeed")
             }
         }
+    }
+
+    /// #399: a forwarded toast click the primary refuses falls back to the
+    /// plain activation; one it takes is not followed by an activation. Same
+    /// thread, own test window with the real `wnd_proc`: `SendMessageTimeoutW` runs its `wnd_proc`
+    /// directly, and nothing is sent to another process.
+    #[test]
+    fn a_refused_forwarded_click_falls_back_to_the_activation_and_a_taken_one_does_not() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
+        };
+        let w = crate::window::Window::create_test_with_real_proc().unwrap();
+        let pump = || {
+            let mut msg = MSG::default();
+            while unsafe { PeekMessageW(&mut msg, Some(w.hwnd()), 0, 0, PM_REMOVE) }.as_bool() {
+                unsafe { DispatchMessageW(&msg) };
+            }
+        };
+        pump();
+        let before = w.test_activation_requests();
+
+        set_forwarded_toast_click("garbage");
+        request_activation(w.hwnd(), std::process::id());
+        pump();
+        assert_eq!(
+            w.test_activation_requests(),
+            before + 1,
+            "refused -> activate"
+        );
+
+        let id = crate::state::ids::TerminalId::new().into_uuid().to_string();
+        set_forwarded_toast_click(&id);
+        request_activation(w.hwnd(), std::process::id());
+        // Before pumping: the posted wake is what drains the queue.
+        let clicked = super::super::os_notify::take_clicked();
+        assert!(clicked.contains(&id), "{clicked:?}");
+        pump();
+        assert_eq!(
+            w.test_activation_requests(),
+            before + 1,
+            "taken -> no activate"
+        );
     }
 }
