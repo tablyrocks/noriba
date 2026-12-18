@@ -20,6 +20,8 @@
 - **Windows Crate**:
   - `windows` crate is pinned to `=0.62.2` (ADR 0002).
   - Any future version bump requires rigorous regression testing of Japanese IME input across ATOK, MS-IME, and Google IME.
+- **Windows SDK (MSIX only, #399, ADR 0044)**:
+  - `cargo xtask bundle` on Windows uses `makeappx` / `signtool` from the newest installed Windows SDK (`bin\10.*\x64`). A normal build, `cargo check-win` and the tests never need it.
 
 ---
 

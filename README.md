@@ -213,7 +213,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - **Rust 1.98.1** — pinned by [`rust-toolchain.toml`](rust-toolchain.toml), so `rustup`
   installs it automatically (edition 2024, `resolver = "3"`).
 - **Windows**: Visual Studio 2022 or Build Tools with the "Desktop development with C++"
-  workload.
+  workload. The Windows SDK is needed only to build the MSIX package (`cargo xtask bundle`).
 - **macOS**: Xcode Command Line Tools.
 
 ## Getting started
@@ -272,6 +272,39 @@ cargo xtask bundle --install   # ...and replace /Applications/noriba.app
 - Launched from Finder or the Dock, when none of `LANG` / `LC_ALL` / `LC_CTYPE` is set
   (launchd sets none), login shells get `LANG=<your region>.UTF-8`, falling back to
   `en_US.UTF-8` when that locale is not installed.
+
+### Windows package (MSIX)
+
+```powershell
+cargo xtask bundle             # build, sign and write target\bundle\noriba-<version>-x64.msix (release, includes noriba-cli)
+cargo xtask bundle --install   # ...and install it (Add-AppxPackage)
+```
+
+- Needs the **Windows SDK** (makeappx / signtool; the newest installed version is used). Only
+  `cargo xtask bundle` needs it, not a normal build.
+- Signing: self-signed. The first run creates `CN=noriba self-signed` (friendly name
+  `noriba MSIX signing`: code signing only, private key not exportable, valid for 5 years) in
+  `Cert:\CurrentUser\My`, writes its public half to `target\bundle\noriba-msix-signing.cer`, and
+  prints one line to run in an **administrator** PowerShell that adds it to
+  `Cert:\LocalMachine\TrustedPeople`. `--install` refuses until that is done, and while any
+  process of the installed package runs. Use another certificate with `--sign <thumbprint>` or
+  `NORIBA_MSIX_CERT`.
+  - Trust in `LocalMachine\TrustedPeople` is machine-wide: every user of the PC will install
+    packages signed by this certificate. The key cannot be exported, but any program running
+    as you can sign with it.
+  - To remove both: `Remove-Item Cert:\LocalMachine\TrustedPeople\<thumbprint>` in an
+    administrator PowerShell, and the `noriba MSIX signing` certificate in
+    `Cert:\CurrentUser\My`.
+  - After 5 years run `cargo xtask bundle` again: a new certificate with the same Publisher is
+    made, and after trusting it the package installs as an update.
+- The package registers the execution aliases `noriba` and `noriba-cli`
+  (`%LOCALAPPDATA%\Microsoft\WindowsApps`), inbound firewall rules for `noriba.exe` (so no
+  firewall prompt appears for messaging), and its own toast identity. If `noriba-cli` stops
+  working, check that its alias is on in Settings > Apps > Advanced app settings > App
+  execution aliases. A `cargo install` copy on `PATH` earlier wins over the alias.
+- The package and a `cargo install` noriba use the same settings and passcodes
+  (`%APPDATA%\noriba`) but run as separate instances: run one at a time.
+- Uninstall: Settings > Apps, or `Get-AppxPackage TablyRocks.noriba | Remove-AppxPackage`.
 
 ### Using the file viewer
 

@@ -1,7 +1,7 @@
 # 設計仕様書: Windows の MSIX パッケージ
 
 - **Issue**: #399: Windows: package noriba as an MSIX that can go to the Microsoft Store, verified by sideloading with a self-signed certificate
-- **ステータス**: ドラフト（レビュー中）
+- **ステータス**: 承認済み・実装済み (PR #400)
 - **日付**: 2026-12-18
 - **作成者**: Claude Code & Yoichiro
 - **対象エリア**: area:tooling, os:windows
