@@ -20,14 +20,40 @@ pub struct SessionEnvBase {
 
 impl SessionEnvBase {
     /// The base for the running process: `endpoint` plus the folder of the
-    /// noriba executable (where `noriba-cli` lives next to it).
+    /// noriba executable (where `noriba-cli` lives next to it). A packaged
+    /// (MSIX) noriba lives under WindowsApps, which WSL cannot execute from,
+    /// so there the folder is the execution-alias one that holds the
+    /// package's `noriba-cli.exe` alias (#399).
     pub fn for_this_process(endpoint: &str) -> Self {
+        let exe_parent = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+        #[cfg(windows)]
+        let packaged = crate::platform::package_family_name().is_some();
+        #[cfg(not(windows))]
+        let packaged = false;
         Self {
             ipc_endpoint: endpoint.to_string(),
-            exe_dir: std::env::current_exe()
-                .ok()
-                .and_then(|p| p.parent().map(std::path::Path::to_path_buf)),
+            exe_dir: cli_dir(
+                exe_parent,
+                packaged,
+                std::env::var_os("LOCALAPPDATA").as_deref(),
+            ),
         }
+    }
+}
+
+/// The folder `noriba-cli` is reached from: the executable's own folder, or
+/// when packaged `<LOCALAPPDATA>\Microsoft\WindowsApps` (the execution
+/// aliases); without `LOCALAPPDATA` the executable's folder as a fallback.
+fn cli_dir(
+    exe_parent: Option<PathBuf>,
+    packaged: bool,
+    local_app_data: Option<&OsStr>,
+) -> Option<PathBuf> {
+    match (packaged, local_app_data) {
+        (true, Some(lad)) => Some(PathBuf::from(lad).join("Microsoft").join("WindowsApps")),
+        _ => exe_parent,
     }
 }
 
@@ -139,6 +165,23 @@ mod tests {
             ipc_endpoint: "EP".into(),
             exe_dir: Some(PathBuf::from("/opt/noriba")),
         }
+    }
+
+    /// A packaged noriba's own folder sits under WindowsApps, which WSL cannot
+    /// execute from; the execution-alias folder next to it can be run.
+    #[test]
+    fn cli_dir_is_the_alias_folder_only_when_packaged() {
+        let parent = Some(PathBuf::from("/pkg/WindowsApps/noriba"));
+        assert_eq!(
+            cli_dir(parent.clone(), false, Some(OsStr::new("/lad"))),
+            parent
+        );
+        assert_eq!(
+            cli_dir(parent.clone(), true, Some(OsStr::new("/lad"))),
+            Some(PathBuf::from("/lad").join("Microsoft").join("WindowsApps"))
+        );
+        assert_eq!(cli_dir(parent.clone(), true, None), parent);
+        assert_eq!(cli_dir(None, false, None), None);
     }
 
     fn get<'a>(s: &'a PtySpec, k: &str) -> Option<&'a str> {
