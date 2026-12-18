@@ -66,16 +66,47 @@ pub fn normalize_thumbprint(raw: &str) -> Result<String, String> {
     Ok(tp)
 }
 
+fn last_json_line(text: &str) -> Option<&str> {
+    text.lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| l.starts_with('{'))
+}
+
 /// Read the certificate from the last output line that starts with `{`
 /// (PowerShell may print warnings before it).
 pub fn parse_cert_json(text: &str) -> Result<Cert, String> {
+    let line = last_json_line(text)
+        .ok_or_else(|| format!("no certificate JSON in the output: {}", text.trim()))?;
+    serde_json::from_str(line).map_err(|e| format!("bad certificate JSON ({e}): {line}"))
+}
+
+/// Like [`parse_cert_json`], but output with no `{` line means "no certificate
+/// found" (`None`); a `{` line that does not parse is still an error, so a
+/// garbled answer never leads to creating another certificate.
+pub fn parse_optional_cert_json(text: &str) -> Result<Option<Cert>, String> {
+    match last_json_line(text) {
+        None => Ok(None),
+        Some(_) => parse_cert_json(text).map(Some),
+    }
+}
+
+/// Read a PowerShell boolean from the last non-empty output line, so warnings
+/// or progress records before it do not change the answer.
+pub fn parse_bool_output(text: &str) -> Result<bool, String> {
     let line = text
         .lines()
         .rev()
         .map(str::trim)
-        .find(|l| l.starts_with('{'))
-        .ok_or_else(|| format!("no certificate JSON in the output: {}", text.trim()))?;
-    serde_json::from_str(line).map_err(|e| format!("bad certificate JSON ({e}): {line}"))
+        .find(|l| !l.is_empty())
+        .ok_or_else(|| "empty PowerShell output".to_string())?;
+    if line.eq_ignore_ascii_case("true") {
+        Ok(true)
+    } else if line.eq_ignore_ascii_case("false") {
+        Ok(false)
+    } else {
+        Err(format!("expected True or False, got: {line}"))
+    }
 }
 
 /// Single-quote a value for PowerShell, doubling every `'`.
@@ -113,7 +144,8 @@ fn script_by_friendly_name() -> String {
     format!(
         "$ErrorActionPreference = 'Stop'; \
          $c = Get-ChildItem Cert:\\CurrentUser\\My | Where-Object {{ \
-         $_.FriendlyName -eq {name} -and $_.NotAfter -gt (Get-Date) -and $_.HasPrivateKey }} | \
+         $_.FriendlyName -eq {name} -and $_.NotAfter -gt (Get-Date) -and $_.HasPrivateKey -and \
+         $_.EnhancedKeyUsageList.ObjectId -contains '{CODE_SIGNING_EKU}' }} | \
          Sort-Object NotAfter -Descending | Select-Object -First 1; \
          if ($c) {{ {TO_JSON} }}",
         name = ps_quote(FRIENDLY_NAME)
@@ -124,9 +156,10 @@ fn script_by_friendly_name() -> String {
 fn script_create() -> String {
     format!(
         "$ErrorActionPreference = 'Stop'; \
-         $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject {subject} \
-         -FriendlyName {name} -KeyExportPolicy NonExportable \
-         -CertStoreLocation Cert:\\CurrentUser\\My -NotAfter (Get-Date).AddYears(5); \
+         $c = New-SelfSignedCertificate -Type Custom -Subject {subject} \
+         -FriendlyName {name} -KeyUsage DigitalSignature -KeyExportPolicy NonExportable \
+         -NotAfter (Get-Date).AddYears(5) -CertStoreLocation 'Cert:\\CurrentUser\\My' \
+         -TextExtension @('2.5.29.37={{text}}{CODE_SIGNING_EKU}', '2.5.29.19={{text}}'); \
          {TO_JSON}",
         subject = ps_quote(SUBJECT),
         name = ps_quote(FRIENDLY_NAME)
@@ -182,7 +215,7 @@ pub fn resolve(flag: Option<&str>) -> Result<Cert, String> {
     {
         None
     } else {
-        parse_cert_json(&powershell(&script_by_friendly_name())?).ok()
+        parse_optional_cert_json(&powershell(&script_by_friendly_name())?)?
     };
     match cert_source(flag, env.as_deref(), named.is_some()) {
         CertSource::Thumbprint(tp) => parse_cert_json(&powershell(&script_by_thumbprint(&tp)?)?),
@@ -208,7 +241,7 @@ pub fn export_cer(cert: &Cert, cer: &Path) -> Result<(), String> {
 #[cfg(windows)]
 pub fn is_trusted(cert: &Cert) -> Result<bool, String> {
     let text = powershell(&script_is_trusted(&cert.thumbprint)?)?;
-    Ok(text.trim().eq_ignore_ascii_case("true"))
+    parse_bool_output(&text)
 }
 
 #[cfg(test)]
@@ -285,16 +318,23 @@ mod tests {
     fn create_script_has_exactly_the_spec_properties() {
         let s = script_create();
         for want in [
-            "-Type CodeSigningCert",
+            "-Type Custom",
+            "-KeyUsage DigitalSignature",
+            "'2.5.29.37={text}1.3.6.1.5.5.7.3.3'",
+            "'2.5.29.19={text}'",
             "-Subject 'CN=noriba self-signed'",
             "-FriendlyName 'noriba MSIX signing'",
             "-KeyExportPolicy NonExportable",
-            r"-CertStoreLocation Cert:\CurrentUser\My",
+            r"-CertStoreLocation 'Cert:\CurrentUser\My'",
             "-NotAfter (Get-Date).AddYears(5)",
         ] {
             assert!(s.contains(want), "missing {want}: {s}");
         }
-        assert!(!s.contains("TextExtension"), "{s}");
+        let lower = s.to_ascii_lowercase();
+        assert!(
+            !lower.contains("ca=true") && !lower.contains("pathlength"),
+            "{s}"
+        );
         assert!(!s.contains("LocalMachine"), "{s}");
     }
 
@@ -321,9 +361,34 @@ mod tests {
             "$_.FriendlyName -eq 'noriba MSIX signing'",
             "$_.NotAfter -gt (Get-Date)",
             "$_.HasPrivateKey",
+            "$_.EnhancedKeyUsageList.ObjectId -contains '1.3.6.1.5.5.7.3.3'",
             "Sort-Object NotAfter -Descending",
         ] {
             assert!(s.contains(want), "missing {want}: {s}");
         }
+    }
+
+    #[test]
+    fn bool_output_is_read_from_the_last_non_empty_line() {
+        assert_eq!(parse_bool_output("WARNING: x\nTrue\n"), Ok(true));
+        assert_eq!(parse_bool_output("False"), Ok(false));
+        assert_eq!(parse_bool_output("#< CLIXML\nfalse\n\n"), Ok(false));
+        assert!(parse_bool_output("").is_err());
+        assert!(parse_bool_output("maybe").is_err());
+    }
+
+    #[test]
+    fn no_json_line_is_not_found_but_a_bad_one_is_an_error() {
+        assert_eq!(parse_optional_cert_json(""), Ok(None));
+        assert_eq!(parse_optional_cert_json("WARNING: noise\n"), Ok(None));
+        let ok = "{\"thumbprint\":\"A1\",\"subject\":\"CN=x\"}";
+        assert_eq!(
+            parse_optional_cert_json(ok),
+            Ok(Some(Cert {
+                thumbprint: "A1".into(),
+                subject: "CN=x".into()
+            }))
+        );
+        assert!(parse_optional_cert_json("{not json").is_err());
     }
 }
