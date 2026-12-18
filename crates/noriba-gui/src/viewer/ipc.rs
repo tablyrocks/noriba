@@ -142,11 +142,7 @@ fn serve<S: Read + Write>(
 /// The endpoint this process serves: the pipe name on Windows, the socket's
 /// absolute path on unix.
 pub fn endpoint_for_this_process() -> String {
-    let exe = std::env::current_exe().unwrap_or_default();
-    let name = ipc_endpoint_name(
-        &crate::platform::single_instance::instance_key_for_exe(&exe),
-        std::process::id(),
-    );
+    let name = ipc_endpoint_name(&crate::platform::this_instance_key(), std::process::id());
     if cfg!(windows) {
         name
     } else {

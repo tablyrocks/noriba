@@ -158,9 +158,73 @@ pub fn hint_for(availability: OsNotifyAvailability) -> Option<&'static str> {
     }
 }
 
+/// The longest notification identifier a click may carry: the toast `Tag` limit.
+pub const MAX_CLICK_IDENTIFIER_BYTES: usize = 64;
+
+/// The identifier in a click delivered by the packaged COM toast activator, or
+/// `None` for anything that is not exactly one: bounded, UTF-8, and a
+/// `NotifyKey` in its canonical spelling. The caller may be any process of the
+/// user.
+pub fn decode_click_identifier(bytes: &[u8]) -> Option<String> {
+    if bytes.len() > MAX_CLICK_IDENTIFIER_BYTES {
+        return None;
+    }
+    let s = std::str::from_utf8(bytes).ok()?;
+    let key = NotifyKey::parse(s)?;
+    // Only the canonical spelling is accepted.
+    (key.identifier() == s).then(|| s.to_string())
+}
+
+/// The one argument Windows adds when it starts the packaged noriba as the
+/// COM toast activator server (the manifest's `Arguments`).
+pub const TOAST_ACTIVATED_ARG: &str = "-ToastActivated";
+
+/// Whether this launch is the packaged COM toast activator's: exactly the one
+/// argument `TOAST_ACTIVATED_ARG`, and only when packaged. Everything else,
+/// and an unpackaged noriba, keep it an unknown argument.
+pub fn is_toast_activated_launch(args: &[String], packaged: bool) -> bool {
+    packaged && matches!(args, [a] if a == TOAST_ACTIVATED_ARG)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_toast_activated_argument_is_accepted_only_alone_and_when_packaged() {
+        let one = |a: &str| vec![a.to_string()];
+        assert!(is_toast_activated_launch(&one("-ToastActivated"), true));
+        assert!(!is_toast_activated_launch(&one("-ToastActivated"), false));
+        assert!(!is_toast_activated_launch(&[], true));
+        let two = vec!["-ToastActivated".to_string(), "--shell".to_string()];
+        assert!(!is_toast_activated_launch(&two, true));
+        for other in ["--toastactivated", "-toastactivated", "ToastActivated", ""] {
+            assert!(!is_toast_activated_launch(&one(other), true), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn a_click_identifier_is_bounded_and_validated() {
+        let t = uuid::Uuid::new_v4();
+        let pm = format!("pm:{t}");
+        assert_eq!(
+            decode_click_identifier(t.to_string().as_bytes()).as_deref(),
+            Some(t.to_string().as_str())
+        );
+        assert_eq!(
+            decode_click_identifier(pm.as_bytes()).as_deref(),
+            Some(pm.as_str())
+        );
+        assert_eq!(
+            decode_click_identifier(&[b'a'; MAX_CLICK_IDENTIFIER_BYTES + 1]),
+            None
+        );
+        assert_eq!(decode_click_identifier(&[0xff, 0xfe, 0xfd]), None);
+        assert_eq!(decode_click_identifier(b""), None);
+        assert_eq!(decode_click_identifier(format!("{t} ").as_bytes()), None);
+        assert_eq!(decode_click_identifier(format!("\"{t}\"").as_bytes()), None);
+        assert_eq!(decode_click_identifier(b"garbage"), None);
+    }
 
     #[test]
     fn a_notification_is_possible_when_the_setting_is_on_and_the_os_does_not_refuse() {

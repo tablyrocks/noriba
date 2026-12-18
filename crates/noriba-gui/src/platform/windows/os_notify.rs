@@ -19,6 +19,7 @@ use windows::core::{HSTRING, IInspectable, Interface, Ref};
 
 use super::Window;
 use crate::os_notify::{NotifyKey, OsNotifyAvailability, OsNotifyCommand, UnavailableReason};
+use crate::platform::ToastIdentity;
 
 /// Commands and availability of `Window::create_test*` windows.
 mod recorder {
@@ -111,8 +112,6 @@ impl Window {
     }
 }
 
-/// Same id as the macOS bundle (spec §4.1).
-pub const AUMID: &str = "rocks.tably.noriba";
 const ICON_PNG: &[u8] = include_bytes!("../../../assets/noriba-256.png");
 /// How often `Setting()` is re-read (the user may turn noriba off in
 /// Windows Settings while it runs).
@@ -120,6 +119,8 @@ const SETTING_TTL: Duration = Duration::from_secs(2);
 
 struct Host {
     group: String,
+    /// The AUMID toasts are posted under (`ToastIdentity::aumid`).
+    aumid: String,
     registered: bool,
     setting: Option<(Instant, bool)>,
     toasts: HashMap<NotifyKey, ToastNotification>,
@@ -132,6 +133,16 @@ thread_local! {
 /// Notification identifiers from `Activated` (WinRT worker threads), drained on the UI
 /// thread by `WM_NORIBA_OS_NOTIFY`.
 static CLICKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The most clicks `CLICKED` holds between two drains: the packaged COM
+/// activator is callable by any process of the same user, so the queue is
+/// bounded and a click beyond it is dropped.
+const MAX_PENDING_CLICKS: usize = 64;
+
+/// Serializes the lib tests that read or write `CLICKED` (the process-wide
+/// queue): each holds it for its whole body.
+#[cfg(test)]
+pub(crate) static CLICKED_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn group_for(instance_key: &str) -> String {
     format!("noriba-{instance_key}")
@@ -154,8 +165,8 @@ pub fn toast_xml(title: &str, body: &str, launch: &str) -> String {
     )
 }
 
-fn set_reg(value: &str, data: &str) -> windows::core::Result<()> {
-    let key = HSTRING::from(format!(r"Software\Classes\AppUserModelId\{AUMID}"));
+fn set_reg(aumid: &str, value: &str, data: &str) -> windows::core::Result<()> {
+    let key = HSTRING::from(format!(r"Software\Classes\AppUserModelId\{aumid}"));
     let wide: Vec<u16> = data.encode_utf16().chain(Some(0)).collect();
     unsafe {
         RegSetKeyValueW(
@@ -184,24 +195,33 @@ fn write_icon() -> std::io::Result<std::path::PathBuf> {
     Ok(path)
 }
 
+/// Whether toasts can be posted under `identity`. A packaged identity needs
+/// no registration (the package declares it); an unpackaged one is
+/// registered in HKCU by `register` on every boot.
+fn registration(identity: &ToastIdentity, register: impl FnOnce() -> bool) -> bool {
+    !identity.register_in_hkcu || register()
+}
+
 /// Boot (after the single-instance check, before App): register the AUMID
 /// every time (an unregistered AUMID drops toasts silently; spike §3) and
-/// clear this instance's leftovers from a crash.
-pub fn init(instance_key: &str) {
-    let registered = match write_icon() {
-        Ok(icon) => set_reg("DisplayName", "noriba")
-            .and_then(|()| set_reg("IconUri", &icon.to_string_lossy()))
+/// clear this instance's leftovers from a crash. A packaged noriba skips the
+/// registration: its package already declares the AUMID (#399).
+pub fn init(instance_key: &str, identity: &ToastIdentity) {
+    let registered = registration(identity, || match write_icon() {
+        Ok(icon) => set_reg(&identity.aumid, "DisplayName", "noriba")
+            .and_then(|()| set_reg(&identity.aumid, "IconUri", &icon.to_string_lossy()))
             .map_err(|e| tracing::warn!(?e, "failed to register the notification AUMID"))
             .is_ok(),
         Err(e) => {
             tracing::warn!(?e, "failed to write the notification icon");
             false
         }
-    };
+    });
     let group = group_for(instance_key);
-    remove_group(&group);
+    remove_group(&group, &identity.aumid);
     let mut host = Host {
         group,
+        aumid: identity.aumid.clone(),
         registered,
         setting: None,
         toasts: HashMap::new(),
@@ -209,6 +229,10 @@ pub fn init(instance_key: &str) {
     // No App exists yet, so reading `Setting()` here cannot re-enter it.
     refresh_availability(&mut host);
     put_host(host);
+    // A packaged noriba gets its toast clicks from a COM activator (#399).
+    if super::package_family_name().is_some() {
+        super::toast_activator::start();
+    }
 }
 
 /// After the event loop: remove what this instance still shows (spec D7).
@@ -217,13 +241,13 @@ pub fn init(instance_key: &str) {
 pub fn shutdown() {
     QUEUE.with(|q| q.borrow_mut().clear());
     if let Some(host) = take_host() {
-        remove_group(&host.group);
+        remove_group(&host.group, &host.aumid);
     }
 }
 
-fn remove_group(group: &str) {
+fn remove_group(group: &str, aumid: &str) {
     let r = ToastNotificationManager::History()
-        .and_then(|h| h.RemoveGroupWithId(&HSTRING::from(group), &HSTRING::from(AUMID)));
+        .and_then(|h| h.RemoveGroupWithId(&HSTRING::from(group), &HSTRING::from(aumid)));
     if let Err(e) = r {
         tracing::debug!(?e, "RemoveGroup failed");
     }
@@ -285,11 +309,12 @@ fn refresh_availability(host: &mut Host) {
         let enabled = match host.setting {
             Some((at, enabled)) if at.elapsed() < SETTING_TTL => enabled,
             _ => {
-                let enabled =
-                    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))
-                        .and_then(|n| n.Setting())
-                        .map(|s| s == NotificationSetting::Enabled)
-                        .unwrap_or(true);
+                let enabled = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(
+                    host.aumid.as_str(),
+                ))
+                .and_then(|n| n.Setting())
+                .map(|s| s == NotificationSetting::Enabled)
+                .unwrap_or(true);
                 host.setting = Some((Instant::now(), enabled));
                 enabled
             }
@@ -353,13 +378,13 @@ fn apply_one(host: &mut Host, hwnd: HWND, cmd: OsNotifyCommand) {
                 hist.RemoveGroupedTagWithId(
                     &HSTRING::from(NotifyKey::Terminal(tid).identifier()),
                     &HSTRING::from(host.group.as_str()),
-                    &HSTRING::from(AUMID),
+                    &HSTRING::from(host.aumid.as_str()),
                 )
             })
         }
         OsNotifyCommand::RemoveAll => {
             host.toasts.clear();
-            remove_group(&host.group);
+            remove_group(&host.group, &host.aumid);
             Ok(())
         }
     };
@@ -390,25 +415,45 @@ fn show(
                 .and_then(|a| a.cast::<ToastActivatedEventArgs>())
                 .and_then(|a| a.Arguments())
             {
-                CLICKED
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(arg.to_string());
-                unsafe {
-                    let _ = PostMessageW(
-                        Some(HWND(raw as _)),
-                        super::timer::WM_NORIBA_OS_NOTIFY,
-                        WPARAM(0),
-                        LPARAM(0),
-                    );
-                }
+                post_click(raw, arg.to_string());
             }
             Ok(())
         },
     ))?;
-    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))?.Show(&toast)?;
+    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(host.aumid.as_str()))?
+        .Show(&toast)?;
     host.toasts.insert(key, toast);
     Ok(())
+}
+
+/// Push a click unless `CLICKED` already holds `MAX_PENDING_CLICKS`; whether it
+/// was queued.
+fn queue_click(id: String) -> bool {
+    let mut clicked = CLICKED.lock().unwrap_or_else(PoisonError::into_inner);
+    if clicked.len() >= MAX_PENDING_CLICKS {
+        return false;
+    }
+    clicked.push(id);
+    true
+}
+
+/// Queue a click and wake the UI thread, from any thread: the one path the
+/// in-process `Activated` handler and the packaged COM activator take.
+pub(super) fn post_click(raw_hwnd: isize, id: String) {
+    // A full queue drops this click (the memory bound holds), but the UI
+    // thread is woken all the same. `CLICKED` is drained only by
+    // `WM_NORIBA_OS_NOTIFY`, so if every post of the 64 queued clicks failed,
+    // returning early here would leave the queue full and drop every later
+    // click until restart; a later successful post drains it.
+    let _ = queue_click(id);
+    unsafe {
+        let _ = PostMessageW(
+            Some(HWND(raw_hwnd as _)),
+            super::timer::WM_NORIBA_OS_NOTIFY,
+            WPARAM(0),
+            LPARAM(0),
+        );
+    }
 }
 
 /// Identifiers (`NotifyKey::identifier`) of clicked toasts since the last call.
@@ -428,6 +473,61 @@ pub fn test_push_os_notify_click(id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The clicked-toast queue holds at most `MAX_PENDING_CLICKS`: the 65th
+    /// click (from the in-process handler or the COM activator) is dropped.
+    #[test]
+    fn the_clicked_queue_is_bounded() {
+        let _clicked = CLICKED_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        take_clicked();
+        for i in 0..MAX_PENDING_CLICKS {
+            assert!(queue_click(format!("id-{i}")), "click {i} is queued");
+        }
+        assert!(!queue_click("one-too-many".to_string()));
+        let queued = take_clicked();
+        assert_eq!(queued.len(), MAX_PENDING_CLICKS);
+        assert!(!queued.iter().any(|id| id == "one-too-many"));
+        // Drained: the queue accepts clicks again.
+        assert!(queue_click("after-drain".to_string()));
+        assert_eq!(take_clicked(), vec!["after-drain".to_string()]);
+    }
+
+    /// A click that finds the queue full is dropped, but still wakes the UI
+    /// thread: the queue is drained only by `WM_NORIBA_OS_NOTIFY`, so a full
+    /// queue whose posts all failed must not stay full forever.
+    #[test]
+    fn a_click_on_a_full_queue_is_dropped_but_still_wakes_the_ui_thread() {
+        use windows::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW};
+        let _clicked = CLICKED_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let w = crate::window::Window::create_test().unwrap();
+        let pending = || {
+            let mut msg = MSG::default();
+            unsafe {
+                PeekMessageW(
+                    &mut msg,
+                    Some(w.hwnd()),
+                    super::super::timer::WM_NORIBA_OS_NOTIFY,
+                    super::super::timer::WM_NORIBA_OS_NOTIFY,
+                    PM_REMOVE,
+                )
+            }
+            .as_bool()
+        };
+        take_clicked();
+        for i in 0..MAX_PENDING_CLICKS {
+            post_click(w.hwnd().0 as isize, format!("id-{i}"));
+        }
+        while pending() {}
+        post_click(w.hwnd().0 as isize, "one-too-many".to_string());
+        let queued = take_clicked();
+        assert_eq!(queued.len(), MAX_PENDING_CLICKS);
+        assert!(!queued.iter().any(|id| id == "one-too-many"));
+        assert!(pending(), "the full-queue click still posted the wake");
+    }
 
     #[test]
     fn toast_xml_escapes_markup() {
@@ -505,6 +605,7 @@ mod tests {
         // Unregistered: `refresh_availability` never reaches WinRT.
         put_host(Host {
             group: group_for("test"),
+            aumid: "rocks.tably.noriba".into(),
             registered: false,
             setting: None,
             toasts: HashMap::new(),
@@ -519,6 +620,24 @@ mod tests {
         assert_eq!(wakes(), 0, "an unchanged availability posts nothing");
         let _ = take_host();
         READER.with(|r| r.set(0));
+    }
+
+    #[test]
+    fn a_packaged_identity_is_registered_without_touching_hkcu() {
+        let id = crate::platform::toast_identity(Some("TablyRocks.noriba_abc123"));
+        let mut called = false;
+        assert!(registration(&id, || {
+            called = true;
+            false
+        }));
+        assert!(!called, "a packaged noriba never writes the HKCU AUMID");
+    }
+
+    #[test]
+    fn an_unpackaged_identity_is_registered_only_when_hkcu_succeeds() {
+        let id = crate::platform::toast_identity(None);
+        assert!(registration(&id, || true));
+        assert!(!registration(&id, || false));
     }
 
     #[test]

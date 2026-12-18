@@ -322,3 +322,41 @@ tests = [
   "noriba-gui[lib]::os_notify::policy::tests::the_stored_passcode_text_names_the_project_and_the_way_out",
   "noriba-gui[lib]::os_notify::policy::tests::the_text_names_the_project_and_the_way_out",
 ]
+
+[[item]]
+id = "OSNOTIFY-018"
+title = "Toast identity (#399): unpackaged noriba posts under rocks.tably.noriba and registers it in HKCU; a packaged one posts under <PackageFamilyName>!noriba and never touches HKCU; on Windows the unpackaged registration counts only when the HKCU write succeeds"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::platform::identity::tests::toast_identity_unpackaged_registers_the_fixed_aumid",
+  "noriba-gui[lib]::platform::identity::tests::toast_identity_packaged_uses_the_package_aumid_without_hkcu",
+]
+tests_windows = [
+  "noriba-gui[lib]::platform::identity::tests::toast_identity_unpackaged_registers_the_fixed_aumid",
+  "noriba-gui[lib]::platform::identity::tests::toast_identity_packaged_uses_the_package_aumid_without_hkcu",
+  "noriba-gui[lib]::platform::windows::os_notify::tests::a_packaged_identity_is_registered_without_touching_hkcu",
+  "noriba-gui[lib]::platform::windows::os_notify::tests::an_unpackaged_identity_is_registered_only_when_hkcu_succeeds",
+]
+
+[[item]]
+id = "OSNOTIFY-019"
+title = "Packaged toast clicks (#399): -ToastActivated is accepted only alone and only when packaged; a click identifier is accepted only when it is at most 64 bytes and a canonical NotifyKey; the COM activator (created in-process, never registered by a test) reads its argument bounded by the NUL or 65 UTF-16 units, queues only a valid identifier, and its factory hands out the activator and refuses aggregation; its CLSID is the one the manifest declares; the clicked-toast queue holds at most 64 identifiers, and a click that finds it full is dropped but still wakes the UI thread"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::os_notify::tests::the_toast_activated_argument_is_accepted_only_alone_and_when_packaged",
+  "noriba-gui[lib]::os_notify::tests::a_click_identifier_is_bounded_and_validated",
+]
+tests_windows = [
+  "noriba-gui[lib]::os_notify::tests::the_toast_activated_argument_is_accepted_only_alone_and_when_packaged",
+  "noriba-gui[lib]::os_notify::tests::a_click_identifier_is_bounded_and_validated",
+  "noriba-gui[lib]::platform::windows::toast_activator::tests::the_utf16_reader_is_bounded",
+  "noriba-gui[lib]::platform::windows::toast_activator::tests::a_click_is_queued_only_for_a_valid_identifier",
+  "noriba-gui[lib]::platform::windows::toast_activator::tests::the_factory_creates_the_activator_and_refuses_aggregation",
+  "noriba-gui[lib]::platform::windows::toast_activator::tests::the_clsid_is_the_one_the_manifest_declares",
+  "noriba-gui[lib]::platform::windows::os_notify::tests::the_clicked_queue_is_bounded",
+  "noriba-gui[lib]::platform::windows::os_notify::tests::a_click_on_a_full_queue_is_dropped_but_still_wakes_the_ui_thread",
+]

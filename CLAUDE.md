@@ -64,7 +64,7 @@ cargo xtask qa run --gates lint,build,test,link     # fast selective check
 cargo xtask qa bless                                # bless pixel baselines
 cargo xtask qa merge <version>                      # merge Win + Mac verdicts
 cargo xtask qa status <version>                     # check Dual-Gate release readiness
-cargo xtask bundle [--install] [--sign <identity>]  # build macOS noriba.app bundle
+cargo xtask bundle [--install] [--sign <identity>]  # build macOS noriba.app bundle / signed Windows MSIX (Windows SDK)
 ```
 
 ---

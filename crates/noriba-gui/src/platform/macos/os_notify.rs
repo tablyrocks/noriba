@@ -57,7 +57,7 @@ const FOREGROUND_PRESENTATION: UNNotificationPresentationOptions =
         .union(UNNotificationPresentationOptions::List)
         .union(UNNotificationPresentationOptions::Sound);
 
-/// The instance key (`platform::instance_key_for_exe`), set once by
+/// The instance key (`platform::this_instance_key`), set once by
 /// `main_macos` before the window exists. Tests leave it empty.
 static INSTANCE_KEY: OnceLock<String> = OnceLock::new();
 

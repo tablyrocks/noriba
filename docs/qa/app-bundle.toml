@@ -86,7 +86,6 @@ tests = [
   "xtask[lib]::bundle::tests::identity_prefers_flag_then_env_then_ad_hoc",
   "xtask[lib]::bundle::tests::empty_identity_falls_back_to_ad_hoc",
   "xtask[lib]::bundle::tests::bundle_refuses_when_target_app_is_running",
-  "xtask[lib]::bundle::tests::bundle_is_macos_only_elsewhere",
 ]
 tests_macos = [
   "xtask[lib]::bundle::tests::options_parse_install_and_sign",
@@ -222,3 +221,130 @@ steps = """
 3. cd to a folder with a README.md and run `noriba-cli open README.md`
 """
 expect = "noriba-cli resolves to /Applications/noriba.app/Contents/MacOS/noriba-cli, prints the app's version, and the README is shown in the viewer of that terminal"
+
+[[item]]
+id = "BUNDLE-017"
+title = "MSIX manifest (#399): the version maps a semver to four parts and refuses what MSIX cannot hold; the manifest has the TablyRocks.noriba identity with an escaped publisher, file-system and registry write virtualization off, two Applications (noriba, noriba-cli without an app-list entry) with one execution alias each, inbound TCP and UDP firewall rules for noriba.exe only under the package Extensions, and a toast activator COM server (noriba.exe -ToastActivated) whose brace-less CLSID equals the one in the GUI identity module; its tags balance"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::msix::manifest::tests::version_maps_semver_to_four_parts",
+  "xtask[lib]::bundle::msix::manifest::tests::version_rejects_what_msix_cannot_hold",
+  "xtask[lib]::bundle::msix::manifest::tests::identity_and_properties",
+  "xtask[lib]::bundle::msix::manifest::tests::publisher_is_escaped",
+  "xtask[lib]::bundle::msix::manifest::tests::write_virtualization_is_off_for_files_and_registry",
+  "xtask[lib]::bundle::msix::manifest::tests::two_applications_each_with_one_alias",
+  "xtask[lib]::bundle::msix::manifest::tests::firewall_rules_sit_under_package_extensions_for_noriba_exe_only",
+  "xtask[lib]::bundle::msix::manifest::tests::the_gui_application_declares_the_toast_activator_com_server",
+  "xtask[lib]::bundle::msix::manifest::tests::the_clsid_matches_the_one_in_the_gui_identity_module",
+  "xtask[lib]::bundle::msix::manifest::tests::manifest_tags_balance",
+]
+
+[[item]]
+id = "BUNDLE-018"
+title = "MSIX tools (#399): the newest Windows SDK version that has both makeappx and signtool wins (compared numerically), and incomplete or non-version folders are skipped"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::msix::sdk::tests::newest_complete_version_wins_numerically",
+  "xtask[lib]::bundle::msix::sdk::tests::incomplete_and_non_version_dirs_are_skipped",
+  "xtask[lib]::bundle::msix::sdk::tests::nothing_usable_is_none",
+]
+
+[[item]]
+id = "BUNDLE-019"
+title = "MSIX signing certificate scripts (#399): the thumbprint comes from --sign, then NORIBA_MSIX_CERT, then the friendly-name lookup (a valid code-signing certificate with a private key), else a new one, blanks counting as absent; a thumbprint is 40 hex digits; the create script has exactly the spec properties (custom type, DigitalSignature, code-signing EKU only, non-CA, NonExportable, 5 years, CurrentUser\\My); no script writes LocalMachine and the printed trust command targets LocalMachine\\TrustedPeople; paths are single-quoted with straight and typographic quotes doubled; every script runs in the shared frame (Windows PowerShell by absolute path, Windows-only module path, Cert: guard, console encoding restored); bool and JSON answers are read from their last line"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::msix::cert::tests::flag_then_env_then_friendly_name_then_create",
+  "xtask[lib]::bundle::msix::cert::tests::blank_values_count_as_absent",
+  "xtask[lib]::bundle::msix::cert::tests::thumbprints_are_trimmed_uppercased_and_hex_only",
+  "xtask[lib]::bundle::msix::cert::tests::scripts_refuse_a_thumbprint_that_is_not_hex",
+  "xtask[lib]::bundle::msix::cert::tests::thumbprint_script_refuses_a_key_less_certificate",
+  "xtask[lib]::bundle::msix::cert::tests::create_script_has_exactly_the_spec_properties",
+  "xtask[lib]::bundle::msix::cert::tests::friendly_name_lookup_wants_a_valid_certificate_with_a_private_key",
+  "xtask[lib]::bundle::msix::cert::tests::scripts_check_the_code_signing_eku_and_never_write_local_machine",
+  "xtask[lib]::bundle::msix::cert::tests::trust_command_targets_local_machine_trusted_people",
+  "xtask[lib]::bundle::msix::cert::tests::paths_are_single_quoted_with_quotes_doubled",
+  "xtask[lib]::bundle::msix::cert::tests::typographic_single_quotes_are_doubled_too",
+  "xtask[lib]::bundle::msix::cert::tests::every_script_runs_in_the_shared_frame",
+  "xtask[lib]::bundle::msix::cert::tests::powershell_runs_with_a_windows_only_module_path",
+  "xtask[lib]::bundle::msix::cert::tests::bool_output_is_read_from_the_last_non_empty_line",
+  "xtask[lib]::bundle::msix::cert::tests::json_is_read_from_the_last_object_line",
+  "xtask[lib]::bundle::msix::cert::tests::no_json_line_is_not_found_but_a_bad_one_is_an_error",
+]
+
+[[item]]
+id = "BUNDLE-020"
+title = "MSIX install gate (#399): --install is refused while a process runs from the package's install location (case and slash direction ignored, a same-prefix sibling folder or an unpackaged noriba not counted) and, checked after that, while the certificate is untrusted, and goes ahead otherwise; the trust command is printed once; bundle paths use one separator style; the file name drops the fourth version part; the install scripts quote the package name and the MSIX path"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::msix::tests::install_is_refused_while_the_package_runs",
+  "xtask[lib]::bundle::msix::tests::install_is_refused_until_the_certificate_is_trusted",
+  "xtask[lib]::bundle::msix::tests::install_goes_ahead_when_stopped_and_trusted",
+  "xtask[lib]::bundle::msix::tests::running_is_checked_before_trust",
+  "xtask[lib]::bundle::msix::tests::the_trust_command_is_printed_once",
+  "xtask[lib]::bundle::msix::tests::the_bundle_dir_uses_one_separator_style",
+  "xtask[lib]::bundle::msix::tests::file_name_drops_the_fourth_part",
+  "xtask[lib]::bundle::msix::install::tests::a_process_inside_the_install_location_counts_as_running",
+  "xtask[lib]::bundle::msix::install::tests::match_ignores_case_and_slash_direction",
+  "xtask[lib]::bundle::msix::install::tests::a_sibling_folder_with_the_same_prefix_does_not_match",
+  "xtask[lib]::bundle::msix::install::tests::a_trailing_separator_on_the_location_still_matches",
+  "xtask[lib]::bundle::msix::install::tests::an_unpackaged_noriba_is_not_the_package",
+  "xtask[lib]::bundle::msix::install::tests::no_install_location_or_no_process_is_not_running",
+  "xtask[lib]::bundle::msix::install::tests::the_report_splits_locations_and_process_paths",
+  "xtask[lib]::bundle::msix::install::tests::the_scripts_quote_the_package_name_and_the_msix_path",
+]
+
+[[item]]
+id = "BUNDLE-021"
+title = "Windows MSIX sideload (#399): cargo xtask bundle makes and signs the package with a new self-signed certificate, and after the printed trust command --install installs it with two inbound firewall rules for noriba.exe before any launch and both execution aliases"
+introduced = "v0.15.0"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "xtask/src/bundle/msix/**",
+  "xtask/src/bundle/mod.rs",
+  "crates/noriba-gui/assets/msix/**",
+]
+steps = """
+1. On a PC without a `noriba MSIX signing` certificate run `cargo xtask bundle`
+2. Run the printed `Import-Certificate` line in an administrator PowerShell, then `cargo xtask bundle --install`
+3. `Get-AppxPackage TablyRocks.noriba`; `Get-NetFirewallApplicationFilter -Program '<InstallLocation>\\noriba.exe' | Get-NetFirewallRule`; `Get-Command noriba-cli -All`
+4. Clean up with `Remove-AppxPackage` (and the certificate if it is not kept)
+"""
+expect = "1: a certificate CN=noriba self-signed (code signing only, NonExportable, 5 years) and a signed .msix; 3: the package with SignatureKind Developer, two inbound Allow rules (TCP, UDP) before any launch, and the noriba-cli alias under %LOCALAPPDATA%\\Microsoft\\WindowsApps"
+
+[[item]]
+id = "BUNDLE-022"
+title = "Packaged noriba on Windows (#399): through its alias it opens the viewer from PowerShell and from WSL, writes no HKCU AUMID and nothing to the package LocalCache, a toast click from the banner and from the Notification Center brings it forward and focuses the terminal that notified without a relaunch, messaging with another PC works both ways with no firewall prompt, and a pinned tray icon stays shown after an update"
+introduced = "v0.15.0"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "xtask/src/bundle/msix/manifest.rs",
+  "crates/noriba-gui/src/platform/identity.rs",
+  "crates/noriba-gui/src/platform/windows/package.rs",
+  "crates/noriba-gui/src/platform/windows/toast_activator.rs",
+  "crates/noriba-gui/src/platform/windows/os_notify.rs",
+  "crates/noriba-gui/src/viewer/session_env.rs",
+]
+steps = """
+1. Install the package (BUNDLE-021). To keep your own noriba's data, repack target\\debug noriba.exe / noriba-cli.exe into target\\bundle\\msix with a higher fourth version part, sign it with the same certificate, install it, and launch the alias with NORIBA_DEV_PROFILE=<absolute dir>
+2. In a PowerShell tab run `noriba-cli view open README.md`; in a WSL tab run `noriba-cli view open /mnt/c/.../README.md`
+3. Open two tabs, select the other one, run `Start-Sleep 5; Write-Host -NoNewline "$([char]27)]9;toast$([char]7)"` and switch to another app; click the banner; repeat and click it in the Notification Center (Win+N), three times each
+4. Check `HKCU:\\Software\\Classes\\AppUserModelId` has no package AUMID and `%LOCALAPPDATA%\\Packages\\TablyRocks.noriba_<hash>\\LocalCache` is empty; check the AppModel-Runtime/Admin event log shows no LaunchProcess for the clicks
+5. Join a project with a passcode on this noriba and on another PC; `noriba-cli msg list` and `msg send` both ways
+6. Turn the noriba tray icon on in Settings > Personalization > Taskbar, install a package with a higher version, launch it
+"""
+expect = "2: the README shows in the viewer both times; 3: every click brings noriba forward and focuses the tab that notified; 4: nothing written, no relaunch; 5: both messages arrive and no firewall prompt appears; 6: the tray icon is still shown"

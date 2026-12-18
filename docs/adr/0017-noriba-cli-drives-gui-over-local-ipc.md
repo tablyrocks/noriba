@@ -1,6 +1,6 @@
 # ADR 0017: A separate console binary, `noriba-cli`, drives the GUI over per-instance, same-user-only local IPC (newline-delimited JSON v1, one round trip per connection)
 
-**Status:** Accepted
+**Status:** Accepted (partly narrowed by [ADR 0044](0044-windows-msix-distribution.md); see "Later changes")
 **Date:** 2026-10-06
 **Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
 **Deciders:** Yoichiro
@@ -52,3 +52,7 @@ Also, v0.4.21 had just added a way to tell instances apart by the executable pat
 - Design spec [`2026-11-06-noriba-issue178-terminal-open-close-design.md`](../superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md) (§2, §3)
 - Design spec [`2026-11-14-noriba-issue221-cli-help-design.md`](../superpowers/specs/2026-11-14-noriba-issue221-cli-help-design.md) (§2, §3)
 - `docs/history.md` v0.5.36 (#178), v0.6.0 (#221)
+
+## Later changes (added 2026-12-18, Issue #399)
+
+[ADR 0044](0044-windows-msix-distribution.md) narrows D12 for a packaged (MSIX) Windows process: the instance key, and so the endpoint `noriba-<instance key>-<pid>`, is the FNV-1a of `package:<PackageFamilyName>` (`this_instance_key`), not of the exe path, so it stays the same across package versions. An unpackaged process keeps the exe-path key.
