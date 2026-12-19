@@ -1,11 +1,13 @@
 # 設計仕様書: General プロジェクトにもパスコードを設定できるようにする (名前は固定のまま)
 
 - **Issue**: [#401: UI: let the General project set a passcode while keeping its name fixed](https://github.com/tablyrocks/noriba/issues/401)
-- **ステータス**: ドラフト（レビュー中）
+- **ステータス**: 取りやめ（2026-12-19、Issue #401 は Not planned で close）
 - **日付**: 2026-12-19
 - **作成者**: Claude (Opus 5.5) & Yoichiro
 - **対象エリア**: area:ui, area:messaging
 - **ブランチ**: `feature/issue-401-general-passcode`
+
+> **取りやめの理由（2026-12-19）**: General は他の PC につながらない安全なプロジェクトとして残す（パスコードなし、メッセージングもリモート表示もなし）。どの noriba の General も同じ名前なので mDNS の project tag も同じになり、共有 LAN では無関係な利用者の General どうしが接続を試みて認証に失敗し、OS の通知とサイドバーの警告マークを出し、互いの受信側の推測回数の上限を使ってしまう（ADR 0038 の残るリスク）。メッセージングには固有の名前を付けたプロジェクトを使う。以下の本文は検討時点のドラフトのまま残す。
 
 ## 1. 背景と課題
 
