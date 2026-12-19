@@ -1,6 +1,6 @@
 # noriba v0.4.4 Manual QA Checklist
 
-Reference: [`docs/superpowers/specs/2026-09-20-noriba-v0.4.4-bell-notification-design.md`](superpowers/specs/2026-09-20-noriba-v0.4.4-bell-notification-design.md) §6.3
+Reference: [`docs/superpowers/specs/2026-09-20-noriba-v0.4.4-bell-notification-design.md`](../../superpowers/specs/2026-09-20-noriba-v0.4.4-bell-notification-design.md) §6.3
 
 Run against a `cargo run -p noriba-gui` and `cargo run -p noriba-gallery` build on Windows 11 / Windows 10 with PowerShell 5, PowerShell 7, and WSL installed.
 

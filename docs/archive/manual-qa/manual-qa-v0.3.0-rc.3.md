@@ -1,6 +1,6 @@
 # Manual QA — v0.3.0-rc.3 (UI Reset Phase 2.5: レンダー層の準備)
 
-参照: [レンダー層準備設計](superpowers/specs/2026-09-12-noriba-render-layer-prep-design.md)
+参照: [レンダー層準備設計](../../superpowers/specs/2026-09-12-noriba-render-layer-prep-design.md)
 (以下「spec」)。本 QA doc は spec §10 の受け入れ条件のうち、自動テストでは守れない項目
 (本体・gallery の目視確認、および widget #9 の可読性判定) を扱う。
 

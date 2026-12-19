@@ -88,7 +88,7 @@ helper centralizes the "name > cwd basename > shell name" resolution rule across
 all UI surfaces (Sidebar, PreviewCard, name_pill, ToastNotification).
 `is_pathlike_title` heuristic (UTF-8 safe) suppresses shell-emitted `.exe` / `\` / `/`
 titles at startup, and repairs legacy path-like persisted names on restore.
-Full automated + review + 16-item manual QA all passed (`docs/manual-qa-v0.4.3.md`).
+Full automated + review + 16-item manual QA all passed (`docs/archive/manual-qa/manual-qa-v0.4.3.md`).
 v0.4.5 (2026-09-21): Codebase refactoring (long-file module splits) — six sequential
 module splits with zero behavioral change and 100% public API compatibility:
 `crates/noriba-terminal/src/terminal.rs` (4,377 lines) → `terminal/{mod,types,width,
@@ -112,7 +112,7 @@ macOS phases; see roadmap §5.3 for the files over the guideline and the split
 planned at the start of v0.5.0-mac.5b —, all `pub use` paths
 resolve unchanged, `cargo test --workspace` 1,124 passed / 0 failed (baseline
 preserved), clippy `-D warnings` clean, fmt clean, and 8-item manual QA
-(`docs/manual-qa-v0.4.5.md`) all pass.
+(`docs/archive/manual-qa/manual-qa-v0.4.5.md`) all pass.
 v0.4.4 (2026-09-21): Bell notification (Visual & Audio bell) — configurable `BellStyle`
 (All / Audible / Visual / Off) persisted in `%APPDATA%\noriba\settings.toml`. Win32
 `MessageBeep(MB_OK)` plays audible system alert; `MainTerminalContainer` renders 120ms
@@ -127,7 +127,7 @@ via mouse click, preview card, or `Alt+1..9`/`Alt+←/→` shortcuts, or closing
 immediately clears the unread bell state. Terminal Settings modal integrates a 2-column
 bottom layout (540×520 DIP size preserved) with Drag & Drop on the left and Bell
 Notification selector on the right, supporting cyclic mouse clicks and keyboard arrow /
-numeric `1..4` navigation. Full automated + 9-item manual QA (`docs/manual-qa-v0.4.4.md`).
+numeric `1..4` navigation. Full automated + 9-item manual QA (`docs/archive/manual-qa/manual-qa-v0.4.4.md`).
 v0.4.6 (2026-09-22, WSL rcfile revision 2026-09-23): Shell integration
 (OSC 133 FinalTerm shell integration / FTCS) — subtypes A/B/C/D/E parsed by
 `noriba-terminal` emit `SessionStatus::{Unknown, Idle, Running, Finished}`
@@ -166,7 +166,7 @@ live. Settings: `SettingsState.shell_integration.enabled` (default true) and
 `--no-shell-integration` AND-composes with the settings value. Full
 automated + review + 28-item manual QA (12 functional + 3 performance vs.
 v0.4.5 baseline + 12 WSL rcfile flow + 1 toast dismiss UX,
-`docs/manual-qa-v0.4.6.md`) plus 3 performance threshold tests (parser
+`docs/archive/manual-qa/manual-qa-v0.4.6.md`) plus 3 performance threshold tests (parser
 <5ms/1000 events after 2026-09-23 threshold loosening, sync <5ms/100
 sessions, ring buffer bounded). `cargo test --workspace` 1239 passed / 0
 failed in both debug and release, clippy `-D warnings` clean, fmt clean.
@@ -219,7 +219,7 @@ Empty/spawn/close/modal, 1 Runner-smoke, 1 blink-park thread smoke, 1
 power-source-variant smoke, 5 PowerSettings serde tests. opus final
 whole-branch review = Ready to merge (Critical 0 / Important 0 / 6
 Minor "leave or tidy at will"); 15-item manual QA (12 functional + 3
-measurement) in `docs/manual-qa-v0.4.7.md`.
+measurement) in `docs/archive/manual-qa/manual-qa-v0.4.7.md`.
 2026-09-24 post-QA hotfix: QA-6 exposed a gap in Phase A's "always runs
 even while minimized" promise — `wnd_proc`'s `WM_NORIBA_WAKE` arm was
 calling `InvalidateRect(hwnd, NULL, FALSE)`, but a minimized window's
@@ -292,7 +292,7 @@ final code review (opus whole-branch) all findings addressed
 (I1: `--panic-test`/`--seh-test` を `App::new` 後に移動 / I2:
 `AppSharedState::snapshot` poison-tolerant lock / M1: doc/code
 disagreement / M2: 失敗時空 .dmp 削除)、10 項目 manual QA all pass
-(`docs/manual-qa-v0.4.8.md`)。2026-09-24 post-QA hotfix: QA-2
+(`docs/archive/manual-qa/manual-qa-v0.4.8.md`)。2026-09-24 post-QA hotfix: QA-2
 (`--seh-test`) NG を検出、root cause は `*(std::ptr::null_mut::<u32>()) = 42;`
 が Rust release build で UB として LLVM optimizer に eliminate されて
 いたこと。fix: `std::ptr::write_volatile(std::ptr::null_mut::<u32>(),
@@ -323,7 +323,7 @@ failed / 4 ignored (v0.4.8 baseline 完全維持)、clippy `-D warnings` clean�
 fmt clean、release build clean、opus final review all findings addressed、
 16 項目 manual QA (14 機能 + 2 regression coverage QA-10b Windows shortcut
 `--help` panic 抑止 / QA-10c Explorer drag-drop-file panic 抑止) all pass
-(`docs/manual-qa-v0.4.9.md`)。2026-09-25 洋一郎さん指示により既存 v0.4.9
+(`docs/archive/manual-qa/manual-qa-v0.4.9.md`)。2026-09-25 洋一郎さん指示により既存 v0.4.9
 (ターミナル追加ボタン統合) は v0.4.10 へ後倒し。
 v0.4.10 (2026-09-25): キーボードショートカット体系の再設計 (mnemonic 統一)
 — v0.3.6 で確立した shortcut inventory (Alt 群 5 + Ctrl+Shift 群 7 + Ctrl
@@ -356,7 +356,7 @@ test `ctrl_shift_arrows_no_longer_cycle_project` 削除)、Task 3 の fix round 
 manual QA (8 categories: 新 mapping / 既存 Ctrl+Shift non-regression / 2 大例外
 non-regression / bash+zsh+PS7 Alt PTY passthrough / 旧 shortcut 廃止確認 / Modal
 focus trap non-regression / IME 変換中干渉なし / doc 反映確認) all pass
-(`docs/manual-qa-v0.4.10.md`)。SDD (subagent-driven-development) skill 経由で
+(`docs/archive/manual-qa/manual-qa-v0.4.10.md`)。SDD (subagent-driven-development) skill 経由で
 3 tasks + 1 fix round + 1 final-review fix wave、洋一郎さんの ruling 3 件
 (Task 3 plan defect / Task 6 cargo install skip / Task 7 fix-pre-merge) を
 progress ledger に記録して 3-Gate all green で merge 済み。
@@ -373,7 +373,7 @@ Material Symbols `add` アイコン、`label: "New Terminal (Ctrl+Shift+T)"` 付
 フィードバックを反映して `Ghost` から `Filled` スタイルへ昇格し、サイドバーの「+ New Project」ボタンと
 呼応するプライマリアフォーダンスを確立。`cargo test --workspace` 1357 passed / 0 failed / 4 ignored、
 clippy `-D warnings` clean、fmt clean、release build clean、全 11 項目 manual QA all pass
-(`docs/manual-qa-v0.4.11.md`)。
+(`docs/archive/manual-qa/manual-qa-v0.4.11.md`)。
 v0.4.12 (2026-09-26): crash writer self-dump deadlock fix — the
 `crates/noriba-gui/tests/crash_writer.rs` binary hung intermittently (v0.4.8
 origin; 3/8 isolated runs on main). Root cause: DbgHelp is single-threaded
@@ -410,7 +410,7 @@ insert / remove / replace) must shift or clear `Terminal::selection`,
 since it stores absolute buffer rows. Partial-overwrite invalidation
 (alacritty-style) is out of scope (roadmap §3.23). `cargo test
 --workspace` 1505 passed / 0 failed / 5 ignored, clippy / fmt /
-check-mac clean, 17-item manual QA all pass (`docs/manual-qa-v0.4.13.md`).
+check-mac clean, 17-item manual QA all pass (`docs/archive/manual-qa/manual-qa-v0.4.13.md`).
 v0.4.14 (2026-09-30): VT scroll regions. Trigger: mac.5a QA showed vim / less /
 htop / tmux do not scroll over macOS's raw PTY (Windows hid it because ConPTY
 re-renders the screen). `noriba-terminal` now implements DECSTBM (a `bottom`
@@ -449,7 +449,7 @@ erases), as is RIS (the DECSC part of the old DECSC/DECRC/RIS item is done).
 whole-branch review "With fixes" (Critical 0 / Important 3 / Minor 6) -> one
 fix wave -> re-review all addressed. The Windows host `cargo test --workspace`
 and clippy `-D warnings` pass and the pixel snapshot is 0-diff; 26-item manual QA
-(macOS M-1..M-18, Windows W-1..W-8) all pass (`docs/manual-qa-v0.4.14.md`).
+(macOS M-1..M-18, Windows W-1..W-8) all pass (`docs/archive/manual-qa/manual-qa-v0.4.14.md`).
 v0.4.15 (2026-09-30): mouse-only copy / paste, OS-neutral. New `[clipboard]`
 settings section (`noriba_config::settings::ClipboardSettings { copy_on_select,
 right_click_paste }`, both default true, `#[serde(default)]`, no schema bump;
@@ -495,9 +495,9 @@ press. Windows host `cargo test --workspace` 1,886 passed / 0 failed / 6
 ignored, fmt / clippy / check-mac clean, Mac automated gate pass; task reviews
 all approved, whole-branch review "With fixes" (Critical 0 / Important 0 /
 Minor 9) -> one fix wave -> re-review; 35-item manual QA (macOS M-1..M-17,
-Windows W-1..W-18) all pass (`docs/manual-qa-v0.4.15.md`).
+Windows W-1..W-18) all pass (`docs/archive/manual-qa/manual-qa-v0.4.15.md`).
 v0.4.16 (2026-10-01): QA automation foundation - the hand-written
-`docs/manual-qa-*.md` checklists are replaced by per-area manifests
+`docs/archive/manual-qa/manual-qa-*.md` checklists are replaced by per-area manifests
 (`docs/qa/<area>.toml`: `[[item]]` with `id`, `introduced`, `os`, `kind` =
 `auto` / `manual` / `measure`; an `auto` item links to tests by reference such
 as `noriba-gui[test:drop_accept]::name` or `xtask[lib]::mod::tests::name`,
@@ -1090,11 +1090,11 @@ skeleton (`todo!()` bodies + PoC contracts in module docs, incl. the mandatory
 (`feature/mac-1a-foundation`, not a long-lived `feature/macos-support`).
 `cargo test --workspace` 1386 passed / 0 failed / 4 ignored, clippy / fmt /
 check-mac clean, opus whole-branch review "With fixes" → one fix wave applied,
-14-item manual QA all pass (`docs/manual-qa-v0.5.0-mac.1a.md`). Known
+14-item manual QA all pass (`docs/archive/manual-qa/manual-qa-v0.5.0-mac.1a.md`). Known
 pre-existing flake (not from mac.1a, reproduced on main): the
 `crates/noriba-gui/tests/crash_writer.rs` test binary intermittently hangs.
-v0.5.0-mac.1b (2026-09-27 completed, tag `v0.5.0-mac.1b`): macOS Render Abstraction — migrated all Direct2D and DirectWrite drawing behind OS-neutral `Canvas`, `FontLoader`, and `RenderBackend` traits across `noriba-render`, `noriba-gallery`, and `noriba-gui`. All 68 call sites migrated to Canvas, and all temporary escape hatches (`Canvas::d2d_context`, `legacy_device`, `UiFonts::legacy`, etc.) were completely removed. Added macOS Metal and CoreText backend stubs (`noriba_render::metal`, `coretext`) with `objc2` 0.6.4 / 0.3.2 dependencies. DirectWrite Q2 font metrics captured and recorded. 0 differing pixels on Windows across all 34 scenes at scale 1.0 and 1.5. Performance overhead target (≤ +10%) fully met. 3-gate all green (`cargo test --workspace` 1450 passed / 0 failed / 5 ignored, clippy `-D warnings` clean, `cargo check-mac` clean, senior whole-branch review + fix wave `5bc257e` applied, 14-item manual QA all pass [`docs/manual-qa-v0.5.0-mac.1b.md`]). Next: v0.5.0-mac.2 (Initial integration on real Mac). Snapshot gate commands added to Common commands. `widget_tree::draw` remains Windows-gated until mac.3.
-v0.5.0-mac.2 (2026-09-27 completed, tag `v0.5.0-mac.2`): macOS Initial Integration — integrated `noriba-gui` on Apple Silicon Mac (`arm64`, Darwin 25.3.0) with AppKit `NSApplication`, `NSWindow` (1024×640 DIP, title "noriba"), `TerminalView` (layer-hosted `CAMetalLayer`, `isFlipped` top-left coordinate origin), `MetalBackend`, `MetalFrame`, `MetalCanvas` (top-down upright glyph rendering), `CoreTextFontLoader`, and `portable-pty` Unix backend (`NativePty`). Features an end-to-end interactive terminal screen with PTY background reader waking AppKit main thread via GCD (`dispatch2`) with wake coalescing (`AtomicBool`), prompt DSR/CPR response write-back loop (preventing hang after command completion), redraw loop (`drawRect:` / `render` via `GridPainter`), keyboard input (hybrid `keyDown:` / `interpretKeyEvents:` handling Enter, Backspace, Tab, Esc, arrows, Ctrl+C/D, UTF-8), full `NSTextInputClient` Japanese IME integration (11 protocol methods, inline marked text composition overlay with `GridPainter`, screen-space candidate window positioning under cursor, commit to PTY), window resize (`handle_resize` / DPI update), hollow cursor stroke rendering (`stroke_rect`), translucent alpha blending (`solid_pipeline`), and clean exit on shell termination (`NSApp terminate:`). 3-gate all green (`cargo test --workspace` 100% pass [227+ tests], `cargo check-mac` clean, clippy clean, fmt clean, whole-branch code reviews Approved, 10-item manual QA all pass [`docs/manual-qa-v0.5.0-mac.2.md`]). Next: v0.5.0-mac.3 (GUI core integration).
+v0.5.0-mac.1b (2026-09-27 completed, tag `v0.5.0-mac.1b`): macOS Render Abstraction — migrated all Direct2D and DirectWrite drawing behind OS-neutral `Canvas`, `FontLoader`, and `RenderBackend` traits across `noriba-render`, `noriba-gallery`, and `noriba-gui`. All 68 call sites migrated to Canvas, and all temporary escape hatches (`Canvas::d2d_context`, `legacy_device`, `UiFonts::legacy`, etc.) were completely removed. Added macOS Metal and CoreText backend stubs (`noriba_render::metal`, `coretext`) with `objc2` 0.6.4 / 0.3.2 dependencies. DirectWrite Q2 font metrics captured and recorded. 0 differing pixels on Windows across all 34 scenes at scale 1.0 and 1.5. Performance overhead target (≤ +10%) fully met. 3-gate all green (`cargo test --workspace` 1450 passed / 0 failed / 5 ignored, clippy `-D warnings` clean, `cargo check-mac` clean, senior whole-branch review + fix wave `5bc257e` applied, 14-item manual QA all pass [`docs/archive/manual-qa/manual-qa-v0.5.0-mac.1b.md`]). Next: v0.5.0-mac.2 (Initial integration on real Mac). Snapshot gate commands added to Common commands. `widget_tree::draw` remains Windows-gated until mac.3.
+v0.5.0-mac.2 (2026-09-27 completed, tag `v0.5.0-mac.2`): macOS Initial Integration — integrated `noriba-gui` on Apple Silicon Mac (`arm64`, Darwin 25.3.0) with AppKit `NSApplication`, `NSWindow` (1024×640 DIP, title "noriba"), `TerminalView` (layer-hosted `CAMetalLayer`, `isFlipped` top-left coordinate origin), `MetalBackend`, `MetalFrame`, `MetalCanvas` (top-down upright glyph rendering), `CoreTextFontLoader`, and `portable-pty` Unix backend (`NativePty`). Features an end-to-end interactive terminal screen with PTY background reader waking AppKit main thread via GCD (`dispatch2`) with wake coalescing (`AtomicBool`), prompt DSR/CPR response write-back loop (preventing hang after command completion), redraw loop (`drawRect:` / `render` via `GridPainter`), keyboard input (hybrid `keyDown:` / `interpretKeyEvents:` handling Enter, Backspace, Tab, Esc, arrows, Ctrl+C/D, UTF-8), full `NSTextInputClient` Japanese IME integration (11 protocol methods, inline marked text composition overlay with `GridPainter`, screen-space candidate window positioning under cursor, commit to PTY), window resize (`handle_resize` / DPI update), hollow cursor stroke rendering (`stroke_rect`), translucent alpha blending (`solid_pipeline`), and clean exit on shell termination (`NSApp terminate:`). 3-gate all green (`cargo test --workspace` 100% pass [227+ tests], `cargo check-mac` clean, clippy clean, fmt clean, whole-branch code reviews Approved, 10-item manual QA all pass [`docs/archive/manual-qa/manual-qa-v0.5.0-mac.2.md`]). Next: v0.5.0-mac.3 (GUI core integration).
 v0.5.0-mac.3 (2026-09-28 completed, branch `feature/mac-3-gui-core`): macOS GUI
 Core Integration — the full multi-terminal, multi-project GUI core (`App`,
 Taffy `WidgetTree`, `HitTestMap`, `noriba-gallery` draw pipeline) now runs on
@@ -1134,7 +1134,7 @@ mac.1b stub (now enumerates via `CTFontManagerCopyAvailableFontFamilyNames`,
 `NORIBA_REQUIRE_METAL=1 cargo test --workspace` 1309 passed / 0 failed / 0
 ignored, clippy / `cargo check-win` / fmt clean; Windows host: tests +
 clippy pass, W-1..W-4 all pass; macOS QA-0..21 + S-1..8 all pass
-(`docs/manual-qa-v0.5.0-mac.3.md`).
+(`docs/archive/manual-qa/manual-qa-v0.5.0-mac.3.md`).
 v0.5.0-mac.4 (2026-09-29 completed, branch `feature/mac-4-cocoa-ux`): macOS
 Cocoa UX — noriba on macOS gained the full ⌘-based interaction model. The
 shared `InputRouter`'s `MOD_*` lingua franca gained `MOD_CMD`; `shortcut.rs`
@@ -1205,7 +1205,7 @@ covering shortcuts / settings / ShellPicker / boot non-regression, then
 W-2..W-20 at the branch head covering drag-and-drop non-regression, IME with
 ATOK / MS-IME / Google 日本語入力 including ATOK's inline hint, and a
 0-differing-pixels snapshot compare) all pass
-(`docs/manual-qa-v0.5.0-mac.4.md`). Next: v0.5.0-mac.5.
+(`docs/archive/manual-qa/manual-qa-v0.5.0-mac.4.md`). Next: v0.5.0-mac.5.
 v0.5.0-mac.5a (2026-09-30 completed, branch `feature/mac-5a-feature-parity`): macOS
 feature parity at the OS boundary — the shared pipelines (OSC 133 / OSC 7,
 `SessionStatus`, completion toasts, DEAD badge, blink park, minimize gate)
@@ -1382,7 +1382,7 @@ zero-report) re-reviewed clean. 47-item macOS manual QA (M-1..M-47: 38 pass +
 9 N/A — external display M-21..M-24 and M-43, fish M-7, oh-my-zsh / p10k M-4
 and M-45, AC↔battery M-12) and 17-item Windows manual QA (W-1..W-17, incl. WSL
 zsh `~/.zshenv`, OSC 7 percent-encoding and pixel-snapshot 0-diff) all pass
-(`docs/manual-qa-v0.5.0-mac.5a.md`). Next: v0.4.14-equivalent VT scroll-region
+(`docs/archive/manual-qa/manual-qa-v0.5.0-mac.5a.md`). Next: v0.4.14-equivalent VT scroll-region
 fix (separate branch), then v0.5.0-mac.5b.
 
 v0.5.0-mac.5b (2026-09-30 completed, branch `feature/mac-5b-render-polish`; manual QA
@@ -1462,7 +1462,7 @@ clippy / `cargo check-win` / `cargo check-mac` clean at every task; new test fil
 `crates/noriba-gui/tests/partial_redraw_macos.rs` and `tests/session_exit_race.rs`.
 Manual QA by 洋一郎さん (2026-09-30): macOS M-1..M-14 / M-16..M-19 and Windows
 W-1..W-5 all pass (the QA found the exit-toast bug above, re-checked as M-19); M-15 and
-the power measurements (S1..S5) were deferred (`docs/manual-qa-v0.5.0-mac.5b.md`).
+the power measurements (S1..S5) were deferred (`docs/archive/manual-qa/manual-qa-v0.5.0-mac.5b.md`).
 
 ## Authoritative documents (full list at the time of the move)
 
@@ -1531,7 +1531,7 @@ Authoritative documents (read these before touching architecture):
 - v0.5.0-mac.6 design (local app bundle): `docs/superpowers/specs/2026-10-06-noriba-v0.5.0-mac.6-app-bundle-design.md`
 - v0.5.0-mac.6 plan: `docs/superpowers/plans/2026-10-06-noriba-v0.5.0-mac.6-app-bundle.md`
 - QA migration ledger: `docs/qa/migration-ledger.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.4.15.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`, `docs/manual-qa-v0.5.0-mac.5b.md`
+- Manual QA: `docs/archive/manual-qa/manual-qa-v0.3.0.md`, `docs/archive/manual-qa/manual-qa-v0.3.3.md`, `docs/archive/manual-qa/manual-qa-v0.3.4.md`, `docs/archive/manual-qa/manual-qa-v0.3.5.md`, `docs/archive/manual-qa/manual-qa-v0.3.6.md`, `docs/archive/manual-qa/manual-qa-v0.3.7.md`, `docs/archive/manual-qa/manual-qa-v0.4.0.md`, `docs/archive/manual-qa/manual-qa-v0.4.1.md`, `docs/archive/manual-qa/manual-qa-v0.4.2.md`, `docs/archive/manual-qa/manual-qa-v0.4.3.md`, `docs/archive/manual-qa/manual-qa-v0.4.4.md`, `docs/archive/manual-qa/manual-qa-v0.4.5.md`, `docs/archive/manual-qa/manual-qa-v0.4.6.md`, `docs/archive/manual-qa/manual-qa-v0.4.7.md`, `docs/archive/manual-qa/manual-qa-v0.4.8.md`, `docs/archive/manual-qa/manual-qa-v0.4.9.md`, `docs/archive/manual-qa/manual-qa-v0.4.10.md`, `docs/archive/manual-qa/manual-qa-v0.4.11.md`, `docs/archive/manual-qa/manual-qa-v0.4.13.md`, `docs/archive/manual-qa/manual-qa-v0.4.14.md`, `docs/archive/manual-qa/manual-qa-v0.4.15.md`, `docs/archive/manual-qa/manual-qa-v0.5.0-mac.1a.md`, `docs/archive/manual-qa/manual-qa-v0.5.0-mac.1b.md`, `docs/archive/manual-qa/manual-qa-v0.5.0-mac.2.md`, `docs/archive/manual-qa/manual-qa-v0.5.0-mac.3.md`, `docs/archive/manual-qa/manual-qa-v0.5.0-mac.4.md`, `docs/archive/manual-qa/manual-qa-v0.5.0-mac.5a.md`, `docs/archive/manual-qa/manual-qa-v0.5.0-mac.5b.md`
 
 ## v0.4.22 enclosed-character rendering (2026-10-05 completed, tag `v0.4.22`)
 

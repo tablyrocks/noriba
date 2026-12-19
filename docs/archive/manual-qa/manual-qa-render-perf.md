@@ -1,7 +1,7 @@
 # Manual QA — Grid Render Performance Optimization
 
-参照: [grid render 性能最適化 設計書](superpowers/specs/2026-09-16-noriba-render-perf-design.md) (以下「spec」)、
-[grid render 性能最適化 実装計画](superpowers/plans/2026-09-16-noriba-render-perf.md) (以下「plan」)。
+参照: [grid render 性能最適化 設計書](../../superpowers/specs/2026-09-16-noriba-render-perf-design.md) (以下「spec」)、
+[grid render 性能最適化 実装計画](../../superpowers/plans/2026-09-16-noriba-render-perf.md) (以下「plan」)。
 
 Branch: `feature/perf-grid-render` / QA を実施した working tree の parent commit: `a0c4c47` / 本 QA doc 自体は `35f935b` で commit / 作成日: 2026-09-16 / QA 実施日: 2026-09-16
 

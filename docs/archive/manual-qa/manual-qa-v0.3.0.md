@@ -1,7 +1,7 @@
 # Manual QA — v0.3.0 (UI Reset Phase 3: Composition)
 
-参照: [UI Reset 設計 (P1-P3)](superpowers/specs/2026-09-11-noriba-ui-reset-design.md) (以下「spec」)、
-[P3 (Composition) 実装計画](superpowers/plans/2026-09-14-noriba-ui-reset-p3-composition.md) (以下「plan」)。
+参照: [UI Reset 設計 (P1-P3)](../../superpowers/specs/2026-09-11-noriba-ui-reset-design.md) (以下「spec」)、
+[P3 (Composition) 実装計画](../../superpowers/plans/2026-09-14-noriba-ui-reset-p3-composition.md) (以下「plan」)。
 
 P3 は `AppState` + `LayoutEngine::build_widget_tree` + widget-tree 描画パイプラインへの
 全面切替 (Task 5 "FIRST LIGHT")、3-way active sync、Splitter drag、PreviewCarousel、
@@ -252,10 +252,10 @@ P3 の途中レビューで指摘済みだが、fix 対象は P3 スコープ外
 - **複数 project の MRU 並べ替え**: project-add 機能が無いため検証不能。P5 で
   project 追加機能が入った時点で再検証する (spec §8 Open Item #5 は名称 "General"
   として確定済み、追加/rename UI 自体は Phase 5、spec §5.4 注記)。
-- **spec §11.2 Backlog** ([2026-09-05-noriba-design.md](superpowers/specs/2026-09-05-noriba-design.md) §11.2):
+- **spec §11.2 Backlog** ([2026-09-05-noriba-design.md](../../superpowers/specs/2026-09-05-noriba-design.md) §11.2):
   Read Only モード等、UI 依存要件が未確定な機能アイデア群。対象バージョン未定のまま。
 - **Open Item #7 — Preview 数が多い時 (10+) の performance**
-  ([2026-09-11-noriba-ui-reset-design.md](superpowers/specs/2026-09-11-noriba-ui-reset-design.md) §8):
+  ([2026-09-11-noriba-ui-reset-design.md](../../superpowers/specs/2026-09-11-noriba-ui-reset-design.md) §8):
   「P3 完了時に profile 実測 → 必要なら spec v2 §6 の Windows Terminal AtlasEngine
   方式へ昇格」が決着方式。本 QA では §6 PreviewCarousel の機能確認のみを行い、
   N > 10 のパフォーマンス profile は別途実施する。
