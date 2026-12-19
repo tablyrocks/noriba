@@ -4,9 +4,9 @@ Task 10 of v0.4.16 (spec `docs/superpowers/specs/2026-09-30-noriba-v0.4.16-qa-au
 §3.10). Every numbered check of the six source docs is classified here once; Tasks 11–14 turn
 the rows into `docs/qa/<area>.toml` manifests and write the class-`b` tests.
 
-Source docs: `docs/manual-qa-v0.4.13.md` (v0.4.13), `docs/manual-qa-v0.4.14.md` (v0.4.14),
-`docs/manual-qa-v0.4.15.md` (v0.4.15), `docs/manual-qa-v0.5.0-mac.4.md` (mac.4),
-`docs/manual-qa-v0.5.0-mac.5a.md` (mac.5a), `docs/manual-qa-v0.5.0-mac.5b.md` (mac.5b).
+Source docs: `docs/archive/manual-qa/manual-qa-v0.4.13.md` (v0.4.13), `docs/archive/manual-qa/manual-qa-v0.4.14.md` (v0.4.14),
+`docs/archive/manual-qa/manual-qa-v0.4.15.md` (v0.4.15), `docs/archive/manual-qa/manual-qa-v0.5.0-mac.4.md` (mac.4),
+`docs/archive/manual-qa/manual-qa-v0.5.0-mac.5a.md` (mac.5a), `docs/archive/manual-qa/manual-qa-v0.5.0-mac.5b.md` (mac.5b).
 
 **Classes**
 

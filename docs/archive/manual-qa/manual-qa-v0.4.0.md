@@ -7,7 +7,7 @@
 
 **Feature:** Terminal Settings modal (Font family / size / cursor style / cursor blink / 7 color schemes / WSL drag-and-drop translation) with live appearance update and `settings.toml` persistence.
 
-**Design:** [`docs/superpowers/specs/2026-09-18-noriba-v0.4.0-terminal-settings-design.md`](superpowers/specs/2026-09-18-noriba-v0.4.0-terminal-settings-design.md)
+**Design:** [`docs/superpowers/specs/2026-09-18-noriba-v0.4.0-terminal-settings-design.md`](../../superpowers/specs/2026-09-18-noriba-v0.4.0-terminal-settings-design.md)
 
 ## Test Items
 

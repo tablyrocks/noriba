@@ -6,7 +6,7 @@
 
 **Feature:** Session crash recovery & notification UX (abnormal process exit handling, `DEAD` badge on PreviewCard, persistent Toast notification with Reconnect / Delete / Dismiss CTAs, scrollback preservation with reconnection banner, background crash alerts, multi-toast stacking).
 
-**Design:** [`docs/superpowers/specs/2026-09-19-noriba-v0.4.2-session-crash-recovery-design.md`](superpowers/specs/2026-09-19-noriba-v0.4.2-session-crash-recovery-design.md)
+**Design:** [`docs/superpowers/specs/2026-09-19-noriba-v0.4.2-session-crash-recovery-design.md`](../../superpowers/specs/2026-09-19-noriba-v0.4.2-session-crash-recovery-design.md)
 
 ---
 

@@ -2,7 +2,7 @@
 
 **Version:** v0.3.5
 **Branch:** `feature/v0.3.5-drag-drop`
-**Spec:** [`docs/superpowers/specs/2026-09-17-noriba-v0.3.5-drag-drop-design.md`](superpowers/specs/2026-09-17-noriba-v0.3.5-drag-drop-design.md)
+**Spec:** [`docs/superpowers/specs/2026-09-17-noriba-v0.3.5-drag-drop-design.md`](../../superpowers/specs/2026-09-17-noriba-v0.3.5-drag-drop-design.md)
 **Prerequisites:**
 - Windows 10 22H2 / Windows 11
 - `noriba` built from `feature/v0.3.5-drag-drop` HEAD

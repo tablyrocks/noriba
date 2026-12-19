@@ -1,6 +1,6 @@
 # noriba v0.4.3 Manual QA Checklist
 
-Reference: [`docs/superpowers/specs/2026-09-19-noriba-v0.4.3-terminal-naming-design.md`](superpowers/specs/2026-09-19-noriba-v0.4.3-terminal-naming-design.md) §6.3
+Reference: [`docs/superpowers/specs/2026-09-19-noriba-v0.4.3-terminal-naming-design.md`](../../superpowers/specs/2026-09-19-noriba-v0.4.3-terminal-naming-design.md) §6.3
 
 Run against a `cargo run -p noriba-gui` build on Windows 11 with PowerShell 5, PowerShell 7, and at least one WSL distribution installed.
 
