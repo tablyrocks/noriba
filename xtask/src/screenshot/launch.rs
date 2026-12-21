@@ -7,16 +7,28 @@ use std::process::Command;
 
 use super::MARKER;
 
-/// Variables of the launching terminal that must not reach the captured one.
-/// Launched from inside noriba or Claude Code, the first two would tie
-/// `noriba-cli` to the outer noriba, and the last two would make the demo
-/// `claude` think it runs inside another session.
-const ENV_REMOVED: [&str; 4] = [
-    "NORIBA_TERMINAL_ID",
-    "NORIBA_IPC",
-    "CLAUDECODE",
-    "CLAUDE_CODE_ENTRYPOINT",
-];
+/// Variables of the launching noriba terminal that would tie the captured
+/// `noriba-cli` to the outer noriba.
+const ENV_REMOVED: [&str; 2] = ["NORIBA_TERMINAL_ID", "NORIBA_IPC"];
+
+/// Every variable with this prefix is Claude Code's. A `launch` from a Claude
+/// Code session must not hand that session's identifiers or messaging token to
+/// the demo `claude`, or make it think it runs inside another session.
+const CLAUDE_PREFIX: &[u8] = b"CLAUDE";
+
+/// Whether `name` starts with [`CLAUDE_PREFIX`]; variable names ignore case on
+/// Windows only.
+fn is_claude_variable(name: &OsStr) -> bool {
+    name.as_encoded_bytes()
+        .get(..CLAUDE_PREFIX.len())
+        .is_some_and(|start| {
+            if cfg!(windows) {
+                start.eq_ignore_ascii_case(CLAUDE_PREFIX)
+            } else {
+                start == CLAUDE_PREFIX
+            }
+        })
+}
 
 /// Host name shown in place of the real one in delivered message headers,
 /// which noriba reads from `COMPUTERNAME` on Windows (spec §5.6).
@@ -58,6 +70,8 @@ fn demo_path(
 /// - `NORIBA_DEV_PROFILE` keeps config, data and passcodes apart from the
 ///   installed noriba. Only a debug build reads it, and only as an absolute
 ///   path, so `state` must be absolute.
+/// - Of the `inherited` variable names (those of this process), every
+///   `CLAUDE*` one is removed, as are the outer noriba's two.
 /// - `CLAUDE_CONFIG_DIR` gives Claude Code its own settings and login, so the
 ///   user's `~/.claude` is neither used nor shown.
 /// - `PATH` starts with `target/debug`: the agents must call the `noriba-cli`
@@ -69,11 +83,18 @@ pub fn noriba_command(
     dir: &Path,
     state: &Path,
     current_path: Option<&OsStr>,
+    inherited: impl IntoIterator<Item = OsString>,
 ) -> Command {
     let exe = format!("noriba{}", std::env::consts::EXE_SUFFIX);
     let mut cmd = Command::new(debug_dir(root).join(exe));
     for name in ENV_REMOVED {
         cmd.env_remove(name);
+    }
+    // Before the `env` calls below, so that `CLAUDE_CONFIG_DIR` ends up set.
+    for name in inherited {
+        if is_claude_variable(&name) {
+            cmd.env_remove(name);
+        }
     }
     cmd.current_dir(dir)
         .env("NORIBA_DEV_PROFILE", state.join("profile"))
@@ -111,10 +132,16 @@ pub fn launch(root: &Path, dir: &Path, state: &Path) -> Result<u8, String> {
     if !status.success() {
         return Err(format!("cargo build failed: {status}"));
     }
-    noriba_command(root, dir, state, current_path.as_deref())
-        .spawn()
-        .and_then(|mut noriba| noriba.wait())
-        .map_err(|e| format!("cannot run noriba: {e}"))?;
+    noriba_command(
+        root,
+        dir,
+        state,
+        current_path.as_deref(),
+        std::env::vars_os().map(|(name, _)| name),
+    )
+    .spawn()
+    .and_then(|mut noriba| noriba.wait())
+    .map_err(|e| format!("cannot run noriba: {e}"))?;
     Ok(0)
 }
 
@@ -145,7 +172,13 @@ mod tests {
         // The debug folder is already on the inherited PATH: it must move to the front.
         let current = std::env::join_paths([&first, &debug, &second]).unwrap();
 
-        let cmd = noriba_command(&root, &dir, &state, Some(&current));
+        let cmd = noriba_command(
+            &root,
+            &dir,
+            &state,
+            Some(&current),
+            ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"].map(OsString::from),
+        );
 
         let exe = format!("noriba{}", std::env::consts::EXE_SUFFIX);
         assert_eq!(cmd.get_program(), debug.join(exe).as_os_str());
@@ -175,9 +208,41 @@ mod tests {
     }
 
     #[test]
+    fn noriba_inherits_no_claude_variable() {
+        let root = std::env::temp_dir().join("root");
+        let claude = [
+            "CLAUDE_CODE_SESSION_ID",
+            "CLAUDE_PID",
+            "CLAUDECODE",
+            "CLAUDE_CONFIG_DIR",
+        ];
+        let others = ["PATHEXT", "MY_CLAUDE", "CLAUD"];
+        let inherited = claude
+            .iter()
+            .chain(&others)
+            .chain(&["claude_effort"])
+            .map(OsString::from);
+
+        let cmd = noriba_command(&root, &root, &root, None, inherited);
+
+        for name in claude.iter().filter(|n| **n != "CLAUDE_CONFIG_DIR") {
+            assert_eq!(env(&cmd, name), Some(None), "{name}");
+        }
+        assert_eq!(
+            env(&cmd, "CLAUDE_CONFIG_DIR"),
+            Some(Some(root.join("claude").into_os_string()))
+        );
+        for name in others {
+            assert_eq!(env(&cmd, name), None, "{name}");
+        }
+        // Variable names ignore case on Windows only.
+        assert_eq!(env(&cmd, "claude_effort"), cfg!(windows).then_some(None));
+    }
+
+    #[test]
     fn noriba_gets_a_path_without_an_inherited_one() {
         let root = std::env::temp_dir().join("root");
-        let cmd = noriba_command(&root, &root, &root, None);
+        let cmd = noriba_command(&root, &root, &root, None, []);
         let path = env(&cmd, "PATH").flatten().unwrap();
         assert_eq!(path, root.join("target").join("debug").into_os_string());
     }
