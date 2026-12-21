@@ -16,7 +16,7 @@ const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
 /// Inherited variables that would point git at another repository or bring in
 /// the user's hooks or configuration (xtask may run from a git hook).
-const GIT_ENV_REMOVED: [&str; 8] = [
+const GIT_ENV_REMOVED: [&str; 9] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -24,6 +24,7 @@ const GIT_ENV_REMOVED: [&str; 8] = [
     "GIT_COMMON_DIR",
     "GIT_NAMESPACE",
     "GIT_TEMPLATE_DIR",
+    "GIT_CONFIG_COUNT",
     "GIT_CONFIG_PARAMETERS",
 ];
 
@@ -39,6 +40,9 @@ pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8,
     let repo = dir.join(profile::PROJECT);
     copy_tree(&kit_dir(root), &repo)?;
     git(&repo, &["init", "-b", "main"])?;
+    // The SDD agents commit here later, without the environment `git` sets.
+    git(&repo, &["config", "user.name", DEMO_NAME])?;
+    git(&repo, &["config", "user.email", DEMO_EMAIL])?;
     git(&repo, &["add", "-A"])?;
     git(&repo, &["commit", "-m", "Initial commit: todo app"])?;
     git(&repo, &["switch", "-c", "feature/tags"])?;
@@ -213,12 +217,7 @@ mod tests {
     }
 
     fn git_output(repo: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(repo)
-            .args(args)
-            .output()
-            .unwrap();
+        let out = git_command(repo, args).output().unwrap();
         assert!(out.status.success(), "git {args:?}");
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     }
@@ -251,6 +250,16 @@ mod tests {
         assert!(sdd.join("prompts/p.md").is_file());
         assert!(skills.join("noriba-list/SKILL.md").is_file());
         assert!(!skills.join("README.md").exists());
+    }
+
+    #[test]
+    fn prepare_gives_the_demo_repo_its_own_identity() {
+        let f = Fixture::new();
+        assert_eq!(f.prepare(false), Ok(0));
+        let repo = f.dir().join("todo-app");
+        let local = |key: &str| git_output(&repo, &["config", "--local", key]);
+        assert_eq!(local("user.name"), "noriba demo");
+        assert_eq!(local("user.email"), "demo@example.invalid");
     }
 
     #[test]
@@ -362,6 +371,8 @@ mod tests {
             "GIT_WORK_TREE",
             "GIT_INDEX_FILE",
             "GIT_TEMPLATE_DIR",
+            "GIT_CONFIG_COUNT",
+            "GIT_CONFIG_PARAMETERS",
         ] {
             assert_eq!(env(name), Some(None), "{name}");
         }
