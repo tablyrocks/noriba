@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod prepare;
 pub mod profile;
 
 /// File that marks a demo folder as made by this kit; only a folder holding it
@@ -88,9 +89,9 @@ pub fn kit_dir(root: &Path) -> PathBuf {
 }
 
 /// Runs the parsed command; `root` is the workspace root.
-pub fn run(_root: &Path, opts: &Options) -> Result<u8, String> {
+pub fn run(root: &Path, opts: &Options) -> Result<u8, String> {
     let name = match opts.command {
-        Command::Prepare => "prepare",
+        Command::Prepare => return prepare::prepare(root, &opts.dir, &opts.state, opts.force),
         Command::Launch => "launch",
         Command::Clean => "clean",
     };

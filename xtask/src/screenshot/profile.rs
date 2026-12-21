@@ -134,7 +134,6 @@ pub fn write_profile(state_dir: &Path, demo_dir: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use noriba_config::passcode_policy::PolicyVerdict;
 
     #[test]
     fn the_profile_reads_back_through_noriba_config() {
@@ -147,7 +146,10 @@ mod tests {
             (s.appearance.theme, s.appearance.mode),
             (ThemeConcept::Pro, ThemeMode::Dark)
         );
-        assert_eq!(s.window.unwrap().normal_width, 1600);
+        let window = s.window.unwrap();
+        assert_eq!((window.normal_x, window.normal_y), (80, 60));
+        assert_eq!((window.normal_width, window.normal_height), (1600, 1000));
+        assert_eq!(window.show_state, WindowShowState::Normal);
         let w = workspace_io::load(&WorkspacePath {
             file: dir.join("workspace.toml"),
         })
@@ -199,6 +201,6 @@ mod tests {
         assert!(on_path("pwsh.exe", &path));
         let path = std::env::join_paths([empty.path()]).unwrap();
         assert!(!on_path("pwsh.exe", &path));
-        assert!(!on_path("pwsh.exe", std::ffi::OsStr::new("")));
+        assert!(!on_path("pwsh.exe", OsStr::new("")));
     }
 }
