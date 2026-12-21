@@ -1,10 +1,10 @@
 //! `cargo xtask screenshot prepare`: build the demo folder and the capture
 //! environment (spec §5.2).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-use super::{ENV_FILE, MARKER, debug_dir, kit_dir, profile};
+use super::{ENV_FILE, MARKER, check_dirs, debug_dir, kit_dir, profile, refuse_link};
 
 /// Fixed author and committer of the demo repository, so the user's git
 /// identity never shows up in it (spec §5.2).
@@ -31,6 +31,7 @@ const GIT_ENV_REMOVED: [&str; 9] = [
 /// Creates the demo repository in `dir` and the dev profile and Claude Code
 /// skills under `state`. `root` is the workspace root.
 pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8, String> {
+    check_dirs(dir, state)?;
     refuse_link(dir)?;
     refuse_link(state)?;
     // Before anything is removed: a root the script cannot hold stops here.
@@ -92,31 +93,6 @@ fn env_script(debug_dir: &str, windows: bool) -> Result<String, String> {
         debug_dir.to_string()
     };
     Ok(format!("export PATH=\"{path}:$PATH\"\n"))
-}
-
-/// Refuses `path` when it is a symlink or, on Windows, a junction or another
-/// reparse point, so nothing is written or removed through a redirection. A
-/// missing path is fine.
-fn refuse_link(path: &Path) -> Result<(), String> {
-    // A trailing separator would make the lookup follow the link.
-    let path: PathBuf = path.components().collect();
-    let meta = match std::fs::symlink_metadata(&path) {
-        Ok(meta) => meta,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
-    };
-    #[cfg(windows)]
-    let reparse_point = {
-        use std::os::windows::fs::MetadataExt;
-        use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
-    };
-    #[cfg(not(windows))]
-    let reparse_point = false;
-    if meta.file_type().is_symlink() || reparse_point {
-        return Err(format!("{} is a link; not using it", path.display()));
-    }
-    Ok(())
 }
 
 /// Makes way for a new demo folder. Only a folder holding [`MARKER`] is ever
@@ -238,6 +214,9 @@ pub(crate) fn git(repo: &Path, args: &[&str]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
+    use super::super::testing::symlink_dir;
     use super::*;
 
     /// A temp workspace root, demo folder and state folder.
@@ -418,18 +397,6 @@ mod tests {
         assert!(claude.join("skills/noriba-list/SKILL.md").is_file());
     }
 
-    /// Makes a directory symlink; `false` (with a message) when the OS refuses.
-    fn symlink_dir(target: &Path, link: &Path) -> bool {
-        #[cfg(unix)]
-        let linked = std::os::unix::fs::symlink(target, link);
-        #[cfg(windows)]
-        let linked = std::os::windows::fs::symlink_dir(target, link);
-        if let Err(e) = &linked {
-            eprintln!("skip: cannot create a symlink: {e}");
-        }
-        linked.is_ok()
-    }
-
     #[test]
     fn prepare_refuses_a_linked_dir_or_state() {
         for linked_state in [false, true] {
@@ -457,6 +424,15 @@ mod tests {
                 assert!(!other.exists());
             }
         }
+    }
+
+    #[test]
+    fn prepare_refuses_a_dir_inside_state() {
+        let f = Fixture::new();
+        let dir = f.state().join("demo");
+        let err = prepare(&f.root(), &dir, &f.state(), false).unwrap_err();
+        assert!(err.contains("overlap"), "{err}");
+        assert!(!f.state().exists());
     }
 
     #[test]
@@ -506,7 +482,19 @@ mod tests {
             );
         }
         // Inherited variables that would point git elsewhere are removed.
-        for name in GIT_ENV_REMOVED {
+        let removed = [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_COMMON_DIR",
+            "GIT_NAMESPACE",
+            "GIT_TEMPLATE_DIR",
+            "GIT_CONFIG_COUNT",
+            "GIT_CONFIG_PARAMETERS",
+        ];
+        assert_eq!(GIT_ENV_REMOVED, removed);
+        for name in removed {
             assert_eq!(env(name), Some(None), "{name}");
         }
         let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy()).collect();

@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use super::{ENV_FILE, MARKER, debug_dir};
+use super::{ENV_FILE, MARKER, check_dirs, debug_dir, refuse_link};
 
 /// Variables of the launching noriba terminal that would tie the captured
 /// `noriba-cli` to the outer noriba.
@@ -154,7 +154,13 @@ pub fn launch(root: &Path, dir: &Path, state: &Path) -> Result<u8, String> {
             state.display()
         ));
     }
-    if !dir.join(MARKER).is_file() || !state.join("profile").is_dir() {
+    check_dirs(dir, state)?;
+    refuse_link(dir)?;
+    refuse_link(state)?;
+    if !dir.join(MARKER).is_file()
+        || !state.join("profile").is_dir()
+        || !state.join("claude").join(ENV_FILE).is_file()
+    {
         return Err("run `cargo xtask screenshot prepare` first".into());
     }
     if cfg!(windows) {
@@ -185,6 +191,7 @@ pub fn launch(root: &Path, dir: &Path, state: &Path) -> Result<u8, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::testing::symlink_dir;
     use super::*;
 
     /// What `cmd` sets (`Some`) or removes (`None`) for `name`.
@@ -343,6 +350,32 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(MARKER), "").unwrap();
         refused();
+        // Marker and profile, but no env script.
+        std::fs::create_dir_all(state.join("profile")).unwrap();
+        refused();
+    }
+
+    #[test]
+    fn launch_refuses_a_linked_dir_or_state() {
+        for linked_state in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let target = tmp.path().join("elsewhere");
+            std::fs::create_dir(&target).unwrap();
+            let (dir, state) = (tmp.path().join("demo"), tmp.path().join("state"));
+            if !symlink_dir(&target, if linked_state { &state } else { &dir }) {
+                return;
+            }
+            let err = launch(tmp.path(), &dir, &state).unwrap_err();
+            assert!(err.contains("link"), "{err}");
+        }
+    }
+
+    #[test]
+    fn launch_refuses_overlapping_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        let err = launch(tmp.path(), &state.join("demo"), &state).unwrap_err();
+        assert!(err.contains("overlap"), "{err}");
     }
 
     #[test]

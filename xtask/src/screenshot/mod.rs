@@ -1,8 +1,9 @@
 //! `cargo xtask screenshot`: stage the README screenshot (#405). See
 //! docs/superpowers/specs/2026-12-22-noriba-issue405-readme-screenshot-kit-design.md.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
+pub mod clean;
 pub mod launch;
 pub mod prepare;
 pub mod profile;
@@ -19,6 +20,71 @@ const ENV_FILE: &str = "noriba-env.sh";
 /// is built into (`target/xtask`).
 fn debug_dir(root: &Path) -> PathBuf {
     root.join("target").join("debug")
+}
+
+/// Refuses `path` when it is a symlink or, on Windows, a junction or another
+/// reparse point, so nothing is written or removed through a redirection. A
+/// missing path is fine.
+pub(crate) fn refuse_link(path: &Path) -> Result<(), String> {
+    // A trailing separator would make the lookup follow the link.
+    let path: PathBuf = path.components().collect();
+    let meta = match std::fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    #[cfg(windows)]
+    let reparse_point = {
+        use std::os::windows::fs::MetadataExt;
+        use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+    };
+    #[cfg(not(windows))]
+    let reparse_point = false;
+    if meta.file_type().is_symlink() || reparse_point {
+        return Err(format!("{} is a link; not using it", path.display()));
+    }
+    Ok(())
+}
+
+/// Refuses a demo folder that is the state folder, lies inside it or holds it,
+/// so that removing or filling one never touches the other.
+pub(crate) fn check_dirs(dir: &Path, state: &Path) -> Result<(), String> {
+    let (d, s) = (comparable(dir)?, comparable(state)?);
+    if d.starts_with(&s) || s.starts_with(&d) {
+        return Err(format!(
+            "the demo folder {} and the state folder {} overlap; choose another --dir",
+            dir.display(),
+            state.display()
+        ));
+    }
+    Ok(())
+}
+
+/// `path` in a form [`check_dirs`] can compare: its longest existing part
+/// canonicalized and the rest as spelled, in lower case where file names ignore
+/// case by default.
+fn comparable(path: &Path) -> Result<PathBuf, String> {
+    let cannot_read = |e: std::io::Error| format!("cannot read {}: {e}", path.display());
+    let absolute = std::path::absolute(path).map_err(cannot_read)?;
+    let mut existing = absolute.as_path();
+    while !existing.try_exists().map_err(cannot_read)? {
+        match existing.parent() {
+            Some(parent) => existing = parent,
+            None => break,
+        }
+    }
+    let rest = absolute.strip_prefix(existing).unwrap_or(Path::new(""));
+    // `..` after a missing folder cannot be resolved, so it cannot be compared.
+    if rest.components().any(|c| c == Component::ParentDir) {
+        return Err(format!("{} must not contain `..`", path.display()));
+    }
+    let mut full = existing.canonicalize().unwrap_or_else(|_| existing.into());
+    full.extend(rest.components());
+    if cfg!(any(windows, target_os = "macos")) {
+        full = full.to_string_lossy().to_lowercase().into();
+    }
+    Ok(full)
 }
 
 /// The `screenshot` subcommands (spec §5.2).
@@ -104,13 +170,69 @@ pub fn run(root: &Path, opts: &Options) -> Result<u8, String> {
     match opts.command {
         Command::Prepare => prepare::prepare(root, &opts.dir, &opts.state, opts.force),
         Command::Launch => launch::launch(root, &opts.dir, &opts.state),
-        Command::Clean => Err("screenshot clean: not implemented yet".into()),
+        Command::Clean => clean::clean(&opts.dir, &opts.state, opts.all),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::path::Path;
+
+    /// Makes a directory symlink; `false` (with a message) when the OS refuses.
+    pub(crate) fn symlink_dir(target: &Path, link: &Path) -> bool {
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(target, link);
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_dir(target, link);
+        if let Err(e) = &linked {
+            eprintln!("skip: cannot create a symlink: {e}");
+        }
+        linked.is_ok()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_dirs_refuses_overlapping_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outer = tmp.path().join("outer");
+        let inner = outer.join("inner");
+        // Once with neither folder there, once with both.
+        for create in [false, true] {
+            if create {
+                std::fs::create_dir_all(&inner).unwrap();
+            }
+            for (dir, state) in [(&outer, &outer), (&inner, &outer), (&outer, &inner)] {
+                assert!(check_dirs(dir, state).is_err(), "{dir:?} {state:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn check_dirs_sees_through_spelling() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        std::fs::create_dir(&state).unwrap();
+        // One folder exists and the other does not yet.
+        assert!(check_dirs(&state.join(".").join("demo"), &state).is_err());
+        if cfg!(any(windows, target_os = "macos")) {
+            assert!(check_dirs(&tmp.path().join("NEW"), &tmp.path().join("new")).is_err());
+        }
+    }
+
+    #[test]
+    fn check_dirs_accepts_separate_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A shared name prefix is not containment.
+        let (dir, state) = (tmp.path().join("demo-state"), tmp.path().join("demo"));
+        assert_eq!(check_dirs(&dir, &state), Ok(()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir(&state).unwrap();
+        assert_eq!(check_dirs(&dir, &state), Ok(()));
+    }
 
     #[cfg(windows)]
     const ABS: &str = r"C:\x\demo";
