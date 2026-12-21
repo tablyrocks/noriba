@@ -80,6 +80,11 @@ pub fn default_state_dir() -> Option<PathBuf> {
     dirs::data_local_dir().map(|d| d.join("noriba-screenshot"))
 }
 
+/// The sample app `prepare` copies into the demo folder (spec §5.3).
+pub fn kit_dir(root: &Path) -> PathBuf {
+    root.join("xtask/screenshot-kit/todo-app")
+}
+
 /// Runs the parsed command; `root` is the workspace root.
 pub fn run(_root: &Path, opts: &Options) -> Result<u8, String> {
     let name = match opts.command {
@@ -146,6 +151,81 @@ mod tests {
         if let Some(home) = dirs::home_dir() {
             assert!(!d.starts_with(&home));
         }
+        // On macOS the default is under /tmp, which TMPDIR may point at.
+        #[cfg(windows)]
         assert!(!d.starts_with(std::env::temp_dir()));
+    }
+
+    /// Whether `node --version` output names a Node that runs TypeScript
+    /// directly (type stripping, 23.6 and later).
+    fn node_supports_ts(version: &str) -> bool {
+        let mut parts = version.trim().trim_start_matches('v').split('.');
+        let mut next = || parts.next().and_then(|p| p.parse::<u32>().ok());
+        matches!((next(), next()), (Some(major), Some(minor)) if (major, minor) >= (23, 6))
+    }
+
+    #[test]
+    fn node_supports_ts_from_23_6() {
+        for v in ["v23.6.0", "v23.11.1\n", "v24.0.0\r\n", "v30.1.0"] {
+            assert!(node_supports_ts(v), "{v:?}");
+        }
+        for v in ["v23.5.0", "v22.18.0", "v18.0.0", "", "node", "v24"] {
+            assert!(!node_supports_ts(v), "{v:?}");
+        }
+    }
+
+    #[test]
+    fn the_kit_app_tests_pass() {
+        let Ok(out) = std::process::Command::new("node").arg("--version").output() else {
+            eprintln!("skip: no node");
+            return;
+        };
+        let version = String::from_utf8_lossy(&out.stdout);
+        if !node_supports_ts(&version) {
+            eprintln!("skip: node {} is older than 23.6", version.trim());
+            return;
+        }
+        let status = std::process::Command::new("node")
+            .arg("--test")
+            .current_dir(kit_dir(&crate::repo_root()))
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    #[test]
+    fn the_kit_holds_the_plan_and_the_instructions() {
+        let kit = kit_dir(&crate::repo_root());
+        for file in [
+            "package.json",
+            ".gitignore",
+            "README.md",
+            "CLAUDE.md",
+            "docs/plan/tags.md",
+            "src/todo.ts",
+            "src/store.ts",
+            "src/cli.ts",
+            "test/todo.test.ts",
+            "test/store.test.ts",
+        ] {
+            assert!(kit.join(file).is_file(), "{file}");
+        }
+        let plan = std::fs::read_to_string(kit.join("docs/plan/tags.md")).unwrap();
+        let tasks: Vec<&str> = plan
+            .lines()
+            .filter(|l| l.starts_with("### Task "))
+            .collect();
+        assert_eq!(
+            tasks,
+            [
+                "### Task 1: Tag model",
+                "### Task 2: Add and remove tags",
+                "### Task 3: Filter by tag",
+                "### Task 4: Show tags in list",
+                "### Task 5: Update README",
+            ]
+        );
+        let rules = std::fs::read_to_string(kit.join("CLAUDE.md")).unwrap();
+        assert!(rules.contains("This is a public sample with nothing confidential: Non-Work."));
     }
 }
