@@ -31,8 +31,8 @@ const GIT_ENV_REMOVED: [&str; 9] = [
     "GIT_CONFIG_PARAMETERS",
 ];
 
-/// Creates the demo repository in `dir` and the dev profile and Claude Code
-/// skills under `state`. `root` is the workspace root.
+/// Creates the demo repository, with the noriba skills as its project skills,
+/// in `dir` and the dev profile under `state`. `root` is the workspace root.
 pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8, String> {
     check_dirs(dir, state)?;
     refuse_link(dir)?;
@@ -60,11 +60,18 @@ pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8,
     git(&repo, &["add", "-A"])?;
     git(&repo, &["commit", "-m", "Initial commit: todo app"])?;
     git(&repo, &["switch", "-c", "feature/tags"])?;
+    // Project skills, so that the paths the agents show hold no user name. They
+    // come after the commit and are excluded, so no agent commits them.
+    exclude_from_git(&repo, ".claude/")?;
+    copy_skills(&root.join("skills"), &repo.join(".claude").join("skills"))?;
 
     remove_if_present(&state.join("profile"))?;
     profile::write_profile(state, dir)?;
     let claude = state.join("claude");
-    replace_skills(&root.join("skills"), &claude.join("skills"))?;
+    // An earlier version of the kit put the skills here.
+    remove_if_present(&claude.join("skills"))?;
+    std::fs::create_dir_all(&claude)
+        .map_err(|e| format!("cannot create {}: {e}", claude.display()))?;
     let env_file = claude.join(ENV_FILE);
     std::fs::write(&env_file, script)
         .map_err(|e| format!("cannot write {}: {e}", env_file.display()))?;
@@ -127,11 +134,26 @@ fn clear_demo_dir(dir: &Path, force: bool) -> Result<(), String> {
     remove_demo_dir(dir)
 }
 
-/// Replaces `to` with a copy of every skill folder in `from`; plain files such
-/// as `README.md` are not skills. Nothing outside `to` is touched, so the
-/// Claude Code login beside it stays.
-fn replace_skills(from: &Path, to: &Path) -> Result<(), String> {
-    remove_if_present(to)?;
+/// Adds `pattern` to the exclude file of the repository `repo` itself.
+fn exclude_from_git(repo: &Path, pattern: &str) -> Result<(), String> {
+    use std::io::Write;
+    let info = repo.join(".git").join("info");
+    let file = info.join("exclude");
+    std::fs::create_dir_all(&info)
+        .and_then(|()| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&file)
+        })
+        // The leading newline keeps the pattern off an unterminated last line.
+        .and_then(|mut exclude| writeln!(exclude, "\n{pattern}"))
+        .map_err(|e| format!("cannot write {}: {e}", file.display()))
+}
+
+/// Copies every skill folder in `from` into `to`; plain files such as
+/// `README.md` are not skills.
+fn copy_skills(from: &Path, to: &Path) -> Result<(), String> {
     let cannot_read = |e: std::io::Error| format!("cannot read {}: {e}", from.display());
     for entry in std::fs::read_dir(from).map_err(cannot_read)? {
         let entry = entry.map_err(cannot_read)?;
@@ -281,12 +303,24 @@ mod tests {
                 .join("workspace.toml")
                 .is_file()
         );
-        let skills = f.state().join("claude/skills");
+        let skills = repo.join(".claude/skills");
         let sdd = skills.join("noriba-subagent-driven-development");
         assert!(sdd.join("SKILL.md").is_file());
         assert!(sdd.join("prompts/p.md").is_file());
         assert!(skills.join("noriba-list/SKILL.md").is_file());
         assert!(!skills.join("README.md").exists());
+    }
+
+    #[test]
+    fn prepare_keeps_the_skills_out_of_git() {
+        let f = Fixture::new();
+        assert_eq!(f.prepare(false), Ok(0));
+        let repo = f.dir().join("todo-app");
+        let exclude = std::fs::read_to_string(repo.join(".git/info/exclude")).unwrap();
+        assert!(exclude.lines().any(|line| line == ".claude/"), "{exclude}");
+        assert!(repo.join(".claude/skills/noriba-list/SKILL.md").is_file());
+        assert_eq!(git_output(&repo, &["status", "--porcelain"]), "");
+        assert_eq!(git_output(&repo, &["ls-files", ".claude"]), "");
     }
 
     #[test]
@@ -393,7 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn prepare_keeps_the_claude_login_and_replaces_skills() {
+    fn prepare_keeps_the_claude_login_and_removes_old_skills() {
         let f = Fixture::new();
         let claude = f.state().join("claude");
         write(&claude.join(".credentials.json"), "login");
@@ -405,8 +439,8 @@ mod tests {
             "login"
         );
         assert!(claude.join("settings.json").is_file());
-        assert!(!claude.join("skills/stale").exists());
-        assert!(claude.join("skills/noriba-list/SKILL.md").is_file());
+        // Skills an earlier `prepare` left there would show the user name's path.
+        assert!(!claude.join("skills").exists());
     }
 
     #[test]
