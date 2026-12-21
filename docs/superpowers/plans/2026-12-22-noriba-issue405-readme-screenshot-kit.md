@@ -204,15 +204,15 @@ Behaviour (spec §5.2):
 5. Replace `state/claude/skills/` with a copy of every directory under `root/skills/` (not `skills/README.md`); leave every other file of `state/claude` (the login) alone.
 6. Print the next steps: `cargo xtask screenshot launch` and `docs/readme-screenshot.md`. Never the passcode.
 
-- [ ] **Step 1: Write failing tests** (temp `root` built by copying `kit_dir(repo_root())` and two fake skill dirs into a temp tree, or by passing the real repo root read-only):
+- [x] **Step 1: Write failing tests** (temp `root` built by copying `kit_dir(repo_root())` and two fake skill dirs into a temp tree, or by passing the real repo root read-only):
   - `prepare_builds_repo_profile_and_skills`: after `prepare`, `dir/todo-app/docs/plan/tags.md` exists; `git -C dir/todo-app rev-parse --abbrev-ref HEAD` = `feature/tags`; `git log -1 --format=%an <%ae>` = `noriba demo <demo@example.invalid>`; `state/profile/config/noriba/workspace.toml` exists; `state/claude/skills/noriba-subagent-driven-development/SKILL.md` exists.
   - `prepare_refuses_a_non_empty_dir_without_force` and `force_never_removes_a_dir_without_the_marker` (the foreign file is still there afterwards).
   - `force_recreates_a_kit_dir`.
   - `prepare_keeps_the_claude_login_and_replaces_skills`: put `state/claude/.credentials.json` and `state/claude/skills/stale/` before; afterwards the first exists and the second is gone.
-- [ ] **Step 2: Run** `cargo test -p xtask screenshot::prepare` and see it fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the tests, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push, post review comment.**
+- [x] **Step 2: Run** `cargo test -p xtask screenshot::prepare` and see it fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the tests, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push, post review comment.**
   Commit: `feat(xtask): add screenshot prepare (#405)`
 
 ### Task 5: `launch`
