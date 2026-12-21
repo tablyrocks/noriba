@@ -155,7 +155,7 @@ Content rules (spec §5.3):
   ```
 - `workspace()` builds, with fresh `Uuid::new_v4()` ids: `General` (`is_default: true`, one shell, cwd `demo_dir`), `todo-app` (passcode `passcode_policy::generate_passcode()` regenerated until `check(p, "todo-app") == Ok(PolicyVerdict::Ok)`, `passcode_in_store: false`, `previews_hidden: false`, terminals `controller` (cwd `demo_dir/todo-app`, `viewer: Some(PersistedViewer { path: demo_dir/todo-app/docs/plan/tags.md, mode: Preview, scroll: 0.0, pdf_page: None, pdf_zoom: None })`) and `tests` (same cwd)), `blog` and `api-server` (one shell each, cwd `demo_dir`). `active_project` = todo-app, `active_terminal` = controller, `sidebar_width` 288.0, project order: General, todo-app, blog, api-server. `messaging: None` everywhere (SDD joins by itself).
 
-- [ ] **Step 1: Write failing tests** (`#[cfg(test)] mod tests` in `profile.rs`):
+- [x] **Step 1: Write failing tests** (`#[cfg(test)] mod tests` in `profile.rs`):
   ```rust
   #[test] fn the_profile_reads_back_through_noriba_config() {
       let state = tempfile::tempdir().unwrap(); let demo = tempfile::tempdir().unwrap();
@@ -176,10 +176,10 @@ Content rules (spec §5.3):
   }
   #[test] fn every_run_gets_a_new_passcode() { /* two workspace() calls differ in passcode */ }
   ```
-- [ ] **Step 2: Run** `cargo test -p xtask screenshot::profile` and see it fail.
-- [ ] **Step 3: Implement** `profile.rs` (the passcode stays in a `Zeroizing<String>` until it is moved into the struct; never printed).
-- [ ] **Step 4: Run** the tests, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push, post review comment.**
+- [x] **Step 2: Run** `cargo test -p xtask screenshot::profile` and see it fail.
+- [x] **Step 3: Implement** `profile.rs` (the passcode stays in a `Zeroizing<String>` until it is moved into the struct; never printed).
+- [x] **Step 4: Run** the tests, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push, post review comment.**
   Commit: `feat(xtask): write the screenshot dev profile with noriba-config types (#405)`
 
 ### Task 4: `prepare`
