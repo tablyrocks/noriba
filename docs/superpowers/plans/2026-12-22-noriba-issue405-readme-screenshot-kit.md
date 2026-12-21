@@ -268,9 +268,9 @@ Behaviour (spec §5.2):
 
 `docs/readme-screenshot.md` holds spec §5.4 in English: requirements (Windows or macOS, Rust toolchain, git, Node.js >= 23.6, Claude Code, a Claude account); the commands; first-time login in the isolated config; starting `node --test --watch` in `tests`; starting `claude` in `controller` and asking it to run `noriba-subagent-driven-development` on `docs/plan/tags.md`; the moment to capture (two `✅`, one `🔄`, worker and reviewer in the previews); how to capture a window on each OS; the pre-publish check list (user name, e-mail, organisation, host name, passcode, internal project names, Japanese replies or emoticons; wait until the Claude Code start banner has scrolled away); the macOS host-name caveat; replacing `docs/assets/readme-screenshot.png`; stopping SDD, closing noriba and `cargo xtask screenshot clean`.
 
-- [ ] **Step 1:** Write the files.
-- [ ] **Step 2:** Check every command named in the doc against `cargo xtask screenshot` USAGE and the kit files.
-- [ ] **Step 3: Commit, push, post review comment.**
+- [x] **Step 1:** Write the files.
+- [x] **Step 2:** Check every command named in the doc against `cargo xtask screenshot` USAGE and the kit files.
+- [x] **Step 3: Commit, push, post review comment.**
   Commit: `docs: add the README screenshot procedure and link it from the docs map (#405)`
 
 ### Task 8: Look task: stage the scene and capture the screenshot (Windows)
