@@ -65,7 +65,7 @@ docs/assets/readme-screenshot.png        # captured image (Task 9)
   pub fn run(root: &Path, opts: &Options) -> Result<u8, String>; // dispatch; Task 1 returns Err("not implemented") for each
   ```
 
-- [ ] **Step 1: Write failing tests** in `mod.rs` `#[cfg(test)] mod tests`:
+- [x] **Step 1: Write failing tests** in `mod.rs` `#[cfg(test)] mod tests`:
   ```rust
   #[test] fn parses_each_command_and_flags() {
       let o = parse_options(&s(&["prepare", "--dir", ABS, "--force"])).unwrap();
@@ -87,10 +87,10 @@ docs/assets/readme-screenshot.png        # captured image (Task 9)
   }
   ```
   (`ABS` is `r"C:\x\demo"` on Windows and `"/x/demo"` elsewhere; `s()` maps `&str` to `String`.)
-- [ ] **Step 2: Run** `cargo test -p xtask screenshot` and see it fail to compile.
-- [ ] **Step 3: Implement** `mod.rs`. Add `noriba-config = { path = "../crates/noriba-config" }` and `uuid = { version = "1", features = ["v4"] }` (the version noriba-config uses; uuid is not a workspace dependency) to `xtask/Cargo.toml`; `pub mod screenshot;` in `lib.rs`; in `main.rs` add `Some("screenshot") => screenshot::parse_options(&args[1..]).map_err(|e| format!("{e}\n{USAGE}")).and_then(|o| screenshot::run(&repo_root(), &o))` and the USAGE line `cargo xtask screenshot <prepare|launch|clean> [--dir <abs path>] [--force] [--all]`. The state folder has no flag: tests pass it through `Options.state`, and `parse_options` fills it from `default_state_dir()` (error when `None`).
-- [ ] **Step 4: Run** `cargo test -p xtask screenshot`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit and create the draft PR.**
+- [x] **Step 2: Run** `cargo test -p xtask screenshot` and see it fail to compile.
+- [x] **Step 3: Implement** `mod.rs`. Add `noriba-config = { path = "../crates/noriba-config" }` and `uuid = { version = "1", features = ["v4"] }` (the version noriba-config uses; uuid is not a workspace dependency) to `xtask/Cargo.toml`; `pub mod screenshot;` in `lib.rs`; in `main.rs` add `Some("screenshot") => screenshot::parse_options(&args[1..]).map_err(|e| format!("{e}\n{USAGE}")).and_then(|o| screenshot::run(&repo_root(), &o))` and the USAGE line `cargo xtask screenshot <prepare|launch|clean> [--dir <abs path>] [--force] [--all]`. The state folder has no flag: tests pass it through `Options.state`, and `parse_options` fills it from `default_state_dir()` (error when `None`).
+- [x] **Step 4: Run** `cargo test -p xtask screenshot`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit and create the draft PR.**
   Commit: `feat(xtask): add the screenshot subcommand skeleton with options and default folders (#405)`
   Push: `git push origin feature/issue-405-readme-screenshot-kit`
   Draft PR: `gh pr create --draft --title "Tooling: a re-runnable kit to stage and capture the README screenshot" --body "Closes #405. ..."` (body: summary of the spec and the task list).
