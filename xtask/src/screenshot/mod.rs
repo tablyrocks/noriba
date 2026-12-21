@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod profile;
+
 /// File that marks a demo folder as made by this kit; only a folder holding it
 /// may be deleted (spec §5.2).
 pub const MARKER: &str = ".noriba-screenshot-kit";
@@ -185,12 +187,17 @@ mod tests {
             eprintln!("skip: node {} is older than 23.6", version.trim());
             return;
         }
-        let status = std::process::Command::new("node")
+        let out = std::process::Command::new("node")
             .arg("--test")
             .current_dir(kit_dir(&crate::repo_root()))
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success());
+        assert!(
+            out.status.success(),
+            "node --test failed\n{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     #[test]
