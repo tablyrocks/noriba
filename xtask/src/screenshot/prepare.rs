@@ -1,7 +1,7 @@
 //! `cargo xtask screenshot prepare`: build the demo folder and the capture
 //! environment (spec §5.2).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{MARKER, kit_dir, profile};
@@ -31,6 +31,8 @@ const GIT_ENV_REMOVED: [&str; 9] = [
 /// Creates the demo repository in `dir` and the dev profile and Claude Code
 /// skills under `state`. `root` is the workspace root.
 pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8, String> {
+    refuse_link(dir)?;
+    refuse_link(state)?;
     clear_demo_dir(dir, force)?;
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     // The marker goes first, so that `--force` can clean up a run that failed halfway.
@@ -54,6 +56,31 @@ pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8,
     println!("The demo folder is ready: {}", repo.display());
     println!("Next: run `cargo xtask screenshot launch`, then follow docs/readme-screenshot.md.");
     Ok(0)
+}
+
+/// Refuses `path` when it is a symlink or, on Windows, a junction or another
+/// reparse point, so nothing is written or removed through a redirection. A
+/// missing path is fine.
+fn refuse_link(path: &Path) -> Result<(), String> {
+    // A trailing separator would make the lookup follow the link.
+    let path: PathBuf = path.components().collect();
+    let meta = match std::fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    #[cfg(windows)]
+    let reparse_point = {
+        use std::os::windows::fs::MetadataExt;
+        use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+    };
+    #[cfg(not(windows))]
+    let reparse_point = false;
+    if meta.file_type().is_symlink() || reparse_point {
+        return Err(format!("{} is a link; not using it", path.display()));
+    }
+    Ok(())
 }
 
 /// Makes way for a new demo folder. Only a folder holding [`MARKER`] is ever
@@ -133,7 +160,8 @@ pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 /// The `git` invocation [`git`] runs: no shell, no system or user
-/// configuration (including the default ignore file), and a fixed identity.
+/// configuration (including the default ignore file), no hooks, and a fixed
+/// identity.
 fn git_command(repo: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new("git");
     for name in GIT_ENV_REMOVED {
@@ -148,6 +176,8 @@ fn git_command(repo: &Path, args: &[&str]) -> Command {
         .current_dir(repo)
         .args(["-c", "commit.gpgsign=false", "-c"])
         .arg(format!("core.excludesFile={NULL_DEVICE}"))
+        .arg("-c")
+        .arg(format!("core.hooksPath={NULL_DEVICE}"))
         .args(args);
     cmd
 }
@@ -322,19 +352,63 @@ mod tests {
         assert!(claude.join("skills/noriba-list/SKILL.md").is_file());
     }
 
+    /// Makes a directory symlink; `false` (with a message) when the OS refuses.
+    fn symlink_dir(target: &Path, link: &Path) -> bool {
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(target, link);
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_dir(target, link);
+        if let Err(e) = &linked {
+            eprintln!("skip: cannot create a symlink: {e}");
+        }
+        linked.is_ok()
+    }
+
+    #[test]
+    fn prepare_refuses_a_linked_dir_or_state() {
+        for linked_state in [false, true] {
+            let f = Fixture::new();
+            let target = f.tmp.path().join("elsewhere");
+            std::fs::create_dir(&target).unwrap();
+            let link = if linked_state { f.state() } else { f.dir() };
+            if !symlink_dir(&target, &link) {
+                return;
+            }
+            // A trailing separator must not make the check follow the link.
+            let trailing =
+                PathBuf::from(format!("{}{}", link.display(), std::path::MAIN_SEPARATOR));
+            for given in [link.clone(), trailing] {
+                let (dir, state) = if linked_state {
+                    (f.dir(), given)
+                } else {
+                    (given, f.state())
+                };
+                let err = prepare(&f.root(), &dir, &state, true).unwrap_err();
+                assert!(err.contains("link"), "{err}");
+                assert!(err.contains(&link.display().to_string()), "{err}");
+                assert!(std::fs::read_dir(&target).unwrap().next().is_none());
+                let other = if linked_state { f.dir() } else { f.state() };
+                assert!(!other.exists());
+            }
+        }
+    }
+
+    #[test]
+    fn git_runs_no_hooks() {
+        let cmd = git_command(Path::new("repo"), &["commit"]);
+        let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy()).collect();
+        let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        let hooks = format!("core.hooksPath={null}");
+        assert!(args.windows(2).any(|w| w[0] == "-c" && w[1] == hooks));
+    }
+
     #[test]
     fn copy_tree_refuses_a_symlink() {
         let tmp = tempfile::tempdir().unwrap();
         let from = tmp.path().join("from");
         write(&tmp.path().join("outside/secret.txt"), "s");
         std::fs::create_dir(&from).unwrap();
-        #[cfg(unix)]
-        let linked = std::os::unix::fs::symlink(tmp.path().join("outside"), from.join("link"));
-        #[cfg(windows)]
-        let linked =
-            std::os::windows::fs::symlink_dir(tmp.path().join("outside"), from.join("link"));
-        if let Err(e) = linked {
-            eprintln!("skip: cannot create a symlink: {e}");
+        if !symlink_dir(&tmp.path().join("outside"), &from.join("link")) {
             return;
         }
         let to = tmp.path().join("to");
