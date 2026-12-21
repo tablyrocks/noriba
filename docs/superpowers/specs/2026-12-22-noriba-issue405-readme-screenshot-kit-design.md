@@ -93,6 +93,7 @@ xtask は今は product crate に依存していない。`noriba-config` (pure R
    引数は固定で、利用者の入力をシェル経由で渡さない (`std::process::Command` に直接渡す)。
    - 監査: シェルを介さずに起動していること。`NORIBA_DEV_PROFILE` に絶対パスを渡していること (相対パスだと debug ビルドでも無視され、インストール版のデータを使ってしまう)。noriba が起動するシェルとエージェントに上の環境が引き継がれること (Windows の `PATH` を除く)。
 4. **リリースビルドでは開発用プロファイルが効かない**: `NORIBA_DEV_PROFILE` は debug ビルドだけが読む。`launch` は必ず debug ビルドを起動する。
+5. **共有のデモフォルダー (受け入れるリスク)**: `<dir>` (`C:\noriba-demo` / `/tmp/noriba-demo`) は共有の場所で、権限を本人だけに絞らず、持ち主も確かめない。中のサンプルとスキル (`<dir>/todo-app/.claude/skills/`) はエージェントが従う指示なので、ほかのローカルアカウントが先にフォルダーを作ると書き換えられうる。noriba の利用者は 1 人 1 台の PC なので受け入れ、手順書は 1 人で使う PC を前提にする。git のフックは働かず、リンクのフォルダーは拒む。
 
 ## 5. 詳細設計
 
@@ -191,11 +192,13 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
 
 ### 5.6 Win / Mac の差
 
-- 次の 4 つが違うだけで、コードは `cfg` で分ける。
+- 次の点が違い、コードは `cfg` で分ける。
   - 既定のフォルダー
   - シェル
   - 撮影のキー操作
-  - `COMPUTERNAME` の上書き
+  - `COMPUTERNAME` の上書き (Windows のみ)
+  - `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` と、保存された `CLAUDE_CONFIG_DIR` の確認 (Windows のみ)
+  - `clean` が表示する資格情報の案内 (Windows は `cmdkey` のコマンド、macOS は開発用 keychain item に触れない旨)
 - **ホスト名**: noriba が届けるメッセージの見出し `[noriba msg from <role>@<host> <id>]` にはホスト名が入る。
   - Windows: ホスト名を環境変数 `COMPUTERNAME` から読むので、`launch` が `demo-pc` に上書きすれば隠せる。
   - macOS: `gethostname` から読むので、本体を変えずには隠せない。手順書に「macOS で撮るとホスト名が映る」と書く。
