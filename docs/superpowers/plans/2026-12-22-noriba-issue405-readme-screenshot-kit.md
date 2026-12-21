@@ -114,7 +114,7 @@ Content rules (spec §5.3):
 - `docs/plan/tags.md` (English, `superpowers:writing-plans` schema, steps with `- [ ]`): Goal "Add tags to todos", five tasks with short names: `Task 1: Tag model`, `Task 2: Add and remove tags`, `Task 3: Filter by tag`, `Task 4: Show tags in list`, `Task 5: Update README`. Each task names its files, tests and the `npm test` check, and is small enough for one worker round.
 - No tag code in the kit.
 
-- [ ] **Step 1: Write the failing test** in `mod.rs` tests:
+- [x] **Step 1: Write the failing test** in `mod.rs` tests:
   ```rust
   #[test] fn the_kit_app_tests_pass() {
       let Ok(out) = std::process::Command::new("node").arg("--version").output() else { eprintln!("skip: no node"); return; };
@@ -131,10 +131,10 @@ Content rules (spec §5.3):
       assert!(std::fs::read_to_string(k.join("CLAUDE.md")).unwrap().contains("Non-Work"));
   }
   ```
-- [ ] **Step 2: Run** `cargo test -p xtask screenshot::tests::the_kit` and see it fail.
-- [ ] **Step 3: Write the kit files** as described.
-- [ ] **Step 4: Run** the tests again, and `node --test` inside the kit folder by hand.
-- [ ] **Step 5: Commit, push, post review comment to the PR.**
+- [x] **Step 2: Run** `cargo test -p xtask screenshot::tests::the_kit` and see it fail.
+- [x] **Step 3: Write the kit files** as described.
+- [x] **Step 4: Run** the tests again, and `node --test` inside the kit folder by hand.
+- [x] **Step 5: Commit, push, post review comment to the PR.**
   Commit: `feat(xtask): add the sample TODO app and the tags plan for the screenshot kit (#405)`
 
 ### Task 3: The dev profile (`settings.toml`, `workspace.toml`)
