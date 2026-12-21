@@ -249,11 +249,11 @@ Behaviour (spec §5.2):
 - Produces: `pub fn clean(dir: &Path, state: &Path, all: bool) -> Result<u8, String>;`
 - Behaviour: read the todo-app project id from `state/profile/.../workspace.toml` (if present) for the hint; remove `dir` only when it holds `MARKER` (a missing `dir` is fine; a `dir` without the marker is an error and nothing is removed); remove `state/profile`; with `all` remove `state` entirely. Print the credential hint: Windows `noriba-dev/passcode/<uuid>` with `cmdkey /delete:noriba-dev/passcode/<uuid>`; macOS a note that the dev keychain item is shared by every dev profile and is left alone.
 
-- [ ] **Step 1: Write failing tests**: `clean_removes_kit_dir_and_profile_but_keeps_the_login`, `clean_all_removes_the_state`, `clean_never_removes_a_dir_without_the_marker`, `clean_without_a_prepare_is_ok`.
-- [ ] **Step 2: Run** `cargo test -p xtask screenshot::clean` and see it fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `cargo test -p xtask`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push, post review comment.**
+- [x] **Step 1: Write failing tests**: `clean_removes_kit_dir_and_profile_but_keeps_the_login`, `clean_all_removes_the_state`, `clean_never_removes_a_dir_without_the_marker`, `clean_without_a_prepare_is_ok`.
+- [x] **Step 2: Run** `cargo test -p xtask screenshot::clean` and see it fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `cargo test -p xtask`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit, push, post review comment.**
   Commit: `feat(xtask): add screenshot clean (#405)`
 
 ---
