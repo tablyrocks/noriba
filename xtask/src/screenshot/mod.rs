@@ -87,6 +87,42 @@ fn comparable(path: &Path) -> Result<PathBuf, String> {
     Ok(full)
 }
 
+/// Removes the folder `dir` and everything in it; a missing one is fine.
+pub(crate) fn remove_if_present(dir: &Path) -> Result<(), String> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("cannot remove {}: {e}", dir.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Removes the demo folder `dir`, which the caller has checked for [`MARKER`].
+/// The marker goes after everything else: when something in the folder is in
+/// use, it stays, and the kit still takes the folder for its own next time.
+pub(crate) fn remove_demo_dir(dir: &Path) -> Result<(), String> {
+    let cannot_read = |e: std::io::Error| format!("cannot read {}: {e}", dir.display());
+    for entry in std::fs::read_dir(dir).map_err(cannot_read)? {
+        let entry = entry.map_err(cannot_read)?;
+        if entry.file_name() == MARKER {
+            continue;
+        }
+        let path = entry.path();
+        if entry.file_type().map_err(cannot_read)?.is_dir() {
+            remove_if_present(&path)?;
+        } else {
+            // `remove_dir` is for a Windows directory link; it removes the link only.
+            std::fs::remove_file(&path)
+                .or_else(|e| std::fs::remove_dir(&path).map_err(|_| e))
+                .map_err(|e| format!("cannot remove {}: {e}", path.display()))?;
+        }
+    }
+    let marker = dir.join(MARKER);
+    std::fs::remove_file(&marker)
+        .map_err(|e| format!("cannot remove {}: {e}", marker.display()))?;
+    std::fs::remove_dir(dir).map_err(|e| format!("cannot remove {}: {e}", dir.display()))
+}
+
 /// The `screenshot` subcommands (spec §5.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {

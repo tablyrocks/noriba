@@ -5,49 +5,50 @@ use std::path::Path;
 use noriba_config::workspace_io::{self, WorkspacePath};
 use uuid::Uuid;
 
-use super::{MARKER, check_dirs, profile, refuse_link};
+use super::{MARKER, check_dirs, profile, refuse_link, remove_demo_dir, remove_if_present};
 
 /// Removes the demo folder `dir` and the dev profile under `state`; with `all`
 /// the whole `state` folder, otherwise the Claude Code login in it stays. A
-/// `dir` without [`MARKER`] is an error and then nothing at all is removed.
+/// `dir` that holds something but no [`MARKER`] is an error and then nothing at
+/// all is removed.
 pub fn clean(dir: &Path, state: &Path, all: bool) -> Result<u8, String> {
     check_dirs(dir, state)?;
     refuse_link(dir)?;
     refuse_link(state)?;
-    let has_dir = dir
-        .try_exists()
-        .map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-    if has_dir && !dir.join(MARKER).is_file() {
+    let cannot_read = |e: std::io::Error| format!("cannot read {}: {e}", dir.display());
+    let has_dir = dir.try_exists().map_err(cannot_read)?;
+    let marked = has_dir && dir.join(MARKER).is_file();
+    if has_dir
+        && !marked
+        && std::fs::read_dir(dir)
+            .map_err(cannot_read)?
+            .next()
+            .is_some()
+    {
         return Err(format!(
             "{} was not made by the screenshot kit; nothing was removed",
             dir.display()
         ));
     }
-    // Read before the profile that holds it is gone.
-    let project = todo_project_id(state);
-    if has_dir {
-        remove(dir)?;
-    }
-    if all {
-        remove(state)?;
-    } else {
-        remove(&state.join("profile"))?;
-    }
-    println!("The screenshot folders are cleaned up.");
-    if let Some(id) = project {
+    // Printed before the removals: one that fails may take the workspace
+    // holding the id with it.
+    if let Some(id) = todo_project_id(state) {
         println!("{}", credential_hint(id, cfg!(windows)));
     }
-    Ok(0)
-}
-
-/// Removes the folder `path` and everything in it; a missing one is fine.
-fn remove(path: &Path) -> Result<(), String> {
-    match std::fs::remove_dir_all(path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            Err(format!("cannot remove {}: {e}", path.display()))
-        }
-        _ => Ok(()),
+    if marked {
+        remove_demo_dir(dir)?;
+    } else if has_dir {
+        // Empty, so possibly left by a removal that could not take the folder
+        // itself; `remove_dir` removes nothing but an empty folder.
+        std::fs::remove_dir(dir).map_err(|e| format!("cannot remove {}: {e}", dir.display()))?;
     }
+    if all {
+        remove_if_present(state)?;
+    } else {
+        remove_if_present(&state.join("profile"))?;
+    }
+    println!("The screenshot folders are cleaned up.");
+    Ok(0)
 }
 
 /// The id of the dev profile's project with a passcode, which names its
@@ -151,6 +152,35 @@ mod tests {
             let (dir, state) = (tmp.path().join("demo"), tmp.path().join("state"));
             assert_eq!(clean(&dir, &state, all), Ok(0));
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_clean_that_fails_halfway_can_be_run_again() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = Fixture::new();
+        // No sharing: the file cannot be deleted while it is open.
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(f.dir().join("todo-app/package.json"))
+            .unwrap();
+        let err = clean(&f.dir(), &f.state(), false).unwrap_err();
+        assert!(err.contains("cannot remove"), "{err}");
+        assert!(f.dir().join(MARKER).is_file());
+        drop(held);
+        assert_eq!(clean(&f.dir(), &f.state(), false), Ok(0));
+        assert!(!f.dir().exists());
+        assert!(!f.state().join("profile").exists());
+    }
+
+    #[test]
+    fn clean_removes_an_empty_dir_without_the_marker() {
+        let f = Fixture::new();
+        std::fs::remove_dir_all(f.dir()).unwrap();
+        std::fs::create_dir(f.dir()).unwrap();
+        assert_eq!(clean(&f.dir(), &f.state(), false), Ok(0));
+        assert!(!f.dir().exists());
     }
 
     #[test]

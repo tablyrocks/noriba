@@ -4,7 +4,10 @@
 use std::path::Path;
 use std::process::Command;
 
-use super::{ENV_FILE, MARKER, check_dirs, debug_dir, kit_dir, profile, refuse_link};
+use super::{
+    ENV_FILE, MARKER, check_dirs, debug_dir, kit_dir, profile, refuse_link, remove_demo_dir,
+    remove_if_present,
+};
 
 /// Fixed author and committer of the demo repository, so the user's git
 /// identity never shows up in it (spec §5.2).
@@ -121,17 +124,7 @@ fn clear_demo_dir(dir: &Path, force: bool) -> Result<(), String> {
             dir.display()
         ));
     }
-    remove_if_present(dir)
-}
-
-/// Removes the folder `dir` and everything in it; a missing one is fine.
-fn remove_if_present(dir: &Path) -> Result<(), String> {
-    match std::fs::remove_dir_all(dir) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            Err(format!("cannot remove {}: {e}", dir.display()))
-        }
-        _ => Ok(()),
-    }
+    remove_demo_dir(dir)
 }
 
 /// Replaces `to` with a copy of every skill folder in `from`; plain files such
@@ -378,6 +371,25 @@ mod tests {
         assert!(!f.dir().join("todo-app/left-over.txt").exists());
         assert!(!f.state().join("profile/old.txt").exists());
         assert!(f.dir().join("todo-app/package.json").is_file());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_force_that_fails_halfway_can_be_run_again() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = Fixture::new();
+        assert_eq!(f.prepare(false), Ok(0));
+        // No sharing: the file cannot be deleted while it is open.
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(f.dir().join("todo-app/package.json"))
+            .unwrap();
+        let err = f.prepare(true).unwrap_err();
+        assert!(err.contains("cannot remove"), "{err}");
+        assert!(f.dir().join(MARKER).is_file());
+        drop(held);
+        assert_eq!(f.prepare(true), Ok(0));
     }
 
     #[test]
