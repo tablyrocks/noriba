@@ -230,14 +230,14 @@ Behaviour (spec §5.2):
 - `noriba_command`: program `<root>/target/debug/noriba(.exe)`, cwd `dir`; env `NORIBA_DEV_PROFILE=<state>/profile`, `CLAUDE_CONFIG_DIR=<state>/claude`, `PATH=<root>/target/debug` + `current_path`, Windows only `COMPUTERNAME=demo-pc`; `env_remove` of `NORIBA_TERMINAL_ID`, `NORIBA_IPC`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` (so a launch from inside noriba or Claude Code does not leak them).
 - `launch`: error when `dir/MARKER` or `state/profile` is missing ("run `cargo xtask screenshot prepare` first"); run `build_command` (fail on non-zero); spawn `noriba_command` and wait; return 0.
 
-- [ ] **Step 1: Write failing tests** reading `Command::get_program`, `get_args`, `get_envs`, `get_current_dir`:
+- [x] **Step 1: Write failing tests** reading `Command::get_program`, `get_args`, `get_envs`, `get_current_dir`:
   - `noriba_gets_the_isolated_environment`: `NORIBA_DEV_PROFILE` and `CLAUDE_CONFIG_DIR` are absolute and under `state`; the first `PATH` entry is `<root>/target/debug` (not `target/xtask`); the removed variables appear with value `None`; on Windows `COMPUTERNAME` is `demo-pc`.
   - `the_build_names_both_bins_and_the_default_target_dir`.
   - `launch_refuses_before_prepare`.
-- [ ] **Step 2: Run** `cargo test -p xtask screenshot::launch` and see it fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the tests, `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push, post review comment.**
+- [x] **Step 2: Run** `cargo test -p xtask screenshot::launch` and see it fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the tests, `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push, post review comment.**
   Commit: `feat(xtask): add screenshot launch with an isolated noriba and Claude Code environment (#405)`
 
 ### Task 6: `clean`
