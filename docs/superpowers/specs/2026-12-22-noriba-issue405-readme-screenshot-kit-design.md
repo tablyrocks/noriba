@@ -77,17 +77,21 @@ xtask は今は product crate に依存していない。`noriba-config` (pure R
 
 本体のコードには触れないが、キットは次のことをするので確認する。
 
-1. **noriba のパスコード**: SDD はメッセージングを使うので、プロジェクト `todo-app` にパスコードが要る。キットは実行ごとに乱数でパスコードを作り (長さ 24、英数字、`passcode_policy` を満たすことをテストで確かめる)、撮影用プロファイルの `workspace.toml` に平文で書く。noriba は起動時にそれを資格情報ストアへ移す (v0.13.0 の移行)。開発用プロファイルの資格情報は `noriba-dev/passcode/<uuid>` (Windows) / 開発用の keychain item (macOS) に分けて保存されるので、インストール版の noriba のパスコードには触れない。
+1. **noriba のパスコード**: SDD はメッセージングを使うので、プロジェクト `todo-app` にパスコードが要る。キットは実行ごとに本体の生成器 (`passcode_policy::generate_passcode`、ハイフンを含む 23 文字) でパスコードを作り (`passcode_policy` を満たすことをテストで確かめる)、撮影用プロファイルの `workspace.toml` に平文で書く。noriba は起動時にそれを資格情報ストアへ移す (v0.13.0 の移行)。開発用プロファイルの資格情報は `noriba-dev/passcode/<uuid>` (Windows) / 開発用の keychain item (macOS) に分けて保存されるので、インストール版の noriba のパスコードには触れない。
    - 監査: キットがインストール版の設定フォルダー (`%APPDATA%\noriba` など) と普段の `~/.claude` を一切読み書きしないこと。パスコードを標準出力やログに出さないこと。
 2. **撮影用 Claude Code 設定のログイン情報**: 撮影用の設定フォルダーには、初回ログインで Claude Code がログイン情報を保存する (Windows ではフォルダー内のファイル)。そのため、設定フォルダーはユーザーごとのフォルダー (5.2 の `<state>`) に置く。`C:\` 直下には置かない。`C:\` 直下に新しく作ったフォルダーは、ほかのローカルユーザーも読めるため。
-3. **プロセス起動**: `launch` は先に `cargo build -p noriba-gui --bins` で `noriba` と `noriba-cli` をビルドし、そのあと `target/debug` の `noriba` を直接起動する。環境変数は次の 4 つを設定する。
+3. **プロセス起動**: `launch` は先に `cargo build -p noriba-gui --bins` で `noriba` と `noriba-cli` をビルドし、そのあと `target/debug` の `noriba` を直接起動する。環境変数は次のようにする。
    - `NORIBA_DEV_PROFILE=<state>\profile`
    - `CLAUDE_CONFIG_DIR=<state>\claude`
-   - `PATH`: 先頭に `target/debug` を足す。エージェントが呼ぶ `noriba-cli` を同じビルドのものにするため (noriba はシェルの `PATH` の末尾に自分のフォルダーを足すので、インストール版の `noriba-cli` が先に見つかってしまう)。このフォルダーは xtask 自身のビルド先 (`target/xtask`) ではない。
+   - `CLAUDE_ENV_FILE=<state>\claude\noriba-env.sh`: `prepare` が書くスクリプトで、Claude Code が Bash ツールのコマンドの前に読み込み、`PATH` の先頭に `target/debug` を足す。エージェントが呼ぶ `noriba-cli` はこれで同じビルドのものになる。
+   - `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` (Windows のみ): PowerShell ツールは上のスクリプトを読み込まないので、切っておく。
+   - `PATH`: 先頭に `target/debug` を足す。このフォルダーは xtask 自身のビルド先 (`target/xtask`) ではない。これがシェルに届くのは macOS だけである。Windows では portable-pty がシェルの `PATH` をレジストリから組み立て直すので、`PATH` を足すだけでは届かない。
    - `COMPUTERNAME=demo-pc` (Windows のみ)
+   - 起動元から引き継いだ `CLAUDE*`、`ANTHROPIC*`、`NORIBA_TERMINAL_ID`、`NORIBA_IPC` は取り除く。起動元の Claude Code のセッション情報や API キー、外側の noriba との結び付きを持ち込まないため。
+   - Windows で `CLAUDE_CONFIG_DIR` がユーザー環境変数としてレジストリに保存されていたら、起動せずに止まる。シェルで撮影用の値が置き換わってしまうため。
 
    引数は固定で、利用者の入力をシェル経由で渡さない (`std::process::Command` に直接渡す)。
-   - 監査: シェルを介さずに起動していること。`NORIBA_DEV_PROFILE` に絶対パスを渡していること (相対パスだと debug ビルドでも無視され、インストール版のデータを使ってしまう)。noriba が起動するシェルとエージェントにこの 4 つが引き継がれること。
+   - 監査: シェルを介さずに起動していること。`NORIBA_DEV_PROFILE` に絶対パスを渡していること (相対パスだと debug ビルドでも無視され、インストール版のデータを使ってしまう)。noriba が起動するシェルとエージェントに上の環境が引き継がれること。
 4. **リリースビルドでは開発用プロファイルが効かない**: `NORIBA_DEV_PROFILE` は debug ビルドだけが読む。`launch` は必ず debug ビルドを起動する。
 
 ## 5. 詳細設計
@@ -111,11 +115,13 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
 - **`<dir>` (画面に映るサンプルのリポジトリの親)**: 既定は Windows が `C:\noriba-demo`、macOS が `/tmp/noriba-demo`。Claude Code やシェルのプロンプトは作業フォルダーの絶対パスを表示するので、ユーザー名を含まない場所にする (`%TEMP%` は `C:\Users\<ユーザー名>\...` なので使わない)。中身はサンプルのリポジトリだけで、秘密は置かない。macOS の `/tmp` は `/private/tmp` の別名で、ユーザー名は入らない。
 - **`<state>` (画面に映らない撮影用の設定)**: Windows は `%LOCALAPPDATA%\noriba-screenshot`、macOS は `~/Library/Application Support/noriba-screenshot`。中身は `profile/` (noriba の開発用プロファイル) と `claude/` (撮影用の Claude Code 設定)。
 
+どのコマンドも、`<dir>` と `<state>` が同じか、片方がもう片方の中にある場合と、どちらかがリンク (シンボリックリンクやジャンクションなど) の場合は止まる。
+
 各コマンドの動き:
 
 - **`prepare`**:
   1. `<dir>` が空でなければ止まる。`--force` を付けると消してから作り直すが、消すのは `<dir>` に目印ファイル `.noriba-screenshot-kit` があるときだけ。目印がなければ `--force` でも消さない。
-  2. `xtask/screenshot-kit/todo-app` を `<dir>/todo-app` にコピーする。`git init` して最初のコミットを作り、`feature/tags` ブランチに切り替える。作者は固定の `noriba demo <demo@example.invalid>` で、洋一郎さんの git 設定の名前やメールは使わない。
+  2. `xtask/screenshot-kit/todo-app` を `<dir>/todo-app` にコピーする。`git init` して最初のコミットを作り、`feature/tags` ブランチに切り替える。作者は固定の `noriba demo <demo@example.invalid>` で、洋一郎さんの git 設定の名前やメールは使わない。エージェントがあとでコミットするので、この名前と `commit.gpgsign=false` はリポジトリのローカル設定にも書く。`prepare` が動かす git は、システムとユーザーの git 設定も git フックも使わない。
   3. `<state>/profile` を作り直す (前回の noriba のプロファイルは消す)。
   4. `<state>/profile/config/noriba/settings.toml` を書く。
      - `[appearance] theme = "pro"`、`mode = "dark"`。
@@ -129,10 +135,10 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
      - **`blog` と `api-server`**: プロジェクトのレールにタイルが並ぶように足す。飾りではなく実在するプロジェクトで、それぞれシェルが 1 つ、作業フォルダーは `<dir>`。
      - **General** (既定のプロジェクト) は本体の決まりどおりに置く。
      - シェルは Windows が PowerShell 7 (なければ 5)、macOS がログインシェル。
-  6. `<state>/claude/skills/` に、リポジトリの `skills/` にある noriba のスキル (`noriba-subagent-driven-development`、`noriba-list`、`noriba-terminal`、`noriba-messaging` など全部) を毎回コピーし直す。これで、スキルと同じビルドの `noriba-cli` の版がそろう。`<state>/claude` のログイン情報は残すので、ログインは最初の 1 回だけで済む。
+  6. `<state>/claude/skills/` に、リポジトリの `skills/` にある noriba のスキル (`noriba-subagent-driven-development`、`noriba-list`、`noriba-terminal`、`noriba-messaging` など全部) を毎回コピーし直す。これで、スキルと同じビルドの `noriba-cli` の版がそろう。`<state>/claude` のログイン情報は残すので、ログインは最初の 1 回だけで済む。あわせて `<state>/claude/noriba-env.sh` (4.3) を書く。
   7. 次にやることを表示する (`launch` のコマンドと手順書のパス)。パスコードは表示しない。
-- **`launch`**: 4.3 のとおり、ビルドしてから環境変数を付けて起動する。前面で待ち、noriba を閉じると終わる。`prepare` 済みでなければ止まる。
-- **`clean`**: 目印ファイルがある `<dir>` と、`<state>/profile` を消す。`<state>/claude` (ログイン情報) は残す。`--all` を付けると `<state>` も丸ごと消す。資格情報ストアに残る `noriba-dev/passcode/<uuid>` は消さず、その名前を表示して手で消す方法を知らせる。macOS の開発用 keychain item は、ほかの開発用プロファイルのパスコードも入っているので、キットからは触らない。
+- **`launch`**: 4.3 のとおり、ビルドしてから環境変数を付けて起動する。前面で待ち、noriba を閉じると終わる。`prepare` 済み (目印ファイル、`<state>/profile`、`noriba-env.sh` がある) でなければ止まる。
+- **`clean`**: 目印ファイルがある `<dir>` と、`<state>/profile` を消す。`<state>/claude` (ログイン情報) は残す。`--all` を付けると `<state>` も丸ごと消す。目印がなくても空の `<dir>` は消す (撮影用 noriba のシェルがつかんでいて、空のフォルダーだけが残ることがあるため)。目印ファイルは中身をすべて消したあと最後に消すので、削除が途中で失敗しても、キットは自分のフォルダーとして扱い続けられる。中身があって目印のない `<dir>` なら、何も消さずに止まる。資格情報ストアに残る `noriba-dev/passcode/<uuid>` は消さず、その名前を表示して手で消す方法を知らせる。macOS の開発用 keychain item は、ほかの開発用プロファイルのパスコードも入っているので、キットからは触らない。
 
 ### 5.3 サンプルの TODO アプリ
 
@@ -193,6 +199,22 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
 - **ホスト名**: noriba が届けるメッセージの見出し `[noriba msg from <role>@<host> <id>]` にはホスト名が入る。
   - Windows: ホスト名を環境変数 `COMPUTERNAME` から読むので、`launch` が `demo-pc` に上書きすれば隠せる。
   - macOS: `gethostname` から読むので、本体を変えずには隠せない。手順書に「macOS で撮るとホスト名が映る」と書く。
+
+### 5.7 実装中の変更
+
+承認後、実装とレビューの中で次のように変えた。
+
+| 変更 | 理由 |
+| :--- | :--- |
+| `noriba-cli` は `CLAUDE_ENV_FILE` のスクリプトでエージェントに渡す | Windows では portable-pty がシェルの `PATH` をレジストリから組み立て直すので、`PATH` の先頭に足すだけではインストール版が使われる |
+| Windows では `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` | PowerShell ツールは上のスクリプトを読み込まない |
+| 引き継いだ `CLAUDE*` と `ANTHROPIC*` を取り除く | 起動元のセッション情報を撮影用に漏らさない。API キーや接続先が撮影用のログインを置き換えないようにする |
+| 保存された `CLAUDE_CONFIG_DIR` があれば起動しない | シェルで撮影用の設定フォルダーが置き換わる |
+| デモのリポジトリに作者と `commit.gpgsign=false` を書く | エージェントのコミットに利用者の名前やメールが入らず、署名もされないようにする |
+| `prepare` の git はフックとユーザーの git 設定を使わない | 利用者の環境の処理や設定が撮影用のリポジトリに入らないようにする |
+| リンクのフォルダーと、重なる `<dir>` / `<state>` を拒む | 意図しない場所を書き換えたり消したりしない |
+| パスコードは本体の生成器の 23 文字 (ハイフンを含む) | 本体と同じ生成器を使い、ポリシーを満たす |
+| 目印ファイルは最後に消し、目印のない空の `<dir>` は消す | 削除が途中で失敗しても、もう一度 `clean` できる |
 
 ## 6. 検証戦略
 
