@@ -45,6 +45,8 @@ pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8,
     // The SDD agents commit here later, without the environment `git` sets.
     git(&repo, &["config", "user.name", DEMO_NAME])?;
     git(&repo, &["config", "user.email", DEMO_EMAIL])?;
+    // Nor may a global signing setting fail their commits or sign them with the user's key.
+    git(&repo, &["config", "commit.gpgsign", "false"])?;
     git(&repo, &["add", "-A"])?;
     git(&repo, &["commit", "-m", "Initial commit: todo app"])?;
     git(&repo, &["switch", "-c", "feature/tags"])?;
@@ -160,8 +162,8 @@ pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 /// The `git` invocation [`git`] runs: no shell, no system or user
-/// configuration (including the default ignore file), no hooks, and a fixed
-/// identity.
+/// configuration (including the default ignore and attributes files), no hooks,
+/// and a fixed identity.
 fn git_command(repo: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new("git");
     for name in GIT_ENV_REMOVED {
@@ -176,6 +178,8 @@ fn git_command(repo: &Path, args: &[&str]) -> Command {
         .current_dir(repo)
         .args(["-c", "commit.gpgsign=false", "-c"])
         .arg(format!("core.excludesFile={NULL_DEVICE}"))
+        .arg("-c")
+        .arg(format!("core.attributesFile={NULL_DEVICE}"))
         .arg("-c")
         .arg(format!("core.hooksPath={NULL_DEVICE}"))
         .args(args);
@@ -200,10 +204,7 @@ pub(crate) fn git(repo: &Path, args: &[&str]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use super::*;
-    use crate::screenshot::{MARKER, kit_dir, profile};
 
     /// A temp workspace root, demo folder and state folder.
     struct Fixture {
@@ -290,6 +291,7 @@ mod tests {
         let local = |key: &str| git_output(&repo, &["config", "--local", key]);
         assert_eq!(local("user.name"), "noriba demo");
         assert_eq!(local("user.email"), "demo@example.invalid");
+        assert_eq!(local("commit.gpgsign"), "false");
     }
 
     #[test]
@@ -440,18 +442,21 @@ mod tests {
             );
         }
         // Inherited variables that would point git elsewhere are removed.
-        for name in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_TEMPLATE_DIR",
-            "GIT_CONFIG_COUNT",
-            "GIT_CONFIG_PARAMETERS",
-        ] {
+        for name in GIT_ENV_REMOVED {
             assert_eq!(env(name), Some(None), "{name}");
         }
         let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy()).collect();
-        assert!(args.windows(2).any(|w| w == ["-c", "commit.gpgsign=false"]));
+        for setting in [
+            "commit.gpgsign=false".to_string(),
+            format!("core.excludesFile={null}"),
+            format!("core.attributesFile={null}"),
+            format!("core.hooksPath={null}"),
+        ] {
+            assert!(
+                args.windows(2).any(|w| w[0] == "-c" && w[1] == setting),
+                "{setting}"
+            );
+        }
     }
 
     #[test]

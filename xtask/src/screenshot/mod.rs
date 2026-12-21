@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod launch;
 pub mod prepare;
 pub mod profile;
 
@@ -90,12 +91,11 @@ pub fn kit_dir(root: &Path) -> PathBuf {
 
 /// Runs the parsed command; `root` is the workspace root.
 pub fn run(root: &Path, opts: &Options) -> Result<u8, String> {
-    let name = match opts.command {
-        Command::Prepare => return prepare::prepare(root, &opts.dir, &opts.state, opts.force),
-        Command::Launch => "launch",
-        Command::Clean => "clean",
-    };
-    Err(format!("screenshot {name}: not implemented yet"))
+    match opts.command {
+        Command::Prepare => prepare::prepare(root, &opts.dir, &opts.state, opts.force),
+        Command::Launch => launch::launch(root, &opts.dir, &opts.state),
+        Command::Clean => Err("screenshot clean: not implemented yet".into()),
+    }
 }
 
 #[cfg(test)]
