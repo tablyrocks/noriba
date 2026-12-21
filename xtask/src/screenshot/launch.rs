@@ -75,6 +75,8 @@ fn demo_path(
 /// - `CLAUDE_ENV_FILE` names the script `prepare` wrote; Claude Code sources it
 ///   before each Bash tool command, which is what gives the demo agents the
 ///   `noriba-cli` of this build.
+/// - `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` (Windows) leaves only the Bash tool:
+///   the PowerShell tool would not get the `PATH` of that script.
 /// - `PATH` starts with `target/debug`, which reaches the shells on macOS. On
 ///   Windows portable-pty rebuilds a shell's `PATH` from the registry, so this
 ///   alone does not reach them.
@@ -111,7 +113,8 @@ pub fn noriba_command(
             demo_path(root, current_path).expect("target/debug cannot be a PATH entry"),
         );
     if cfg!(windows) {
-        cmd.env("COMPUTERNAME", DEMO_HOST);
+        cmd.env("COMPUTERNAME", DEMO_HOST)
+            .env("CLAUDE_CODE_USE_POWERSHELL_TOOL", "0");
     }
     cmd
 }
@@ -241,6 +244,8 @@ mod tests {
                 state.join("claude").join("noriba-env.sh").into_os_string()
             ))
         );
+        let powershell_off = cfg!(windows).then(|| Some(OsString::from("0")));
+        assert_eq!(env(&cmd, "CLAUDE_CODE_USE_POWERSHELL_TOOL"), powershell_off);
         let host = cfg!(windows).then(|| Some(OsString::from("demo-pc")));
         assert_eq!(env(&cmd, "COMPUTERNAME"), host);
     }
