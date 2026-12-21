@@ -33,22 +33,24 @@ starts the run and picks the moment.
 | Folder | Default | What it holds |
 |---|---|---|
 | `<dir>` | `C:\noriba-demo` (Windows), `/tmp/noriba-demo` (macOS) | Shown on screen, so its path has no user name, and it holds no secrets |
-| `<state>` | `%LOCALAPPDATA%\noriba-screenshot` (Windows), `~/Library/Application Support/noriba-screenshot` (macOS) | Per user, never shown |
+| `<state>` | `%LOCALAPPDATA%\noriba-screenshot` (Windows), `~/Library/Application Support/noriba-screenshot` (macOS) | Per user; its path holds your user name |
 
 `prepare` puts these in place:
 
-- `<dir>/.noriba-screenshot-kit`: the marker. The kit removes a folder with
-  content only when it holds this file.
+- `<dir>/.noriba-screenshot-kit`: the marker. The kit removes a demo folder
+  with content only when it holds this file.
 - `<dir>/todo-app`: a copy of `xtask/screenshot-kit/todo-app` as a new git
   repository on `feature/tags`, with the identity `noriba demo` and commit
   signing off in the repository's own config.
+- `<dir>/todo-app/.claude/skills/`: a fresh copy of the repository's `skills/`,
+  so they match the `noriba-cli` of this build. They are project skills, so the
+  paths the agents show hold no user name, and `.git/info/exclude` keeps them
+  out of commits.
 - `<state>/profile/`: the noriba dev profile (`settings.toml`,
   `workspace.toml` with a new random passcode for `todo-app`). It is recreated
   on every run.
 - `<state>/claude/`: the Claude Code configuration folder. Its login is kept
   between runs.
-  - `skills/`: a fresh copy of the repository's `skills/`, so they match the
-    `noriba-cli` of this build.
   - `noriba-env.sh`: puts this build's `target/debug` first on the `PATH` of
     the agents' Bash commands.
 
@@ -81,12 +83,12 @@ and plugins are not there.
 
 In Claude Code, ask it to run `which noriba-cli` with its Bash tool. It must
 print the path under this repository's `target/debug`, not an installed noriba.
-Check this in the `controller` before starting the run, and once more in a
-worker tab's Claude Code. Typing `which` at the shell prompt tells you nothing:
+Check this in the `controller` before starting the run (and see step 4 for a
+worker). Typing `which` at the shell prompt tells you nothing:
 `noriba-env.sh` applies only to Claude Code's Bash commands.
 
-The path contains your user name, so let it scroll out of view before
-capturing.
+The output shows where your noriba checkout is, which may hold your user name,
+so let it scroll out of view before capturing.
 
 ### 4. Start the tests and the run
 
@@ -94,6 +96,7 @@ capturing.
 2. In the `controller` terminal, in `claude`: ask it to run
    `noriba-subagent-driven-development` on `docs/plan/tags.md`.
 3. Answer the questions it still has.
+4. Once the first worker tab is open, you can repeat the check of step 3 there.
 
 The plan is already open in the viewer.
 
@@ -121,7 +124,8 @@ Look through the whole image. None of these may be in it:
 - Japanese replies or emoticons, which would come from a personal Claude Code
   setup.
 
-The Claude Code start banner shows the account: capture only after it has
+`which noriba-cli` shows the checkout's path (step 3). The Claude Code start
+banner shows the account: capture only after it has
 scrolled away, in the `controller` and in the previews.
 
 ## Limits
@@ -147,8 +151,12 @@ scrolled away, in the `controller` and in the previews.
 
 ```sh
 cargo xtask screenshot clean           # <dir> and <state>/profile; the Claude Code login stays
-cargo xtask screenshot clean --all     # <dir> and all of <state>, the login included
+cargo xtask screenshot clean --all     # <dir> and all of <state>
 ```
+
+On Windows the Claude Code login is a file in `<state>`, so `clean --all`
+removes it. On macOS Claude Code keeps it in the Keychain, which the kit does
+not touch: run `/logout` in the demo's Claude Code before `clean --all`.
 
 The kit never deletes a stored passcode. On Windows, `clean` prints the
 Credential Manager entry of this run and the `cmdkey /delete:...` command that

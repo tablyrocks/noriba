@@ -91,7 +91,7 @@ xtask は今は product crate に依存していない。`noriba-config` (pure R
    - Windows で `CLAUDE_CONFIG_DIR` がユーザー環境変数としてレジストリに保存されていたら、起動せずに止まる。シェルで撮影用の値が置き換わってしまうため。
 
    引数は固定で、利用者の入力をシェル経由で渡さない (`std::process::Command` に直接渡す)。
-   - 監査: シェルを介さずに起動していること。`NORIBA_DEV_PROFILE` に絶対パスを渡していること (相対パスだと debug ビルドでも無視され、インストール版のデータを使ってしまう)。noriba が起動するシェルとエージェントに上の環境が引き継がれること。
+   - 監査: シェルを介さずに起動していること。`NORIBA_DEV_PROFILE` に絶対パスを渡していること (相対パスだと debug ビルドでも無視され、インストール版のデータを使ってしまう)。noriba が起動するシェルとエージェントに上の環境が引き継がれること (Windows の `PATH` を除く)。
 4. **リリースビルドでは開発用プロファイルが効かない**: `NORIBA_DEV_PROFILE` は debug ビルドだけが読む。`launch` は必ず debug ビルドを起動する。
 
 ## 5. 詳細設計
@@ -108,12 +108,12 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
 
 ### 5.2 コマンドとフォルダー
 
-`cargo xtask screenshot <prepare|launch|clean> [--dir <絶対パス>] [--force]`
+`cargo xtask screenshot <prepare|launch|clean> [--dir <絶対パス>] [--force] [--all]`
 
 フォルダーは 2 か所に分ける。
 
 - **`<dir>` (画面に映るサンプルのリポジトリの親)**: 既定は Windows が `C:\noriba-demo`、macOS が `/tmp/noriba-demo`。Claude Code やシェルのプロンプトは作業フォルダーの絶対パスを表示するので、ユーザー名を含まない場所にする (`%TEMP%` は `C:\Users\<ユーザー名>\...` なので使わない)。中身はサンプルのリポジトリだけで、秘密は置かない。macOS の `/tmp` は `/private/tmp` の別名で、ユーザー名は入らない。
-- **`<state>` (画面に映らない撮影用の設定)**: Windows は `%LOCALAPPDATA%\noriba-screenshot`、macOS は `~/Library/Application Support/noriba-screenshot`。中身は `profile/` (noriba の開発用プロファイル) と `claude/` (撮影用の Claude Code 設定)。
+- **`<state>` (撮影用の設定。パスにはユーザー名が入る)**: Windows は `%LOCALAPPDATA%\noriba-screenshot`、macOS は `~/Library/Application Support/noriba-screenshot`。中身は `profile/` (noriba の開発用プロファイル) と `claude/` (撮影用の Claude Code 設定)。
 
 どのコマンドも、`<dir>` と `<state>` が同じか、片方がもう片方の中にある場合と、どちらかがリンク (シンボリックリンクやジャンクションなど) の場合は止まる。
 
@@ -135,7 +135,7 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
      - **`blog` と `api-server`**: プロジェクトのレールにタイルが並ぶように足す。飾りではなく実在するプロジェクトで、それぞれシェルが 1 つ、作業フォルダーは `<dir>`。
      - **General** (既定のプロジェクト) は本体の決まりどおりに置く。
      - シェルは Windows が PowerShell 7 (なければ 5)、macOS がログインシェル。
-  6. `<state>/claude/skills/` に、リポジトリの `skills/` にある noriba のスキル (`noriba-subagent-driven-development`、`noriba-list`、`noriba-terminal`、`noriba-messaging` など全部) を毎回コピーし直す。これで、スキルと同じビルドの `noriba-cli` の版がそろう。`<state>/claude` のログイン情報は残すので、ログインは最初の 1 回だけで済む。あわせて `<state>/claude/noriba-env.sh` (4.3) を書く。
+  6. `<dir>/todo-app/.claude/skills/` (プロジェクトのスキル) に、リポジトリの `skills/` にある noriba のスキル (`noriba-subagent-driven-development`、`noriba-list`、`noriba-terminal`、`noriba-messaging` など全部) を毎回コピーする。最初のコミットのあとにコピーし、`.git/info/exclude` に `.claude/` を足して、エージェントがコミットしないようにする。以前の `prepare` が残した `<state>/claude/skills/` は消す。これで、スキルと同じビルドの `noriba-cli` の版がそろう。`<state>/claude` のログイン情報は残すので、ログインは最初の 1 回だけで済む (macOS のログイン情報は Keychain にあるので、`clean --all` の前に撮影用の Claude Code で `/logout` する)。あわせて `<state>/claude/noriba-env.sh` (4.3) を書く。
   7. 次にやることを表示する (`launch` のコマンドと手順書のパス)。パスコードは表示しない。
 - **`launch`**: 4.3 のとおり、ビルドしてから環境変数を付けて起動する。前面で待ち、noriba を閉じると終わる。`prepare` 済み (目印ファイル、`<state>/profile`、`noriba-env.sh` がある) でなければ止まる。
 - **`clean`**: 目印ファイルがある `<dir>` と、`<state>/profile` を消す。`<state>/claude` (ログイン情報) は残す。`--all` を付けると `<state>` も丸ごと消す。目印がなくても空の `<dir>` は消す (撮影用 noriba のシェルがつかんでいて、空のフォルダーだけが残ることがあるため)。目印ファイルは中身をすべて消したあと最後に消すので、削除が途中で失敗しても、キットは自分のフォルダーとして扱い続けられる。中身があって目印のない `<dir>` なら、何も消さずに止まる。資格情報ストアに残る `noriba-dev/passcode/<uuid>` は消さず、その名前を表示して手で消す方法を知らせる。macOS の開発用 keychain item は、ほかの開発用プロファイルのパスコードも入っているので、キットからは触らない。
@@ -212,6 +212,7 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
 | 保存された `CLAUDE_CONFIG_DIR` があれば起動しない | シェルで撮影用の設定フォルダーが置き換わる |
 | デモのリポジトリに作者と `commit.gpgsign=false` を書く | エージェントのコミットに利用者の名前やメールが入らず、署名もされないようにする |
 | `prepare` の git はフックとユーザーの git 設定を使わない | 利用者の環境の処理や設定が撮影用のリポジトリに入らないようにする |
+| スキルは `<state>/claude` ではなく `<dir>/todo-app/.claude/skills/` に置く | SDD がワーカーに渡すメッセージにはスキルのパスが入る。`<state>` のパスにはユーザー名があり、撮影の画面に映る |
 | リンクのフォルダーと、重なる `<dir>` / `<state>` を拒む | 意図しない場所を書き換えたり消したりしない |
 | パスコードは本体の生成器の 23 文字 (ハイフンを含む) | 本体と同じ生成器を使い、ポリシーを満たす |
 | 目印ファイルは最後に消し、目印のない空の `<dir>` は消す | 削除が途中で失敗しても、もう一度 `clean` できる |
@@ -223,7 +224,7 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
     - 決まったファイルを作る。
     - `settings.toml` / `workspace.toml` を `noriba-config` の `load` で読み戻すと、テーマが `pro-dark`、アクティブなプロジェクトが `todo-app`、そのパスコードが `passcode_policy` を満たす。
     - 空でない `<dir>` で止まる。目印のない `<dir>` は `--force` でも消さない。
-    - `<state>/claude` のログイン情報を残したまま、スキルだけを入れ替える。
+    - `<state>/claude` のログイン情報を残し、スキルは `<dir>/todo-app/.claude/skills/` に入れて git に含めない。
     - 作ったリポジトリのコミットの作者が固定の名前で、ブランチが `feature/tags` になっている。
   - 既定の `<dir>` にホームのパスやユーザー名が含まれない。
   - `launch` は、プロセスを起動せずに組み立てた `Command` の値を確かめる。
