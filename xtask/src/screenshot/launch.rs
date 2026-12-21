@@ -2,43 +2,41 @@
 //! isolated capture environment (spec §4.3, §5.2).
 
 use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
+use std::process::{Command, Stdio};
 
-use super::MARKER;
+use super::{ENV_FILE, MARKER, debug_dir};
 
 /// Variables of the launching noriba terminal that would tie the captured
 /// `noriba-cli` to the outer noriba.
 const ENV_REMOVED: [&str; 2] = ["NORIBA_TERMINAL_ID", "NORIBA_IPC"];
 
-/// Every variable with this prefix is Claude Code's. A `launch` from a Claude
-/// Code session must not hand that session's identifiers or messaging token to
-/// the demo `claude`, or make it think it runs inside another session.
-const CLAUDE_PREFIX: &[u8] = b"CLAUDE";
+/// Variables with these prefixes are Claude Code's and its API client's. A
+/// `launch` from a Claude Code session must not hand that session's identifiers
+/// or messaging token to the demo `claude`, or make it think it runs inside
+/// another session; an exported API key or endpoint would replace the isolated
+/// login.
+const CLAUDE_PREFIXES: [&[u8]; 2] = [b"CLAUDE", b"ANTHROPIC"];
 
-/// Whether `name` starts with [`CLAUDE_PREFIX`]; variable names ignore case on
-/// Windows only.
+/// Whether `name` starts with one of [`CLAUDE_PREFIXES`]; variable names ignore
+/// case on Windows only.
 fn is_claude_variable(name: &OsStr) -> bool {
-    name.as_encoded_bytes()
-        .get(..CLAUDE_PREFIX.len())
-        .is_some_and(|start| {
-            if cfg!(windows) {
-                start.eq_ignore_ascii_case(CLAUDE_PREFIX)
-            } else {
-                start == CLAUDE_PREFIX
-            }
-        })
+    CLAUDE_PREFIXES.iter().any(|prefix| {
+        name.as_encoded_bytes()
+            .get(..prefix.len())
+            .is_some_and(|start| {
+                if cfg!(windows) {
+                    start.eq_ignore_ascii_case(prefix)
+                } else {
+                    start == *prefix
+                }
+            })
+    })
 }
 
 /// Host name shown in place of the real one in delivered message headers,
 /// which noriba reads from `COMPUTERNAME` on Windows (spec §5.6).
 const DEMO_HOST: &str = "demo-pc";
-
-/// Where the debug build puts the binaries. This is not the folder xtask itself
-/// is built into (`target/xtask`).
-fn debug_dir(root: &Path) -> PathBuf {
-    root.join("target").join("debug")
-}
 
 /// The build of the two binaries the scene runs, always into `<root>/target`
 /// so that [`noriba_command`] finds them there.
@@ -71,13 +69,20 @@ fn demo_path(
 ///   installed noriba. Only a debug build reads it, and only as an absolute
 ///   path, so `state` must be absolute.
 /// - Of the `inherited` variable names (those of this process), every
-///   `CLAUDE*` one is removed, as are the outer noriba's two.
+///   `CLAUDE*` and `ANTHROPIC*` one is removed, as are the outer noriba's two.
 /// - `CLAUDE_CONFIG_DIR` gives Claude Code its own settings and login, so the
 ///   user's `~/.claude` is neither used nor shown.
-/// - `PATH` starts with `target/debug`: the agents must call the `noriba-cli`
-///   of this build, and noriba only appends its own folder to a shell's `PATH`,
-///   behind an installed one.
+/// - `CLAUDE_ENV_FILE` names the script `prepare` wrote; Claude Code sources it
+///   before each Bash tool command, which is what gives the demo agents the
+///   `noriba-cli` of this build.
+/// - `PATH` starts with `target/debug`, which reaches the shells on macOS. On
+///   Windows portable-pty rebuilds a shell's `PATH` from the registry, so this
+///   alone does not reach them.
 /// - `COMPUTERNAME` (Windows) hides the host name.
+///
+/// The same rebuild brings a `CLAUDE*` or `ANTHROPIC*` variable stored as a
+/// Windows user or machine variable back into the shells; `launch` only refuses
+/// a stored user `CLAUDE_CONFIG_DIR`.
 pub fn noriba_command(
     root: &Path,
     dir: &Path,
@@ -99,6 +104,7 @@ pub fn noriba_command(
     cmd.current_dir(dir)
         .env("NORIBA_DEV_PROFILE", state.join("profile"))
         .env("CLAUDE_CONFIG_DIR", state.join("claude"))
+        .env("CLAUDE_ENV_FILE", state.join("claude").join(ENV_FILE))
         .env(
             "PATH",
             // `launch` has refused a root that cannot be a PATH entry.
@@ -108,6 +114,32 @@ pub fn noriba_command(
         cmd.env("COMPUTERNAME", DEMO_HOST);
     }
     cmd
+}
+
+/// Whether `launch` may go on, given whether the registry query for a stored
+/// `CLAUDE_CONFIG_DIR` succeeded.
+fn check_stored_config_dir(query_succeeded: bool) -> Result<(), String> {
+    if query_succeeded {
+        return Err(
+            "CLAUDE_CONFIG_DIR is stored as a Windows user variable, which would replace \
+             the screenshot's own folder in noriba's shells; remove it and launch again"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+/// Whether the Windows user environment in the registry holds
+/// `CLAUDE_CONFIG_DIR`: `reg query` succeeds only when the value exists.
+fn query_stored_config_dir() -> Result<bool, String> {
+    Command::new("reg")
+        .args(["query", r"HKCU\Environment", "/v", "CLAUDE_CONFIG_DIR"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .map_err(|e| format!("cannot look up a stored CLAUDE_CONFIG_DIR: {e}"))
 }
 
 /// Builds noriba, starts it on the folders `prepare` made and waits until it is
@@ -121,6 +153,9 @@ pub fn launch(root: &Path, dir: &Path, state: &Path) -> Result<u8, String> {
     }
     if !dir.join(MARKER).is_file() || !state.join("profile").is_dir() {
         return Err("run `cargo xtask screenshot prepare` first".into());
+    }
+    if cfg!(windows) {
+        check_stored_config_dir(query_stored_config_dir()?)?;
     }
     let current_path = std::env::var_os("PATH");
     demo_path(root, current_path.as_deref())
@@ -147,10 +182,7 @@ pub fn launch(root: &Path, dir: &Path, state: &Path) -> Result<u8, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsString;
-
     use super::*;
-    use crate::screenshot::MARKER;
 
     /// What `cmd` sets (`Some`) or removes (`None`) for `name`.
     fn env(cmd: &Command, name: &str) -> Option<Option<OsString>> {
@@ -203,6 +235,12 @@ mod tests {
         ] {
             assert_eq!(env(&cmd, name), Some(None), "{name}");
         }
+        assert_eq!(
+            env(&cmd, "CLAUDE_ENV_FILE"),
+            Some(Some(
+                state.join("claude").join("noriba-env.sh").into_os_string()
+            ))
+        );
         let host = cfg!(windows).then(|| Some(OsString::from("demo-pc")));
         assert_eq!(env(&cmd, "COMPUTERNAME"), host);
     }
@@ -215,28 +253,35 @@ mod tests {
             "CLAUDE_PID",
             "CLAUDECODE",
             "CLAUDE_CONFIG_DIR",
+            "CLAUDE_ENV_FILE",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_BASE_URL",
         ];
-        let others = ["PATHEXT", "MY_CLAUDE", "CLAUD"];
+        let others = ["PATHEXT", "MY_CLAUDE", "CLAUD", "ANTHROPI", "MY_ANTHROPIC"];
         let inherited = claude
             .iter()
             .chain(&others)
-            .chain(&["claude_effort"])
+            .chain(&["claude_effort", "anthropic_model"])
             .map(OsString::from);
 
         let cmd = noriba_command(&root, &root, &root, None, inherited);
 
-        for name in claude.iter().filter(|n| **n != "CLAUDE_CONFIG_DIR") {
+        let set = ["CLAUDE_CONFIG_DIR", "CLAUDE_ENV_FILE"];
+        for name in claude.iter().filter(|n| !set.contains(n)) {
             assert_eq!(env(&cmd, name), Some(None), "{name}");
         }
         assert_eq!(
             env(&cmd, "CLAUDE_CONFIG_DIR"),
             Some(Some(root.join("claude").into_os_string()))
         );
+        assert!(env(&cmd, "CLAUDE_ENV_FILE").flatten().is_some());
         for name in others {
             assert_eq!(env(&cmd, name), None, "{name}");
         }
         // Variable names ignore case on Windows only.
-        assert_eq!(env(&cmd, "claude_effort"), cfg!(windows).then_some(None));
+        for name in ["claude_effort", "anthropic_model"] {
+            assert_eq!(env(&cmd, name), cfg!(windows).then_some(None), "{name}");
+        }
     }
 
     #[test]
@@ -293,6 +338,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(MARKER), "").unwrap();
         refused();
+    }
+
+    #[test]
+    fn a_stored_config_dir_stops_the_launch() {
+        // `reg query` succeeds only when the value exists.
+        let err = check_stored_config_dir(true).unwrap_err();
+        assert!(err.contains("CLAUDE_CONFIG_DIR"), "{err}");
+        assert_eq!(check_stored_config_dir(false), Ok(()));
     }
 
     #[test]

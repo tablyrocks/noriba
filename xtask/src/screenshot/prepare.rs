@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{MARKER, kit_dir, profile};
+use super::{ENV_FILE, MARKER, debug_dir, kit_dir, profile};
 
 /// Fixed author and committer of the demo repository, so the user's git
 /// identity never shows up in it (spec §5.2).
@@ -33,6 +33,12 @@ const GIT_ENV_REMOVED: [&str; 9] = [
 pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8, String> {
     refuse_link(dir)?;
     refuse_link(state)?;
+    // Before anything is removed: a root the script cannot hold stops here.
+    let debug = debug_dir(root);
+    let debug = debug
+        .to_str()
+        .ok_or_else(|| format!("{} is not valid Unicode", debug.display()))?;
+    let script = env_script(debug, cfg!(windows))?;
     clear_demo_dir(dir, force)?;
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     // The marker goes first, so that `--force` can clean up a run that failed halfway.
@@ -53,11 +59,39 @@ pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8,
 
     remove_if_present(&state.join("profile"))?;
     profile::write_profile(state, dir)?;
-    replace_skills(&root.join("skills"), &state.join("claude").join("skills"))?;
+    let claude = state.join("claude");
+    replace_skills(&root.join("skills"), &claude.join("skills"))?;
+    let env_file = claude.join(ENV_FILE);
+    std::fs::write(&env_file, script)
+        .map_err(|e| format!("cannot write {}: {e}", env_file.display()))?;
 
     println!("The demo folder is ready: {}", repo.display());
     println!("Next: run `cargo xtask screenshot launch`, then follow docs/readme-screenshot.md.");
     Ok(0)
+}
+
+/// The [`ENV_FILE`] script: one line putting `debug_dir` first on the `PATH`
+/// of a POSIX shell. A Windows path is rewritten the way Git Bash spells it
+/// (`C:\a` to `/c/a`). A path the shell would expand or end the quotes on is
+/// refused rather than escaped.
+fn env_script(debug_dir: &str, windows: bool) -> Result<String, String> {
+    if debug_dir.contains(['"', '$', '`', '\n']) {
+        return Err(format!(
+            "{debug_dir} cannot be quoted in a shell script; move the repository"
+        ));
+    }
+    let path = if windows {
+        let slashed = debug_dir.replace('\\', "/");
+        match slashed.split_once(':') {
+            Some((drive, rest)) if drive.len() == 1 => {
+                format!("/{}{rest}", drive.to_ascii_lowercase())
+            }
+            _ => slashed,
+        }
+    } else {
+        debug_dir.to_string()
+    };
+    Ok(format!("export PATH=\"{path}:$PATH\"\n"))
 }
 
 /// Refuses `path` when it is a symlink or, on Windows, a junction or another
@@ -292,6 +326,36 @@ mod tests {
         assert_eq!(local("user.name"), "noriba demo");
         assert_eq!(local("user.email"), "demo@example.invalid");
         assert_eq!(local("commit.gpgsign"), "false");
+    }
+
+    #[test]
+    fn prepare_writes_the_env_file() {
+        let f = Fixture::new();
+        let file = f.state().join("claude").join("noriba-env.sh");
+        write(&file, "stale");
+        assert_eq!(f.prepare(false), Ok(0));
+        let debug = f.root().join("target").join("debug");
+        let script = env_script(debug.to_str().unwrap(), cfg!(windows)).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), script);
+    }
+
+    #[test]
+    fn the_env_script_puts_the_debug_folder_first() {
+        assert_eq!(
+            env_script(r"C:\Users\a b\noriba\target\debug", true).unwrap(),
+            "export PATH=\"/c/Users/a b/noriba/target/debug:$PATH\"\n"
+        );
+        assert_eq!(
+            env_script("/Users/a/noriba/target/debug", false).unwrap(),
+            "export PATH=\"/Users/a/noriba/target/debug:$PATH\"\n"
+        );
+    }
+
+    #[test]
+    fn the_env_script_refuses_what_a_shell_would_expand() {
+        for bad in ["/a\"b", "/a$b", "/a`b", "/a\nb"] {
+            assert!(env_script(bad, false).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

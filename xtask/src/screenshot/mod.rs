@@ -11,6 +11,16 @@ pub mod profile;
 /// may be deleted (spec §5.2).
 pub const MARKER: &str = ".noriba-screenshot-kit";
 
+/// Script under `<state>/claude` that Claude Code sources before each Bash
+/// command (`CLAUDE_ENV_FILE`): `prepare` writes it, `launch` names it.
+const ENV_FILE: &str = "noriba-env.sh";
+
+/// Where the debug build puts the binaries. This is not the folder xtask itself
+/// is built into (`target/xtask`).
+fn debug_dir(root: &Path) -> PathBuf {
+    root.join("target").join("debug")
+}
+
 /// The `screenshot` subcommands (spec §5.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
