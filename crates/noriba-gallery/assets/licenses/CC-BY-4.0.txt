@@ -1,6 +1,6 @@
 Creative Commons Attribution 4.0 International (CC BY 4.0)
 
-The Font Awesome Free icons (the Apple and Windows logos drawn from
+The Font Awesome Free icons (the Apple, Windows and Linux logos drawn from
 NoribaBrandGlyphs.ttf) are licensed under the Creative Commons Attribution
 4.0 International License.
 
@@ -15,8 +15,8 @@ were made. No additional restrictions: you may not apply legal terms or
 technological measures that legally restrict others from doing anything the
 license permits.
 
-Changes made: the two icons were taken from the Font Awesome Free 6.7.2
-Brands font file (fa-brands-400.ttf), subset into a two-glyph font and
+Changes made: the three icons were taken from the Font Awesome Free 6.7.2
+Brands font file (fa-brands-400.ttf), subset into a three-glyph font and
 renamed; the outlines are unchanged.
 
 This is a summary, not the license. The full legal code is at

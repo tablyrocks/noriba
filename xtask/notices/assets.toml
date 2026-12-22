@@ -104,6 +104,7 @@ source = "https://pdfium.googlesource.com/pdfium/"
 license = "BSD-3-Clause"
 license_files = ["crates/noriba-viewer/assets/pdfjs/wasm/LICENSE_JBIG2"]
 ships_in = ["windows", "macos"]
+note = "The license file also contains Apache-2.0"
 
 [[asset]]
 name = "pdf.js JBIG2 wrapper"
@@ -261,7 +262,25 @@ source = "https://www.npmjs.com/package/cytoscape/v/3.34.0"
 license = "MIT"
 license_files = ["crates/noriba-viewer/assets/licenses/mermaid/cytoscape@3.34.0.txt"]
 ships_in = ["windows", "macos"]
-note = "Bundled inside mermaid.min.js"
+note = "Bundled inside mermaid.min.js. Its file also carries MIT snippets with their own copyright comments (thenable by Ralf S. Engelschall, bezier by Gaetan Renaudeau, spring physics by Koen Bok) and an event object based on jQuery events (MIT)"
+
+[[asset]]
+name = "heap"
+version = "0.2.7"
+source = "https://www.npmjs.com/package/heap/v/0.2.7"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/heap@0.2.7.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside cytoscape; by Xueqiao Xu"
+
+[[asset]]
+name = "lodash"
+version = "4.18.1"
+source = "https://www.npmjs.com/package/lodash/v/4.18.1"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/lodash@4.18.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside cytoscape; the version is the one locked by cytoscape v3.34.0"
 
 [[asset]]
 name = "d3-array 2"
@@ -667,7 +686,7 @@ source = "https://www.npmjs.com/package/katex/v/0.16.47"
 license = "MIT"
 license_files = ["crates/noriba-viewer/assets/licenses/mermaid/katex@0.16.47.txt"]
 ships_in = ["windows", "macos"]
-note = "Bundled inside mermaid.min.js"
+note = "Bundled inside mermaid.min.js. Contains two helpers adapted from React under Apache-2.0"
 
 [[asset]]
 name = "khroma"
@@ -676,7 +695,7 @@ source = "https://www.npmjs.com/package/khroma/v/2.1.0"
 license = "MIT"
 license_files = ["crates/noriba-viewer/assets/licenses/mermaid/khroma@2.1.0.txt"]
 ships_in = ["windows", "macos"]
-note = "Bundled inside mermaid.min.js"
+note = "Bundled inside mermaid.min.js. Contains small functions that cite a gist by mjackson and dart-sass as their source"
 
 [[asset]]
 name = "langium"
@@ -694,7 +713,7 @@ source = "https://www.npmjs.com/package/layout-base/v/1.0.2"
 license = "MIT"
 license_files = ["crates/noriba-viewer/assets/licenses/mermaid/layout-base@1.0.2.txt"]
 ships_in = ["windows", "macos"]
-note = "Bundled inside mermaid.min.js"
+note = "Bundled inside mermaid.min.js. Contains a two-line seeded random helper that cites https://stackoverflow.com/a/19303725"
 
 [[asset]]
 name = "layout-base 2"
@@ -703,7 +722,16 @@ source = "https://www.npmjs.com/package/layout-base/v/2.0.1"
 license = "MIT"
 license_files = ["crates/noriba-viewer/assets/licenses/mermaid/layout-base@2.0.1.txt"]
 ships_in = ["windows", "macos"]
-note = "Bundled inside mermaid.min.js"
+note = "Bundled inside mermaid.min.js. Contains a two-line seeded random helper that cites https://stackoverflow.com/a/19303725"
+
+[[asset]]
+name = "JamaJS (SVD code in layout-base 2)"
+version = "unknown"
+source = "https://github.com/dragonfly-ai/JamaJS"
+license = "Apache-2.0"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/JamaJS.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside layout-base 2, which modified it"
 
 [[asset]]
 name = "lodash-es 4.17"
