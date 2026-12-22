@@ -28,7 +28,7 @@ A useful report has:
 
 [`docs/security/threat-model.md`](docs/security/threat-model.md) says what noriba defends against and what it does not. These are by design and are not vulnerabilities:
 
-- A person who knows a project's passcode can type into, and read, the terminals that joined that project.
+- A person who knows a project's passcode can type into the terminals that joined that project, and read their screens unless a terminal joined with `--no-screen`.
 - Another process of the same OS user can drive noriba through its local IPC.
 - Malware running as your OS user, an administrator, or anyone who can read the process memory is not defended against.
 

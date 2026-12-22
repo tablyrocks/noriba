@@ -29,11 +29,11 @@
 - Create: `docs/security/threat-model.md`
 - Read: `docs/adr/0014`, `0015`, `0017`, `0018`, `0019`, `0022`, `0023`, `0026`, `0038`-`0041`, `0044`; `.agents/rules/invariants.md` sections 13 and 18; the local IPC code (pipe / socket permissions) and the credential store code.
 
-- [ ] **Step 1: Collect the facts.** For every row of spec §5.2 write the claim and its source (file and section, or file and function). For "another OS user on the same PC", read the code that creates the Windows named pipe and the macOS socket and the credential store calls, and write what the OS boundary is. Keep the sheet out of the repository (scratch folder).
-- [ ] **Step 2: Drop or reword** every claim whose source says less than the claim.
-- [ ] **Step 3: Write `docs/security/threat-model.md`** in the structure of spec §5.2: scope and version line ("describes the design as of v0.14.x; not a guarantee"), what is protected, trust boundary, one table per attacker (can / cannot / source), other subsystems (one or two lines each with the ADR link), not defended and known limits. One to two pages.
-- [ ] **Step 4: Check every link** in the file resolves to an existing file.
-- [ ] **Step 5: Commit, push and create the draft PR.**
+- [x] **Step 1: Collect the facts.** For every row of spec §5.2 write the claim and its source (file and section, or file and function). For "another OS user on the same PC", read the code that creates the Windows named pipe and the macOS socket and the credential store calls, and write what the OS boundary is. Keep the sheet out of the repository (scratch folder).
+- [x] **Step 2: Drop or reword** every claim whose source says less than the claim.
+- [x] **Step 3: Write `docs/security/threat-model.md`** in the structure of spec §5.2: scope and version line ("describes the design as of v0.14.x; not a guarantee"), what is protected, trust boundary, one table per attacker (can / cannot / source), other subsystems (one or two lines each with the ADR link), not defended and known limits. One to two pages.
+- [x] **Step 4: Check every link** in the file resolves to an existing file.
+- [x] **Step 5: Commit, push and create the draft PR.**
   Commit: `docs: add the threat model for messaging and the remote terminal view (#366)`
   Push: `git push -u origin feature/issue-366-security-policy`
   Draft PR: `gh pr create --draft`, title `Tooling: add SECURITY.md and a threat model`, body starting `Closes #366. Part of #361.`
@@ -44,17 +44,17 @@
 - Create: `SECURITY.md`, `docs/adr/0048-vulnerability-reports-through-github-only.md`
 - Modify: `docs/adr/README.md` (index row), `README.md`, `README.ja.md`, `CONTRIBUTING.md`, `docs/README.md`, `.agents/rules/process.md`
 
-- [ ] **Step 1: Write `SECURITY.md`** as spec §5.1: supported versions (latest release only while v0.x), reporting (GitHub "Report a vulnerability" only; not in public Issues, Discussions or PRs; what to include), what to expect (aim to answer within 7 days; fix timing by severity; please do not disclose before a fix; credit on request; no bounty), scope (link to the threat model and the short out-of-scope list).
-- [ ] **Step 2: Write ADR 0048** in the format of `docs/adr/README.md`: reports only through GitHub private vulnerability reporting, fixes only for the latest release; alternatives: an e-mail address as well, e-mail only, promised deadlines, no stated target; consequence: the channel works only after the repository is public and the setting is turned on. Add the index row.
-- [ ] **Step 3: Add the links**: one line in `README.md` and `README.ja.md`; one line in `CONTRIBUTING.md` ("do not open an Issue for a vulnerability; see `SECURITY.md`"); `docs/security/` in `docs/README.md`; one line in `.agents/rules/process.md` ("a change to a property the threat model states updates `docs/security/threat-model.md` in the same PR").
-- [ ] **Step 4: Verify**: `cargo xtask qa lint`, `cargo fmt --all --check`, every new link resolves.
-- [ ] **Step 5: Commit and push.**
+- [x] **Step 1: Write `SECURITY.md`** as spec §5.1: supported versions (latest release only while v0.x), reporting (GitHub "Report a vulnerability" only; not in public Issues, Discussions or PRs; what to include), what to expect (aim to answer within 7 days; fix timing by severity; please do not disclose before a fix; credit on request; no bounty), scope (link to the threat model and the short out-of-scope list).
+- [x] **Step 2: Write ADR 0048** in the format of `docs/adr/README.md`: reports only through GitHub private vulnerability reporting, fixes only for the latest release; alternatives: an e-mail address as well, e-mail only, promised deadlines, no stated target; consequence: the channel works only after the repository is public and the setting is turned on. Add the index row.
+- [x] **Step 3: Add the links**: one line in `README.md` and `README.ja.md`; one line in `CONTRIBUTING.md` ("do not open an Issue for a vulnerability; see `SECURITY.md`"); `docs/security/` in `docs/README.md`; one line in `.agents/rules/process.md` ("a change to a property the threat model states updates `docs/security/threat-model.md` in the same PR").
+- [x] **Step 4: Verify**: `cargo xtask qa lint`, `cargo fmt --all --check`, every new link resolves.
+- [x] **Step 5: Commit and push.**
   Commit: `docs: add SECURITY.md, ADR 0048 and the links to them (#366)`
 
 ### Task 3: Fact-check review
 
-- [ ] **Step 1: Dispatch an independent reviewer** (fresh context) with the two new documents and the list of sources of Task 1. It checks each claim against its source and reports: unsupported claims, claims stronger than the implementation, missing known limits that an ADR records, and broken links.
-- [ ] **Step 2: Fix every finding**, re-run Task 2 Step 4, commit (`docs: correct the threat model after the fact check (#366)`), push, and post the verdict as a PR comment.
+- [x] **Step 1: Dispatch an independent reviewer** (fresh context) with the two new documents and the list of sources of Task 1. It checks each claim against its source and reports: unsupported claims, claims stronger than the implementation, missing known limits that an ADR records, and broken links.
+- [x] **Step 2: Fix every finding**, re-run Task 2 Step 4, commit (`docs: correct the threat model after the fact check (#366)`), push, and post the verdict as a PR comment.
 
 ### Task 4: Look, and the note on the parent Issue
 
