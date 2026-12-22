@@ -90,7 +90,7 @@ pub fn build_widget_tree(
     viewport: Rect,
     cell_metrics: (f32, f32),
 ) -> WidgetTree {
-    let home = dirs::home_dir();
+    let home = noriba_dirs::home_dir();
     build_widget_tree_at(
         state,
         viewport,
@@ -340,7 +340,7 @@ fn active_terminal_name(state: &AppState) -> Option<String> {
 /// active row are scrolled into view). While collapsed no panel row is built.
 ///
 /// `home` is what `display_cwd_path` abbreviates to `~` (`App` passes its
-/// cached `dirs::home_dir()`; tests pass a fixed path).
+/// cached `noriba_dirs::home_dir()`; tests pass a fixed path).
 /// When expanded and the active local terminal has a list, also builds its
 /// `SidebarListNode` and clamps its `scroll_y` back into `state.lists`.
 fn build_sidebar_node(

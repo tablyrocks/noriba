@@ -17,7 +17,7 @@ pub mod url;
 pub mod watch;
 
 /// Where WebView2 keeps its profile (spec §5.1): resolved once at startup
-/// and handed to the App, like `hook_dir` (Windows `dirs` ignores env
+/// and handed to the App, like `hook_dir` (Windows `noriba-dirs` ignores env
 /// overrides, so tests pass a temp folder instead).
 pub fn webview_data_dir() -> Option<std::path::PathBuf> {
     noriba_config::paths::data_local_dir().map(|d| d.join("noriba").join("webview2"))

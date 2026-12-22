@@ -26,7 +26,6 @@ pub fn under_home(home: Option<PathBuf>, rel: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     #[test]
     fn absolute_keeps_an_absolute_path() {
@@ -55,12 +54,13 @@ mod tests {
         assert_eq!(under_home(Some("rel".into()), rel), None);
     }
 
-    /// The Known Folders must equal the variables Windows sets for them. The
-    /// tests only read the environment, never set it.
+    /// The Known Folders must equal the variables Windows sets for them, so
+    /// that upgrading users keep reading the same directories. The tests only
+    /// read the environment, never set it.
     #[cfg(target_os = "windows")]
     #[test]
     fn config_dir_matches_appdata_env() {
-        if let Ok(appdata) = std::env::var("APPDATA") {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
             assert_eq!(config_dir(), Some(PathBuf::from(appdata)));
         }
     }
@@ -68,7 +68,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn data_local_dir_matches_localappdata_env() {
-        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             assert_eq!(data_local_dir(), Some(PathBuf::from(local)));
         }
     }
@@ -76,7 +76,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn home_dir_matches_userprofile_env() {
-        if let Ok(profile) = std::env::var("USERPROFILE") {
+        if let Some(profile) = std::env::var_os("USERPROFILE") {
             assert_eq!(home_dir(), Some(PathBuf::from(profile)));
         }
     }

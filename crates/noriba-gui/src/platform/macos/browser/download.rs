@@ -105,7 +105,7 @@ fn download_dir(window: &Window) -> Option<PathBuf> {
         .flatten()
         .or_else(|| {
             (!side_effects::recording())
-                .then(dirs::download_dir)
+                .then(noriba_dirs::download_dir)
                 .flatten()
         })
 }

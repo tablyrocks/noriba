@@ -34,7 +34,7 @@ anyhow = "1"
 taffy = { workspace = true }
 tracing-subscriber = "0.3"
 uuid = { version = "1", features = ["v4", "serde"] }
-dirs = { workspace = true }
+noriba-dirs = { workspace = true }
 # #375: the named-peer lookup socket (bind without SO_REUSEADDR, exclusive on Windows). Also used by the tests:
 # a test peer that resets its connection (SO_LINGER 0), as `std` has no stable `set_linger`.
 socket2 = "0.6"

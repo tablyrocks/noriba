@@ -184,7 +184,7 @@ fn set_reg(aumid: &str, value: &str, data: &str) -> windows::core::Result<()> {
 /// The icon stays in the platform folder even under a dev profile: the AUMID it is registered for is the one every
 /// noriba of this user shares, and an installed noriba registers the same bytes at the same path.
 fn write_icon() -> std::io::Result<std::path::PathBuf> {
-    let dir = dirs::data_local_dir()
+    let dir = noriba_dirs::data_local_dir()
         .ok_or_else(|| std::io::Error::other("no local data dir"))?
         .join("noriba");
     std::fs::create_dir_all(&dir)?;

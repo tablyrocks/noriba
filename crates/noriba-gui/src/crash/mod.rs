@@ -70,7 +70,7 @@ impl CrashConfig {
 }
 
 /// `<config_dir>/crash-reports/` — reuses `noriba_config::paths::config_dir()`
-/// (already used for `workspace.toml` / `settings.toml`); no new `dirs` dependency.
+/// (already used for `workspace.toml` / `settings.toml`); no new folder lookup.
 pub fn default_reports_dir() -> std::path::PathBuf {
     noriba_config::paths::config_dir().join("crash-reports")
 }
