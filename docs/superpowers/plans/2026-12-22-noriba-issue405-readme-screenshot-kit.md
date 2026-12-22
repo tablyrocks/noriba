@@ -282,7 +282,7 @@ No worker. The controller runs the kit as a background command of its own shell 
 - [x] **Step 3: Human:** first-time `claude` login in the isolated config; start `node --test --watch` in `tests`; start `claude` in `controller` and run SDD on `docs/plan/tags.md`.
 - [x] **Step 4: Human:** capture the window at a good moment and save it as `docs/assets/readme-screenshot.png`.
 - [x] **Step 5:** Check the image against the pre-publish list together with the human. Expected: composition A, Dark Pro, English agent output, `demo-pc` as host, nothing private. A failure becomes a fix task (kit or procedure) and the look runs again.
-- [ ] **Step 6:** Stop SDD, close the dev noriba, `cargo xtask screenshot clean`.
+- [x] **Step 6:** Stop SDD, close the dev noriba, `cargo xtask screenshot clean`.
 
 ### Task 9: Put the image in both READMEs (inline)
 
