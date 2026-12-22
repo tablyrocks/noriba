@@ -421,4 +421,6 @@ noriba は [Apache License, Version 2.0](LICENSE) で公開しています。[`N
 
 バイナリに含まれる Rust クレートと同梱物のライセンスは [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) にまとめています。
 
+v0.5.8 から v0.14.0 までのタグには、pdf.js に付属する Liberation Sans 1.07.4 のフォントが入っています。このフォントは上記のライセンスではなく、フォント例外付きの GNU GPL v2 です (それらのタグの `crates/noriba-viewer/assets/pdfjs/standard_fonts/LICENSE_LIBERATION`)。それより後の版は Liberation Sans 2.1.5 (OFL-1.1) を使っています。これらのタグのバイナリは公開していません。ご自身でビルドして他の人に渡す場合は、中のフォントにそのライセンスが適用されます ([ADR 0047](docs/adr/0047-license-allow-list-and-third-party-notices.md))。
+
 Windows 版には Windows Terminal のコンソールホスト (`conpty.dll` と `OpenConsole.exe`、MIT、Copyright (c) Microsoft Corporation、`crates/noriba-pty/conpty/LICENSE` 参照) を同梱しています。noriba は起動時にこれを `%LOCALAPPDATA%\noriba\conpty\<version>\` に書き出してセッションをその上で動かし、OSC 7501 の probe などへのターミナルの返事が実行中のプログラムに届くようにしています。そのホストがマシンの事情 (AppLocker やウイルス対策の `%LOCALAPPDATA%` 実行制限) で起動できないときは、`NORIBA_INBOX_CONPTY=1` を設定すると従来の `conhost.exe` を使います。

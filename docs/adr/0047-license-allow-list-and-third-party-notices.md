@@ -52,7 +52,7 @@ The alternatives for the one MPL-2.0 dependency are in [ADR 0046](0046-noriba-di
   (e0098769, 4de96ffe). A stale clarification only warns, so a run that logs WARN or ERROR fails (4de96ffe).
 - The pdf.js standard fonts were Liberation Sans 1.07.4, which is GPL-2.0 with a font exception. They were replaced with
   Liberation Sans 2.1.5 (OFL-1.1) under the same file names, and a test pins the license (87ab491b, c966edba). Releases up to
-  v0.14.0 and the git history still contain 1.07.4.
+  v0.14.0 and the git history still contain 1.07.4; see "The tags up to v0.14.0 and the history" below.
 - Code inlined in bundled files does not appear in sourcemaps or package lists and was found by reading: heap and lodash in
   cytoscape and JamaJS in layout-base 2 (4df26ec1); deep-freeze-es6 in highlight.js, the Brotli decoder and wasm-bindgen in
   pdf.js, and the third-party parts of `OpenConsole.exe`, covered by Windows Terminal's `NOTICE.md` (3a953ba2).
@@ -74,6 +74,33 @@ The alternatives for the one MPL-2.0 dependency are in [ADR 0046](0046-noriba-di
   two targets. `compiler_builtins` is listed as `Apache-2.0` with the upstream expression
   (`MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)`) in its note; the maintainer chose this on 2026-12-22
   over adding `Apache-2.0 WITH LLVM-exception` to the list.
+
+## The tags up to v0.14.0 and the history (Issue #415)
+
+Forty tags, v0.5.8 to v0.14.0, hold the four Liberation Sans 1.07.4 files (added in d3ffba59, replaced in 87ab491b). Each of
+them also holds `LICENSE_LIBERATION` beside the fonts: Red Hat's license agreement with its exceptions and the full GPL-2.0
+text. The five files are byte for byte those of the `pdfjs-dist` 6.4.299 npm package (compared by SHA-1 on 2026-12-23). The
+tags and the history become public with the repository.
+
+On 2026-12-23 the maintainer chose to **leave the tags and the history as they are and to say so in the README**. The reasons
+put to the maintainer for it:
+
+- A repository that holds the font files next to Apache-2.0 code is mere aggregation (GPL-2.0 section 2), and the license
+  text travels with the files in every tag.
+- What Issue #363 fixed is a binary that embeds the fonts. No such binary is published: the GitHub Releases are deleted
+  (Issue #408), and no binary built from those tags will be published.
+- The commit hashes that the ADRs, the docs and the pull requests cite stay valid.
+
+Not chosen:
+
+- **Deleting the forty tags:** the files stay reachable from the history of `main`, and the release markers are lost.
+- **Rewriting the history without the files** (`git filter-repo`): every commit hash from d3ffba59 on changes, the cited
+  hashes and the commit links of the pull requests break, `main` needs a force push and every clone has to be made again.
+- **Publishing a history squashed to one commit:** the history that the ADRs cite is lost.
+
+One point was not settled. The font files are a built form, and their sources are not in the repository, as in `pdfjs-dist`.
+Whether the source archives that GitHub makes for those tags meet GPL-2.0 section 3 was not checked with a lawyer, and the
+upstream archive of the 1.07.4 sources was not found at `releases.pagure.org/liberation-fonts` on 2026-12-23.
 
 ## Known limits
 
@@ -108,5 +135,5 @@ The alternatives for the one MPL-2.0 dependency are in [ADR 0046](0046-noriba-di
 
 ## References
 
-- Issue #363, Issue #361
+- Issue #363, Issue #361, Issue #415
 - Design spec [`2026-12-22-noriba-issue363-third-party-notices-design.md`](../superpowers/specs/2026-12-22-noriba-issue363-third-party-notices-design.md) (§3, §5, §7)
