@@ -160,3 +160,65 @@ tests = [
   "xtask[lib]::merge::tests::status_without_manual_passes_on_a_clean_automated_verdict",
   "xtask[lib]::merge::tests::status_with_manual_also_needs_every_line_ticked_and_no_ng",
 ]
+
+[[item]]
+id = "QAT-014"
+title = "The notices check rejects a stale or missing THIRD-PARTY-NOTICES.md (byte for byte, CRLF included), a cargo-about version other than the pinned one, a generate run that fails, times out or logs a warning or error, and an invalid asset list (#363)"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::notices::about::tests::compare_is_byte_for_byte",
+  "xtask[lib]::notices::about::tests::compare_reports_a_missing_file",
+  "xtask[lib]::notices::about::tests::accepts_only_the_pinned_version",
+  "xtask[lib]::notices::about::tests::a_successful_run_that_logged_a_warning_or_error_fails",
+  "xtask[lib]::notices::about::tests::a_failed_generate_run_shows_its_output",
+  "xtask[lib]::notices::about::tests::a_timed_out_generate_run_says_so",
+  "xtask[lib]::notices::about::tests::generation_needs_a_valid_asset_list",
+]
+
+[[item]]
+id = "QAT-015"
+title = "The bundled-asset list is refused for a license outside its allow list, an unsupported or unchosen expression, a missing, empty or outside-the-repository license file, a duplicate name, an unknown key or OS and a multi-line note (#363)"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::notices::assets::tests::a_license_outside_the_allow_list_is_reported",
+  "xtask[lib]::notices::assets::tests::a_chosen_license_outside_the_allow_list_is_reported",
+  "xtask[lib]::notices::assets::tests::compound_expressions_are_unsupported",
+  "xtask[lib]::notices::assets::tests::an_or_expression_needs_chosen",
+  "xtask[lib]::notices::assets::tests::chosen_must_be_one_of_the_alternatives",
+  "xtask[lib]::notices::assets::tests::chosen_without_an_or_expression_is_reported",
+  "xtask[lib]::notices::assets::tests::a_missing_license_file_is_reported",
+  "xtask[lib]::notices::assets::tests::empty_license_files_are_reported",
+  "xtask[lib]::notices::assets::tests::an_empty_or_blank_license_file_is_reported",
+  "xtask[lib]::notices::assets::tests::a_license_file_outside_the_repository_is_reported",
+  "xtask[lib]::notices::assets::tests::a_duplicate_name_is_reported",
+  "xtask[lib]::notices::assets::tests::unknown_keys_are_an_error",
+  "xtask[lib]::notices::assets::tests::empty_or_unknown_ships_in_is_reported",
+  "xtask[lib]::notices::assets::tests::a_note_with_a_line_break_is_reported",
+]
+
+[[item]]
+id = "QAT-016"
+title = "The licenses gate judgement passes only when cargo deny and the notices check both pass and logs both, and a missing cargo-deny or cargo-about is an error that names its install command (#363)"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::licenses_gate::tests::the_gate_passes_only_when_both_checks_pass_and_logs_both",
+  "xtask[lib]::licenses_gate::tests::a_missing_cargo_deny_names_the_install_command",
+  "xtask[lib]::licenses_gate::tests::a_failing_or_timed_out_deny_run_shows_its_output",
+  "xtask[lib]::notices::about::tests::a_missing_tool_names_both_install_commands",
+]
+
+[[item]]
+id = "QAT-017"
+title = "The licenses gate is green on the host: every crate license is in the allow list and THIRD-PARTY-NOTICES.md is fresh (#363)"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "gate:licenses",
+]

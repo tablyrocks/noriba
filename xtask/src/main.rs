@@ -1,6 +1,8 @@
 use std::path::Path;
 use std::process::ExitCode;
-use xtask::{bundle, manifest, merge, pixel, repo_meta, repo_root, run, screenshot, sync_skills};
+use xtask::{
+    bundle, manifest, merge, notices, pixel, repo_meta, repo_root, run, screenshot, sync_skills,
+};
 
 const USAGE: &str = "usage: cargo xtask qa lint
        cargo xtask qa run [--record <ver>] [--timeout-test <min>] [--timeout-build <min>] [--gates <a,b,...>]
@@ -9,6 +11,7 @@ const USAGE: &str = "usage: cargo xtask qa lint
        cargo xtask qa status <ver> [--allow-mixed] [--with-manual]
        cargo xtask bundle [--install] [--sign <identity | thumbprint>]   (macOS: .app, Windows: .msix)
        cargo xtask sync-skills
+       cargo xtask notices [--check]
        cargo xtask screenshot <prepare|launch|clean> [--dir <abs path>] [--force] [--all]";
 
 fn main() -> ExitCode {
@@ -19,6 +22,7 @@ fn main() -> ExitCode {
         Some("bundle") => bundle::parse_bundle_options(&args[1..])
             .map_err(|e| format!("{e}\n{USAGE}"))
             .and_then(|opts| bundle::bundle(&repo_root(), &opts)),
+        Some("notices") => notices::command(&repo_root(), &args[1..]),
         Some("screenshot") => screenshot::parse_options(&args[1..])
             .map_err(|e| format!("{e}\n{USAGE}"))
             .and_then(|opts| screenshot::run(&repo_root(), &opts)),

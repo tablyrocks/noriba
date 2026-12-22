@@ -9,7 +9,7 @@ publish = false
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
-dirs = { workspace = true }
+noriba-dirs = { workspace = true }
 tempfile = "3"
 noriba-config = { path = "../crates/noriba-config" }
 uuid = { version = "1", features = ["v4"] }

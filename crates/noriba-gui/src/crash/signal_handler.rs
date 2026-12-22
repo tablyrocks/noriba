@@ -668,7 +668,7 @@ mod tests {
         assert!(build_report_path(&mut buf, &long, &TS).is_none());
     }
 
-    /// Review Focus: `reports_dir` comes from `dirs` and may hold
+    /// Review Focus: `reports_dir` comes from `noriba-dirs` and may hold
     /// multibyte UTF-8 (a Japanese account name). Its bytes are copied
     /// verbatim — never re-encoded, escaped or cut mid-character.
     #[test]

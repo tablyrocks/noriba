@@ -4,6 +4,7 @@
 
 pub mod icon;
 pub mod install;
+pub mod legal;
 pub mod msix;
 pub mod plist;
 pub mod sign;
@@ -102,6 +103,8 @@ fn build_bundle(root: &Path, opts: &BundleOptions) -> Result<std::path::PathBuf,
     if let Some(msg) = target_app_blocked(running) {
         return Err(msg);
     }
+    // Stale notices stop the run before anything is built (#363).
+    legal::require_fresh_notices(root)?;
     let version = plist::read_gui_version(root)?;
     let identity = resolve_identity(
         opts.sign.as_deref(),
@@ -131,6 +134,7 @@ fn build_bundle(root: &Path, opts: &BundleOptions) -> Result<std::path::PathBuf,
         icon_png: &icon,
         version: &version,
         identity: &identity,
+        legal_root: root,
     };
     if let Err(e) = sign::assemble(&input, &tmp).and_then(|()| cli_runs(&tmp)) {
         let _ = install::remove_path(&tmp);

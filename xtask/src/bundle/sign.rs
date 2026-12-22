@@ -55,12 +55,35 @@ pub struct AssembleInput<'a> {
     pub icon_png: &'a Path,
     pub version: &'a str,
     pub identity: &'a str,
+    /// The repository root, which holds the legal files (#363).
+    pub legal_root: &'a Path,
 }
 
 /// Create `app` (which must not exist), sign it with the hardened runtime
 /// and verify the signature.
 #[cfg(target_os = "macos")]
 pub fn assemble(input: &AssembleInput, app: &Path) -> Result<(), String> {
+    lay_out(input, app)?;
+
+    // No `--deep` (mac.6): the nested CLI is signed first, then the app,
+    // whose seal covers the already-signed CLI.
+    tool(
+        Cmd::new("codesign")
+            .args(["--force", "--sign", input.identity, "--options", "runtime"])
+            .args(["--identifier", CLI_IDENTIFIER])
+            .arg(cli_path(app).to_string_lossy()),
+    )?;
+    tool(
+        Cmd::new("codesign")
+            .args(["--force", "--sign", input.identity, "--options", "runtime"])
+            .arg(app.to_string_lossy()),
+    )?;
+    verify(app)
+}
+
+/// Everything `app` holds before it is signed, so the signature covers it.
+#[cfg(target_os = "macos")]
+fn lay_out(input: &AssembleInput, app: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     if app.exists() {
         return Err(format!("{} already exists", app.display()));
@@ -81,24 +104,10 @@ pub fn assemble(input: &AssembleInput, app: &Path) -> Result<(), String> {
     let plist = super::plist::info_plist(&super::plist::bundle_version(input.version));
     std::fs::write(app.join("Contents").join("Info.plist"), plist)
         .map_err(|e| io("write Info.plist", e))?;
+    super::legal::copy_legal_files(input.legal_root, &resources)?;
 
     let work = tempfile::tempdir().map_err(|e| io("create the iconset dir", e))?;
-    super::icon::make_icns(input.icon_png, &resources.join("noriba.icns"), work.path())?;
-
-    // No `--deep` (mac.6): the nested CLI is signed first, then the app,
-    // whose seal covers the already-signed CLI.
-    tool(
-        Cmd::new("codesign")
-            .args(["--force", "--sign", input.identity, "--options", "runtime"])
-            .args(["--identifier", CLI_IDENTIFIER])
-            .arg(cli_path(app).to_string_lossy()),
-    )?;
-    tool(
-        Cmd::new("codesign")
-            .args(["--force", "--sign", input.identity, "--options", "runtime"])
-            .arg(app.to_string_lossy()),
-    )?;
-    verify(app)
+    super::icon::make_icns(input.icon_png, &resources.join("noriba.icns"), work.path())
 }
 
 /// `Contents/MacOS/noriba-cli` inside `app`.
@@ -205,6 +214,7 @@ mod tests {
             icon_png: icon,
             version: "0.4.24",
             identity: "-",
+            legal_root: Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
         }
     }
 
@@ -369,6 +379,24 @@ mod tests {
         // The check must be able to fail, and verify must reject it.
         assert!(has_entitlements(&app).unwrap());
         assert!(verify(&app).is_err());
+    }
+
+    /// Checked before signing: what is laid out is what the signature covers.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_unsigned_bundle_ships_the_legal_files_in_resources() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("noriba.app");
+        let icon = icon();
+        let input = input(&icon, Path::new("/usr/bin/true"));
+        lay_out(&input, &app).unwrap();
+        for name in crate::bundle::legal::LEGAL_FILES {
+            assert_eq!(
+                std::fs::read(app.join("Contents/Resources").join(name)).unwrap(),
+                std::fs::read(input.legal_root.join(name)).unwrap(),
+                "{name}"
+            );
+        }
     }
 
     #[cfg(target_os = "macos")]

@@ -228,7 +228,8 @@ The viewer page is one WebView per window. Its shell files (`index.html`, `viewe
 CSS) live in `crates/noriba-viewer/assets/` and are served by `noriba_viewer::shell`. The bundled pdf.js
 runtime (`assets/pdfjs/`, modern build 6.4.299) is not hand-listed: `build.rs` enumerates the folder and
 generates an `include_bytes!` table that `shell` serves with MIME types, and nothing outside the table is
-reachable. The document itself is never read from disk by the page: the loader thread's snapshot of a PDF
+reachable. The four Liberation Sans files under `standard_fonts/` are not the ones pdf.js ships: they are
+replaced with the Liberation Sans 2.1.5 files (OFL-1.1) under the same names. The document itself is never read from disk by the page: the loader thread's snapshot of a PDF
 (`DocContent::Pdf`, bytes + digest) is declared on the viewer surface (`PdfBytes { version, content }`) and
 served to the page at `pdf/<version>`; the page `fetch`es it and calls `getDocument({data})`. `PageSync`
 decides what to push (`setDocument({kind: "pdf"}, position)`); `pdf-position`,

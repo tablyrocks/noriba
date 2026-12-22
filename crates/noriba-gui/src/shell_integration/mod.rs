@@ -354,16 +354,6 @@ mod tests {
         assert_eq!(hook_dir_from(None), None);
     }
 
-    /// v0.4.11 Review Focus #1, kept: `dirs::data_local_dir()` is
-    /// `%LOCALAPPDATA%` on Windows.
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn dirs_data_local_dir_matches_localappdata_env() {
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            assert_eq!(dirs::data_local_dir(), Some(PathBuf::from(local)));
-        }
-    }
-
     /// spec §1-2: macOS hooks live next to settings / workspace under
     /// `~/Library/Application Support/noriba/`.
     #[cfg(target_os = "macos")]

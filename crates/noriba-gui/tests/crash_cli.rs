@@ -3,7 +3,7 @@
 //! window (the CLI branch of `main_macos` returns before the GUI starts).
 //!
 //! The real binary runs with a cleared environment: `HOME` is a temp dir
-//! (`dirs` resolves `~/Library/Application Support` from `HOME` on macOS
+//! (`noriba-dirs` resolves `~/Library/Application Support` from `HOME` on macOS
 //! only, hence macOS), so the CLI can only see the reports this test put
 //! there and can never touch the developer's real Application Support.
 //! Every child has a deadline, and afterwards the temp tree is checked to

@@ -2,7 +2,7 @@
 
 ## Workspace Layout & Dependency Direction
 
-Noriba consists of nine product crates (plus the dev-only QA runner `xtask`, which sits outside the product graph). Dependency arrows point strictly downward; a crate never depends on one above it.
+Noriba consists of ten product crates (plus the dev-only QA runner `xtask`, which sits outside the product graph). Dependency arrows point strictly downward; a crate never depends on one above it.
 
 ```text
 noriba-gui       (bins: `noriba` + `noriba-cli`, Windows + macOS; shared App + InputRouter, per-OS platform layer)
@@ -17,11 +17,12 @@ noriba-gui       (bins: `noriba` + `noriba-cli`, Windows + macOS; shared App + I
   │     └── noriba-terminal
   ├── noriba-input    (pure Rust)
   ├── noriba-terminal (pure Rust; depends on no other noriba crate)
-  └── noriba-config   (pure Rust: TOML schema + CLI overrides)
-        └── noriba-terminal
+  ├── noriba-config   (pure Rust: TOML schema + CLI overrides)
+  │     └── noriba-terminal, noriba-dirs
+  └── noriba-dirs     (per-user folders asked of the OS; depends on no other noriba crate)
 ```
 
-The tree lists every `noriba-*` path dependency in the crates' `Cargo.toml` (`noriba-gui` depends on all eight others; `noriba-input` and `noriba-viewer` depend on none). `docs/crate-structure.md` draws the same graph.
+The tree lists every `noriba-*` path dependency in the crates' `Cargo.toml` (`noriba-gui` depends on all nine others; `noriba-dirs`, `noriba-input` and `noriba-viewer` depend on none). `docs/crate-structure.md` draws the same graph.
 
 ### Crate Roles and Responsibilities
 
@@ -34,10 +35,11 @@ The tree lists every `noriba-*` path dependency in the crates' `Cargo.toml` (`no
 - **`noriba-input`**: Pure-Rust keyboard, mouse, and terminal escape sequence encoding.
 - **`noriba-terminal`**: Pure-Rust VT parser, screen buffer, selection state, and ANSI/VT emulation engine.
 - **`noriba-config`**: Pure-Rust configuration TOML schema, parsing, and CLI overrides.
+- **`noriba-dirs`**: The config, local data, home and downloads folders, without the `dirs` crate (Windows Known Folders through `windows`; macOS built from the home directory). Also used by `xtask`. An empty or relative path is `None` (ADR 0046).
 
 ### Deliberate Architectural Splits
 
-- **OS-independent crates**: `noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-viewer`, and `noriba-messaging` carry **NO** `windows-rs` or `objc2` dependencies and are fully OS-independent.
+- **OS-independent crates**: `noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-viewer`, and `noriba-messaging` carry **NO** direct `windows-rs` or `objc2` dependencies and compile everywhere. The OS calls that find the per-user folders live only in `noriba-dirs`, which `noriba-config` uses (ADR 0046).
 - **`noriba-gallery` target independence**: Pure-data structs and tokens compile on any target. Every Direct2D-typed implementation block is explicitly gated with `#[cfg(target_os = "windows")]`.
 - Preserve these boundaries; other crates must gate platform-specific code at the module level.
 

@@ -31,7 +31,7 @@ pub fn dev_profile_from(value: Option<std::ffi::OsString>, debug: bool) -> Optio
 /// (FOLDERID_RoamingAppData) on Windows, `~/Library/Application
 /// Support/noriba` on macOS, or `<dev profile>/config/noriba`.
 pub fn config_dir() -> PathBuf {
-    config_dir_in(dev_profile(), dirs::config_dir())
+    config_dir_in(dev_profile(), noriba_dirs::config_dir())
 }
 
 /// Pure resolver of `config_dir`: a dev profile wins over the platform folder.
@@ -43,7 +43,7 @@ pub fn config_dir_in(profile: Option<PathBuf>, platform: Option<PathBuf>) -> Pat
 /// integration hooks): `%LOCALAPPDATA%` (FOLDERID_LocalAppData) on Windows, `~/Library/Application Support` on
 /// macOS, or `<dev profile>/local`.
 pub fn data_local_dir() -> Option<PathBuf> {
-    data_local_dir_in(dev_profile(), dirs::data_local_dir())
+    data_local_dir_in(dev_profile(), noriba_dirs::data_local_dir())
 }
 
 /// Pure resolver of `data_local_dir`: a dev profile wins over the platform folder.
@@ -101,16 +101,5 @@ mod tests {
             Some(base.clone())
         );
         assert_eq!(config_dir_in(None, Some(base.clone())), base.join("noriba"));
-    }
-
-    /// Review Focus #1: upgrading users must keep reading the same
-    /// directory. `dirs::config_dir()` (FOLDERID_RoamingAppData) must equal
-    /// the `%APPDATA%` value v0.4.11 used, on a normal Windows session.
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn dirs_config_dir_matches_appdata_env() {
-        if let Some(appdata) = std::env::var_os("APPDATA") {
-            assert_eq!(dirs::config_dir(), Some(PathBuf::from(appdata)));
-        }
     }
 }

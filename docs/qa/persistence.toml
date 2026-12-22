@@ -123,3 +123,39 @@ tests = [
   "noriba-gui[lib]::app::boot::tests::load_boot_sanitizes_the_network_peers",
   "noriba-gui[test:settings_persistence]::applied_network_settings_survive_save_and_reload_sanitized",
 ]
+
+[[item]]
+id = "PERSIST-010"
+title = "Windows: the config, local data and home folders noriba-dirs returns equal APPDATA, LOCALAPPDATA and USERPROFILE, and the downloads folder is an absolute path (#363)"
+introduced = "v0.15.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-dirs[lib]::tests::config_dir_matches_appdata_env",
+  "noriba-dirs[lib]::tests::data_local_dir_matches_localappdata_env",
+  "noriba-dirs[lib]::tests::home_dir_matches_userprofile_env",
+  "noriba-dirs[lib]::tests::download_dir_is_absolute",
+]
+
+[[item]]
+id = "PERSIST-011"
+title = "macOS: the config, local data, downloads and home folders noriba-dirs returns are built from HOME (#363)"
+introduced = "v0.15.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-dirs[lib]::tests::folders_are_built_from_home",
+]
+
+[[item]]
+id = "PERSIST-012"
+title = "The per-user folder path filter keeps an absolute path and gives none for an empty or relative path or home (#363)"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-dirs[lib]::tests::absolute_keeps_an_absolute_path",
+  "noriba-dirs[lib]::tests::absolute_rejects_empty_and_relative_paths",
+  "noriba-dirs[lib]::tests::under_home_joins_below_an_absolute_home",
+  "noriba-dirs[lib]::tests::under_home_without_a_usable_home_is_none",
+]

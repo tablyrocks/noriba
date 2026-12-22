@@ -77,6 +77,7 @@ Always run these commands before submitting changes:
 | `cargo check-win` | Type-check and lint for Windows (`x86_64-pc-windows-msvc`) with Clippy `-D warnings` (runs on Windows and macOS). |
 | `cargo check-mac` | Type-check and lint for macOS (`aarch64-apple-darwin`) with Clippy `-D warnings` (runs on Windows and macOS). |
 | `cargo xtask qa lint` | Validate syntax, schemas, and test proofs across all QA manifests in [`docs/qa/`](docs/qa/). |
+| `cargo xtask notices [--check]` | Write or check `THIRD-PARTY-NOTICES.md` (needs cargo-about 0.9.3). |
 
 ---
 
@@ -121,7 +122,7 @@ Before designing features or changing subsystem behavior, consult the modular ru
 | Rule Document | What It Covers |
 | :--- | :--- |
 | [`.agents/rules/process.md`](.agents/rules/process.md) | Full development lifecycle, Spec & Plan methodology, QA manifest syntax, Dual-Gate release process, and release documentation. |
-| [`.agents/rules/architecture.md`](.agents/rules/architecture.md) | 9 product crates hierarchy, downward-only dependencies, pure-Rust crate isolation, UI thread non-blocking model (`WakeFn` / `WM_NORIBA_WAKE`), Geometry Single Source of Truth, and ~1,000-line decomposition guideline. |
+| [`.agents/rules/architecture.md`](.agents/rules/architecture.md) | 10 product crates hierarchy, downward-only dependencies, pure-Rust crate isolation, UI thread non-blocking model (`WakeFn` / `WM_NORIBA_WAKE`), Geometry Single Source of Truth, and ~1,000-line decomposition guideline. |
 | [`.agents/rules/cross-platform.md`](.agents/rules/cross-platform.md) | Windows and macOS target details, pinned toolchains, prohibition on `cfg`-gating enum variants, hermetic testing constraints, and platform test seams (`Window::create_test`, `MacHarness`). |
 | [`.agents/rules/invariants.md`](.agents/rules/invariants.md) | Subsystem behavioral invariants across Terminal/VT, PTY & shell launch, Render pipeline (Phase A/B), Input router (Ctrl+Shift vs Cmd 1:1 scheme), Modal dialogs & sheets, AppKit hosting, File viewer IPC, Viewer navigation & PDF handling, Sidebar & notifications, Themes & WCAG contrast, Remote terminals & messaging bus. |
 

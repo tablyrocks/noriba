@@ -1531,3 +1531,46 @@ kind = "auto"
 tests = [
   "noriba-gui[lib]::viewer::session_env::tests::cli_dir_is_the_alias_folder_only_when_packaged",
 ]
+
+[[item]]
+id = "VIEW-076"
+title = "The vendored Liberation Sans standard fonts are version 2 under the OFL, with no GPL text in their license (#363)"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[test:liberation_fonts]::liberation_license_is_the_ofl_not_the_gpl",
+  "noriba-viewer[test:liberation_fonts]::liberation_sans_fonts_are_version_2",
+]
+
+[[item]]
+id = "VIEW-077"
+title = "Windows: a PDF that does not embed Helvetica is drawn with the replaced Liberation Sans fonts (#363)"
+introduced = "v0.15.0"
+os = ["windows"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-viewer/assets/pdfjs/**",
+]
+steps = """
+1. In noriba run noriba-cli view open crates/noriba-gui/tests/fixtures/helvetica-not-embedded.pdf
+"""
+expect = "The text is drawn in a Helvetica-like sans serif, with no missing glyphs, overlap or clipping"
+
+[[item]]
+id = "VIEW-078"
+title = "macOS: a PDF that does not embed Helvetica is drawn with the replaced Liberation Sans fonts (#363)"
+introduced = "v0.15.0"
+os = ["macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-viewer/assets/pdfjs/**",
+]
+steps = """
+1. In noriba run noriba-cli view open crates/noriba-gui/tests/fixtures/helvetica-not-embedded.pdf
+"""
+expect = "The text is drawn in a Helvetica-like sans serif, with no missing glyphs, overlap or clipping"

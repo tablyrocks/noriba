@@ -220,7 +220,7 @@ pub fn default_demo_dir() -> PathBuf {
 /// The default state folder, per user because it holds the Claude Code login
 /// (spec §4). `None` when the platform folder is unknown.
 pub fn default_state_dir() -> Option<PathBuf> {
-    dirs::data_local_dir().map(|d| d.join("noriba-screenshot"))
+    noriba_dirs::data_local_dir().map(|d| d.join("noriba-screenshot"))
 }
 
 /// The sample app `prepare` copies into the demo folder (spec §5.3).
@@ -346,7 +346,7 @@ mod tests {
     fn the_default_demo_dir_holds_no_user_name() {
         let d = default_demo_dir();
         assert!(d.is_absolute());
-        if let Some(home) = dirs::home_dir() {
+        if let Some(home) = noriba_dirs::home_dir() {
             assert!(!d.starts_with(&home));
         }
         // On macOS the default is under /tmp, which TMPDIR may point at.

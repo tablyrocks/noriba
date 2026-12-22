@@ -10,6 +10,7 @@ members = [
     "crates/noriba-gallery",
     "crates/noriba-viewer",
     "crates/noriba-messaging",
+    "crates/noriba-dirs",
     "xtask",
 ]
 
@@ -18,6 +19,7 @@ edition = "2024"
 license = "Apache-2.0"
 authors = ["Yoichiro Tanaka <yoichiro@tably.rocks>"]
 repository = "https://github.com/tablyrocks/noriba"
+publish = false
 
 [workspace.dependencies]
 windows = "=0.62.2"
@@ -31,7 +33,7 @@ taffy = "0.9"
 toml = "0.8"
 unicode-segmentation = "=1.11.0"
 unicode-properties = { version = "0.1", features = ["emoji"] }
-dirs = "6"
+noriba-dirs = { path = "crates/noriba-dirs" }
 url = "2.5"
 psl = "2"
 

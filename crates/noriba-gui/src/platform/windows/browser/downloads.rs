@@ -60,7 +60,7 @@ pub(super) fn clear_window(hwnd: HWND) {
 fn download_dir(hwnd: HWND) -> Option<PathBuf> {
     DIR_OVERRIDE
         .with(|m| m.borrow().get(&key(hwnd)).cloned())
-        .or_else(dirs::download_dir)
+        .or_else(noriba_dirs::download_dir)
 }
 
 fn units(s: &str) -> usize {

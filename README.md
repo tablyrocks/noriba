@@ -544,7 +544,7 @@ Notes:
 
 ## Architecture
 
-A Cargo workspace of nine product crates (arrows point to dependencies):
+A Cargo workspace of ten product crates (arrows point to dependencies):
 
 ```
 noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, taffy layout, per-OS platform layer)
@@ -555,12 +555,14 @@ noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, t
   ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; FakePty for tests)
   ├── noriba-input    (pure Rust: keyboard / mouse encoding)
   ├── noriba-config   (pure Rust: TOML settings / workspace schema, CLI overrides)
-  └── noriba-terminal (pure Rust: VT parser, grid, scrollback, selection)
+  ├── noriba-terminal (pure Rust: VT parser, grid, scrollback, selection)
+  └── noriba-dirs     (per-user folders: config, local data, home, downloads)
 ```
 
 Only the direct dependencies of `noriba-gui` are shown (for example, `noriba-config`
 and `noriba-pty` also depend on `noriba-terminal`). `noriba-terminal`, `noriba-input`,
-`noriba-config`, `noriba-viewer` and `noriba-messaging` carry no OS dependency. A dev-only `xtask` member (the QA runner, the macOS bundler and the README screenshot kit) sits outside
+`noriba-config`, `noriba-viewer` and `noriba-messaging` carry no direct OS dependency (the per-user
+folders are asked of the OS in `noriba-dirs` only). A dev-only `xtask` member (the QA runner, the macOS app bundle and Windows MSIX builder and the README screenshot kit) sits outside
 this graph. See [`docs/architecture.md`](docs/architecture.md) for the message loop and
 render pipeline.
 
@@ -585,6 +587,14 @@ cargo xtask qa run --record <ver>    # same, and store docs/qa/results/<ver>-<os
 cargo xtask qa merge <ver>           # verdict over the Windows + macOS records
 cargo xtask qa status <ver>          # exit 0 when both OS records pass at the same code
 cargo xtask qa bless                 # rewrite this OS's pixel baselines (stored outside the repo)
+cargo xtask notices [--check]        # write or check THIRD-PARTY-NOTICES.md
+```
+
+Running the full QA also needs two tools for the license gate:
+
+```powershell
+cargo install --locked cargo-about@0.9.3 --features cli
+cargo install --locked cargo-deny
 ```
 
 QA items live in per-area manifests ([`docs/qa/`](docs/qa/)) linked to real tests; OS
@@ -633,5 +643,8 @@ Copyright 2026 Tably Inc.
 noriba is licensed under the [Apache License, Version 2.0](LICENSE); see also [`NOTICE`](NOTICE).
 Unless you state otherwise, any contribution you submit for inclusion in noriba is licensed under
 the same license, without any additional terms or conditions (section 5 of the license).
+
+The licenses of the Rust crates and bundled assets in the binaries are listed in
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
 
 Windows builds embed Windows Terminal's console host (`conpty.dll` and `OpenConsole.exe`, MIT, Copyright (c) Microsoft Corporation; see `crates/noriba-pty/conpty/LICENSE`). noriba writes it to `%LOCALAPPDATA%\noriba\conpty\<version>\` on start and hosts its sessions on it, so terminal replies such as the OSC 7501 probe reach the programs you run. If that host cannot start on your machine (an AppLocker or antivirus rule on `%LOCALAPPDATA%`), set `NORIBA_INBOX_CONPTY=1` to use the inbox `conhost.exe` instead.

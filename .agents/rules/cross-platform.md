@@ -7,7 +7,7 @@
   - macOS on Apple Silicon (`aarch64-apple-darwin`). Xcode Command Line Tools required.
 - **`noriba-gui` Scope**:
   - `noriba-gui` builds exclusively for Windows and macOS (`crates/noriba-gui/src/app` is gated with `#[cfg(any(windows, macos))]`).
-  - Other platforms compile only the pure-Rust domain and utility crates (`noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-viewer`, `noriba-messaging`).
+  - Other platforms compile only the pure-Rust domain and utility crates (`noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-dirs`, `noriba-viewer`, `noriba-messaging`).
 
 ---
 
@@ -22,6 +22,10 @@
   - Any future version bump requires rigorous regression testing of Japanese IME input across ATOK, MS-IME, and Google IME.
 - **Windows SDK (MSIX only, #399, ADR 0044)**:
   - `cargo xtask bundle` on Windows uses `makeappx` / `signtool` from the newest installed Windows SDK (`bin\10.*\x64`). A normal build, `cargo check-win` and the tests never need it.
+- **License tools (Gate 1 and `cargo xtask notices` only, #363, ADR 0047)**:
+  - `cargo install --locked cargo-about@0.9.3 --features cli` (the version is pinned: another one may write different bytes; the binary needs the `cli` feature).
+  - `cargo install --locked cargo-deny`.
+  - A normal build and the tests never need them.
 
 ---
 

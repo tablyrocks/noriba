@@ -1,0 +1,7 @@
+# License policy of noriba (#363, ADR 0047): only licenses compatible with Apache-2.0, and no exceptions.
+[graph]
+targets = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
+
+[licenses]
+allow = ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Unicode-3.0", "Unicode-DFS-2016", "CC0-1.0", "Unlicense"]
+confidence-threshold = 0.8

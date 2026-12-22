@@ -67,7 +67,7 @@ fn baseline_meta(base: &Path, commit: &str, blessed_at: &str) -> serde_json::Val
 }
 
 pub fn baseline_root(os: Os) -> Result<PathBuf, String> {
-    let base = dirs::data_local_dir().ok_or("no local data directory on this system")?;
+    let base = noriba_dirs::data_local_dir().ok_or("no local data directory on this system")?;
     Ok(base.join("noriba-qa").join("baselines").join(os.as_str()))
 }
 
