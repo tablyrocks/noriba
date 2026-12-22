@@ -121,7 +121,7 @@
 - Create: `deny.toml`
 - Modify: root `Cargo.toml` (`[workspace.package] publish = false`), each product crate's `Cargo.toml` (`publish.workspace = true`; `xtask` already has `publish = false`)
 
-- [ ] **Step 1: Write** `deny.toml`:
+- [x] **Step 1: Write** `deny.toml`:
   ```toml
   # License policy of noriba (#363, ADR 0047): only licenses compatible with Apache-2.0, and no exceptions.
   [graph]
@@ -131,9 +131,9 @@
   allow = ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Unicode-3.0", "Unicode-DFS-2016", "CC0-1.0", "Unlicense"]
   confidence-threshold = 0.8
   ```
-- [ ] **Step 2: Run** `cargo deny check licenses`. Adjust `allow` until it passes with **no warnings**: add a license only if it is permissive and compatible with Apache-2.0 (report each addition in the task report); remove each one reported as `license-not-encountered`. Never add `exceptions`. A copyleft license (GPL, LGPL, MPL, EPL, …) means stop with `Status: BLOCKED`.
-- [ ] **Step 3: Verify** `cargo metadata --no-deps --format-version 1` shows `"publish": []` for every workspace package; `cargo check-win`; `cargo check-mac`.
-- [ ] **Step 4: Commit, push, post the verdict.**
+- [x] **Step 2: Run** `cargo deny check licenses`. Adjust `allow` until it passes with **no warnings**: add a license only if it is permissive and compatible with Apache-2.0 (report each addition in the task report); remove each one reported as `license-not-encountered`. Never add `exceptions`. A copyleft license (GPL, LGPL, MPL, EPL, …) means stop with `Status: BLOCKED`.
+- [x] **Step 3: Verify** `cargo metadata --no-deps --format-version 1` shows `"publish": []` for every workspace package; `cargo check-win`; `cargo check-mac`.
+- [x] **Step 4: Commit, push, post the verdict.**
   Commit: `chore: add an exception-free cargo-deny license allow-list and mark the workspace unpublished (#363)`
 
 ### Task 4: Asset list model and notices rendering (pure)
