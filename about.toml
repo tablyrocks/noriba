@@ -2,8 +2,23 @@
 # `accepted` is the allow list of deny.toml, in the same order.
 accepted = ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Unicode-3.0", "Unicode-DFS-2016", "CC0-1.0", "Unlicense"]
 targets = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
-# Only what ends up in the shipped binaries.
+# Dev- and build-dependencies are left out; proc-macros that are normal dependencies are still listed.
 ignore-dev-dependencies = true
 ignore-build-dependencies = true
 # noriba's own crates are covered by LICENSE and NOTICE.
 private = { ignore = true }
+
+# These license files hold several licenses, so they score below the confidence threshold
+# and cargo-about would silently fall back to the canonical text, without the real
+# copyright lines. A clarification pins each file by checksum.
+[comrak.clarify]
+license = "BSD-2-Clause"
+[[comrak.clarify.files]]
+path = "COPYING"
+checksum = "27293e2353ce5d83e07331ffc423051908b062787d148193b8927d50d9873bd5"
+
+[curve25519-dalek.clarify]
+license = "BSD-3-Clause"
+[[curve25519-dalek.clarify.files]]
+path = "LICENSE"
+checksum = "cca0bd3c4fcdba74145ef9d49c62337e2c9fbf9368288f11d0547f1b0273219f"
