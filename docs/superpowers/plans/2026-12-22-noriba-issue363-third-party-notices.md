@@ -105,10 +105,10 @@
 **Interfaces:**
 - Consumes: Task 1's four functions (`noriba_dirs::config_dir` etc., same signatures as `dirs`).
 
-- [ ] **Step 1: Record the old values.** Before editing, in a scratch crate outside the repo (or a throwaway `examples/compare.rs` that is never committed) print `dirs::{config_dir,data_local_dir,home_dir,download_dir}()` and `noriba_dirs::…()` on this OS and confirm they are equal. Put the printed pairs (with the user name replaced by `<user>`) in the task report for the PR. The macOS pair is checked in Task 10.
-- [ ] **Step 2: Replace** every `dirs::` call with `noriba_dirs::` and reword the comments that name `dirs::` (no other comment changes). `os_notify.rs` keeps calling the raw `data_local_dir` (no dev-profile routing; spec §5.2).
-- [ ] **Step 3: Verify** `git grep -n "dirs::" -- crates xtask` prints nothing; `cargo tree -i dirs --target all` and `cargo tree -i option-ext --target all` report no match; `cargo test -p noriba-config -p noriba-dirs -p xtask`; `cargo test -p noriba-gui --lib`; `cargo check-win`; `cargo check-mac`; `cargo clippy -p noriba-gui --lib -- -D warnings`; `cargo fmt --all --check`.
-- [ ] **Step 4: Commit, push, post the review verdict to the PR.**
+- [x] **Step 1: Record the old values.** Before editing, in a scratch crate outside the repo (or a throwaway `examples/compare.rs` that is never committed) print `dirs::{config_dir,data_local_dir,home_dir,download_dir}()` and `noriba_dirs::…()` on this OS and confirm they are equal. Put the printed pairs (with the user name replaced by `<user>`) in the task report for the PR. The macOS pair is checked in Task 10.
+- [x] **Step 2: Replace** every `dirs::` call with `noriba_dirs::` and reword the comments that name `dirs::` (no other comment changes). `os_notify.rs` keeps calling the raw `data_local_dir` (no dev-profile routing; spec §5.2).
+- [x] **Step 3: Verify** `git grep -n "dirs::" -- crates xtask` prints nothing; `cargo tree -i dirs --target all` and `cargo tree -i option-ext --target all` report no match; `cargo test -p noriba-config -p noriba-dirs -p xtask`; `cargo test -p noriba-gui --lib`; `cargo check-win`; `cargo check-mac`; `cargo clippy -p noriba-gui --lib -- -D warnings`; `cargo fmt --all --check`.
+- [x] **Step 4: Commit, push, post the review verdict to the PR.**
   Commit: `refactor: resolve per-user folders through noriba-dirs and drop the dirs dependency (#363)`
 
 ---
