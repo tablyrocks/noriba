@@ -40,13 +40,22 @@ pub fn check_about_version(version_output: &str) -> Result<(), String> {
     ))
 }
 
+/// Whether that run shows cargo-about is not installed (a wrong version is installed).
+fn is_missing(result: &std::io::Result<Output>) -> bool {
+    match result {
+        Err(e) => e.kind() == ErrorKind::NotFound,
+        Ok(out) => !out.exit.success() && out.text.contains("no such command"),
+    }
+}
+
 /// Judge the run of `cargo about --version`; cargo itself reports a missing subcommand.
 fn check_version_run(result: std::io::Result<Output>) -> Result<(), String> {
+    if is_missing(&result) {
+        return Err(missing_tool());
+    }
     match result {
-        Err(e) if e.kind() == ErrorKind::NotFound => Err(missing_tool()),
         Err(e) => Err(format!("cargo about --version: {e}")),
         Ok(out) if out.exit.success() => check_about_version(&out.text),
-        Ok(out) if out.text.contains("no such command") => Err(missing_tool()),
         Ok(out) => Err(format!("cargo about --version failed: {}", out.text.trim())),
     }
 }
@@ -67,10 +76,22 @@ fn check_generate_run(out: &Output) -> Result<(), String> {
     }
 }
 
+fn cargo() -> String {
+    std::env::var("CARGO").unwrap_or_else(|_| "cargo".into())
+}
+
+fn about_cmd(root: &Path) -> Cmd {
+    Cmd::new(cargo()).arg("about").cwd(root)
+}
+
+/// Whether cargo-about is installed, in whatever version.
+pub fn about_available(root: &Path) -> bool {
+    !is_missing(&exec::run(&about_cmd(root).arg("--version")))
+}
+
 /// The crates part of the notices, from the dependencies of `noriba-gui`.
 fn crates_part(root: &Path) -> Result<String, String> {
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    let about = || Cmd::new(&cargo).arg("about").cwd(root);
+    let about = || about_cmd(root);
     check_version_run(exec::run(&about().arg("--version")))?;
     // The runner merges stderr into stdout, so the document goes through a file to
     // keep warnings out of it.
@@ -176,6 +197,23 @@ mod tests {
                 "{err}"
             );
             assert!(err.contains("cargo install --locked cargo-deny"), "{err}");
+        }
+    }
+
+    #[test]
+    fn only_an_absent_cargo_about_counts_as_missing() {
+        let spawn = Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+        let no_subcommand = output(Exit::Code(101), "error: no such command: `about`\n");
+        for result in [spawn, no_subcommand] {
+            assert!(is_missing(&result));
+        }
+        for result in [
+            output(Exit::Code(0), "cargo-about 0.9.3\n"),
+            output(Exit::Code(0), "cargo-about 0.9.2\n"),
+            output(Exit::Code(1), "boom\n"),
+            Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+        ] {
+            assert!(!is_missing(&result));
         }
     }
 

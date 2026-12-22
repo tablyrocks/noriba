@@ -7,7 +7,9 @@ mod render;
 
 use std::path::Path;
 
-pub use about::{CARGO_ABOUT_VERSION, check_about_version, check_fresh, generate, write};
+pub use about::{
+    CARGO_ABOUT_VERSION, about_available, check_about_version, check_fresh, generate, write,
+};
 pub use assets::{Asset, AssetList, parse_assets, validate_assets};
 pub use render::render;
 

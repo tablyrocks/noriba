@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 #[cfg(any(windows, test))]
 use super::BUNDLE_DIR;
 #[cfg(windows)]
-use super::{BundleOptions, plist};
+use super::{BundleOptions, legal, plist};
 #[cfg(windows)]
 use crate::exec::{Cmd, run};
 
@@ -83,7 +83,8 @@ fn tool(cmd: Cmd) -> Result<(), String> {
     }
 }
 
-/// Spec 5.1 step 5: a fresh layout with both exes, the logos and the manifest.
+/// Spec 5.1 step 5: a fresh layout with both exes, the logos, the legal files
+/// (#363) and the manifest.
 #[cfg(windows)]
 fn build_layout(root: &Path, layout: &Path, version4: &str, publisher: &str) -> Result<(), String> {
     if layout.exists() {
@@ -97,6 +98,7 @@ fn build_layout(root: &Path, layout: &Path, version4: &str, publisher: &str) -> 
         std::fs::copy(&from, layout.join(exe))
             .map_err(|e| format!("copy {}: {e}", from.display()))?;
     }
+    legal::copy_legal_files(root, layout)?;
     let logos = root.join("crates/noriba-gui/assets/msix");
     let entries = std::fs::read_dir(&logos).map_err(|e| format!("{}: {e}", logos.display()))?;
     for entry in entries.filter_map(|e| e.ok()) {
@@ -133,6 +135,8 @@ pub fn bundle(root: &Path, opts: &BundleOptions) -> Result<u8, String> {
 fn build_msix(root: &Path, opts: &BundleOptions) -> Result<u8, String> {
     // 1. The Windows SDK tools.
     let sdk = sdk::find_sdk()?;
+    // Stale notices stop the run before anything is built (#363).
+    legal::require_fresh_notices(root)?;
     // 2. The four-part version.
     let version4 = manifest::msix_version(&plist::read_gui_version(root)?)?;
     // 3. The release build (noriba.exe and noriba-cli.exe).
@@ -230,6 +234,30 @@ mod tests {
         assert_eq!(untrusted_notice(true, true, "TRUST-CMD"), None);
         let gate = install_gate(false, false, "TRUST-CMD").unwrap_err();
         assert_eq!(gate.matches("TRUST-CMD").count(), 1, "{gate}");
+    }
+
+    /// The layout root, beside noriba.exe, gets the legal files (#363).
+    #[cfg(windows)]
+    #[test]
+    fn the_layout_ships_the_legal_files_beside_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let release = root.join("target").join("release");
+        std::fs::create_dir_all(&release).unwrap();
+        for exe in ["noriba.exe", "noriba-cli.exe"] {
+            std::fs::write(release.join(exe), exe).unwrap();
+        }
+        std::fs::create_dir_all(root.join("crates/noriba-gui/assets/msix")).unwrap();
+        for name in crate::bundle::legal::LEGAL_FILES {
+            std::fs::write(root.join(name), name).unwrap();
+        }
+        let layout = root.join("layout");
+        build_layout(root, &layout, "1.2.3.0", "CN=test").unwrap();
+        assert!(layout.join("noriba.exe").is_file());
+        for name in crate::bundle::legal::LEGAL_FILES {
+            let shipped = std::fs::read_to_string(layout.join(name)).unwrap_or_default();
+            assert_eq!(shipped, name, "{name}");
+        }
     }
 
     /// The paths the driver prints share the host's separator.
