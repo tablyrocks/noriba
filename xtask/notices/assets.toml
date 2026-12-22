@@ -1,0 +1,874 @@
+# Bundled assets that are not Rust crates but are compiled into or shipped with noriba.
+# `cargo xtask notices` reads this file and appends every entry to THIRD-PARTY-NOTICES.md.
+# `allow` is separate from deny.toml; ask the maintainer before adding a license.
+# CC-BY-4.0 covers the icons of Noriba Brand Glyphs (its second license file).
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "OFL-1.1", "CC-BY-4.0", "CC0-1.0", "LicenseRef-WebView2-SDK"]
+
+[[asset]]
+name = "Plus Jakarta Sans"
+version = "2.071"
+source = "https://fonts.google.com/specimen/Plus+Jakarta+Sans"
+license = "OFL-1.1"
+license_files = ["crates/noriba-gallery/assets/licenses/OFL-1.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Copyright 2020 The Plus Jakarta Sans Project Authors"
+
+[[asset]]
+name = "JetBrains Mono"
+version = "2.305"
+source = "https://www.jetbrains.com/lp/mono/"
+license = "OFL-1.1"
+license_files = ["crates/noriba-gallery/assets/licenses/OFL-1.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Copyright 2020 The JetBrains Mono Project Authors"
+
+[[asset]]
+name = "Material Symbols Rounded"
+version = "2.969"
+source = "https://fonts.google.com/icons?icon.style=Rounded"
+license = "Apache-2.0"
+license_files = ["crates/noriba-gallery/assets/licenses/Apache-2.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Copyright Google LLC"
+
+[[asset]]
+name = "Noriba Brand Glyphs"
+version = "Font Awesome Free 6.7.2 Brands"
+source = "https://fontawesome.com/license/free"
+license = "OFL-1.1"
+license_files = ["crates/noriba-gallery/assets/licenses/OFL-1.1.txt", "crates/noriba-gallery/assets/licenses/CC-BY-4.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Copyright (c) 2024 Fonticons, Inc. Icons under CC-BY-4.0; modified (subset, renamed), see crates/noriba-gallery/assets/NOTICES.md"
+
+[[asset]]
+name = "pdf.js"
+version = "6.4.299"
+source = "https://github.com/mozilla/pdf.js"
+license = "Apache-2.0"
+license_files = ["crates/noriba-viewer/assets/LICENSE-pdfjs"]
+ships_in = ["windows", "macos"]
+
+[[asset]]
+name = "pdf.js CMaps"
+version = "6.4.299"
+source = "https://github.com/adobe-type-tools/cmap-resources"
+license = "BSD-3-Clause"
+license_files = ["crates/noriba-viewer/assets/pdfjs/cmaps/LICENSE"]
+ships_in = ["windows", "macos"]
+
+[[asset]]
+name = "pdf.js ICC profile"
+version = "6.4.299"
+source = "https://github.com/mozilla/pdf.js"
+license = "CC0-1.0"
+license_files = ["crates/noriba-viewer/assets/pdfjs/iccs/LICENSE"]
+ships_in = ["windows", "macos"]
+
+[[asset]]
+name = "pdf.js Foxit standard fonts"
+version = "6.4.299"
+source = "https://github.com/mozilla/pdf.js"
+license = "BSD-3-Clause"
+license_files = ["crates/noriba-viewer/assets/pdfjs/standard_fonts/LICENSE_FOXIT"]
+ships_in = ["windows", "macos"]
+
+[[asset]]
+name = "Liberation Sans"
+version = "2.1.5"
+source = "https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5"
+license = "OFL-1.1"
+license_files = ["crates/noriba-viewer/assets/pdfjs/standard_fonts/LICENSE_LIBERATION"]
+ships_in = ["windows", "macos"]
+note = "pdf.js standard fonts for Helvetica / Arial that a PDF does not embed"
+
+[[asset]]
+name = "OpenJPEG (pdf.js wasm)"
+version = "6.4.299"
+source = "https://github.com/uclouvain/openjpeg"
+license = "BSD-2-Clause"
+license_files = ["crates/noriba-viewer/assets/pdfjs/wasm/LICENSE_OPENJPEG"]
+ships_in = ["windows", "macos"]
+
+[[asset]]
+name = "pdf.js OpenJPEG wrapper"
+version = "6.4.299"
+source = "https://github.com/mozilla/pdf.js"
+license = "BSD-2-Clause"
+license_files = ["crates/noriba-viewer/assets/pdfjs/wasm/LICENSE_PDFJS_OPENJPEG"]
+ships_in = ["windows", "macos"]
+
+[[asset]]
+name = "PDFium JBIG2 decoder (pdf.js wasm)"
+version = "6.4.299"
+source = "https://pdfium.googlesource.com/pdfium/"
+license = "BSD-3-Clause"
+license_files = ["crates/noriba-viewer/assets/pdfjs/wasm/LICENSE_JBIG2"]
+ships_in = ["windows", "macos"]
+
+[[asset]]
+name = "pdf.js JBIG2 wrapper"
+version = "6.4.299"
+source = "https://github.com/mozilla/pdf.js"
+license = "Apache-2.0"
+license_files = ["crates/noriba-viewer/assets/pdfjs/wasm/LICENSE_PDFJS_JBIG2"]
+ships_in = ["windows", "macos"]
+
+[[asset]]
+name = "qcms (pdf.js wasm)"
+version = "6.4.299"
+source = "https://github.com/mozilla/pdf.js.qcms"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/pdfjs/wasm/LICENSE_QCMS", "crates/noriba-viewer/assets/pdfjs/wasm/LICENSE_PDFJS_QCMS"]
+ships_in = ["windows", "macos"]
+
+[[asset]]
+name = "highlight.js"
+version = "11.11.1"
+source = "https://github.com/highlightjs/highlight.js"
+license = "BSD-3-Clause"
+license_files = ["crates/noriba-viewer/assets/LICENSE-highlightjs"]
+ships_in = ["windows", "macos"]
+
+[[asset]]
+name = "Mermaid"
+version = "11.17.2"
+source = "https://www.npmjs.com/package/mermaid/v/11.17.2"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/LICENSE-mermaid"]
+ships_in = ["windows", "macos"]
+
+[[asset]]
+name = "@braintree/sanitize-url"
+version = "7.1.2"
+source = "https://www.npmjs.com/package/@braintree/sanitize-url/v/7.1.2"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/@braintree-sanitize-url@7.1.2.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "@chevrotain/gast"
+version = "11.1.2"
+source = "https://www.npmjs.com/package/@chevrotain/gast/v/11.1.2"
+license = "Apache-2.0"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/@chevrotain-gast@11.1.2.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "@chevrotain/regexp-to-ast"
+version = "11.1.2"
+source = "https://www.npmjs.com/package/@chevrotain/regexp-to-ast/v/11.1.2"
+license = "Apache-2.0"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/@chevrotain-regexp-to-ast@11.1.2.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "@chevrotain/utils"
+version = "11.1.2"
+source = "https://www.npmjs.com/package/@chevrotain/utils/v/11.1.2"
+license = "Apache-2.0"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/@chevrotain-utils@11.1.2.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "@iconify/utils"
+version = "3.0.2"
+source = "https://www.npmjs.com/package/@iconify/utils/v/3.0.2"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/@iconify-utils@3.0.2.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "@mermaid-js/parser"
+version = "1.2.1"
+source = "https://www.npmjs.com/package/@mermaid-js/parser/v/1.2.1"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/@mermaid-js-parser@1.2.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "@upsetjs/venn.js"
+version = "2.0.0"
+source = "https://www.npmjs.com/package/@upsetjs/venn.js/v/2.0.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/@upsetjs-venn.js@2.0.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "chevrotain-allstar"
+version = "0.3.1"
+source = "https://www.npmjs.com/package/chevrotain-allstar/v/0.3.1"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/chevrotain-allstar@0.3.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "chevrotain"
+version = "11.1.2"
+source = "https://www.npmjs.com/package/chevrotain/v/11.1.2"
+license = "Apache-2.0"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/chevrotain@11.1.2.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "cose-base 1"
+version = "1.0.3"
+source = "https://www.npmjs.com/package/cose-base/v/1.0.3"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/cose-base@1.0.3.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "cose-base 2"
+version = "2.2.0"
+source = "https://www.npmjs.com/package/cose-base/v/2.2.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/cose-base@2.2.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "cytoscape-cose-bilkent"
+version = "4.1.0"
+source = "https://www.npmjs.com/package/cytoscape-cose-bilkent/v/4.1.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/cytoscape-cose-bilkent@4.1.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "cytoscape-fcose"
+version = "2.2.0"
+source = "https://www.npmjs.com/package/cytoscape-fcose/v/2.2.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/cytoscape-fcose@2.2.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "cytoscape"
+version = "3.34.0"
+source = "https://www.npmjs.com/package/cytoscape/v/3.34.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/cytoscape@3.34.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-array 2"
+version = "2.12.1"
+source = "https://www.npmjs.com/package/d3-array/v/2.12.1"
+license = "BSD-3-Clause"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-array@2.12.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-array 3"
+version = "3.2.4"
+source = "https://www.npmjs.com/package/d3-array/v/3.2.4"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-array@3.2.4.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-axis"
+version = "3.0.0"
+source = "https://www.npmjs.com/package/d3-axis/v/3.0.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-axis@3.0.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-brush"
+version = "3.0.0"
+source = "https://www.npmjs.com/package/d3-brush/v/3.0.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-brush@3.0.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-chord"
+version = "3.0.1"
+source = "https://www.npmjs.com/package/d3-chord/v/3.0.1"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-chord@3.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-color"
+version = "3.1.0"
+source = "https://www.npmjs.com/package/d3-color/v/3.1.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-color@3.1.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-contour"
+version = "4.0.2"
+source = "https://www.npmjs.com/package/d3-contour/v/4.0.2"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-contour@4.0.2.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-delaunay"
+version = "6.0.4"
+source = "https://www.npmjs.com/package/d3-delaunay/v/6.0.4"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-delaunay@6.0.4.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-dispatch"
+version = "3.0.1"
+source = "https://www.npmjs.com/package/d3-dispatch/v/3.0.1"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-dispatch@3.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-drag"
+version = "3.0.0"
+source = "https://www.npmjs.com/package/d3-drag/v/3.0.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-drag@3.0.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-dsv"
+version = "3.0.1"
+source = "https://www.npmjs.com/package/d3-dsv/v/3.0.1"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-dsv@3.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-ease"
+version = "3.0.1"
+source = "https://www.npmjs.com/package/d3-ease/v/3.0.1"
+license = "BSD-3-Clause"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-ease@3.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-fetch"
+version = "3.0.1"
+source = "https://www.npmjs.com/package/d3-fetch/v/3.0.1"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-fetch@3.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-force"
+version = "3.0.0"
+source = "https://www.npmjs.com/package/d3-force/v/3.0.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-force@3.0.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-format"
+version = "3.1.0"
+source = "https://www.npmjs.com/package/d3-format/v/3.1.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-format@3.1.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-geo"
+version = "3.1.1"
+source = "https://www.npmjs.com/package/d3-geo/v/3.1.1"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-geo@3.1.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-hierarchy"
+version = "3.1.2"
+source = "https://www.npmjs.com/package/d3-hierarchy/v/3.1.2"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-hierarchy@3.1.2.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-interpolate"
+version = "3.0.1"
+source = "https://www.npmjs.com/package/d3-interpolate/v/3.0.1"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-interpolate@3.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-path 1"
+version = "1.0.9"
+source = "https://www.npmjs.com/package/d3-path/v/1.0.9"
+license = "BSD-3-Clause"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-path@1.0.9.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-path 3"
+version = "3.1.0"
+source = "https://www.npmjs.com/package/d3-path/v/3.1.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-path@3.1.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-polygon"
+version = "3.0.1"
+source = "https://www.npmjs.com/package/d3-polygon/v/3.0.1"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-polygon@3.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-quadtree"
+version = "3.0.1"
+source = "https://www.npmjs.com/package/d3-quadtree/v/3.0.1"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-quadtree@3.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-random"
+version = "3.0.1"
+source = "https://www.npmjs.com/package/d3-random/v/3.0.1"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-random@3.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-sankey"
+version = "0.12.3"
+source = "https://www.npmjs.com/package/d3-sankey/v/0.12.3"
+license = "BSD-3-Clause"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-sankey@0.12.3.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-scale-chromatic"
+version = "3.1.0"
+source = "https://www.npmjs.com/package/d3-scale-chromatic/v/3.1.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-scale-chromatic@3.1.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-scale"
+version = "4.0.2"
+source = "https://www.npmjs.com/package/d3-scale/v/4.0.2"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-scale@4.0.2.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-selection"
+version = "3.0.0"
+source = "https://www.npmjs.com/package/d3-selection/v/3.0.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-selection@3.0.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-shape 1"
+version = "1.3.7"
+source = "https://www.npmjs.com/package/d3-shape/v/1.3.7"
+license = "BSD-3-Clause"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-shape@1.3.7.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-shape 3"
+version = "3.2.0"
+source = "https://www.npmjs.com/package/d3-shape/v/3.2.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-shape@3.2.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-time-format"
+version = "4.1.0"
+source = "https://www.npmjs.com/package/d3-time-format/v/4.1.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-time-format@4.1.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-time"
+version = "3.1.0"
+source = "https://www.npmjs.com/package/d3-time/v/3.1.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-time@3.1.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-timer"
+version = "3.0.1"
+source = "https://www.npmjs.com/package/d3-timer/v/3.0.1"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-timer@3.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-transition"
+version = "3.0.1"
+source = "https://www.npmjs.com/package/d3-transition/v/3.0.1"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-transition@3.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3-zoom"
+version = "3.0.0"
+source = "https://www.npmjs.com/package/d3-zoom/v/3.0.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3-zoom@3.0.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "d3"
+version = "7.9.0"
+source = "https://www.npmjs.com/package/d3/v/7.9.0"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/d3@7.9.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "dagre-d3-es"
+version = "7.0.14"
+source = "https://www.npmjs.com/package/dagre-d3-es/v/7.0.14"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/dagre-d3-es@7.0.14.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "dayjs"
+version = "1.11.21"
+source = "https://www.npmjs.com/package/dayjs/v/1.11.21"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/dayjs@1.11.21.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "dompurify"
+version = "3.4.12"
+source = "https://www.npmjs.com/package/dompurify/v/3.4.12"
+license = "MPL-2.0 OR Apache-2.0"
+chosen = "Apache-2.0"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/dompurify@3.4.12.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "es-toolkit"
+version = "1.45.1"
+source = "https://www.npmjs.com/package/es-toolkit/v/1.45.1"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/es-toolkit@1.45.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "fastdom"
+version = "1.0.12"
+source = "https://www.npmjs.com/package/fastdom/v/1.0.12"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/fastdom@1.0.12.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "fmin"
+version = "0.0.4"
+source = "https://www.npmjs.com/package/fmin/v/0.0.4"
+license = "BSD-3-Clause"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/fmin@0.0.4.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "hachure-fill"
+version = "0.5.2"
+source = "https://www.npmjs.com/package/hachure-fill/v/0.5.2"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/hachure-fill@0.5.2.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "internmap"
+version = "2.0.3"
+source = "https://www.npmjs.com/package/internmap/v/2.0.3"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/internmap@2.0.3.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "js-yaml"
+version = "4.3.0"
+source = "https://www.npmjs.com/package/js-yaml/v/4.3.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/js-yaml@4.3.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "katex"
+version = "0.16.47"
+source = "https://www.npmjs.com/package/katex/v/0.16.47"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/katex@0.16.47.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "khroma"
+version = "2.1.0"
+source = "https://www.npmjs.com/package/khroma/v/2.1.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/khroma@2.1.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "langium"
+version = "4.2.1"
+source = "https://www.npmjs.com/package/langium/v/4.2.1"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/langium@4.2.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "layout-base 1"
+version = "1.0.2"
+source = "https://www.npmjs.com/package/layout-base/v/1.0.2"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/layout-base@1.0.2.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "layout-base 2"
+version = "2.0.1"
+source = "https://www.npmjs.com/package/layout-base/v/2.0.1"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/layout-base@2.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "lodash-es 4.17"
+version = "4.17.23"
+source = "https://www.npmjs.com/package/lodash-es/v/4.17.23"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/lodash-es@4.17.23.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "lodash-es 4.18"
+version = "4.18.1"
+source = "https://www.npmjs.com/package/lodash-es/v/4.18.1"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/lodash-es@4.18.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "marked"
+version = "16.3.0"
+source = "https://www.npmjs.com/package/marked/v/16.3.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/marked@16.3.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "path-browserify"
+version = "1.0.1"
+source = "https://www.npmjs.com/package/path-browserify/v/1.0.1"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/path-browserify@1.0.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "path-data-parser"
+version = "0.1.0"
+source = "https://www.npmjs.com/package/path-data-parser/v/0.1.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/path-data-parser@0.1.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "points-on-curve"
+version = "0.2.0"
+source = "https://www.npmjs.com/package/points-on-curve/v/0.2.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/points-on-curve@0.2.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "points-on-path"
+version = "0.2.1"
+source = "https://www.npmjs.com/package/points-on-path/v/0.2.1"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/points-on-path@0.2.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "roughjs"
+version = "4.6.6"
+source = "https://www.npmjs.com/package/roughjs/v/4.6.6"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/roughjs@4.6.6.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "stylis"
+version = "4.3.6"
+source = "https://www.npmjs.com/package/stylis/v/4.3.6"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/stylis@4.3.6.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "ts-dedent"
+version = "2.2.0"
+source = "https://www.npmjs.com/package/ts-dedent/v/2.2.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/ts-dedent@2.2.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "uuid"
+version = "14.0.0"
+source = "https://www.npmjs.com/package/uuid/v/14.0.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/uuid@14.0.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "vscode-jsonrpc"
+version = "8.2.0"
+source = "https://www.npmjs.com/package/vscode-jsonrpc/v/8.2.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/vscode-jsonrpc@8.2.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "vscode-languageserver-protocol"
+version = "3.17.5"
+source = "https://www.npmjs.com/package/vscode-languageserver-protocol/v/3.17.5"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/vscode-languageserver-protocol@3.17.5.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "vscode-languageserver-textdocument"
+version = "1.0.12"
+source = "https://www.npmjs.com/package/vscode-languageserver-textdocument/v/1.0.12"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/vscode-languageserver-textdocument@1.0.12.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "vscode-languageserver-types"
+version = "3.17.5"
+source = "https://www.npmjs.com/package/vscode-languageserver-types/v/3.17.5"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/vscode-languageserver-types@3.17.5.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "vscode-uri"
+version = "3.1.0"
+source = "https://www.npmjs.com/package/vscode-uri/v/3.1.0"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/mermaid/vscode-uri@3.1.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside mermaid.min.js"
+
+[[asset]]
+name = "Windows Terminal console host (conpty.dll, OpenConsole.exe)"
+version = "1.25.260930003"
+source = "https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.260930003"
+license = "MIT"
+license_files = ["crates/noriba-pty/conpty/LICENSE"]
+ships_in = ["windows"]
+
+[[asset]]
+name = "Microsoft WebView2 SDK loader (WebView2LoaderStatic.lib)"
+version = "1.0.3800.47"
+source = "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47"
+license = "LicenseRef-WebView2-SDK"
+license_files = ["crates/noriba-gui/assets/licenses/WebView2-SDK.txt"]
+ships_in = ["windows"]
+
+[[asset]]
+name = "SecLists common passwords"
+version = "71e15663"
+source = "https://github.com/danielmiessler/SecLists"
+license = "MIT"
+license_files = ["crates/noriba-config/src/LICENSE-SecLists.txt"]
+ships_in = ["windows", "macos"]
