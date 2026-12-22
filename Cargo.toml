@@ -19,6 +19,7 @@ edition = "2024"
 license = "Apache-2.0"
 authors = ["Yoichiro Tanaka <yoichiro@tably.rocks>"]
 repository = "https://github.com/tablyrocks/noriba"
+publish = false
 
 [workspace.dependencies]
 windows = "=0.62.2"

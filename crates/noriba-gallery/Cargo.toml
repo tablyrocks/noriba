@@ -3,6 +3,7 @@ name = "noriba-gallery"
 version = "0.0.1"
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 # Library part exposes tokens + fonts + primitives so P3 noriba-gui can
 # depend on it. Bin part is the widget development sandbox.
