@@ -21,8 +21,9 @@ reached the Windows API through `dirs` → `dirs-sys` → `windows-sys`.
   and no token as `dirs-sys` asks, through the pinned `windows` crate. The returned string is freed with `CoTaskMemFree`.
 - **macOS:** built from `std::env::home_dir()` (`$HOME`, else `getpwuid_r`): `Library/Application Support` (config and
   local data) and `Downloads`. Other systems share this code only so that the crate compiles everywhere.
-- **An empty or relative path is `None`.** This is a deliberate difference from `dirs`, so that nothing is ever written under
-  the current working directory.
+- **An empty or relative path is `None`.** This is a deliberate difference from `dirs`, so that this crate never returns a path
+  below the current working directory. What a caller does with `None` is its own choice: `noriba-config` keeps its older
+  `./noriba` fallback for a missing config folder, which this ADR does not change.
 - Before the switch the four values were compared with `dirs` 6.0.0 on both OSes. They were equal, including a Downloads
   folder relocated to another drive on Windows.
 

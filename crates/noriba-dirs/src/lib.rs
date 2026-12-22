@@ -2,8 +2,9 @@
 //! without the `dirs` crate (ADR 0046).
 //!
 //! The values match `dirs` 6.0 in any normal environment. The one deliberate
-//! difference: an empty or relative path is `None`, so nothing is ever written
-//! under the current working directory.
+//! difference: an empty or relative path is `None`, so this crate never returns
+//! a path below the current working directory (what a caller does with `None`
+//! is the caller's choice).
 
 use std::path::PathBuf;
 
