@@ -58,6 +58,6 @@
 
 ### Task 4: Look, and the note on the parent Issue
 
-- [ ] **Step 1: Look.** Open `SECURITY.md` and `docs/security/threat-model.md` in the noriba viewer for the maintainer to read. Expected: both render with their tables, every link opens, and the text says nothing the maintainer does not want to state publicly.
-- [ ] **Step 2: After the maintainer's approval**, add to the body of #361 one item: "Right after the repository becomes public, enable private vulnerability reporting and check that the link in `SECURITY.md` works" (spec §5.3).
+- [x] **Step 1: Look.** Open `SECURITY.md` and `docs/security/threat-model.md` in the noriba viewer for the maintainer to read. Expected: both render with their tables, every link opens, and the text says nothing the maintainer does not want to state publicly.
+- [x] **Step 2: After the maintainer's approval**, add to the body of #361 one item: "Right after the repository becomes public, enable private vulnerability reporting and check that the link in `SECURITY.md` works" (spec §5.3).
 - [ ] **Step 3: Tick the plan, commit, push, and mark the PR ready** on the maintainer's word.

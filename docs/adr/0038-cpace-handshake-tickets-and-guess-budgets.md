@@ -1,6 +1,6 @@
 # ADR 0038: Messaging authenticates with our own CPace plus key confirmation, tickets take known peers out of the guess budget, and the passcode has a policy
 
-**Status:** Accepted (partly narrowed by [ADR 0040](0040-named-peers-lookup-port-and-tunnel-scope.md): the route rule for a named peer; see "Later changes")
+**Status:** Accepted (partly narrowed by [ADR 0040](0040-named-peers-lookup-port-and-tunnel-scope.md): the route rule for a named peer; one "Remaining risks" sentence corrected on 2026-12-22; see "Later changes")
 **Date:** 2026-12-09
 **Deciders:** Yoichiro
 **Consulted:** Claude Code (design spec, security reviews, implementation), Antigravity and Codex (ten rounds of security review of the design spec)
@@ -55,6 +55,10 @@ The relay waits until these are fixed (decision of 2026-12-09). Item 2 of the Is
 
 - **The route rule differs for a named peer.** For an IP that came from a name in Settings > Network, the "longest prefix" check and "candidates are limited to our own subnets" give way to: a /32 tunnel source makes the dial `Named`, an address in 100.64.0.0/10 is tunnel-only, and other named IPs follow the LAN rule. Every other address keeps the rule above ([ADR 0040](0040-named-peers-lookup-port-and-tunnel-scope.md)).
 - **Out of scope for named peers too:** subnet routers and VPNs that terminate TCP and reconnect, which fail the endpoint binding.
+
+## Later changes (added 2026-12-22, Issue #366)
+
+- **"The failed attempts raise OS notifications" (Remaining risks) says more than the code does.** A notice needs one `BadTag` or three abandoned handshakes inside one 30-minute window, is posted at most once per 30 minutes per project, and only when OS notifications are on (`noriba-gui/src/messaging/guard/notify.rs`). The responder sends its confirmation tag first, so a guesser can check a guess and hang up; about two guesses per 30 minutes raise no notice. Found while the threat model was fact-checked ([`docs/security/threat-model.md`](../security/threat-model.md), [ADR 0048](0048-vulnerability-reports-through-github-only.md)). The decision of this ADR is unchanged.
 
 ## References
 
