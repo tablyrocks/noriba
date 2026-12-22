@@ -4,10 +4,11 @@
 # CC-BY-4.0 covers the icons of Noriba Brand Glyphs (its second license file).
 # Unlicense: wyhash inside OpenConsole.exe; its text ships in crates/noriba-pty/conpty/NOTICE.md
 # (maintainer approved 2026-12-22).
+# Unicode-3.0: the Unicode data in the Rust core library (maintainer approved 2026-12-22).
 # MPL-2.0: only for the Public Suffix List data generated into the psl crate. There is no other source
 # for this list, MPL-2.0 is file-level and the notices say where the source is (maintainer approved
 # 2026-12-22). Do not use it for anything else.
-allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "OFL-1.1", "CC-BY-4.0", "CC0-1.0", "LicenseRef-WebView2-SDK", "Unlicense", "MPL-2.0"]
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "OFL-1.1", "CC-BY-4.0", "CC0-1.0", "LicenseRef-WebView2-SDK", "Unlicense", "MPL-2.0", "Unicode-3.0"]
 
 [[asset]]
 name = "Plus Jakarta Sans"
@@ -961,3 +962,154 @@ license = "MPL-2.0"
 license_files = ["crates/noriba-viewer/assets/licenses/public-suffix-list-MPL-2.0.txt"]
 ships_in = ["windows", "macos"]
 note = "The version is that of the psl crate, which holds the snapshot of the list in src/list.rs. Source of that file: https://crates.io/crates/psl and https://github.com/addr-rs/psl ; source of the list: https://github.com/publicsuffix/list"
+
+# Rust standard library, from the toolchain pinned in rust-toolchain.toml; re-check when the toolchain
+# changes; source: <sysroot>/share/doc/rust/COPYRIGHT-library.html. What is linked differs per target:
+# look at the rlibs under <sysroot>/lib/rustlib/<target>/lib. That file is written for the host and omits
+# macOS-only crates; their texts come from the .crate files at the versions of the library's Cargo.lock.
+[[asset]]
+name = "Rust standard library (std, core, alloc)"
+version = "1.98.1"
+source = "https://github.com/rust-lang/rust"
+license = "MIT OR Apache-2.0"
+chosen = "Apache-2.0"
+license_files = ["xtask/notices/licenses/rust-std/Apache-2.0.txt"]
+ships_in = ["windows", "macos"]
+note = "Statically linked. Copyright The Rust Project Developers (see https://thanks.rust-lang.org); library/backtrace: 2014 Alex Crichton; library/std/src/sync/mpmc: 2019 The Crossbeam Project Developers"
+
+[[asset]]
+name = "Unicode data (Rust core library)"
+version = "1.98.1"
+source = "https://github.com/rust-lang/rust"
+license = "Unicode-3.0"
+license_files = ["xtask/notices/licenses/rust-std/Unicode-3.0.txt"]
+ships_in = ["windows", "macos"]
+note = "library/core/src/unicode. Copyright 1991-2024 Unicode, Inc."
+
+[[asset]]
+name = "compiler_builtins (in the Rust standard library)"
+version = "0.1.160"
+source = "https://github.com/rust-lang/rust/tree/1.98.1/library/compiler-builtins"
+license = "Apache-2.0"
+license_files = ["xtask/notices/licenses/rust-std/compiler-builtins.txt"]
+ships_in = ["windows", "macos"]
+note = "Upstream declares MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0); the LLVM exception only adds permissions; the full text is below; the bundled libm is MIT"
+
+[[asset]]
+name = "libm (in compiler_builtins)"
+version = "1.98.1"
+source = "https://github.com/rust-lang/rust/tree/1.98.1/library/compiler-builtins/libm"
+license = "MIT"
+license_files = ["xtask/notices/licenses/rust-std/libm.txt"]
+ships_in = ["windows", "macos"]
+note = "The version is that of the toolchain. Part of the statically linked Rust standard library"
+
+[[asset]]
+name = "windows-link (in the Rust standard library)"
+version = "0.0.0"
+source = "https://github.com/rust-lang/rust/tree/1.98.1/library/windows_link"
+license = "MIT OR Apache-2.0"
+chosen = "Apache-2.0"
+license_files = ["xtask/notices/licenses/rust-std/Apache-2.0.txt"]
+ships_in = ["windows"]
+note = "The replacement kept in the Rust source tree for std only, not the crates.io crate. Copyright The Rust Project Developers"
+
+[[asset]]
+name = "addr2line (in the Rust standard library)"
+version = "0.25.1"
+source = "https://crates.io/crates/addr2line/0.25.1"
+license = "Apache-2.0 OR MIT"
+chosen = "MIT"
+license_files = ["xtask/notices/licenses/rust-std/addr2line@0.25.1.txt"]
+ships_in = ["macos"]
+note = "Part of the statically linked Rust standard library"
+
+[[asset]]
+name = "adler2 (in the Rust standard library)"
+version = "2.0.1"
+source = "https://crates.io/crates/adler2/2.0.1"
+license = "0BSD OR MIT OR Apache-2.0"
+chosen = "MIT"
+license_files = ["xtask/notices/licenses/rust-std/adler2@2.0.1.txt"]
+ships_in = ["macos"]
+note = "Part of the statically linked Rust standard library"
+
+[[asset]]
+name = "cfg-if (in the Rust standard library)"
+version = "1.0.4"
+source = "https://crates.io/crates/cfg-if/1.0.4"
+license = "MIT OR Apache-2.0"
+chosen = "MIT"
+license_files = ["xtask/notices/licenses/rust-std/cfg-if@1.0.4.txt"]
+ships_in = ["windows", "macos"]
+note = "Part of the statically linked Rust standard library"
+
+[[asset]]
+name = "gimli (in the Rust standard library)"
+version = "0.32.3"
+source = "https://crates.io/crates/gimli/0.32.3"
+license = "MIT OR Apache-2.0"
+chosen = "MIT"
+license_files = ["xtask/notices/licenses/rust-std/gimli@0.32.3.txt"]
+ships_in = ["macos"]
+note = "Part of the statically linked Rust standard library"
+
+[[asset]]
+name = "hashbrown (in the Rust standard library)"
+version = "0.17.1"
+source = "https://crates.io/crates/hashbrown/0.17.1"
+license = "MIT OR Apache-2.0"
+chosen = "MIT"
+license_files = ["xtask/notices/licenses/rust-std/hashbrown@0.17.1.txt"]
+ships_in = ["windows", "macos"]
+note = "Part of the statically linked Rust standard library"
+
+[[asset]]
+name = "libc (in the Rust standard library)"
+version = "0.2.185"
+source = "https://crates.io/crates/libc/0.2.185"
+license = "MIT OR Apache-2.0"
+chosen = "MIT"
+license_files = ["xtask/notices/licenses/rust-std/libc@0.2.185.txt"]
+ships_in = ["macos"]
+note = "Part of the statically linked Rust standard library"
+
+[[asset]]
+name = "memchr (in the Rust standard library)"
+version = "2.7.6"
+source = "https://crates.io/crates/memchr/2.7.6"
+license = "Unlicense OR MIT"
+chosen = "MIT"
+license_files = ["xtask/notices/licenses/rust-std/memchr@2.7.6.txt"]
+ships_in = ["macos"]
+note = "Part of the statically linked Rust standard library"
+
+[[asset]]
+name = "miniz_oxide (in the Rust standard library)"
+version = "0.8.9"
+source = "https://crates.io/crates/miniz_oxide/0.8.9"
+license = "MIT OR Zlib OR Apache-2.0"
+chosen = "MIT"
+license_files = ["xtask/notices/licenses/rust-std/miniz_oxide@0.8.9.txt"]
+ships_in = ["macos"]
+note = "Part of the statically linked Rust standard library"
+
+[[asset]]
+name = "object (in the Rust standard library)"
+version = "0.37.3"
+source = "https://crates.io/crates/object/0.37.3"
+license = "Apache-2.0 OR MIT"
+chosen = "MIT"
+license_files = ["xtask/notices/licenses/rust-std/object@0.37.3.txt"]
+ships_in = ["macos"]
+note = "Part of the statically linked Rust standard library"
+
+[[asset]]
+name = "rustc-demangle (in the Rust standard library)"
+version = "0.1.27"
+source = "https://crates.io/crates/rustc-demangle/0.1.27"
+license = "MIT OR Apache-2.0"
+chosen = "MIT"
+license_files = ["xtask/notices/licenses/rust-std/rustc-demangle@0.1.27.txt"]
+ships_in = ["windows", "macos"]
+note = "Part of the statically linked Rust standard library"

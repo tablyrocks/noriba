@@ -19,7 +19,7 @@ passcode blocklist). Nothing checked the crate licenses, and neither the MSIX no
   - `deny.toml` (crates; `about.toml` `accepted` is the same list): `Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`,
     `Zlib`, `Unicode-3.0`, `Unicode-DFS-2016`, `CC0-1.0`, `Unlicense`.
   - `xtask/notices/assets.toml` (bundled assets): `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `OFL-1.1`,
-    `CC-BY-4.0`, `CC0-1.0`, `LicenseRef-WebView2-SDK`, `Unlicense`, `MPL-2.0` (for the Public Suffix List data only).
+    `CC-BY-4.0`, `CC0-1.0`, `LicenseRef-WebView2-SDK`, `Unlicense`, `MPL-2.0` (for the Public Suffix List data only), `Unicode-3.0`.
 - **`cargo deny check licenses`** checks the crates. **cargo-about, pinned to 0.9.3** (its binary needs
   `--features cli`), writes the crates part of the notices; `assets.toml` adds the bundled files.
 - **One committed file, `THIRD-PARTY-NOTICES.md`**, LF only. `cargo xtask notices` writes it and `--check` compares it byte for
@@ -67,9 +67,17 @@ The alternatives for the one MPL-2.0 dependency are in [ADR 0046](0046-noriba-di
   The whole-branch review found this. The list is now an entry of the asset list, with `MPL-2.0` allowed there for it alone.
   The maintainer chose this on 2026-12-22 over removing `psl`: the list has no substitute, and the registrable-domain display
   is a safety feature of the in-app browser.
+- The Rust standard library is linked statically and is not a Cargo dependency, so the tools do not see it. It is listed by
+  hand in the asset list from the toolchain's `COPYRIGHT-library.html` and, for the crates that file omits (it is written for
+  the host, here Windows), from the crate packages. Left out: `test`, `getopts`, `proc_macro`, `rustc_literal_escaper` and
+  `profiler_builtins`, which have an rlib but are not linked into a normal binary, and everything else that has no rlib for our
+  two targets. `compiler_builtins` is listed as `Apache-2.0` with the upstream expression
+  (`MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)`) in its note; the maintainer chose this on 2026-12-22
+  over adding `Apache-2.0 WITH LLVM-exception` to the list.
 
 ## Known limits
 
+- What the standard library links was read from the rlibs of the two targets; it is not proven at symbol level.
 - The other crates were searched for copyleft texts by string search only.
 
 - Ten MIT crates ship no license text (serial-windows has a `LICENSE` file that holds only the path `../LICENSE`), so their copyright line is the canonical placeholder: block2 0.6.2, objc2 0.6.4,
