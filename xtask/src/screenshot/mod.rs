@@ -3,6 +3,9 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use noriba_config::workspace_io::{self, WorkspacePath};
+use uuid::Uuid;
+
 pub mod clean;
 pub mod launch;
 pub mod prepare;
@@ -121,6 +124,30 @@ pub(crate) fn remove_demo_dir(dir: &Path) -> Result<(), String> {
     std::fs::remove_file(&marker)
         .map_err(|e| format!("cannot remove {}: {e}", marker.display()))?;
     std::fs::remove_dir(dir).map_err(|e| format!("cannot remove {}: {e}", dir.display()))
+}
+
+/// The id of the dev profile's project with a passcode, which names its
+/// credential; `None` without a readable workspace.
+fn todo_project_id(state: &Path) -> Option<Uuid> {
+    let file = profile::config_dir(state).join("workspace.toml");
+    let workspace = workspace_io::load(&WorkspacePath { file })?;
+    let project = workspace
+        .projects
+        .iter()
+        .find(|p| p.name == profile::PROJECT)?;
+    Some(project.id)
+}
+
+/// How to get rid of the stored passcode of project `id`. The kit itself never
+/// deletes a credential (spec §5.2).
+fn credential_hint(id: Uuid, windows: bool) -> String {
+    if windows {
+        let name = format!("noriba-dev/passcode/{id}");
+        format!("Credential Manager may still hold {name}; remove it with: cmdkey /delete:{name}")
+    } else {
+        "The dev keychain item `noriba-dev` holds every dev profile's passcodes and is left alone."
+            .into()
+    }
 }
 
 /// The `screenshot` subcommands (spec §5.2).
@@ -343,6 +370,33 @@ mod tests {
         for v in ["v23.5.0", "v22.18.0", "v18.0.0", "", "node", "v24"] {
             assert!(!node_supports_ts(v), "{v:?}");
         }
+    }
+
+    #[test]
+    fn the_todo_project_id_comes_from_the_workspace() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        profile::write_profile(&state, &tmp.path().join("demo")).unwrap();
+        let workspace =
+            std::fs::read_to_string(profile::config_dir(&state).join("workspace.toml")).unwrap();
+        let id = todo_project_id(&state).unwrap();
+        assert!(workspace.contains(&id.to_string()));
+        assert_eq!(todo_project_id(&tmp.path().join("none")), None);
+    }
+
+    #[test]
+    fn the_hint_names_the_credential_and_no_passcode() {
+        let id = Uuid::new_v4();
+        let windows = credential_hint(id, true);
+        assert!(
+            windows.contains(&format!("cmdkey /delete:noriba-dev/passcode/{id}")),
+            "{windows}"
+        );
+        let mac = credential_hint(id, false);
+        assert!(
+            mac.contains("noriba-dev") && !mac.contains("cmdkey"),
+            "{mac}"
+        );
     }
 
     #[test]

@@ -5,8 +5,8 @@ use std::path::Path;
 use std::process::Command;
 
 use super::{
-    ENV_FILE, MARKER, check_dirs, debug_dir, kit_dir, profile, refuse_link, remove_demo_dir,
-    remove_if_present,
+    ENV_FILE, MARKER, check_dirs, credential_hint, debug_dir, kit_dir, profile, refuse_link,
+    remove_demo_dir, remove_if_present, todo_project_id,
 };
 
 /// Fixed author and committer of the demo repository, so the user's git
@@ -36,6 +36,18 @@ const GIT_ENV_REMOVED: [&str; 10] = [
 /// Creates the demo repository, with the noriba skills as its project skills,
 /// in `dir` and the dev profile under `state`. `root` is the workspace root.
 pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8, String> {
+    prepare_reporting(root, dir, state, force, &mut |hint| println!("{hint}"))
+}
+
+/// [`prepare`], handing the credential hint for the profile it replaces to
+/// `report`.
+fn prepare_reporting(
+    root: &Path,
+    dir: &Path,
+    state: &Path,
+    force: bool,
+    report: &mut dyn FnMut(String),
+) -> Result<u8, String> {
     check_dirs(dir, state)?;
     refuse_link(dir)?;
     refuse_link(state)?;
@@ -47,7 +59,15 @@ pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8,
         .to_str()
         .ok_or_else(|| format!("{} is not valid Unicode", debug.display()))?;
     let script = env_script(debug, cfg!(windows))?;
-    clear_demo_dir(dir, force)?;
+    let remove_old = check_demo_dir(dir, force)?;
+    // Reported once the run cannot be refused any more and before any removal:
+    // one that fails may take the workspace holding the id with it.
+    if let Some(id) = todo_project_id(state) {
+        report(credential_hint(id, cfg!(windows)));
+    }
+    if remove_old {
+        remove_demo_dir(dir)?;
+    }
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     // The marker goes first, so that `--force` can clean up a run that failed halfway.
     let marker = dir.join(MARKER);
@@ -111,19 +131,19 @@ fn env_script(debug_dir: &str, windows: bool) -> Result<String, String> {
     Ok(format!("export PATH=\"{path}:$PATH\"\n"))
 }
 
-/// Makes way for a new demo folder. Only a folder holding [`MARKER`] is ever
-/// removed, and only with `force`.
-fn clear_demo_dir(dir: &Path, force: bool) -> Result<(), String> {
+/// Whether the old demo folder has to be removed to make way for a new one.
+/// Only a folder holding [`MARKER`] is ever removed, and only with `force`.
+fn check_demo_dir(dir: &Path, force: bool) -> Result<bool, String> {
     let cannot_read = |e: std::io::Error| format!("cannot read {}: {e}", dir.display());
     if !dir.try_exists().map_err(cannot_read)? {
-        return Ok(());
+        return Ok(false);
     }
     if std::fs::read_dir(dir)
         .map_err(cannot_read)?
         .next()
         .is_none()
     {
-        return Ok(());
+        return Ok(false);
     }
     if !force {
         return Err(format!(
@@ -137,7 +157,7 @@ fn clear_demo_dir(dir: &Path, force: bool) -> Result<(), String> {
             dir.display()
         ));
     }
-    remove_demo_dir(dir)
+    Ok(true)
 }
 
 /// Adds `pattern` to the exclude file of the repository `repo` itself.
@@ -432,6 +452,66 @@ mod tests {
         assert!(f.dir().join(MARKER).is_file());
         drop(held);
         assert_eq!(f.prepare(true), Ok(0));
+    }
+
+    /// Runs `prepare` and returns its result with the hints it reported.
+    fn prepare_hints(f: &Fixture, force: bool) -> (Result<u8, String>, Vec<String>) {
+        let mut hints = Vec::new();
+        let result = prepare_reporting(&f.root(), &f.dir(), &f.state(), force, &mut |hint| {
+            hints.push(hint)
+        });
+        (result, hints)
+    }
+
+    fn todo_id(f: &Fixture) -> String {
+        let file = profile::config_dir(&f.state()).join("workspace.toml");
+        let workspace =
+            noriba_config::workspace_io::load(&noriba_config::workspace_io::WorkspacePath { file })
+                .unwrap();
+        let todo = workspace.projects.iter().find(|p| p.name == "todo-app");
+        todo.unwrap().id.to_string()
+    }
+
+    #[test]
+    fn a_first_prepare_has_no_credential_hint() {
+        let f = Fixture::new();
+        assert_eq!(prepare_hints(&f, false), (Ok(0), Vec::new()));
+    }
+
+    #[test]
+    fn a_second_prepare_reports_the_replaced_credential() {
+        let f = Fixture::new();
+        assert_eq!(f.prepare(false), Ok(0));
+        let first = todo_id(&f);
+        // A refused run replaces nothing, so it must not invite a removal.
+        let (refused, hints) = prepare_hints(&f, false);
+        assert!(refused.is_err());
+        assert_eq!(hints, Vec::<String>::new());
+        let (result, hints) = prepare_hints(&f, true);
+        assert_eq!(result, Ok(0));
+        assert_eq!(hints.len(), 1, "{hints:?}");
+        assert!(hints[0].contains("noriba-dev"), "{hints:?}");
+        if cfg!(windows) {
+            assert!(hints[0].contains(&first), "{hints:?}");
+        }
+        assert_ne!(todo_id(&f), first);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_credential_hint_comes_before_any_removal() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = Fixture::new();
+        assert_eq!(f.prepare(false), Ok(0));
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(f.dir().join("todo-app/package.json"))
+            .unwrap();
+        let (result, hints) = prepare_hints(&f, true);
+        assert!(result.is_err());
+        assert_eq!(hints.len(), 1, "{hints:?}");
+        drop(held);
     }
 
     #[test]

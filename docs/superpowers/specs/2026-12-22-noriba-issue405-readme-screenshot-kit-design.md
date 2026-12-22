@@ -224,6 +224,7 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
 | `prepare` の git は `GIT_CONFIG` も取り除く | `git config` がそのファイル (利用者のもの) に書いてしまう |
 | `launch` は `GIT_AUTHOR_*` / `GIT_COMMITTER_*` を取り除く | エージェントのコミットに利用者の名前やメールが入る |
 | ビルドで `CARGO_BUILD_TARGET` と `CARGO_PROFILE_DEV_DEBUG_ASSERTIONS` を取り除く | 古い `noriba` が起動したり、開発用プロファイルが効かずインストール版のデータを使ったりする |
+| `prepare` も、置き換えるプロファイルの資格情報の案内を、何かを消す前に表示する | `prepare` を繰り返すと、案内のないまま資格情報が残る |
 
 ## 6. 検証戦略
 

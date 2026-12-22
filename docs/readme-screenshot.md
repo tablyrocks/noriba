@@ -181,8 +181,8 @@ not touch: run `/logout` in the demo's Claude Code before `clean --all`.
 
 The kit never deletes a stored passcode. On Windows, `clean` prints the
 Credential Manager entry of this run and the `cmdkey /delete:...` command that
-removes it. `prepare` makes a new `todo-app` each time, so if you ran it again
-without `clean`, earlier entries remain: find them with
+removes it. `prepare` makes a new `todo-app` each time and prints the same line
+for the profile it replaces. For entries left by older runs, find them with
 `cmdkey /list | findstr noriba-dev` (the list also shows the entries of your
 other dev profiles). On macOS the passcodes of all dev profiles share the
 keychain item `noriba-dev`, which is left alone.
