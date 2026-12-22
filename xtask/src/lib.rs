@@ -10,6 +10,7 @@ pub mod glob;
 pub mod link;
 pub mod manifest;
 pub mod merge;
+pub mod notices;
 pub mod pixel;
 pub mod repo_meta;
 pub mod report;
