@@ -648,4 +648,6 @@ the same license, without any additional terms or conditions (section 5 of the l
 The licenses of the Rust crates and bundled assets in the binaries are listed in
 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
 
+The tags from v0.5.8 to v0.14.0 contain the Liberation Sans 1.07.4 fonts that come with pdf.js. Those fonts are under the GNU GPL v2 with a font exception (`crates/noriba-viewer/assets/pdfjs/standard_fonts/LICENSE_LIBERATION` in those tags), not under the licenses listed above. Later versions use Liberation Sans 2.1.5 (OFL-1.1). No binaries of those tags are published; if you build one and pass it on, that license applies to the fonts inside it ([ADR 0047](docs/adr/0047-license-allow-list-and-third-party-notices.md)).
+
 Windows builds embed Windows Terminal's console host (`conpty.dll` and `OpenConsole.exe`, MIT, Copyright (c) Microsoft Corporation; see `crates/noriba-pty/conpty/LICENSE`). noriba writes it to `%LOCALAPPDATA%\noriba\conpty\<version>\` on start and hosts its sessions on it, so terminal replies such as the OSC 7501 probe reach the programs you run. If that host cannot start on your machine (an AppLocker or antivirus rule on `%LOCALAPPDATA%`), set `NORIBA_INBOX_CONPTY=1` to use the inbox `conhost.exe` instead.
