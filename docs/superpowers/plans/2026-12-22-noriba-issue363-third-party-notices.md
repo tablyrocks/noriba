@@ -230,11 +230,11 @@
 - Modify: `xtask/src/bundle/msix/mod.rs` (`build_layout`), `xtask/src/bundle/sign.rs` (`assemble` and `AssembleInput`), `xtask/src/bundle/mod.rs` (pass the repo root files; freshness check)
 - Create (if needed for tests): a pure `pub const LEGAL_FILES: [&str; 3] = ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md"];` and `pub fn copy_legal_files(root: &Path, dest: &Path) -> Result<(), String>` in `xtask/src/bundle/legal.rs`
 
-- [ ] **Step 1: Write failing tests:** `copy_legal_files` copies the three files byte-for-byte into a temp dir and fails naming the missing file when one is absent; a pure `notices_gate_for_bundle(about_available: bool, fresh: Result<(), String>) -> Result<(), String>` returns the freshness error only when cargo-about is available (no tool → Ok, spec §5.6).
-- [ ] **Step 2: Run** `cargo test -p xtask bundle` and confirm failures.
-- [ ] **Step 3: Implement:** MSIX copies to the layout root (beside `noriba.exe`); macOS copies to `Contents/Resources/` before the two `codesign` calls. Both bundle entry points run the freshness rule first.
-- [ ] **Step 4: Verify** `cargo xtask bundle` on this PC (Windows: open the `.msix` layout folder or the package with `makeappx unpack` into a temp dir and confirm the three files); `cargo check-mac` for the macOS path; tests, clippy, fmt.
-- [ ] **Step 5: Commit, push, post the verdict.**
+- [x] **Step 1: Write failing tests:** `copy_legal_files` copies the three files byte-for-byte into a temp dir and fails naming the missing file when one is absent; a pure `notices_gate_for_bundle(about_available: bool, fresh: Result<(), String>) -> Result<(), String>` returns the freshness error only when cargo-about is available (no tool → Ok, spec §5.6).
+- [x] **Step 2: Run** `cargo test -p xtask bundle` and confirm failures.
+- [x] **Step 3: Implement:** MSIX copies to the layout root (beside `noriba.exe`); macOS copies to `Contents/Resources/` before the two `codesign` calls. Both bundle entry points run the freshness rule first.
+- [x] **Step 4: Verify** `cargo xtask bundle` on this PC (Windows: open the `.msix` layout folder or the package with `makeappx unpack` into a temp dir and confirm the three files); `cargo check-mac` for the macOS path; tests, clippy, fmt.
+- [x] **Step 5: Commit, push, post the verdict.**
   Commit: `feat(bundle): ship LICENSE, NOTICE and THIRD-PARTY-NOTICES.md in the MSIX and the macOS app (#363)`
 
 ---
