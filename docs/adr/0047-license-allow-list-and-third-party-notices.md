@@ -61,15 +61,15 @@ The alternatives for the one MPL-2.0 dependency are in [ADR 0046](0046-noriba-di
 - The asset list also holds `BSD-2-Clause`, used by the two OpenJPEG entries (OpenJPEG and its pdf.js wasm wrapper). It was
   not in the list the design spec expected; the crate list already allows it. The maintainer confirmed it for the asset list
   on 2026-12-22, after the review of this ADR found it unrecorded.
-
 - The crate check (cargo-deny, cargo-about) covers the licenses that crates declare, not data generated into a crate. The
   `psl` crate declares `MIT/Apache-2.0`, but its `src/list.rs` is generated from the Public Suffix List, which is MPL-2.0.
   The whole-branch review found this. The list is now an entry of the asset list, with `MPL-2.0` allowed there for it alone.
-  The maintainer chose this on 2026-12-22 over removing `psl`: the list has no substitute, and the registrable-domain display
-  is a safety feature of the in-app browser.
+  The maintainer chose this on 2026-12-22 over removing `psl`. The reasons put to the maintainer for it: the list has no
+  substitute, and the registrable-domain display is a safety feature of the in-app browser.
 - The Rust standard library is linked statically and is not a Cargo dependency, so the tools do not see it. It is listed by
-  hand in the asset list from the toolchain's `COPYRIGHT-library.html` and, for the crates that file omits (it is written for
-  the host, here Windows), from the crate packages. Left out: `test`, `getopts`, `proc_macro`, `rustc_literal_escaper` and
+  hand in the asset list from the toolchain's `COPYRIGHT-library.html` and, for the crates that file omits (it is the same
+  file in the Windows and macOS toolchains, and it lacks `addr2line`, `adler2`, `miniz_oxide`, `object` and the linked version
+  of `memchr`), from the crate packages. Left out: `test`, `getopts`, `proc_macro`, `rustc_literal_escaper` and
   `profiler_builtins`, which have an rlib but are not linked into a normal binary, and everything else that has no rlib for our
   two targets. `compiler_builtins` is listed as `Apache-2.0` with the upstream expression
   (`MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)`) in its note; the maintainer chose this on 2026-12-22
@@ -79,7 +79,6 @@ The alternatives for the one MPL-2.0 dependency are in [ADR 0046](0046-noriba-di
 
 - What the standard library links was read from the rlibs of the two targets; it is not proven at symbol level.
 - The other crates were searched for copyleft texts by string search only.
-
 - Ten MIT crates ship no license text (serial-windows has a `LICENSE` file that holds only the path `../LICENSE`), so their copyright line is the canonical placeholder: block2 0.6.2, objc2 0.6.4,
   objc2-encode 4.1.0, objc2-foundation 0.3.2, serial 0.4.0, serial-windows 0.4.0, taffy 0.9.2, webview2-com 0.39.1,
   webview2-com-macros 0.8.1, webview2-com-sys 0.39.1.

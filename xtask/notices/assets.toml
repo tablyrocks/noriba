@@ -965,8 +965,9 @@ note = "The version is that of the psl crate, which holds the snapshot of the li
 
 # Rust standard library, from the toolchain pinned in rust-toolchain.toml; re-check when the toolchain
 # changes; source: <sysroot>/share/doc/rust/COPYRIGHT-library.html. What is linked differs per target:
-# look at the rlibs under <sysroot>/lib/rustlib/<target>/lib. That file is written for the host and omits
-# macOS-only crates; their texts come from the .crate files at the versions of the library's Cargo.lock.
+# look at the rlibs under <sysroot>/lib/rustlib/<target>/lib. That file is the same on both hosts and omits
+# some linked crates (addr2line, adler2, miniz_oxide, object, memchr 2.7.6); their texts come from the
+# .crate files at the versions of the library's Cargo.lock.
 [[asset]]
 name = "Rust standard library (std, core, alloc)"
 version = "1.98.1"
