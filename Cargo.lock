@@ -899,6 +899,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "noriba-dirs"
+version = "0.0.1"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "noriba-gallery"
 version = "0.0.1"
 dependencies = [
