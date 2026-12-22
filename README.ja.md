@@ -4,6 +4,8 @@
 
 プロジェクト、セッション、AI コーディングエージェントを中心に据えた、Windows と macOS 向けのターミナルです。ターミナルをプロジェクトごとにまとめ、すべてのセッションをひと目で見渡し、どのエージェントがあなたを待っているかを把握し、エージェントが書いた Markdown や PDF、ソースコードをターミナルのすぐ隣で読み、ターミナル同士で LAN 越しにメッセージを送り合ったり、画面を見て返事をしたりできます。
 
+![Windows の noriba: Claude Code のエージェントたちが機能を分担して実装している画面。サイドバーにタスクの進み具合、プレビューに実装役とレビュー役、ビューアに計画が表示されている](docs/assets/readme-screenshot.png)
+
 Rust で作られています。Windows では `windows-rs` / Direct2D / DirectComposition / WebView2、macOS では `objc2` / AppKit / Metal / CoreText / WKWebView を使っています。
 
 ## 現状

@@ -277,11 +277,11 @@ Behaviour (spec §5.2):
 
 No worker. The controller runs the kit as a background command of its own shell and asks the human to do what needs a person.
 
-- [ ] **Step 1:** `cargo xtask screenshot prepare --force` (or without `--force` the first time) and `cargo xtask screenshot launch` (background).
-- [ ] **Step 2:** Check that the dev noriba opens with Dark Pro, the rail shows General / todo-app / blog / api-server, `todo-app` is active with `controller` (plan in the viewer) and `tests`.
-- [ ] **Step 3: Human:** first-time `claude` login in the isolated config; start `node --test --watch` in `tests`; start `claude` in `controller` and run SDD on `docs/plan/tags.md`.
-- [ ] **Step 4: Human:** capture the window at a good moment and save it as `docs/assets/readme-screenshot.png`.
-- [ ] **Step 5:** Check the image against the pre-publish list together with the human. Expected: composition A, Dark Pro, English agent output, `demo-pc` as host, nothing private. A failure becomes a fix task (kit or procedure) and the look runs again.
+- [x] **Step 1:** `cargo xtask screenshot prepare --force` (or without `--force` the first time) and `cargo xtask screenshot launch` (background).
+- [x] **Step 2:** Check that the dev noriba opens with Dark Pro, the rail shows General / todo-app / blog / api-server, `todo-app` is active with `controller` (plan in the viewer) and `tests`.
+- [x] **Step 3: Human:** first-time `claude` login in the isolated config; start `node --test --watch` in `tests`; start `claude` in `controller` and run SDD on `docs/plan/tags.md`.
+- [x] **Step 4: Human:** capture the window at a good moment and save it as `docs/assets/readme-screenshot.png`.
+- [x] **Step 5:** Check the image against the pre-publish list together with the human. Expected: composition A, Dark Pro, English agent output, `demo-pc` as host, nothing private. A failure becomes a fix task (kit or procedure) and the look runs again.
 - [ ] **Step 6:** Stop SDD, close the dev noriba, `cargo xtask screenshot clean`.
 
 ### Task 9: Put the image in both READMEs (inline)
@@ -290,7 +290,7 @@ No worker. The controller runs the kit as a background command of its own shell 
 - Add: `docs/assets/readme-screenshot.png`
 - Modify: `README.md`, `README.ja.md`
 
-- [ ] **Step 1:** Insert the image right below the first introduction paragraph: `README.md` `![noriba on Windows: Claude Code agents implement a feature together; the sidebar shows the task progress, the previews show the worker and the reviewer, and the plan is open in the viewer](docs/assets/readme-screenshot.png)`; `README.ja.md` the same image with Japanese alt text.
-- [ ] **Step 2:** Check the relative paths render (open both READMEs in the noriba viewer).
-- [ ] **Step 3: Commit, push, post review comment.**
+- [x] **Step 1:** Insert the image right below the first introduction paragraph: `README.md` `![noriba on Windows: Claude Code agents implement a feature together; the sidebar shows the task progress, the previews show the worker and the reviewer, and the plan is open in the viewer](docs/assets/readme-screenshot.png)`; `README.ja.md` the same image with Japanese alt text.
+- [x] **Step 2:** Check the relative paths render (open both READMEs in the noriba viewer).
+- [x] **Step 3: Commit, push, post review comment.**
   Commit: `docs: show the staged multi-agent screenshot in both READMEs (#405)`

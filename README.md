@@ -7,6 +7,8 @@ Group your terminals into projects, see every session at a glance, know which ag
 waiting for you, read the Markdown, PDF and source files your agents write right next to the
 terminal, and let terminals message, watch and answer each other across the LAN.
 
+![noriba on Windows: Claude Code agents implement a feature together; the sidebar shows the task progress, the previews show the worker and the reviewer, and the plan is open in the viewer](docs/assets/readme-screenshot.png)
+
 Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Windows,
 `objc2` / AppKit / Metal / CoreText / WKWebView on macOS.
 

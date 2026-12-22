@@ -73,11 +73,23 @@ terminal or a Claude Code session does not tie the demo to that session.
 All three commands accept `--dir <absolute path>` for another demo folder. Give
 the same path to each of them.
 
+Close the demo noriba before `prepare --force` or `clean`: its shells work in
+the demo folder, and Windows does not remove a folder a process works in. A
+removal that fails this way leaves an empty folder, which the next run accepts.
+
+Run `launch` in a terminal of its own, not as a background command of an agent
+session: it runs as long as the demo noriba does.
+
 ### 2. Log in (first time only)
 
 In the `controller` terminal, run `claude` and log in. This configuration is
 separate from your `~/.claude`: your global instructions, memory, status line
 and plugins are not there.
+
+Then run `/theme` and pick a dark theme that sits well on Dark Pro. Claude
+Code paints most themes in its own RGB colours, which ignore noriba's terminal
+colour scheme; the ANSI-only theme uses the scheme's colours instead. The login
+and the theme are kept in `<state>`, so `prepare --force` keeps them.
 
 ### 3. Check which `noriba-cli` the agents use
 
@@ -93,8 +105,12 @@ so let it scroll out of view before capturing.
 ### 4. Start the tests and the run
 
 1. In the `tests` terminal: `node --test --watch`.
-2. In the `controller` terminal, in `claude`: ask it to run
-   `noriba-subagent-driven-development` on `docs/plan/tags.md`.
+2. In the `controller` terminal, in `claude`: ask it, in English, to run
+   `noriba-subagent-driven-development` on `docs/plan/tags.md`, for example
+   `Run noriba-subagent-driven-development on docs/plan/tags.md`. Claude Code
+   names the tab after the first prompt, and the name shows in the sidebar and
+   the tab header. The same goes for the `which noriba-cli` request of step 3:
+   write it in English too, or skip it once it has passed.
 3. Answer the questions it still has.
 4. Once the first worker tab is open, you can repeat the check of step 3 there.
 
