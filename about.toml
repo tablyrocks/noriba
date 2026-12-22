@@ -1,0 +1,9 @@
+# cargo-about settings for THIRD-PARTY-NOTICES.md (#363, ADR 0047).
+# `accepted` is the allow list of deny.toml, in the same order.
+accepted = ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Unicode-3.0", "Unicode-DFS-2016", "CC0-1.0", "Unlicense"]
+targets = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
+# Only what ends up in the shipped binaries.
+ignore-dev-dependencies = true
+ignore-build-dependencies = true
+# noriba's own crates are covered by LICENSE and NOTICE.
+private = { ignore = true }

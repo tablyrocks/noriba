@@ -3,7 +3,7 @@
 //! asset licenses never widen the one for crates.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -57,8 +57,8 @@ pub fn validate_assets(list: &AssetList, root: &Path) -> Vec<String> {
             report("license_files is empty".to_string());
         }
         for file in &asset.license_files {
-            if !root.join(file).is_file() {
-                report(format!("license file {} does not exist", file.display()));
+            if let Err(p) = check_license_file(file, root) {
+                report(p);
             }
         }
         if asset.ships_in.is_empty() {
@@ -69,8 +69,35 @@ pub fn validate_assets(list: &AssetList, root: &Path) -> Vec<String> {
                 report(format!("ships_in has unknown value {os:?}"));
             }
         }
+        // A second line would escape the list item of the rendered note.
+        if asset
+            .note
+            .as_deref()
+            .is_some_and(|n| n.contains(['\n', '\r']))
+        {
+            report("note has a line break".to_string());
+        }
     }
     problems
+}
+
+/// A license text is a non-empty file inside the repository under `root`.
+fn check_license_file(file: &Path, root: &Path) -> Result<(), String> {
+    let shown = file.display();
+    let inside = file
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    if !inside {
+        return Err(format!(
+            "license file must be a repository-relative path: {shown}"
+        ));
+    }
+    let bytes = std::fs::read(root.join(file))
+        .map_err(|_| format!("license file {shown} does not exist"))?;
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Err(format!("license file {shown} is empty"));
+    }
+    Ok(())
 }
 
 /// The license noriba uses the asset under must be in `allow`. Only a plain id and
@@ -252,5 +279,44 @@ note = "a note"
         let mut l = list();
         l.assets[0].ships_in = vec!["linux".into()];
         assert_one_problem(&l, &["one", "linux"]);
+    }
+
+    #[test]
+    fn a_license_file_outside_the_repository_is_reported() {
+        let dir = root();
+        let absolute = dir.path().join("LICENSE-one");
+        for file in [
+            absolute,
+            PathBuf::from("/LICENSE-one"),
+            PathBuf::from("../LICENSE-one"),
+            PathBuf::from("sub/../LICENSE-one"),
+        ] {
+            let mut l = list();
+            l.assets[0].license_files = vec![file];
+            assert_one_problem(&l, &["one", "repository-relative"]);
+        }
+    }
+
+    #[test]
+    fn an_empty_or_blank_license_file_is_reported() {
+        for text in ["", " \r\n\t\n"] {
+            let dir = root();
+            std::fs::write(dir.path().join("LICENSE-one"), text).unwrap();
+            let problems = validate_assets(&list(), dir.path());
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(
+                problems[0].contains("license file LICENSE-one is empty"),
+                "{problems:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_note_with_a_line_break_is_reported() {
+        for note in ["a\nb", "a\rb"] {
+            let mut l = list();
+            l.assets[0].note = Some(note.into());
+            assert_one_problem(&l, &["one", "note"]);
+        }
     }
 }

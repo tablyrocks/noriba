@@ -200,4 +200,22 @@ first text
             assert!(err.contains(file), "{err}");
         }
     }
+
+    #[test]
+    fn an_asset_shipping_in_no_known_os_is_an_error() {
+        let dir = root(&[("L", b"text\n")]);
+        let l = list(vec![asset("a", &["linux"], &["L"])]);
+        let err = render("crates", &l, dir.path()).unwrap_err();
+        assert!(err.contains("asset a: ships in no known OS"), "{err}");
+    }
+
+    #[test]
+    fn cr_inside_the_lists_own_strings_is_normalised() {
+        let dir = root(&[("L", b"text\n")]);
+        let mut a = asset("a", &["windows"], &["L"]);
+        a.source = "one\r\ntwo\rthree".into();
+        let out = render("crates", &list(vec![a]), dir.path()).unwrap();
+        assert!(out.contains("- Source: one\ntwo\nthree\n"), "{out:?}");
+        assert!(!out.contains('\r'));
+    }
 }

@@ -1,0 +1,225 @@
+//! Runs the pinned cargo-about for the crates part of the notices, and writes or checks
+//! `THIRD-PARTY-NOTICES.md`.
+
+use std::io::ErrorKind;
+use std::path::Path;
+
+use crate::exec::{self, Cmd, Output};
+
+use super::assets::{parse_assets, validate_assets};
+use super::render::render;
+
+/// Another version may format differently, which would break the byte comparison.
+pub const CARGO_ABOUT_VERSION: &str = "0.9.3";
+
+const ASSETS: &str = "xtask/notices/assets.toml";
+const TEMPLATE: &str = "xtask/notices/about.hbs";
+const NOTICES: &str = "THIRD-PARTY-NOTICES.md";
+
+/// cargo-about builds its binary only with the `cli` feature.
+fn install_about() -> String {
+    format!("cargo install --locked cargo-about@{CARGO_ABOUT_VERSION} --features cli")
+}
+
+fn missing_tool() -> String {
+    format!(
+        "cargo-about is not installed: run `{}` and `cargo install --locked cargo-deny`",
+        install_about()
+    )
+}
+
+/// Accept exactly the pinned version in the output of `cargo about --version`.
+pub fn check_about_version(version_output: &str) -> Result<(), String> {
+    let found = version_output.trim();
+    if found == format!("cargo-about {CARGO_ABOUT_VERSION}") {
+        return Ok(());
+    }
+    Err(format!(
+        "cargo-about {CARGO_ABOUT_VERSION} is required, found {found:?}: run `{}`",
+        install_about()
+    ))
+}
+
+/// Judge the run of `cargo about --version`; cargo itself reports a missing subcommand.
+fn check_version_run(result: std::io::Result<Output>) -> Result<(), String> {
+    match result {
+        Err(e) if e.kind() == ErrorKind::NotFound => Err(missing_tool()),
+        Err(e) => Err(format!("cargo about --version: {e}")),
+        Ok(out) if out.exit.success() => check_about_version(&out.text),
+        Ok(out) if out.text.contains("no such command") => Err(missing_tool()),
+        Ok(out) => Err(format!("cargo about --version failed: {}", out.text.trim())),
+    }
+}
+
+/// The crates part of the notices, from the dependencies of `noriba-gui`.
+fn crates_part(root: &Path) -> Result<String, String> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let about = || Cmd::new(&cargo).arg("about").cwd(root);
+    check_version_run(exec::run(&about().arg("--version")))?;
+    // The runner merges stderr into stdout, so the document goes through a file to
+    // keep warnings out of it.
+    let dir = tempfile::tempdir().map_err(|e| format!("temporary folder: {e}"))?;
+    let file = dir.path().join("crates.md");
+    let cmd = about()
+        .args(["generate", "--locked", "--fail"])
+        // cargo-about looks for its config beside the manifest, not in `root`.
+        .args(["--config", "about.toml"])
+        .args(["--manifest-path", "crates/noriba-gui/Cargo.toml"])
+        .arg("--output-file")
+        .arg(file.to_string_lossy())
+        .arg(TEMPLATE);
+    let out = exec::run(&cmd).map_err(|e| format!("cargo about generate: {e}"))?;
+    if !out.exit.success() {
+        return Err(format!("cargo about generate failed:\n{}", out.text.trim()));
+    }
+    std::fs::read_to_string(&file).map_err(|e| format!("cargo about output: {e}"))
+}
+
+/// Add the validated bundled assets under `root` to the crates part.
+fn assemble(crates_part: &str, root: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(root.join(ASSETS)).map_err(|e| format!("{ASSETS}: {e}"))?;
+    let list = parse_assets(&text)?;
+    let problems = validate_assets(&list, root);
+    if !problems.is_empty() {
+        return Err(format!("{ASSETS}:\n{}", problems.join("\n")));
+    }
+    render(crates_part, &list, root)
+}
+
+/// The full notices text.
+pub fn generate(root: &Path) -> Result<String, String> {
+    assemble(&crates_part(root)?, root)
+}
+
+fn compare(expected: &str, actual: Option<&[u8]>) -> Result<(), String> {
+    let state = match actual {
+        Some(bytes) if bytes == expected.as_bytes() => return Ok(()),
+        Some(_) => "out of date",
+        None => "missing",
+    };
+    Err(format!(
+        "{NOTICES} is {state}: run `cargo xtask notices` and commit it"
+    ))
+}
+
+/// Fail unless the committed notices equal what would be generated now.
+pub fn check_fresh(root: &Path) -> Result<(), String> {
+    let expected = generate(root)?;
+    let actual = match std::fs::read(root.join(NOTICES)) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("{NOTICES}: {e}")),
+    };
+    compare(&expected, actual.as_deref())
+}
+
+/// Generate and write `THIRD-PARTY-NOTICES.md`.
+pub fn write(root: &Path) -> Result<(), String> {
+    let text = generate(root)?;
+    std::fs::write(root.join(NOTICES), text).map_err(|e| format!("{NOTICES}: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exec::Exit;
+
+    fn output(exit: Exit, text: &str) -> std::io::Result<Output> {
+        Ok(Output {
+            exit,
+            text: text.into(),
+        })
+    }
+
+    #[test]
+    fn accepts_only_the_pinned_version() {
+        assert_eq!(check_about_version("cargo-about 0.9.3"), Ok(()));
+        assert_eq!(check_about_version("cargo-about 0.9.3\r\n"), Ok(()));
+        for other in [
+            "cargo-about 0.9.2",
+            "cargo-about 0.10.0",
+            "cargo-about 0.9.30",
+            "cargo-about 0.9.3 (abc)",
+            "garbage",
+            "",
+        ] {
+            let err = check_about_version(other).unwrap_err();
+            assert!(
+                err.contains("cargo install --locked cargo-about@0.9.3 --features cli"),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_tool_names_both_install_commands() {
+        let spawn = Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+        let no_subcommand = output(Exit::Code(101), "error: no such command: `about`\n");
+        for result in [spawn, no_subcommand] {
+            let err = check_version_run(result).unwrap_err();
+            assert!(err.contains("not installed"), "{err}");
+            assert!(
+                err.contains("cargo install --locked cargo-about@0.9.3 --features cli"),
+                "{err}"
+            );
+            assert!(err.contains("cargo install --locked cargo-deny"), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_failing_version_run_shows_its_output() {
+        let err = check_version_run(output(Exit::Code(1), "boom\n")).unwrap_err();
+        assert!(err.contains("boom"), "{err}");
+        assert_eq!(
+            check_version_run(output(Exit::Code(0), "cargo-about 0.9.3\n")),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn compare_is_byte_for_byte() {
+        assert_eq!(compare("a\nb\n", Some(b"a\nb\n")), Ok(()));
+        let stale =
+            "THIRD-PARTY-NOTICES.md is out of date: run `cargo xtask notices` and commit it";
+        assert_eq!(compare("a\n", Some(b"b\n")), Err(stale.to_string()));
+        assert_eq!(compare("a\n", Some(b"a\r\n")), Err(stale.to_string()));
+    }
+
+    #[test]
+    fn compare_reports_a_missing_file() {
+        assert_eq!(
+            compare("a\n", None),
+            Err(
+                "THIRD-PARTY-NOTICES.md is missing: run `cargo xtask notices` and commit it"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn generation_needs_a_valid_asset_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = assemble("crates", dir.path()).unwrap_err();
+        assert!(err.contains("assets.toml"), "{err}");
+        let list = dir.path().join(ASSETS);
+        std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+        let asset = |name: &str| {
+            format!(
+                "[[asset]]\nname = \"{name}\"\nversion = \"1\"\nsource = \"s\"\n\
+                 license = \"GPL-3.0\"\nlicense_files = [\"none\"]\nships_in = [\"windows\"]\n"
+            )
+        };
+        std::fs::write(
+            &list,
+            format!("allow = []\n{}{}", asset("one"), asset("two")),
+        )
+        .unwrap();
+        let err = assemble("crates", dir.path()).unwrap_err();
+        for needle in [
+            "asset one: license \"GPL-3.0\"",
+            "asset two: license file none",
+        ] {
+            assert!(err.contains(needle), "{needle:?} not in {err}");
+        }
+    }
+}
