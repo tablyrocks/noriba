@@ -48,3 +48,7 @@ The goal of mac.6 (2026-10-06) was to let noriba be launched every day as `/Appl
 - PoC: [`2026-09-25-noriba-v0.5.0-mac.0-poc-design.md`](../superpowers/specs/2026-09-25-noriba-v0.5.0-mac.0-poc-design.md) §2 A4, [spike-07](../superpowers/spikes/mac-poc-notes/spike-07-app-bundle.md)
 - Effect on the keychain: [`2026-12-04-noriba-passcode-credential-store-design.md`](../superpowers/specs/2026-12-04-noriba-passcode-credential-store-design.md) §2 / §5.9, [`2026-12-04-keychain-prompt-spike.md`](../superpowers/spikes/2026-12-04-keychain-prompt-spike.md)
 - Bundling `noriba-cli`: [`2026-10-06-noriba-v0.5.0-file-viewer-design.md`](../superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md)
+
+## Later changes
+
+- 2026-12-22, [ADR 0047](0047-license-allow-list-and-third-party-notices.md) (#363): the app also carries `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.md` in `Contents/Resources`, copied before signing.

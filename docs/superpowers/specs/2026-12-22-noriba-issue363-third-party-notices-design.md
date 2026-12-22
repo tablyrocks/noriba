@@ -145,18 +145,18 @@ xtask/notices/assets.toml         同梱物の一覧 (手書き)
 THIRD-PARTY-NOTICES.md            生成物。コミットする
 ```
 
-- `cargo xtask notices` は、`cargo about generate --locked --fail --manifest-path crates/noriba-gui/Cargo.toml xtask/notices/about.hbs` を実行する (対象の 2 つのターゲットは `about.toml` の `targets` に書く)。配布するのは `noriba-gui` のバイナリ (`noriba` と `noriba-cli`) だけなので、`noriba-gui` から見た依存だけを対象にする。開発用の依存 (`ignore-dev-dependencies`) と、ビルド時にしか動かない依存 (`ignore-build-dependencies`、proc-macro やビルドスクリプト) は表記から外す (Claude の判断: 配布するバイナリに入らないため)。
+- `cargo xtask notices` は、`cargo about generate --locked --fail --manifest-path crates/noriba-gui/Cargo.toml xtask/notices/about.hbs` を実行する (対象の 2 つのターゲットは `about.toml` の `targets` に書く)。配布するのは `noriba-gui` のバイナリ (`noriba` と `noriba-cli`) だけなので、`noriba-gui` から見た依存だけを対象にする。開発用の依存 (`ignore-dev-dependencies`) と、ビルド用の依存 (`ignore-build-dependencies`、ビルドスクリプトが使うもの) は表記から外す (Claude の判断: 配布するバイナリに入らないため)。通常の依存になっている proc-macro は外れず、表記に載る。
 - そのあとに `assets.toml` の各項目を、ライセンス文とともに付け足して `THIRD-PARTY-NOTICES.md` に書く。改行は LF、同じ入力からは同じバイト列ができるようにする (最新かどうかの確認をバイトの比較で行うため)。
 - **バイトの比較を壊さないために:**
   - `.gitattributes` に `THIRD-PARTY-NOTICES.md text eol=lf` を足す。`autocrlf=true` の Windows の PC で CRLF で取り出されても比較が崩れない。
-  - cargo-about の版を固定する。版が違うと、テンプレートの処理や SPDX の標準文が変わり、出力のバイトが変わるおそれがある。xtask に版を定数で持ち、`cargo about --version` が違えば、`cargo install --locked cargo-about@<版>` を出して止める。cargo-deny は合否しか見ないので、版は固定しない (今の 0.22.3 以上)。
+  - cargo-about の版を固定する。版が違うと、テンプレートの処理や SPDX の標準文が変わり、出力のバイトが変わるおそれがある。xtask に版を定数で持ち、`cargo about --version` が違えば、`cargo install --locked cargo-about@<版> --features cli` を出して止める。cargo-deny は合否しか見ないので、版は固定しない (今の 0.22.3 以上)。
 - **自分たちのクレートは表記に載せない。** noriba のクレートは `LICENSE` と `NOTICE` で足りる。cargo-about は `publish = false` のクレートを `[private] ignore = true` で外せるので、`[workspace.package]` に `publish = false` を足して全クレートに継承させる (Claude の判断。crates.io に出す予定はなく、間違って公開するのも防げる)。
-- `assets.toml` の 1 項目: 名前、版、出どころ (URL)、SPDX、ライセンス文のファイルのパス (リポジトリ内)、どのバイナリに入るか。ファイルの先頭に同梱物用の許可リスト `allow` を持ち (見込み: `MIT`、`Apache-2.0`、`BSD-3-Clause`、`OFL-1.1`、`CC-BY-4.0`、`CC0-1.0`、WebView2 SDK の条項)、各項目の SPDX がそこに入っていることを xtask が確かめる。許可リストを足すときは、洋一郎さんに聞く。
+- `assets.toml` の 1 項目: 名前、版、出どころ (URL)、SPDX、ライセンス文のファイルのパス (リポジトリ内)、どのバイナリに入るか。ファイルの先頭に同梱物用の許可リスト `allow` を持ち (`MIT`、`Apache-2.0`、`BSD-2-Clause`、`BSD-3-Clause`、`ISC`、`OFL-1.1`、`CC-BY-4.0`、`CC0-1.0`、WebView2 SDK の条項、`Unlicense`)、各項目の SPDX がそこに入っていることを xtask が確かめる。許可リストを足すときは、洋一郎さんに聞く。
 - 同梱物の一覧 (初版):
   - フォント 4 つ (`crates/noriba-gallery/assets/NOTICES.md` と `licenses/` を使う)
-  - pdf.js 6.4.299 と、その中の cmaps (Adobe、BSD-3-Clause 型)、ICC プロファイル (`iccs/`、CC0-1.0)、標準フォント (Foxit、Liberation の OFL-1.1)、wasm (OpenJPEG、JBIG2、QCMS)。`build.rs` が `pdfjs/` の下の全ファイルを埋め込むので、全部が対象。どれも `crates/noriba-viewer/assets/pdfjs/` にライセンス文がすでにある
+  - pdf.js 6.4.299 と、その中の cmaps (Adobe、BSD-3-Clause 型)、ICC プロファイル (`iccs/`、CC0-1.0)、標準フォント (Foxit、Liberation Sans 2.1.5 の OFL-1.1。pdf.js に入っている 1.07.4 は置き換える)、wasm (OpenJPEG、JBIG2、QCMS)。`build.rs` が `pdfjs/` の下の全ファイルを埋め込むので、全部が対象。どれも `crates/noriba-viewer/assets/pdfjs/` にライセンス文がすでにある
   - highlight.js 11.11.1 (BSD-3-Clause、`LICENSE-highlightjs`)
-  - Mermaid 11.17.2 と、`mermaid.min.js` に入っているライブラリ全部。一覧は実装のときに `mermaid@11.17.2` の本番用の依存 (推移的なものを含む) から作り、ライセンス文を `crates/noriba-viewer/assets/licenses/mermaid/` に置く。DOMPurify (`MPL-2.0 OR Apache-2.0`) は Apache-2.0 を選ぶ
+  - Mermaid 11.17.2 と、`mermaid.min.js` に入っているライブラリ全部。一覧は `mermaid.min.js` の sourcemap と、ビルド済みのファイルを読んで見つけたものから作り、ライセンス文を `crates/noriba-viewer/assets/licenses/mermaid/` に置く。DOMPurify (`MPL-2.0 OR Apache-2.0`) は Apache-2.0 を選ぶ
   - Windows Terminal のコンソールホスト (`conpty.dll`、`OpenConsole.exe`、MIT、`crates/noriba-pty/conpty/LICENSE`)
   - Microsoft WebView2 SDK の `WebView2LoaderStatic.lib` (`webview2-com-sys` 0.39.1 が同梱。ライセンス文は Microsoft.Web.WebView2 の NuGet パッケージの `LICENSE.txt` から取り、`crates/noriba-gui/assets/licenses/` に置く。実装のときに条項を確かめ、許可リストに合わなければ止めて洋一郎さんに聞く)
   - パスコードの禁止リスト (SecLists、MIT、`passcode_blocklist.txt` の先頭のコメントにある文)
@@ -168,7 +168,7 @@ THIRD-PARTY-NOTICES.md            生成物。コミットする
 
 1. `cargo deny check licenses` が成功すること。
 2. 表記が最新であること: `cargo xtask notices --check` と同じ関数を、ゲートの中から**同じプロセスで**呼ぶ (入れ子の `cargo xtask` は起動しない)。表記を一時ファイルに作り、コミットされた `THIRD-PARTY-NOTICES.md` とバイト単位で比べる。違えば「`cargo xtask notices` を実行してコミットしてください」と出して失敗する。
-3. `cargo about` か `cargo deny` が見つからない、または cargo-about の版が違うときは、インストールの方法 (`cargo install --locked cargo-about@<版> cargo-deny`) を出して**失敗**にする。黙ってスキップしない (リリースの前に必ず確かめるため)。
+3. `cargo about` か `cargo deny` が見つからない、または cargo-about の版が違うときは、インストールの方法 (`cargo install --locked cargo-about@<版> --features cli` と `cargo install --locked cargo-deny`) を出して**失敗**にする。黙ってスキップしない (リリースの前に必ず確かめるため)。
 
 ゲートはリリースの記録 (`--record`) にも入り、Windows と Mac の両方で通す。
 
@@ -186,7 +186,7 @@ THIRD-PARTY-NOTICES.md            生成物。コミットする
 ### 5.8 ドキュメント
 
 - **必ず直すもの** (今の文のままだと事実と食い違う): `.agents/rules/architecture.md` (5、20、36 行目ほか)、`CLAUDE.md` の「Pure-Rust Isolation」とクレート図、`AGENTS.md` (44 行目の「9 product crates」)、`docs/crate-structure.md`、`docs/architecture.md`。`noriba-config` は `noriba-dirs` を通して `windows` クレートに届くようになる (今は `dirs-sys` を通して `windows-sys` に届いている)。クレートを 10 個にし、「OS に依存しないクレートは `windows-rs` / `objc2` に直接依存しない。ユーザーごとのフォルダーを知るための OS の呼び出しは `noriba-dirs` だけが持つ」と書く。
-- README (英語と日本語) の開発の節: QA を回す人には `cargo install --locked cargo-about cargo-deny` が必要なこと。ライセンスの節に `THIRD-PARTY-NOTICES.md` へのリンクを足す。
+- README (英語と日本語) の開発の節: QA を回す人には `cargo install --locked cargo-about@0.9.3 --features cli` と `cargo install --locked cargo-deny` が必要なこと。ライセンスの節に `THIRD-PARTY-NOTICES.md` へのリンクを足す。
 - `CLAUDE.md` / `AGENTS.md` のコマンド一覧: `cargo xtask notices [--check]`。
 - `docs/qa/*.toml`: 新しいゲートとバンドルの中身の項目を足す (`noriba-qa-manifest` で決める)。
 
@@ -217,3 +217,13 @@ ADR が要る決定が 2 つある。どちらにも、検討して採らなか�
 - この設計書を洋一郎さんがレビューし、承認してから、コミットして計画 (`noriba-plan`) に進む。
 - 実装のあと、§4 の監査基準でセキュリティのレビューを行う。
 - 実装の途中で、許可リストに合わない同梱物 (WebView2 SDK の条項など) が見つかったら、止めて洋一郎さんに聞く。
+
+## 9. 実装で分かった訂正 (2026-12-22)
+
+本文の該当する箇所は、この内容に直してある。
+
+- **Liberation Sans (§5.4)**: pdf.js に入っている Liberation Sans 1.07.4 は OFL-1.1 ではなく、フォント例外付きの GPL-2.0 だった。同じファイル名のまま、OFL-1.1 の 2.1.5 に置き換えることを選んだ。v0.14.0 までのリリースと git の履歴には 1.07.4 が残る。
+- **cargo-about のインストール (§5.4、§5.5、§5.8)**: バイナリは `cli` feature を付けないとビルドされないので、`--features cli` が要る。
+- **Mermaid のパッケージ一覧 (§5.4)**: インストールした npm の依存ツリーではなく、バンドルの sourcemap と、ビルド済みのファイルを読んだ結果から作った。npm のツリーは、バンドルに入っているより新しい版を解決するため。
+- **同梱物の許可リスト (§5.4)**: WebView2 SDK の条項などに加えて、`ISC` と `Unlicense` (`OpenConsole.exe` の中の wyhash) を、洋一郎さんの了承を得て足した。
+- **proc-macro (§5.4)**: 通常の依存になっている proc-macro は `ignore-build-dependencies` では外れないので、表記に載る。

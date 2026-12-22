@@ -316,7 +316,7 @@ noriba-cli list clear                                       # リストを消す
 
 ## アーキテクチャ
 
-9 つのプロダクトクレートからなる Cargo ワークスペースです (矢印は依存先を指します):
+10 個のプロダクトクレートからなる Cargo ワークスペースです (矢印は依存先を指します):
 
 ```
 noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, taffy layout, per-OS platform layer)
@@ -342,7 +342,7 @@ noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, t
 | `noriba-config` | 純粋な Rust: TOML の設定 / ワークスペースのスキーマ、CLI による上書き |
 | `noriba-terminal` | 純粋な Rust: VT パーサー、グリッド、スクロールバック、選択範囲 |
 
-図には `noriba-gui` の直接の依存だけを示しています (たとえば `noriba-config` と `noriba-pty` も `noriba-terminal` に依存しています)。`noriba-terminal`、`noriba-input`、`noriba-config`、`noriba-viewer`、`noriba-messaging` は OS に依存しません。開発専用の `xtask` メンバー (QA ランナー、macOS のバンドラー、README のスクリーンショット撮影キット) はこの依存グラフの外にあります。メッセージループと描画パイプラインは [`docs/architecture.md`](docs/architecture.md) を見てください (英語)。
+図には `noriba-gui` の直接の依存だけを示しています (たとえば `noriba-config` と `noriba-pty` も `noriba-terminal` に依存しています)。`noriba-terminal`、`noriba-input`、`noriba-config`、`noriba-viewer`、`noriba-messaging` は OS に直接は依存しません (ユーザーごとのフォルダーを OS に聞くのは `noriba-dirs` だけです)。開発専用の `xtask` メンバー (QA ランナー、macOS のバンドラー、README のスクリーンショット撮影キット) はこの依存グラフの外にあります。メッセージループと描画パイプラインは [`docs/architecture.md`](docs/architecture.md) を見てください (英語)。
 
 ## 開発とテスト
 
@@ -365,6 +365,14 @@ cargo xtask qa run --record <ver>    # same, and store docs/qa/results/<ver>-<os
 cargo xtask qa merge <ver>           # verdict over the Windows + macOS records
 cargo xtask qa status <ver>          # exit 0 when both OS records pass at the same code
 cargo xtask qa bless                 # rewrite this OS's pixel baselines (stored outside the repo)
+cargo xtask notices [--check]        # write or check THIRD-PARTY-NOTICES.md
+```
+
+QA をすべて実行するには、ライセンスのゲート用に次の 2 つのツールも必要です。
+
+```powershell
+cargo install --locked cargo-about@0.9.3 --features cli
+cargo install --locked cargo-deny
 ```
 
 - `check-mac` / `check-win`: もう一方の OS のマシンがなくても、相手側のターゲットの型チェックができます (Windows から `aarch64-apple-darwin`、macOS から `x86_64-pc-windows-msvc`)。
@@ -407,5 +415,7 @@ QA の項目は領域ごとのマニフェスト ([`docs/qa/`](docs/qa/)) にあ
 Copyright 2026 Tably Inc.
 
 noriba は [Apache License, Version 2.0](LICENSE) で公開しています。[`NOTICE`](NOTICE) もあわせてご覧ください。特に断りのない限り、noriba に取り込むために送っていただいた貢献も、追加の条件なしに同じライセンスで提供されるものとします (ライセンスの第 5 条)。
+
+バイナリに含まれる Rust クレートと同梱物のライセンスは [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) にまとめています。
 
 Windows 版には Windows Terminal のコンソールホスト (`conpty.dll` と `OpenConsole.exe`、MIT、Copyright (c) Microsoft Corporation、`crates/noriba-pty/conpty/LICENSE` 参照) を同梱しています。noriba は起動時にこれを `%LOCALAPPDATA%\noriba\conpty\<version>\` に書き出してセッションをその上で動かし、OSC 7501 の probe などへのターミナルの返事が実行中のプログラムに届くようにしています。そのホストがマシンの事情 (AppLocker やウイルス対策の `%LOCALAPPDATA%` 実行制限) で起動できないときは、`NORIBA_INBOX_CONPTY=1` を設定すると従来の `conhost.exe` を使います。

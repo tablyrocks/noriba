@@ -348,3 +348,70 @@ steps = """
 6. Turn the noriba tray icon on in Settings > Personalization > Taskbar, install a package with a higher version, launch it
 """
 expect = "2: the README shows in the viewer both times; 3: every click brings noriba forward and focuses the tab that notified; 4: nothing written, no relaunch; 5: both messages arrive and no firewall prompt appears; 6: the tray icon is still shown"
+
+[[item]]
+id = "BUNDLE-023"
+title = "The legal files are copied byte for byte, a missing one is an error naming it, and stale notices stop a bundle only where cargo-about is installed (#363)"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::legal::tests::the_three_files_are_copied_byte_for_byte",
+  "xtask[lib]::bundle::legal::tests::a_missing_file_is_an_error_that_names_it",
+  "xtask[lib]::bundle::legal::tests::stale_notices_stop_a_bundle_only_when_cargo_about_is_there",
+]
+
+[[item]]
+id = "BUNDLE-024"
+title = "Windows: the MSIX layout holds LICENSE, NOTICE and THIRD-PARTY-NOTICES.md beside noriba.exe (#363)"
+introduced = "v0.15.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::msix::tests::the_layout_ships_the_legal_files_beside_the_app",
+]
+
+[[item]]
+id = "BUNDLE-025"
+title = "macOS: the laid-out app holds LICENSE, NOTICE and THIRD-PARTY-NOTICES.md in Contents/Resources before signing (#363)"
+introduced = "v0.15.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::sign::tests::the_unsigned_bundle_ships_the_legal_files_in_resources",
+]
+
+[[item]]
+id = "BUNDLE-026"
+title = "Windows: the built .msix contains the three legal files (#363)"
+introduced = "v0.15.0"
+os = ["windows"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "xtask/src/bundle/**",
+]
+steps = """
+1. cargo xtask bundle
+2. Open target\\bundle\\noriba-<version>-x64.msix as a zip archive
+"""
+expect = "LICENSE, NOTICE and THIRD-PARTY-NOTICES.md are at the root, equal to the repository files"
+
+[[item]]
+id = "BUNDLE-027"
+title = "macOS: the built and signed noriba.app contains the three legal files (#363)"
+introduced = "v0.15.0"
+os = ["macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "xtask/src/bundle/**",
+]
+steps = """
+1. cargo xtask bundle
+2. ls target/bundle/noriba.app/Contents/Resources
+3. codesign --verify --deep --strict target/bundle/noriba.app
+"""
+expect = "LICENSE, NOTICE and THIRD-PARTY-NOTICES.md are there, equal to the repository files, and the signature verifies"

@@ -92,3 +92,6 @@ the `noriba-spec` skill while writing the spec.
 | [0043](0043-dcomp-independent-of-d3d-backend-recovers-device-loss.md) | The DirectComposition device is independent of the D3D device, and D2dBackend recovers from GPU device loss itself (WebView tree kept, WARP fallback) | 2026-12-17 | Accepted |
 | [0044](0044-windows-msix-distribution.md) | Windows is distributed as a full-trust MSIX built by `cargo xtask bundle` (write virtualization disabled, package firewall rules for all profiles, package-identity keys, self-signed by default; Store submission deferred) | 2026-12-18 | Accepted |
 | [0045](0045-apache-2-0-alone-copyright-tably.md) | noriba is licensed under Apache-2.0 alone (not `MIT OR Apache-2.0`, not GPL-3.0), with Tably Inc. as the copyright holder and contributions under the same license | 2026-12-18 | Accepted |
+
+| [0046](0046-noriba-dirs-resolves-per-user-folders.md) | A new crate, `noriba-dirs`, resolves the per-user folders from the OS, and the `dirs` crate is not used | 2026-12-22 | Accepted |
+| [0047](0047-license-allow-list-and-third-party-notices.md) | Dependency licenses are checked against an allow list with no exceptions (cargo-deny), and third-party notices made with cargo-about and a hand-written asset list ship with the binaries | 2026-12-22 | Accepted |

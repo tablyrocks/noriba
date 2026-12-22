@@ -28,7 +28,7 @@ Consult the modular rule files under `.agents/rules/` for authoritative guidelin
 | Domain / Task Scope | Rule File | Key Areas Covered |
 | :--- | :--- | :--- |
 | **Process & Quality Gates** | [`.agents/rules/process.md`](.agents/rules/process.md) | Spec & Plan First, Issue tracking on the project board (ToDo at outline, In Progress at branch), QA manifests (`docs/qa/*.toml`), Dual-Gate release (Gate 1 & Gate 2), history in `docs/history.md`, ADRs in `docs/adr/`. |
-| **Crate Architecture & Concurrency** | [`.agents/rules/architecture.md`](.agents/rules/architecture.md) | 9 product crates hierarchy, downward-only dependency, UI thread `WakeFn`, geometry single source of truth, 1,000-line rule. |
+| **Crate Architecture & Concurrency** | [`.agents/rules/architecture.md`](.agents/rules/architecture.md) | 10 product crates hierarchy, downward-only dependency, UI thread `WakeFn`, geometry single source of truth, 1,000-line rule. |
 | **Cross-Platform & Toolchains** | [`.agents/rules/cross-platform.md`](.agents/rules/cross-platform.md) | Target OS (Win/Mac), pinned toolchain (Rust 1.98.1, `windows =0.62.2`), cross-target verification, hermetic test conventions. |
 | **Subsystem Invariants** | [`.agents/rules/invariants.md`](.agents/rules/invariants.md) | Invariants across 19 sections: Terminal/VT, PTY, Render, Input, Modals, AppKit, Viewer, Viewer navigation, PDF, Sidebar, Notifications, Themes, Messaging & Remote view, Links, Crash diagnostics, Shell backends, CLI terminal lifecycle, In-app browser, Sidebar list. |
 
@@ -59,6 +59,7 @@ cargo test -p noriba-gui --test macos_events -- keys::  # AppKit main-thread tes
 
 # Quality Assurance & Release (xtask)
 cargo xtask qa lint                                 # validate docs/qa/*.toml
+cargo xtask notices [--check]                       # write / check THIRD-PARTY-NOTICES.md (cargo-about 0.9.3)
 cargo xtask qa run [--record <version>]             # full QA run (--record needs clean tree)
 cargo xtask qa run --gates lint,build,test,link     # fast selective check
 cargo xtask qa bless                                # bless pixel baselines
@@ -72,7 +73,7 @@ cargo xtask screenshot prepare|launch|clean         # stage the README screensho
 
 ## Crate Architecture & Dependency Quick-Reference
 
-Nine product crates (plus dev-only `xtask`). Dependencies point strictly downward:
+Ten product crates (plus dev-only `xtask`). Dependencies point strictly downward:
 
 ```
 noriba-gui          (bin: `noriba`, Windows + macOS; shared App + InputRouter, per-OS platform layer)
@@ -85,8 +86,10 @@ noriba-gui          (bin: `noriba`, Windows + macOS; shared App + InputRouter, p
   ├── noriba-pty     (portable-pty: ConPTY on Windows, openpty on macOS; FakePty)
   ├── noriba-input   (pure Rust: key encoding, mouse decoding, shortcuts)
   ├── noriba-terminal (pure Rust: VT parser, screen buffer, selection, cursor clamp)
-  └── noriba-config  (pure Rust: TOML schema + CLI overrides)
+  ├── noriba-config  (pure Rust: TOML schema + CLI overrides)
+  │     └── noriba-terminal, noriba-dirs
+  └── noriba-dirs    (per-user folders: config, local data, home, downloads)
 ```
 
-- **Pure-Rust Isolation**: `noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-viewer`, `noriba-messaging` have NO `windows-rs` or `objc2` dependencies and compile everywhere.
+- **Pure-Rust Isolation**: `noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-viewer`, `noriba-messaging` have NO direct `windows-rs` or `objc2` dependencies and compile everywhere; the OS calls for the per-user folders live only in `noriba-dirs` (ADR 0046).
 - **UI Non-Blocking**: Background threads wake the UI via `WakeFn` (`WM_NORIBA_WAKE` / macOS wake) and never block the UI thread.

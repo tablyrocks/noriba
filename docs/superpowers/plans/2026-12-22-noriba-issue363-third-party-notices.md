@@ -177,12 +177,12 @@
 - Produces:
   ```rust
   pub const CARGO_ABOUT_VERSION: &str = "0.9.3";
-  pub fn check_about_version(version_output: &str) -> Result<(), String>; // pure; message names `cargo install --locked cargo-about@0.9.3`
+  pub fn check_about_version(version_output: &str) -> Result<(), String>; // pure; message names `cargo install --locked cargo-about@0.9.3 --features cli`
   pub fn generate(root: &Path) -> Result<String, String>;   // full notices text
   pub fn check_fresh(root: &Path) -> Result<(), String>;    // Err tells to run `cargo xtask notices` and commit
   pub fn write(root: &Path) -> Result<(), String>;          // writes THIRD-PARTY-NOTICES.md
   ```
-- [x] **Step 1: Install the tool** on this PC: `cargo install --locked cargo-about@0.9.3` (record `cargo about --version` in the report).
+- [x] **Step 1: Install the tool** on this PC: `cargo install --locked cargo-about@0.9.3 --features cli` (record `cargo about --version` in the report).
 - [x] **Step 2: Write failing tests:** `check_about_version` accepts `cargo-about 0.9.3`, rejects `0.9.2` / `0.10.0` / garbage with the install hint; the "tool not found" error from the runner names both install commands; `check_fresh` compares bytes (pure helper `compare(expected, actual) -> Result<(), String>` tested with LF / CRLF and missing-file cases).
 - [x] **Step 3: Implement.**
   - `about.toml`: `accepted` = the final `deny.toml` `allow` list (same order); `targets = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"]`; `ignore-dev-dependencies = true`; `ignore-build-dependencies = true`; `[private] ignore = true`.
@@ -245,7 +245,7 @@
 
 **Files:**
 - Create: `docs/adr/0046-noriba-dirs-resolves-per-user-folders.md`, `docs/adr/0047-license-allow-list-and-third-party-notices.md`
-- Modify: `docs/adr/README.md` (index rows), `docs/adr/0015-macos-distribution-adhoc-signed-bundle.md` and `docs/adr/0044-windows-msix-distribution.md` ("Later changes": ADR 0047 adds the three files), `.agents/rules/architecture.md` (10 crates, the OS-independent rule reworded: no direct `windows-rs` / `objc2`; the per-user folder OS calls live only in `noriba-dirs`), `CLAUDE.md` and `AGENTS.md` (crate tree, "Pure-Rust Isolation", `cargo xtask notices [--check]` in the cheat sheet, "9 product crates"), `docs/crate-structure.md`, `docs/architecture.md`, `README.md` / `README.ja.md` (License section links `THIRD-PARTY-NOTICES.md`; the development section says QA needs `cargo install --locked cargo-about@0.9.3 cargo-deny`), `docs/qa/qa-tooling.toml` and `docs/qa/app-bundle.toml` (items for the gate, the notices check and the bundled files, registered with the `noriba-qa-manifest` rules)
+- Modify: `docs/adr/README.md` (index rows), `docs/adr/0015-macos-distribution-adhoc-signed-bundle.md` and `docs/adr/0044-windows-msix-distribution.md` ("Later changes": ADR 0047 adds the three files), `.agents/rules/architecture.md` (10 crates, the OS-independent rule reworded: no direct `windows-rs` / `objc2`; the per-user folder OS calls live only in `noriba-dirs`), `CLAUDE.md` and `AGENTS.md` (crate tree, "Pure-Rust Isolation", `cargo xtask notices [--check]` in the cheat sheet, "9 product crates"), `docs/crate-structure.md`, `docs/architecture.md`, `README.md` / `README.ja.md` (License section links `THIRD-PARTY-NOTICES.md`; the development section says QA needs `cargo install --locked cargo-about@0.9.3 --features cli` and `cargo install --locked cargo-deny`), `docs/qa/qa-tooling.toml` and `docs/qa/app-bundle.toml` (items for the gate, the notices check and the bundled files, registered with the `noriba-qa-manifest` rules)
 
 - [ ] **Step 1:** Write both ADRs in English in the `docs/adr/README.md` format (Date 2026-12-22, rejected alternatives exactly as spec §3.1-§3.3), add the index rows and the later-change notes.
 - [ ] **Step 2:** Update the rules and docs listed above; `git grep -n -i "nine product crates\|9 product crates\|dirs::\|\bdirs = "` must print nothing outside `docs/history.md`, `docs/superpowers/` and `docs/adr/`.
@@ -262,5 +262,5 @@ No code. Start noriba with a development profile so no real config, data or pass
   2. In the in-app browser, download any small file: it lands in the real Downloads folder (download_dir), the same folder as before this branch.
   3. A notification icon file exists at `%LOCALAPPDATA%\noriba\` as before (data_local_dir, raw).
   Expected: all three as on `main`.
-- macOS: ask Yoichiro (or record as deferred to the release gate) to run the same three checks, and to run the Task 2 Step 1 value comparison (`dirs` vs `noriba-dirs`) on the Mac, plus `cargo xtask qa run --gates licenses` after `cargo install --locked cargo-about@0.9.3`.
+- macOS: ask Yoichiro (or record as deferred to the release gate) to run the same three checks, and to run the Task 2 Step 1 value comparison (`dirs` vs `noriba-dirs`) on the Mac, plus `cargo xtask qa run --gates licenses` after `cargo install --locked cargo-about@0.9.3 --features cli`.
 - Record each result in the ledger and the PR.

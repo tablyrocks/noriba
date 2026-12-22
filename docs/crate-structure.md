@@ -26,9 +26,10 @@ flowchart TD
         PTY["noriba-pty<br/><code>ConPTY / openpty Abstraction</code>"]
     end
 
-    subgraph BasePrimitives["Base Primitives (Pure Rust)"]
+    subgraph BasePrimitives["Base Primitives"]
         INPUT["noriba-input<br/><code>Key & Mouse Escape Encoding</code>"]
         TERMINAL["noriba-terminal<br/><code>VT Parser & Screen Grid Buffer</code>"]
+        DIRS["noriba-dirs<br/><code>Per-User Folders</code>"]
     end
 
     subgraph ToolingLayer["Dev & Release Automation (Out of Product Graph)"]
@@ -44,6 +45,7 @@ flowchart TD
     GUI --> PTY
     GUI --> INPUT
     GUI --> TERMINAL
+    GUI --> DIRS
 
     GALLERY --> RENDER
     GALLERY --> CONFIG
@@ -53,12 +55,14 @@ flowchart TD
     RENDER --> TERMINAL
 
     CONFIG --> TERMINAL
+    CONFIG --> DIRS
 
     MESSAGING --> TERMINAL
 
     PTY --> TERMINAL
 
     XTASK --> CONFIG
+    XTASK --> DIRS
 
     %% Styling & Classes
     classDef appNode fill:#3b2d54,stroke:#a855f7,stroke-width:2px,color:#f8fafc;
@@ -70,7 +74,7 @@ flowchart TD
     class GUI appNode;
     class GALLERY galleryNode;
     class RENDER,CONFIG,MESSAGING,VIEWER,PTY coreNode;
-    class INPUT,TERMINAL baseNode;
+    class INPUT,TERMINAL,DIRS baseNode;
     class XTASK toolNode;
 ```
 
@@ -93,6 +97,7 @@ flowchart LR
 
     subgraph PlatformSpecific["Platform-Specific Implementations"]
         direction TB
+        C_DIRS["noriba-dirs<br/><i>Known Folders (Win) / home directory (macOS)</i>"]
         C_PTY["noriba-pty<br/><i>ConPTY (Win) / openpty (macOS)</i>"]
         C_RND["noriba-render<br/><i>Direct2D (Win) / Metal & CoreText (macOS)</i>"]
         C_GAL["noriba-gallery<br/><i>D2D / AppKit visual widgets</i>"]
@@ -105,11 +110,11 @@ flowchart LR
     classDef plat fill:#431407,stroke:#f97316,stroke-width:2px,color:#fff7ed;
 
     class C_TERM,C_INP,C_CFG,C_VIEW,C_MSG pure;
-    class C_PTY,C_RND,C_GAL,C_GUI plat;
+    class C_DIRS,C_PTY,C_RND,C_GAL,C_GUI plat;
 ```
 
 ### Architectural Isolation Invariants
-- **Zero OS dependencies**: `noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-viewer`, and `noriba-messaging` carry no `windows-rs` or `objc2` dependencies and compile on any standard Rust target.
+- **Zero OS dependencies**: `noriba-terminal`, `noriba-input`, `noriba-config`, `noriba-viewer`, and `noriba-messaging` carry no direct `windows-rs` or `objc2` dependencies and compile on any standard Rust target. The OS calls that find the per-user folders live only in `noriba-dirs` (ADR 0046).
 - **`noriba-gallery` target independence**: Pure data structs, theme tokens, and layout schemas compile everywhere. OS-specific Direct2D and AppKit render methods are isolated behind `#[cfg(target_os = ...)]`.
 - **Single Source of Truth**: UI layout is exclusively computed via Taffy within `noriba-gui`, utilizing metrics provided by `noriba-render`.
 
@@ -126,9 +131,10 @@ flowchart LR
 | **`noriba-messaging`** | `lib` | P2P encrypted terminal bus. Derives project keys via Argon2id, runs CPace handshakes with key confirmation, transmits AEAD encrypted frames, discovers local peers using mDNS (`mdns-sd`), and defines the remote terminal view's mirror wire format (`MirrorFrame`, `WireStatus`, `InputKey`). |
 | **`noriba-pty`** | `lib` | Platform PTY abstractions wrapping `portable-pty` (Windows ConPTY, macOS openpty) with bounded backpressure flow control and an in-memory `FakePty` for hermetic testing. |
 | **`noriba-config`** | `lib` | Pure-Rust configuration TOML schema, file loader, validation, and command-line argument overrides. |
+| **`noriba-dirs`** | `lib` | The config, local data, home and downloads folders (Windows Known Folders, macOS from the home directory) without the `dirs` crate; an empty or relative path is `None`. |
 | **`noriba-input`** | `lib` | Pure-Rust keyboard, mouse, and ANSI/VT escape sequence encoder. Transforms semantic events into terminal byte streams. |
 | **`noriba-terminal`** | `lib` | Pure-Rust terminal emulation core: VT/ANSI parser, screen grid buffer, cursor positioning, selection ranges, and scrollback history. |
-| **`xtask`** | `bin` | Internal developer tool and QA automation runner (outside product graph). Drives automated test matrices, dual-gate release verifications, visual baseline blessing, macOS app bundling, and the README screenshot kit (`cargo xtask screenshot`, which depends on `noriba-config` to write the demo profile). |
+| **`xtask`** | `bin` | Internal developer tool and QA automation runner (outside product graph). Drives automated test matrices, dual-gate release verifications, visual baseline blessing, macOS app and MSIX bundling, third-party notices (`cargo xtask notices`), and the README screenshot kit (`cargo xtask screenshot`, which depends on `noriba-config` to write the demo profile). |
 
 ---
 

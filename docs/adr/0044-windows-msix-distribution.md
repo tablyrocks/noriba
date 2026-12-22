@@ -59,3 +59,7 @@ Issue #399: Windows noriba could only be installed by building from source, whil
 - Spike [`2026-12-18-msix-packaging-spike.md`](../superpowers/spikes/2026-12-18-msix-packaging-spike.md)
 - Plan [`2026-12-18-noriba-issue399-msix-packaging.md`](../superpowers/plans/2026-12-18-noriba-issue399-msix-packaging.md)
 - [ADR 0012](0012-bundle-modern-conpty-host.md), [ADR 0015](0015-macos-distribution-adhoc-signed-bundle.md), [ADR 0038](0038-cpace-handshake-tickets-and-guess-budgets.md), [ADR 0040](0040-named-peers-lookup-port-and-tunnel-scope.md)
+
+## Later changes
+
+- 2026-12-22, [ADR 0047](0047-license-allow-list-and-third-party-notices.md) (#363): the package also carries `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.md` at its root.
