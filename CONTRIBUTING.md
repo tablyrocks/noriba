@@ -140,4 +140,6 @@ When you are ready to submit a contribution, please verify that your branch comp
 - [ ] **Single-Line English Commits**: Commit messages follow the conventional commit format in single-line English (e.g., `feat(terminal): support bracketed paste mode`).
 - [ ] **PR Title & Description**: The pull request title and description are written clearly in English, referencing any relevant issues or specs.
 
+Found a security problem? Do not open an issue or a pull request for it: report it privately as [`SECURITY.md`](SECURITY.md) says.
+
 Thank you for contributing to noriba! Happy coding! 🚀

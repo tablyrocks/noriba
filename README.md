@@ -607,6 +607,7 @@ A release is complete when **Gate 1** (`qa run --record` passes on both OSes and
 
 - Developer guide and invariants: [`CLAUDE.md`](CLAUDE.md)
 - Release history: [`docs/history.md`](docs/history.md)
+- Reporting a vulnerability, and what noriba defends against: [`SECURITY.md`](SECURITY.md), [`docs/security/threat-model.md`](docs/security/threat-model.md)
 - Open work (bugs, features, performance): [GitHub Issues](https://github.com/tablyrocks/noriba/issues)
 - Long-term ideas (Japanese): [`docs/vision.md`](docs/vision.md)
 - Roadmap v2 (frozen on 2026-10-18, kept as history): [`docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`](docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md)
