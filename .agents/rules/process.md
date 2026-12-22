@@ -22,6 +22,8 @@ All design and planning documents reside under `docs/superpowers/`:
   - One file per decision that crosses crate / thread / process boundaries, adopts or drops a dependency, OS API, bundled component or toolchain, fixes a wire protocol, storage format or security model, sets a project-wide rule or process, or reverses / narrows an earlier decision, and that had a real rejected alternative.
   - A spec that makes such a decision lists it, and the ADR is written in the same branch as the spec or before the release (the `noriba-spec` and `noriba-release-gate` skills check this). A later decision that changes an ADR adds a new ADR and a "later changes" note to the old one; the old body is not rewritten.
   - Smaller trade-offs stay in the spec; there is no separate decisions folder (`docs/superpowers/decisions/` was retired in #349).
+- **Threat Model**: `docs/security/threat-model.md` (linked from `SECURITY.md`, ADR 0048)
+  - Says what an attacker can and cannot do. A change that makes one of its statements false, or adds a new network or IPC surface, updates that page in the same PR.
 - **Spikes (Throwaway Research)**: `docs/superpowers/spikes/`
   - Exploratory prototypes, API feasibility spikes, performance benchmarks, and experimental measurements.
 

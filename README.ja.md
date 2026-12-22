@@ -389,6 +389,7 @@ QA の項目は領域ごとのマニフェスト ([`docs/qa/`](docs/qa/)) にあ
 
 - 開発者向けガイドと守るべき不変条件: [`CLAUDE.md`](CLAUDE.md)
 - リリース履歴: [`docs/history.md`](docs/history.md)
+- 脆弱性の報告のしかたと、noriba が何から守るか: [`SECURITY.md`](SECURITY.md)、[`docs/security/threat-model.md`](docs/security/threat-model.md)
 - これから取り組む作業 (不具合・機能追加・性能改善): [GitHub Issues](https://github.com/tablyrocks/noriba/issues)
 - 長期の構想 (日本語): [`docs/vision.md`](docs/vision.md)
 - ロードマップ v2 (2026-10-18 に凍結、経緯の記録として残す): [`docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`](docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md)

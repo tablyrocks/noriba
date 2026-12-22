@@ -9,6 +9,7 @@ A map of what lives where. For building and running noriba, start with the
 |---|---|
 | [`guide/en/`](guide/en/), [`guide/ja/`](guide/ja/) | User guides in English and Japanese: the viewer, the sidebar list, messaging between terminals, themes |
 | [`history.md`](history.md) | Release notes for every version, with the reasons behind each change |
+| [`security/threat-model.md`](security/threat-model.md) | What an attacker can and cannot do against noriba; how to report a vulnerability is in [`SECURITY.md`](../SECURITY.md) |
 
 ## How noriba is built
 
