@@ -123,7 +123,7 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
 - **`prepare`**:
   1. `<dir>` が空でなければ止まる。`--force` を付けると消してから作り直すが、消すのは `<dir>` に目印ファイル `.noriba-screenshot-kit` があるときだけ。目印がなければ `--force` でも消さない。
   2. `xtask/screenshot-kit/todo-app` を `<dir>/todo-app` にコピーする。`git init` して最初のコミットを作り、`feature/tags` ブランチに切り替える。作者は固定の `noriba demo <demo@example.invalid>` で、洋一郎さんの git 設定の名前やメールは使わない。エージェントがあとでコミットするので、この名前と `commit.gpgsign=false` はリポジトリのローカル設定にも書く。`prepare` が動かす git は、システムとユーザーの git 設定も git フックも使わない (`GIT_CONFIG` などの引き継いだ変数も取り除く)。
-  3. `<state>/profile` を作り直す (前回の noriba のプロファイルは消す)。
+  3. `<state>/profile` を作り直す (前回の noriba のプロファイルは消す)。前回のプロファイルがあれば、何かを消す前に、その `todo-app` のパスコードの資格情報の案内を `clean` と同じ形で表示する。
   4. `<state>/profile/config/noriba/settings.toml` を書く。
      - `[appearance] theme = "pro"`、`mode = "dark"`。
      - ターミナルの配色は既定の `noriba-dark` (Pro 専用の配色はない)。
@@ -198,7 +198,7 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
   - 撮影のキー操作
   - `COMPUTERNAME` の上書き (Windows のみ)
   - `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` と、保存された `CLAUDE_CONFIG_DIR` の確認 (Windows のみ)
-  - `clean` が表示する資格情報の案内 (Windows は `cmdkey` のコマンド、macOS は開発用 keychain item に触れない旨)
+  - `prepare` と `clean` が表示する資格情報の案内 (Windows は `cmdkey` のコマンド、macOS は開発用 keychain item に触れない旨)
 - **ホスト名**: noriba が届けるメッセージの見出し `[noriba msg from <role>@<host> <id>]` にはホスト名が入る。
   - Windows: ホスト名を環境変数 `COMPUTERNAME` から読むので、`launch` が `demo-pc` に上書きすれば隠せる。
   - macOS: `gethostname` から読むので、本体を変えずには隠せない。手順書に「macOS で撮るとホスト名が映る」と書く。
