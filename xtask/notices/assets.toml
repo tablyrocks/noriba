@@ -4,7 +4,10 @@
 # CC-BY-4.0 covers the icons of Noriba Brand Glyphs (its second license file).
 # Unlicense: wyhash inside OpenConsole.exe; its text ships in crates/noriba-pty/conpty/NOTICE.md
 # (maintainer approved 2026-12-22).
-allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "OFL-1.1", "CC-BY-4.0", "CC0-1.0", "LicenseRef-WebView2-SDK", "Unlicense"]
+# MPL-2.0: only for the Public Suffix List data generated into the psl crate. There is no other source
+# for this list, MPL-2.0 is file-level and the notices say where the source is (maintainer approved
+# 2026-12-22). Do not use it for anything else.
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "OFL-1.1", "CC-BY-4.0", "CC0-1.0", "LicenseRef-WebView2-SDK", "Unlicense", "MPL-2.0"]
 
 [[asset]]
 name = "Plus Jakarta Sans"
@@ -947,3 +950,14 @@ source = "https://github.com/danielmiessler/SecLists"
 license = "MIT"
 license_files = ["crates/noriba-config/src/LICENSE-SecLists.txt"]
 ships_in = ["windows", "macos"]
+
+# The data generated into the psl crate, which its declared license does not cover. Re-check the version
+# (and the license text) when the psl crate version changes.
+[[asset]]
+name = "Public Suffix List (data in the psl crate)"
+version = "2.1.252"
+source = "https://publicsuffix.org/"
+license = "MPL-2.0"
+license_files = ["crates/noriba-viewer/assets/licenses/public-suffix-list-MPL-2.0.txt"]
+ships_in = ["windows", "macos"]
+note = "The version is that of the psl crate, which holds the snapshot of the list in src/list.rs. Source of that file: https://crates.io/crates/psl and https://github.com/addr-rs/psl ; source of the list: https://github.com/publicsuffix/list"

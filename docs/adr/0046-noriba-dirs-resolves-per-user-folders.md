@@ -9,7 +9,7 @@
 ## Context
 
 The license audit of Issue #363 wants one allow list with no exception ([ADR 0047](0047-license-allow-list-and-third-party-notices.md)).
-Only one crate in the dependency tree did not fit: `option-ext` 0.2.0 (MPL-2.0), pulled in by `dirs` 6 through `dirs-sys` 0.5.
+Going by the licenses that crates declare, only one crate in the dependency tree did not fit: `option-ext` 0.2.0 (MPL-2.0), pulled in by `dirs` 6 through `dirs-sys` 0.5.
 noriba uses `dirs` for the config, local data, home and downloads folders. `noriba-config`, called a pure Rust crate, already
 reached the Windows API through `dirs` → `dirs-sys` → `windows-sys`.
 

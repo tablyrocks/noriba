@@ -19,7 +19,7 @@ passcode blocklist). Nothing checked the crate licenses, and neither the MSIX no
   - `deny.toml` (crates; `about.toml` `accepted` is the same list): `Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`,
     `Zlib`, `Unicode-3.0`, `Unicode-DFS-2016`, `CC0-1.0`, `Unlicense`.
   - `xtask/notices/assets.toml` (bundled assets): `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `OFL-1.1`,
-    `CC-BY-4.0`, `CC0-1.0`, `LicenseRef-WebView2-SDK`, `Unlicense`.
+    `CC-BY-4.0`, `CC0-1.0`, `LicenseRef-WebView2-SDK`, `Unlicense`, `MPL-2.0` (for the Public Suffix List data only).
 - **`cargo deny check licenses`** checks the crates. **cargo-about, pinned to 0.9.3** (its binary needs
   `--features cli`), writes the crates part of the notices; `assets.toml` adds the bundled files.
 - **One committed file, `THIRD-PARTY-NOTICES.md`**, LF only. `cargo xtask notices` writes it and `--check` compares it byte for
@@ -62,7 +62,15 @@ The alternatives for the one MPL-2.0 dependency are in [ADR 0046](0046-noriba-di
   not in the list the design spec expected; the crate list already allows it. The maintainer confirmed it for the asset list
   on 2026-12-22, after the review of this ADR found it unrecorded.
 
+- The crate check (cargo-deny, cargo-about) covers the licenses that crates declare, not data generated into a crate. The
+  `psl` crate declares `MIT/Apache-2.0`, but its `src/list.rs` is generated from the Public Suffix List, which is MPL-2.0.
+  The whole-branch review found this. The list is now an entry of the asset list, with `MPL-2.0` allowed there for it alone.
+  The maintainer chose this on 2026-12-22 over removing `psl`: the list has no substitute, and the registrable-domain display
+  is a safety feature of the in-app browser.
+
 ## Known limits
+
+- The other crates were searched for copyleft texts by string search only.
 
 - Ten MIT crates ship no license text (serial-windows has a `LICENSE` file that holds only the path `../LICENSE`), so their copyright line is the canonical placeholder: block2 0.6.2, objc2 0.6.4,
   objc2-encode 4.1.0, objc2-foundation 0.3.2, serial 0.4.0, serial-windows 0.4.0, taffy 0.9.2, webview2-com 0.39.1,
