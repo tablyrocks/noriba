@@ -48,13 +48,13 @@
   ```
   `home.rs` (`#[cfg(not(target_os = "windows"))]`) implements the four with `std::env::home_dir()` and `under_home`; `windows.rs` (`#[cfg(target_os = "windows")]`) with `known_folder(&GUID)`. `lib.rs` re-exports through `use imp::*` style private modules.
 
-- [ ] **Step 1: Write failing tests** in `lib.rs` (`#[cfg(test)] mod tests`):
+- [x] **Step 1: Write failing tests** in `lib.rs` (`#[cfg(test)] mod tests`):
   - `absolute` keeps `C:\x` / `/x` (per OS, use `std::env::temp_dir()` as a known absolute path), rejects `PathBuf::new()` and `PathBuf::from("rel")`.
   - `under_home(Some(abs), "Library/Application Support") == abs.join(...)`; `under_home(None, ..) == None`; `under_home(Some("rel".into()), ..) == None`.
   - `#[cfg(target_os = "windows")]` (moved from `noriba-config/src/paths.rs:111` and `noriba-gui/src/shell_integration/mod.rs:361`): `config_dir() == Some(%APPDATA%)`, `data_local_dir() == Some(%LOCALAPPDATA%)`, `home_dir() == Some(%USERPROFILE%)`, each compared only when the variable is set; `download_dir()` is `Some` and absolute.
   - `#[cfg(target_os = "macos")]`: with `HOME` set and absolute, `config_dir()` and `data_local_dir()` equal `$HOME/Library/Application Support`, `download_dir()` equals `$HOME/Downloads`, `home_dir()` equals `$HOME`. Read `HOME`; never set it (tests run in parallel).
-- [ ] **Step 2: Run** `cargo test -p noriba-dirs` and confirm it fails to compile (functions missing).
-- [ ] **Step 3: Implement.** `Cargo.toml`: `edition.workspace`, `license.workspace`, no dependencies except
+- [x] **Step 2: Run** `cargo test -p noriba-dirs` and confirm it fails to compile (functions missing).
+- [x] **Step 3: Implement.** `Cargo.toml`: `edition.workspace`, `license.workspace`, no dependencies except
   ```toml
   [target.'cfg(target_os = "windows")'.dependencies]
   windows = { workspace = true, features = ["Win32_UI_Shell", "Win32_System_Com"] }
@@ -88,8 +88,8 @@
   pub fn download_dir() -> Option<PathBuf> { known_folder(&FOLDERID_Downloads) }
   ```
   `home.rs`: `fn home() -> Option<PathBuf> { std::env::home_dir().and_then(crate::absolute) }` and the three `under_home(home(), …)` functions plus `home_dir() = home()`. Module docs name ADR 0046 and say values match `dirs` 6.0 except empty / relative paths.
-- [ ] **Step 4: Verify** `cargo test -p noriba-dirs`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit and create the draft PR.**
+- [x] **Step 4: Verify** `cargo test -p noriba-dirs`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit and create the draft PR.**
   Commit: `feat(dirs): add the noriba-dirs crate for per-user folders without the dirs crate (#363)`
   Push: `git push -u origin feature/issue-363-third-party-notices`
   Draft PR: `gh pr create --draft --title "Tooling: license allow-list, third-party notices and the noriba-dirs crate" --body-file <file>`; body starts with `Closes #363. Part of #361.`
