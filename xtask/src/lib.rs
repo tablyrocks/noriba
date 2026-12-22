@@ -7,6 +7,7 @@ pub mod checklist;
 pub mod exec;
 pub mod gitinfo;
 pub mod glob;
+pub mod licenses_gate;
 pub mod link;
 pub mod manifest;
 pub mod merge;
