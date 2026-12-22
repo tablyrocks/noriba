@@ -59,7 +59,8 @@ The alternatives for the one MPL-2.0 dependency are in [ADR 0046](0046-noriba-di
 - `ISC` and `Unlicense` were added to the asset list during the work, both approved by the maintainer on 2026-12-22.
   `Unlicense` is for wyhash inside `OpenConsole.exe` (b5cf5df7).
 - The asset list also holds `BSD-2-Clause`, used by the two OpenJPEG entries (OpenJPEG and its pdf.js wasm wrapper). It was
-  not in the list the design spec expected; the crate list already allows it.
+  not in the list the design spec expected; the crate list already allows it. The maintainer confirmed it for the asset list
+  on 2026-12-22, after the review of this ADR found it unrecorded.
 
 ## Known limits
 
