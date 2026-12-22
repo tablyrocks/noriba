@@ -404,6 +404,8 @@ QA の項目は領域ごとのマニフェスト ([`docs/qa/`](docs/qa/)) にあ
 
 ## ライセンス
 
-MIT OR Apache-2.0
+Copyright 2026 Tably Inc.
+
+noriba は [Apache License, Version 2.0](LICENSE) で公開しています。[`NOTICE`](NOTICE) もあわせてご覧ください。特に断りのない限り、noriba に取り込むために送っていただいた貢献も、追加の条件なしに同じライセンスで提供されるものとします (ライセンスの第 5 条)。
 
 Windows 版には Windows Terminal のコンソールホスト (`conpty.dll` と `OpenConsole.exe`、MIT、Copyright (c) Microsoft Corporation、`crates/noriba-pty/conpty/LICENSE` 参照) を同梱しています。noriba は起動時にこれを `%LOCALAPPDATA%\noriba\conpty\<version>\` に書き出してセッションをその上で動かし、OSC 7501 の probe などへのターミナルの返事が実行中のプログラムに届くようにしています。そのホストがマシンの事情 (AppLocker やウイルス対策の `%LOCALAPPDATA%` 実行制限) で起動できないときは、`NORIBA_INBOX_CONPTY=1` を設定すると従来の `conhost.exe` を使います。
