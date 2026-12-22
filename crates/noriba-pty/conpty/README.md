@@ -42,6 +42,8 @@ package version; its four binaries are byte-identical to the files here.
 4. Bump `HOST_VERSION` in `src/conpty.rs` to the package version; the install
    directory (`%LOCALAPPDATA%\noriba\conpty\<version>\`) changes with it.
 5. Replace `NOTICE.md` with the one of the microsoft/terminal release that attaches the same
-   `.nupkg` (it lists the third-party parts of Windows Terminal) and run `cargo xtask notices`.
+   `.nupkg` (it lists the third-party parts of Windows Terminal). Update `version` and `source`
+   of the console host entry in `xtask/notices/assets.toml` and the release named in the
+   provenance sentence above "Updating", then run `cargo xtask notices`.
 6. Run `cargo test -p noriba-pty --tests` (the OSC 7501 round-trip test proves the new
    host still forwards OSC) and the Windows Gate 1.

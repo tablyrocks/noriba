@@ -44,6 +44,9 @@ note = "Copyright (c) 2024 Fonticons, Inc. Icons under CC-BY-4.0; modified (subs
 
 # When pdf.js is updated, re-check by hand: the texts kept outside pdfjs/ (licenses/pdfjs-brotli.txt),
 # the wasm-bindgen version and the names in the pdf.js note.
+# The four LiberationSans-*.ttf files and LICENSE_LIBERATION under pdfjs/standard_fonts are NOT the ones
+# pdf.js ships (it ships Liberation Sans 1.07.4, GPL-2.0 with a font exception): after a pdf.js update
+# keep ours, or restore them from the Liberation Fonts 2.x release (OFL-1.1).
 [[asset]]
 name = "pdf.js"
 version = "6.4.299"
@@ -164,6 +167,12 @@ license_files = ["crates/noriba-viewer/assets/licenses/deep-freeze-es6@3.0.2.txt
 ships_in = ["windows", "macos"]
 note = "Bundled inside highlight.min.js"
 
+# The Mermaid package entries come from the sourcemap of mermaid.min.js (dist of the npm package at that
+# version) and the sourcemaps of the @mermaid-js/parser chunks, not from the installed npm tree, which
+# resolves newer versions than the bundle holds. License texts come from `npm pack` of the exact versions.
+# Packages inlined in prebuilt files are not in the sourcemaps and need a look by hand (heap and lodash in
+# cytoscape, JamaJS in layout-base 2, the roughjs parts, fmin, path-browserify). Entries are in file-name
+# order, with an inlined package placed after the package that contains it.
 [[asset]]
 name = "Mermaid"
 version = "11.17.2"
@@ -921,6 +930,8 @@ license_files = ["crates/noriba-pty/conpty/LICENSE", "crates/noriba-pty/conpty/N
 ships_in = ["windows"]
 note = "The second file lists the third-party parts of Windows Terminal as a whole, more than the host alone may contain"
 
+# This is the SDK inside webview2-com-sys 0.39.1; re-check it when that crate changes. To find the
+# version, compare x64/WebView2LoaderStatic.lib of the Microsoft.Web.WebView2 nupkg with the crate's copy.
 [[asset]]
 name = "Microsoft WebView2 SDK loader (WebView2LoaderStatic.lib)"
 version = "1.0.3800.47"
