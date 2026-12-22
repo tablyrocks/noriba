@@ -156,14 +156,14 @@
   pub fn validate_assets(list: &AssetList, root: &Path) -> Vec<String>; // problems; empty = ok
   pub fn render(crates_part: &str, list: &AssetList, root: &Path) -> Result<String, String>;
   ```
-- [ ] **Step 1: Write failing tests** (in `assets.rs` / `render.rs`, using `tempfile` roots):
+- [x] **Step 1: Write failing tests** (in `assets.rs` / `render.rs`, using `tempfile` roots):
   - parse a minimal TOML with `allow = [...]` and two `[[asset]]` tables; unknown keys are an error (`#[serde(deny_unknown_fields)]`).
   - `validate_assets` reports: a license (or `chosen`) not in `allow`; `chosen` set but not one of the `OR` alternatives; a missing license file; a duplicate `name`; an empty `ships_in` or a value other than `windows` / `macos`.
   - `render` output: starts with the crates part unchanged, then `## Bundled assets`, then one `### <name> <version>` section per asset in file order with source, license, the "Windows only" / "macOS only" mark when `ships_in` has one OS, and each license file's text in a fenced block; output uses `\n` only (CRLF in a license file is normalised) and ends with exactly one `\n`; the same input renders byte-identical twice.
-- [ ] **Step 2: Run** `cargo test -p xtask notices` and confirm failures.
-- [ ] **Step 3: Implement** with `serde` + `toml` (already xtask dependencies).
-- [ ] **Step 4: Verify** `cargo test -p xtask`, `cargo clippy -p xtask --all-targets -- -D warnings`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push, post the verdict.**
+- [x] **Step 2: Run** `cargo test -p xtask notices` and confirm failures.
+- [x] **Step 3: Implement** with `serde` + `toml` (already xtask dependencies).
+- [x] **Step 4: Verify** `cargo test -p xtask`, `cargo clippy -p xtask --all-targets -- -D warnings`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit, push, post the verdict.**
   Commit: `feat(xtask): model the bundled-asset list and render third-party notices (#363)`
 
 ### Task 5: cargo-about runner and `cargo xtask notices [--check]`
