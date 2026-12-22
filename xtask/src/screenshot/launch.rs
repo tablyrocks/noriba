@@ -18,6 +18,15 @@ const ENV_REMOVED: [&str; 2] = ["NORIBA_TERMINAL_ID", "NORIBA_IPC"];
 /// login.
 const CLAUDE_PREFIXES: [&[u8]; 2] = [b"CLAUDE", b"ANTHROPIC"];
 
+/// Git identity variables, which would win over the demo repository's own
+/// identity and put the user's name in the agents' commits.
+const GIT_IDENTITY_REMOVED: [&str; 4] = [
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+];
+
 /// Whether `name` starts with one of [`CLAUDE_PREFIXES`]; variable names ignore
 /// case on Windows only.
 fn is_claude_variable(name: &OsStr) -> bool {
@@ -45,6 +54,10 @@ pub fn build_command(root: &Path) -> Command {
     cmd.args(["build", "-p", "noriba-gui", "--bins", "--target-dir"])
         .arg(root.join("target"))
         .env_remove("CARGO_TARGET_DIR")
+        // Either would leave `target/debug/noriba` stale, or build one that
+        // ignores `NORIBA_DEV_PROFILE` and uses the installed data.
+        .env_remove("CARGO_BUILD_TARGET")
+        .env_remove("CARGO_PROFILE_DEV_DEBUG_ASSERTIONS")
         .current_dir(root);
     cmd
 }
@@ -70,6 +83,8 @@ fn demo_path(
 ///   path, so `state` must be absolute.
 /// - Of the `inherited` variable names (those of this process), every
 ///   `CLAUDE*` and `ANTHROPIC*` one is removed, as are the outer noriba's two.
+/// - The `GIT_AUTHOR_*` and `GIT_COMMITTER_*` name and e-mail variables are
+///   removed.
 /// - `CLAUDE_CONFIG_DIR` gives Claude Code its own settings and login, so the
 ///   user's `~/.claude` is neither used nor shown.
 /// - `CLAUDE_ENV_FILE` names the script `prepare` wrote; Claude Code sources it
@@ -94,7 +109,7 @@ pub fn noriba_command(
 ) -> Command {
     let exe = format!("noriba{}", std::env::consts::EXE_SUFFIX);
     let mut cmd = Command::new(debug_dir(root).join(exe));
-    for name in ENV_REMOVED {
+    for name in ENV_REMOVED.into_iter().chain(GIT_IDENTITY_REMOVED) {
         cmd.env_remove(name);
     }
     // Before the `env` calls below, so that `CLAUDE_CONFIG_DIR` ends up set.
@@ -157,6 +172,8 @@ pub fn launch(root: &Path, dir: &Path, state: &Path) -> Result<u8, String> {
     check_dirs(dir, state)?;
     refuse_link(dir)?;
     refuse_link(state)?;
+    // A linked folder could run the demo on the user's own Claude Code config.
+    refuse_link(&state.join("claude"))?;
     if !dir.join(MARKER).is_file()
         || !state.join("profile").is_dir()
         || !state.join("claude").join(ENV_FILE).is_file()
@@ -297,6 +314,20 @@ mod tests {
     }
 
     #[test]
+    fn noriba_inherits_no_git_identity() {
+        let root = std::env::temp_dir().join("root");
+        let cmd = noriba_command(&root, &root, &root, None, []);
+        for name in [
+            "GIT_AUTHOR_NAME",
+            "GIT_AUTHOR_EMAIL",
+            "GIT_COMMITTER_NAME",
+            "GIT_COMMITTER_EMAIL",
+        ] {
+            assert_eq!(env(&cmd, name), Some(None), "{name}");
+        }
+    }
+
+    #[test]
     fn noriba_gets_a_path_without_an_inherited_one() {
         let root = std::env::temp_dir().join("root");
         let cmd = noriba_command(&root, &root, &root, None, []);
@@ -323,7 +354,13 @@ mod tests {
                 target.as_os_str(),
             ]
         );
-        assert_eq!(env(&cmd, "CARGO_TARGET_DIR"), Some(None));
+        for name in [
+            "CARGO_TARGET_DIR",
+            "CARGO_BUILD_TARGET",
+            "CARGO_PROFILE_DEV_DEBUG_ASSERTIONS",
+        ] {
+            assert_eq!(env(&cmd, name), Some(None), "{name}");
+        }
         assert_eq!(cmd.get_current_dir(), Some(root.as_path()));
     }
 
@@ -368,6 +405,20 @@ mod tests {
             let err = launch(tmp.path(), &dir, &state).unwrap_err();
             assert!(err.contains("link"), "{err}");
         }
+    }
+
+    #[test]
+    fn launch_refuses_a_linked_claude_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("elsewhere");
+        std::fs::create_dir(&target).unwrap();
+        let (dir, state) = (tmp.path().join("demo"), tmp.path().join("state"));
+        std::fs::create_dir(&state).unwrap();
+        if !symlink_dir(&target, &state.join("claude")) {
+            return;
+        }
+        let err = launch(tmp.path(), &dir, &state).unwrap_err();
+        assert!(err.contains("link"), "{err}");
     }
 
     #[test]

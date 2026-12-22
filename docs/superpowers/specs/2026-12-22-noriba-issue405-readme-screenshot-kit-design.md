@@ -116,13 +116,13 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
 - **`<dir>` (画面に映るサンプルのリポジトリの親)**: 既定は Windows が `C:\noriba-demo`、macOS が `/tmp/noriba-demo`。Claude Code やシェルのプロンプトは作業フォルダーの絶対パスを表示するので、ユーザー名を含まない場所にする (`%TEMP%` は `C:\Users\<ユーザー名>\...` なので使わない)。中身はサンプルのリポジトリだけで、秘密は置かない。macOS の `/tmp` は `/private/tmp` の別名で、ユーザー名は入らない。
 - **`<state>` (撮影用の設定。パスにはユーザー名が入る)**: Windows は `%LOCALAPPDATA%\noriba-screenshot`、macOS は `~/Library/Application Support/noriba-screenshot`。中身は `profile/` (noriba の開発用プロファイル) と `claude/` (撮影用の Claude Code 設定)。
 
-どのコマンドも、`<dir>` と `<state>` が同じか、片方がもう片方の中にある場合と、どちらかがリンク (シンボリックリンクやジャンクションなど) の場合は止まる。
+どのコマンドも、`<dir>` と `<state>` が同じか、片方がもう片方の中にある場合と、どちらかがリンク (シンボリックリンクやジャンクションなど) の場合は止まる。`prepare` と `launch` は、`<state>/claude` がリンクの場合も、何も消したり書いたりする前に止まる (リンク先の利用者自身の Claude Code 設定を壊さず、使わないため)。
 
 各コマンドの動き:
 
 - **`prepare`**:
   1. `<dir>` が空でなければ止まる。`--force` を付けると消してから作り直すが、消すのは `<dir>` に目印ファイル `.noriba-screenshot-kit` があるときだけ。目印がなければ `--force` でも消さない。
-  2. `xtask/screenshot-kit/todo-app` を `<dir>/todo-app` にコピーする。`git init` して最初のコミットを作り、`feature/tags` ブランチに切り替える。作者は固定の `noriba demo <demo@example.invalid>` で、洋一郎さんの git 設定の名前やメールは使わない。エージェントがあとでコミットするので、この名前と `commit.gpgsign=false` はリポジトリのローカル設定にも書く。`prepare` が動かす git は、システムとユーザーの git 設定も git フックも使わない。
+  2. `xtask/screenshot-kit/todo-app` を `<dir>/todo-app` にコピーする。`git init` して最初のコミットを作り、`feature/tags` ブランチに切り替える。作者は固定の `noriba demo <demo@example.invalid>` で、洋一郎さんの git 設定の名前やメールは使わない。エージェントがあとでコミットするので、この名前と `commit.gpgsign=false` はリポジトリのローカル設定にも書く。`prepare` が動かす git は、システムとユーザーの git 設定も git フックも使わない (`GIT_CONFIG` などの引き継いだ変数も取り除く)。
   3. `<state>/profile` を作り直す (前回の noriba のプロファイルは消す)。
   4. `<state>/profile/config/noriba/settings.toml` を書く。
      - `[appearance] theme = "pro"`、`mode = "dark"`。
@@ -136,9 +136,9 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
      - **`blog` と `api-server`**: プロジェクトのレールにタイルが並ぶように足す。飾りではなく実在するプロジェクトで、それぞれシェルが 1 つ、作業フォルダーは `<dir>`。
      - **General** (既定のプロジェクト) は本体の決まりどおりに置く。
      - シェルは Windows が PowerShell 7 (なければ 5)、macOS がログインシェル。
-  6. `<dir>/todo-app/.claude/skills/` (プロジェクトのスキル) に、リポジトリの `skills/` にある noriba のスキル (`noriba-subagent-driven-development`、`noriba-list`、`noriba-terminal`、`noriba-messaging` など全部) を毎回コピーする。最初のコミットのあとにコピーし、`.git/info/exclude` に `.claude/` を足して、エージェントがコミットしないようにする。以前の `prepare` が残した `<state>/claude/skills/` は消す。これで、スキルと同じビルドの `noriba-cli` の版がそろう。`<state>/claude` のログイン情報は残すので、ログインは最初の 1 回だけで済む (macOS のログイン情報は Keychain にあるので、`clean --all` の前に撮影用の Claude Code で `/logout` する)。あわせて `<state>/claude/noriba-env.sh` (4.3) を書く。
+  6. `<dir>/todo-app/.claude/skills/` (プロジェクトのスキル) に、リポジトリの `skills/` にある noriba のスキル (`noriba-subagent-driven-development`、`noriba-list`、`noriba-terminal`、`noriba-messaging` など全部) を毎回コピーする。最初のコミットのあとにコピーし、`.git/info/exclude` に `.claude/` を足して、エージェントがコミットしないようにする。SDD の作業フォルダー `.superpowers/` も同じファイルで除外し、SDD がその扱いを聞かないようにする。以前の `prepare` が残した `<state>/claude/skills/` は消す。これで、スキルと同じビルドの `noriba-cli` の版がそろう。`<state>/claude` のログイン情報は残すので、ログインは最初の 1 回だけで済む (macOS のログイン情報は Keychain にあるので、`clean --all` の前に撮影用の Claude Code で `/logout` する)。あわせて `<state>/claude/noriba-env.sh` (4.3) を書く。
   7. 次にやることを表示する (`launch` のコマンドと手順書のパス)。パスコードは表示しない。
-- **`launch`**: 4.3 のとおり、ビルドしてから環境変数を付けて起動する。前面で待ち、noriba を閉じると終わる。`prepare` 済み (目印ファイル、`<state>/profile`、`noriba-env.sh` がある) でなければ止まる。
+- **`launch`**: 4.3 のとおり、ビルドしてから環境変数を付けて起動する。引き継いだ `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL` / `GIT_COMMITTER_NAME` / `GIT_COMMITTER_EMAIL` は取り除く (デモのリポジトリの作者より優先されるため)。ビルドでは `CARGO_TARGET_DIR` に加えて `CARGO_BUILD_TARGET` と `CARGO_PROFILE_DEV_DEBUG_ASSERTIONS` も取り除く。前面で待ち、noriba を閉じると終わる。`prepare` 済み (目印ファイル、`<state>/profile`、`noriba-env.sh` がある) でなければ止まる。
 - **`clean`**: 目印ファイルがある `<dir>` と、`<state>/profile` を消す。`<state>/claude` (ログイン情報) は残す。`--all` を付けると `<state>` も丸ごと消す。目印がなくても空の `<dir>` は消す (撮影用 noriba のシェルがつかんでいて、空のフォルダーだけが残ることがあるため)。目印ファイルは中身をすべて消したあと最後に消すので、削除が途中で失敗しても、キットは自分のフォルダーとして扱い続けられる。中身があって目印のない `<dir>` なら、何も消さずに止まる。資格情報ストアに残る `noriba-dev/passcode/<uuid>` は消さず、その名前を表示して手で消す方法を知らせる。macOS の開発用 keychain item は、ほかの開発用プロファイルのパスコードも入っているので、キットからは触らない。
 
 ### 5.3 サンプルの TODO アプリ
@@ -219,6 +219,11 @@ docs/readme-screenshot.md    # 撮り直しの手順書 (英語)
 | リンクのフォルダーと、重なる `<dir>` / `<state>` を拒む | 意図しない場所を書き換えたり消したりしない |
 | パスコードは本体の生成器の 23 文字 (ハイフンを含む) | 本体と同じ生成器を使い、ポリシーを満たす |
 | 目印ファイルは最後に消し、目印のない空の `<dir>` は消す | 削除が途中で失敗しても、もう一度 `clean` できる |
+| `prepare` と `launch` はリンクの `<state>/claude` を拒む | リンク先 (`~/.claude` など) のスキルを消したり、その設定でデモを動かしたりしない |
+| デモのリポジトリで `.superpowers/` も除外する | SDD が Phase 0 でその扱いを聞かないようにする |
+| `prepare` の git は `GIT_CONFIG` も取り除く | `git config` がそのファイル (利用者のもの) に書いてしまう |
+| `launch` は `GIT_AUTHOR_*` / `GIT_COMMITTER_*` を取り除く | エージェントのコミットに利用者の名前やメールが入る |
+| ビルドで `CARGO_BUILD_TARGET` と `CARGO_PROFILE_DEV_DEBUG_ASSERTIONS` を取り除く | 古い `noriba` が起動したり、開発用プロファイルが効かずインストール版のデータを使ったりする |
 
 ## 6. 検証戦略
 

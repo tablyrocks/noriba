@@ -291,6 +291,6 @@ No worker. The controller runs the kit as a background command of its own shell 
 - Modify: `README.md`, `README.ja.md`
 
 - [x] **Step 1:** Insert the image right below the first introduction paragraph: `README.md` `![noriba on Windows: Claude Code agents implement a feature together; the sidebar shows the task progress, the previews show the worker and the reviewer, and the plan is open in the viewer](docs/assets/readme-screenshot.png)`; `README.ja.md` the same image with Japanese alt text.
-- [x] **Step 2:** Check the relative paths render (open both READMEs in the noriba viewer).
+- [x] **Step 2:** Check the relative paths render (open both READMEs in the noriba viewer). (checked on disk instead: the viewer stays closed during SDD)
 - [x] **Step 3: Commit, push, post review comment.**
   Commit: `docs: show the staged multi-agent screenshot in both READMEs (#405)`

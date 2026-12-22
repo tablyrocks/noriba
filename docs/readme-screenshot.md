@@ -70,12 +70,17 @@ until you close it. It removes the inherited `CLAUDE*` and `ANTHROPIC*`
 variables, `NORIBA_TERMINAL_ID` and `NORIBA_IPC`, so running it from a noriba
 terminal or a Claude Code session does not tie the demo to that session.
 
+Close every debug noriba started from this checkout (for example with
+`cargo run -p noriba-gui`) before `launch`. noriba allows one instance per
+executable, so if `launch` returns at once, one was still running and was
+brought forward instead.
+
 All three commands accept `--dir <absolute path>` for another demo folder. Give
 the same path to each of them.
 
 Close the demo noriba before `prepare --force` or `clean`: its shells work in
-the demo folder, and Windows does not remove a folder a process works in. A
-removal that fails this way leaves an empty folder, which the next run accepts.
+the demo folder, and Windows does not remove a folder a process works in. If a
+removal fails this way, close noriba and run `prepare --force` or `clean` again.
 
 Run `launch` in a terminal of its own, not as a background command of an agent
 session: it runs as long as the demo noriba does.

@@ -19,7 +19,7 @@ const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
 /// Inherited variables that would point git at another repository or bring in
 /// the user's hooks or configuration (xtask may run from a git hook).
-const GIT_ENV_REMOVED: [&str; 9] = [
+const GIT_ENV_REMOVED: [&str; 10] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -29,6 +29,8 @@ const GIT_ENV_REMOVED: [&str; 9] = [
     "GIT_TEMPLATE_DIR",
     "GIT_CONFIG_COUNT",
     "GIT_CONFIG_PARAMETERS",
+    // `git config` writes to the file this names instead of the repository's.
+    "GIT_CONFIG",
 ];
 
 /// Creates the demo repository, with the noriba skills as its project skills,
@@ -37,6 +39,8 @@ pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8,
     check_dirs(dir, state)?;
     refuse_link(dir)?;
     refuse_link(state)?;
+    // The env script is written, and old skills removed, through this folder.
+    refuse_link(&state.join("claude"))?;
     // Before anything is removed: a root the script cannot hold stops here.
     let debug = debug_dir(root);
     let debug = debug
@@ -63,6 +67,8 @@ pub fn prepare(root: &Path, dir: &Path, state: &Path, force: bool) -> Result<u8,
     // Project skills, so that the paths the agents show hold no user name. They
     // come after the commit and are excluded, so no agent commits them.
     exclude_from_git(&repo, ".claude/")?;
+    // The SDD run's working folder; excluded so the skill does not ask about it.
+    exclude_from_git(&repo, ".superpowers/")?;
     copy_skills(&root.join("skills"), &repo.join(".claude").join("skills"))?;
 
     remove_if_present(&state.join("profile"))?;
@@ -317,7 +323,9 @@ mod tests {
         assert_eq!(f.prepare(false), Ok(0));
         let repo = f.dir().join("todo-app");
         let exclude = std::fs::read_to_string(repo.join(".git/info/exclude")).unwrap();
-        assert!(exclude.lines().any(|line| line == ".claude/"), "{exclude}");
+        for pattern in [".claude/", ".superpowers/"] {
+            assert!(exclude.lines().any(|line| line == pattern), "{exclude}");
+        }
         assert!(repo.join(".claude/skills/noriba-list/SKILL.md").is_file());
         assert_eq!(git_output(&repo, &["status", "--porcelain"]), "");
         assert_eq!(git_output(&repo, &["ls-files", ".claude"]), "");
@@ -473,6 +481,23 @@ mod tests {
     }
 
     #[test]
+    fn prepare_refuses_a_linked_claude_folder() {
+        let f = Fixture::new();
+        let target = f.tmp.path().join("elsewhere");
+        let skill = target.join("skills/my-skill/SKILL.md");
+        write(&skill, "mine");
+        std::fs::create_dir(f.state()).unwrap();
+        if !symlink_dir(&target, &f.state().join("claude")) {
+            return;
+        }
+        let err = f.prepare(false).unwrap_err();
+        assert!(err.contains("link"), "{err}");
+        assert!(skill.is_file());
+        assert!(!target.join("noriba-env.sh").exists());
+        assert!(!f.dir().exists());
+    }
+
+    #[test]
     fn prepare_refuses_a_dir_inside_state() {
         let f = Fixture::new();
         let dir = f.state().join("demo");
@@ -538,6 +563,7 @@ mod tests {
             "GIT_TEMPLATE_DIR",
             "GIT_CONFIG_COUNT",
             "GIT_CONFIG_PARAMETERS",
+            "GIT_CONFIG",
         ];
         assert_eq!(GIT_ENV_REMOVED, removed);
         for name in removed {
