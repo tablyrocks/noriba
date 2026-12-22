@@ -15,6 +15,7 @@ pub mod repo_meta;
 pub mod report;
 pub mod results;
 pub mod run;
+pub mod screenshot;
 pub mod select;
 pub mod sync_skills;
 pub mod testlist;

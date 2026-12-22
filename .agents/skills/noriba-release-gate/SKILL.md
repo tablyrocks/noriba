@@ -119,6 +119,7 @@ allowed-tools: Bash(cargo *), Bash(cargo xtask qa *), Bash(git *), Bash(gh *)
    - Gate 1 QA verification summary (number of tests on Win & Mac).
    - Gate 2 review summary and architectural rationale.
    - User-visible features and bug fixes.
+   Do not add a per-release status or "what's new" text to `README.md` / `README.ja.md`: the release notes live in `docs/history.md`, and the plans on the Issues and the project board.
 2. **Rule File Hygiene (Cleaning Up Old Context)**:
    - Inspect active rule files (`.agents/rules/*.md`, `CLAUDE.md`, `AGENTS.md`).
    - Prune any temporary, release-specific migration notes, provisional workarounds, or obsolete checkboxes from prior versions.

@@ -32,7 +32,7 @@ flowchart TD
     end
 
     subgraph ToolingLayer["Dev & Release Automation (Out of Product Graph)"]
-        XTASK["xtask<br/><code>QA Suite & Release Automation</code>"]
+        XTASK["xtask<br/><code>QA, Release Automation & Screenshot Kit</code>"]
     end
 
     %% Dependency Edges
@@ -57,6 +57,8 @@ flowchart TD
     MESSAGING --> TERMINAL
 
     PTY --> TERMINAL
+
+    XTASK --> CONFIG
 
     %% Styling & Classes
     classDef appNode fill:#3b2d54,stroke:#a855f7,stroke-width:2px,color:#f8fafc;
@@ -126,7 +128,7 @@ flowchart LR
 | **`noriba-config`** | `lib` | Pure-Rust configuration TOML schema, file loader, validation, and command-line argument overrides. |
 | **`noriba-input`** | `lib` | Pure-Rust keyboard, mouse, and ANSI/VT escape sequence encoder. Transforms semantic events into terminal byte streams. |
 | **`noriba-terminal`** | `lib` | Pure-Rust terminal emulation core: VT/ANSI parser, screen grid buffer, cursor positioning, selection ranges, and scrollback history. |
-| **`xtask`** | `bin` | Internal developer tool and QA automation runner (outside product graph). Drives automated test matrices, dual-gate release verifications, visual baseline blessing, and macOS app bundling. |
+| **`xtask`** | `bin` | Internal developer tool and QA automation runner (outside product graph). Drives automated test matrices, dual-gate release verifications, visual baseline blessing, macOS app bundling, and the README screenshot kit (`cargo xtask screenshot`, which depends on `noriba-config` to write the demo profile). |
 
 ---
 

@@ -113,4 +113,9 @@ cargo xtask qa status <version>
 
 # Build macOS app bundle (noriba.app)
 cargo xtask bundle [--install] [--sign <identity>]
+
+# Stage, launch and clean up the README screenshot scene (docs/readme-screenshot.md)
+cargo xtask screenshot prepare [--force]
+cargo xtask screenshot launch
+cargo xtask screenshot clean [--all]
 ```

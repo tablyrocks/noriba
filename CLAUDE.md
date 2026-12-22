@@ -65,6 +65,7 @@ cargo xtask qa bless                                # bless pixel baselines
 cargo xtask qa merge <version>                      # merge Win + Mac verdicts
 cargo xtask qa status <version>                     # check Dual-Gate release readiness
 cargo xtask bundle [--install] [--sign <identity>]  # build macOS noriba.app bundle / signed Windows MSIX (Windows SDK)
+cargo xtask screenshot prepare|launch|clean         # stage the README screenshot (docs/readme-screenshot.md)
 ```
 
 ---

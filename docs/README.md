@@ -19,6 +19,7 @@ A map of what lives where. For building and running noriba, start with the
 | [`adr/`](adr/) | Architecture decision records: what was decided and why ([index](adr/README.md)) |
 | [`qa/`](qa/) | QA manifests (`*.toml`), one per area, listing each behaviour and the test that proves it; `cargo xtask qa` runs them |
 | [`qa/results/`](qa/results/) | The recorded QA verdicts of each release, one file per OS |
+| [`readme-screenshot.md`](readme-screenshot.md) | How to stage and retake the screenshot in the README with `cargo xtask screenshot` |
 | [`vision.md`](vision.md) | Long-term ideas that are not planned yet (Japanese) |
 
 ## Development records
