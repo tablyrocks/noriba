@@ -29,6 +29,9 @@ machine is available to the project, and `cargo check-win` only compiles
 
 The x86 files of the package are not vendored; noriba has no 32-bit target.
 
+`NOTICE.md` is the one of microsoft/terminal release `v1.25.2733.0`, which attaches this
+package version; its four binaries are byte-identical to the files here.
+
 ## Updating
 
 1. Download the new `.nupkg` from nuget.org (a `.nupkg` is a zip) and unzip it into an
@@ -38,5 +41,7 @@ The x86 files of the package are not vendored; noriba has no 32-bit target.
 3. Record the package version, the `.nupkg` hash and the four file hashes in this file.
 4. Bump `HOST_VERSION` in `src/conpty.rs` to the package version; the install
    directory (`%LOCALAPPDATA%\noriba\conpty\<version>\`) changes with it.
-5. Run `cargo test -p noriba-pty --tests` (the OSC 7501 round-trip test proves the new
+5. Replace `NOTICE.md` with the one of the microsoft/terminal release that attaches the same
+   `.nupkg` (it lists the third-party parts of Windows Terminal) and run `cargo xtask notices`.
+6. Run `cargo test -p noriba-pty --tests` (the OSC 7501 round-trip test proves the new
    host still forwards OSC) and the Windows Gate 1.

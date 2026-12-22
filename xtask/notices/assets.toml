@@ -47,6 +47,7 @@ source = "https://github.com/mozilla/pdf.js"
 license = "Apache-2.0"
 license_files = ["crates/noriba-viewer/assets/LICENSE-pdfjs"]
 ships_in = ["windows", "macos"]
+note = "Also carries Apache-2.0 code from XPDF (flate_stream.js, Glyph & Cog), notmasteryet/jpgjs (jpg.js), Opera Software (murmurhash3.js), Mozilla Shumway (xml_parser.js) and Adobe Snap.svg (bezierBoundingBox)"
 
 [[asset]]
 name = "pdf.js CMaps"
@@ -123,12 +124,41 @@ license_files = ["crates/noriba-viewer/assets/pdfjs/wasm/LICENSE_QCMS", "crates/
 ships_in = ["windows", "macos"]
 
 [[asset]]
+name = "wasm-bindgen (in the qcms wasm)"
+version = "0.2.126"
+source = "https://github.com/wasm-bindgen/wasm-bindgen"
+license = "MIT OR Apache-2.0"
+chosen = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/wasm-bindgen@0.2.126.txt"]
+ships_in = ["windows", "macos"]
+note = "Compiled into qcms_bg.wasm"
+
+[[asset]]
+name = "Brotli decoder (pdf.js)"
+version = "6.4.299"
+source = "https://github.com/google/brotli"
+license = "MIT"
+license_files = ["crates/noriba-viewer/assets/licenses/pdfjs-brotli.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside pdf.worker.mjs"
+
+[[asset]]
 name = "highlight.js"
 version = "11.11.1"
 source = "https://github.com/highlightjs/highlight.js"
 license = "BSD-3-Clause"
 license_files = ["crates/noriba-viewer/assets/LICENSE-highlightjs"]
 ships_in = ["windows", "macos"]
+note = "Its wasm grammar borrows patterns from Prism (MIT)"
+
+[[asset]]
+name = "deep-freeze-es6"
+version = "3.0.2"
+source = "https://www.npmjs.com/package/deep-freeze-es6/v/3.0.2"
+license = "ISC"
+license_files = ["crates/noriba-viewer/assets/licenses/deep-freeze-es6@3.0.2.txt"]
+ships_in = ["windows", "macos"]
+note = "Bundled inside highlight.min.js"
 
 [[asset]]
 name = "Mermaid"
@@ -137,6 +167,7 @@ source = "https://www.npmjs.com/package/mermaid/v/11.17.2"
 license = "MIT"
 license_files = ["crates/noriba-viewer/assets/LICENSE-mermaid"]
 ships_in = ["windows", "macos"]
+note = "Its entityDecode function cites shrpne/entity-decode (MIT)"
 
 [[asset]]
 name = "@braintree/sanitize-url"
@@ -262,7 +293,7 @@ source = "https://www.npmjs.com/package/cytoscape/v/3.34.0"
 license = "MIT"
 license_files = ["crates/noriba-viewer/assets/licenses/mermaid/cytoscape@3.34.0.txt"]
 ships_in = ["windows", "macos"]
-note = "Bundled inside mermaid.min.js. Its file also carries MIT snippets with their own copyright comments (thenable by Ralf S. Engelschall, bezier by Gaetan Renaudeau, spring physics by Koen Bok) and an event object based on jQuery events (MIT)"
+note = "Bundled inside mermaid.min.js. Its file also carries MIT snippets with their own copyright comments (thenable by Ralf S. Engelschall, bezier by Gaetan Renaudeau, spring physics by Koen Bok) and an event object based on jQuery events (MIT). Its WebGL shaders include distance functions that cite https://iquilezles.org/articles/distfunctions2d/ and https://www.shadertoy.com/view/4lsXDN (no license statement found)"
 
 [[asset]]
 name = "heap"
@@ -882,8 +913,9 @@ name = "Windows Terminal console host (conpty.dll, OpenConsole.exe)"
 version = "1.25.260930003"
 source = "https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.260930003"
 license = "MIT"
-license_files = ["crates/noriba-pty/conpty/LICENSE"]
+license_files = ["crates/noriba-pty/conpty/LICENSE", "crates/noriba-pty/conpty/NOTICE.md"]
 ships_in = ["windows"]
+note = "The second file lists the third-party parts of Windows Terminal as a whole, more than the host alone may contain"
 
 [[asset]]
 name = "Microsoft WebView2 SDK loader (WebView2LoaderStatic.lib)"
