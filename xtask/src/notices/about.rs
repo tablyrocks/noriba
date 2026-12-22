@@ -4,7 +4,7 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
-use crate::exec::{self, Cmd, Output};
+use crate::exec::{self, Cmd, Exit, Output};
 
 use super::assets::{parse_assets, validate_assets};
 use super::render::render;
@@ -51,6 +51,22 @@ fn check_version_run(result: std::io::Result<Output>) -> Result<(), String> {
     }
 }
 
+/// Judge the run of `cargo about generate`. A clarification that no longer matches its
+/// file only logs a warning: cargo-about then uses the canonical text and exits 0.
+fn check_generate_run(out: &Output) -> Result<(), String> {
+    let text = out.text.trim();
+    match out.exit {
+        Exit::TimedOut => Err(format!("cargo about generate timed out:\n{text}")),
+        _ if !out.exit.success() => Err(format!("cargo about generate failed:\n{text}")),
+        // The level names are wrapped in colour codes, so match the bare words.
+        _ if text.contains("WARN") || text.contains("ERROR") => Err(format!(
+            "cargo about generate logged a problem; a clarification in about.toml may need \
+             updating:\n{text}"
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// The crates part of the notices, from the dependencies of `noriba-gui`.
 fn crates_part(root: &Path) -> Result<String, String> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
@@ -69,9 +85,7 @@ fn crates_part(root: &Path) -> Result<String, String> {
         .arg(file.to_string_lossy())
         .arg(TEMPLATE);
     let out = exec::run(&cmd).map_err(|e| format!("cargo about generate: {e}"))?;
-    if !out.exit.success() {
-        return Err(format!("cargo about generate failed:\n{}", out.text.trim()));
-    }
+    check_generate_run(&out)?;
     std::fs::read_to_string(&file).map_err(|e| format!("cargo about output: {e}"))
 }
 
@@ -122,7 +136,6 @@ pub fn write(root: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::exec::Exit;
 
     fn output(exit: Exit, text: &str) -> std::io::Result<Output> {
         Ok(Output {
@@ -174,6 +187,46 @@ mod tests {
             check_version_run(output(Exit::Code(0), "cargo-about 0.9.3\n")),
             Ok(())
         );
+    }
+
+    /// Measured with cargo-about 0.9.3 and a wrong checksum: the exit code is still 0.
+    const MISMATCH: &str = "2026-12-22T04:32:49.3743565Z [\x1b[33mWARN\x1b[0m] failed to \
+        validate all files specified in clarification for crate comrak 0.55.0: checksum \
+        mismatch, expected '0000000053ce5d83e07331ffc423051908b062787d148193b8927d50d9873bd5'\
+        \x1b[0m\n";
+
+    fn judged(exit: Exit, text: &str) -> Result<(), String> {
+        check_generate_run(&Output {
+            exit,
+            text: text.into(),
+        })
+    }
+
+    #[test]
+    fn a_clean_generate_run_passes() {
+        assert_eq!(judged(Exit::Code(0), ""), Ok(()));
+    }
+
+    #[test]
+    fn a_successful_run_that_logged_a_warning_or_error_fails() {
+        for text in [MISMATCH, "2026 [\x1b[31mERROR\x1b[0m] bad\n"] {
+            let err = judged(Exit::Code(0), text).unwrap_err();
+            assert!(err.contains(text.trim()), "{err}");
+            assert!(err.contains("clarification in about.toml"), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_failed_generate_run_shows_its_output() {
+        let err = judged(Exit::Code(1), "boom\n").unwrap_err();
+        assert_eq!(err, "cargo about generate failed:\nboom");
+    }
+
+    #[test]
+    fn a_timed_out_generate_run_says_so() {
+        let err = judged(Exit::TimedOut, "partial\n").unwrap_err();
+        assert!(err.contains("timed out"), "{err}");
+        assert!(err.contains("partial"), "{err}");
     }
 
     #[test]

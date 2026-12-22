@@ -10,7 +10,8 @@ private = { ignore = true }
 
 # These license files hold several licenses, so they score below the confidence threshold
 # and cargo-about would silently fall back to the canonical text, without the real
-# copyright lines. A clarification pins each file by checksum.
+# copyright lines. A clarification pins each file by checksum; cargo-about only warns on a
+# mismatch, and `cargo xtask notices` turns that warning into an error.
 [comrak.clarify]
 license = "BSD-2-Clause"
 [[comrak.clarify.files]]
@@ -22,3 +23,17 @@ license = "BSD-3-Clause"
 [[curve25519-dalek.clarify.files]]
 path = "LICENSE"
 checksum = "cca0bd3c4fcdba74145ef9d49c62337e2c9fbf9368288f11d0547f1b0273219f"
+
+# finl_unicode declares `(MIT OR Apache-2.0) AND Unicode-DFS-2016` but ships the Unicode
+# License V3 text, so the shipped text is used in place of the canonical DFS-2016 one.
+# Apache-2.0 is chosen from MIT OR Apache-2.0.
+[finl_unicode.clarify]
+license = "Apache-2.0 AND Unicode-3.0"
+[[finl_unicode.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+[[finl_unicode.clarify.files]]
+path = "LICENSE-UNICODE"
+license = "Unicode-3.0"
+checksum = "361d7912957842f2ce61c774b14afba41ae91df84882982e6f7e749e01c07c91"

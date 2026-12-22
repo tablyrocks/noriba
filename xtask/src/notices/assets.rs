@@ -3,6 +3,7 @@
 //! asset licenses never widen the one for crates.
 
 use std::collections::HashSet;
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
@@ -92,8 +93,10 @@ fn check_license_file(file: &Path, root: &Path) -> Result<(), String> {
             "license file must be a repository-relative path: {shown}"
         ));
     }
-    let bytes = std::fs::read(root.join(file))
-        .map_err(|_| format!("license file {shown} does not exist"))?;
+    let bytes = std::fs::read(root.join(file)).map_err(|e| match e.kind() {
+        ErrorKind::NotFound => format!("license file {shown} does not exist"),
+        _ => format!("license file {shown}: {e}"),
+    })?;
     if bytes.iter().all(u8::is_ascii_whitespace) {
         return Err(format!("license file {shown} is empty"));
     }
@@ -295,6 +298,19 @@ note = "a note"
             l.assets[0].license_files = vec![file];
             assert_one_problem(&l, &["one", "repository-relative"]);
         }
+    }
+
+    #[test]
+    fn an_unreadable_license_file_reports_the_os_error() {
+        let dir = root();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let mut l = list();
+        l.assets[0].license_files = vec!["sub".into()];
+        let problems = validate_assets(&l, dir.path());
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let os = std::fs::read(dir.path().join("sub")).unwrap_err();
+        let expected = format!("asset one: license file sub: {os}");
+        assert_eq!(problems[0], expected);
     }
 
     #[test]
