@@ -217,11 +217,11 @@
 - Consumes: Task 5 (`check_about_version`, `check_fresh`).
 - Produces: `pub fn run_gate(root: &Path, cargo: &Path) -> (GateStatus, String)` — runs `cargo deny check licenses` (missing tool → `Fail` with `cargo install --locked cargo-deny`), then `notices::check_fresh` in-process; the `String` is the log.
 
-- [ ] **Step 1: Write failing tests:** `GATES` contains `licenses` and `--gates licenses` parses; a pure `combine(deny: Result<(), String>, fresh: Result<(), String>) -> (GateStatus, String)` passes only when both pass and keeps both messages in the log; existing run.rs tests that count gates still pass (e.g. `skipped.len() == GATES.len() - 1`).
-- [ ] **Step 2: Run** `cargo test -p xtask` and confirm failures.
-- [ ] **Step 3: Implement**; in `run.rs` call `licenses_gate::run_gate` when `cx.want("licenses")`, `cx.log("licenses", &log)`, insert the status.
-- [ ] **Step 4: Verify** `cargo xtask qa run --gates licenses` passes on this PC; `cargo test -p xtask`; clippy; fmt.
-- [ ] **Step 5: Commit, push, post the verdict.**
+- [x] **Step 1: Write failing tests:** `GATES` contains `licenses` and `--gates licenses` parses; a pure `combine(deny: Result<(), String>, fresh: Result<(), String>) -> (GateStatus, String)` passes only when both pass and keeps both messages in the log; existing run.rs tests that count gates still pass (e.g. `skipped.len() == GATES.len() - 1`).
+- [x] **Step 2: Run** `cargo test -p xtask` and confirm failures.
+- [x] **Step 3: Implement**; in `run.rs` call `licenses_gate::run_gate` when `cx.want("licenses")`, `cx.log("licenses", &log)`, insert the status.
+- [x] **Step 4: Verify** `cargo xtask qa run --gates licenses` passes on this PC; `cargo test -p xtask`; clippy; fmt.
+- [x] **Step 5: Commit, push, post the verdict.**
   Commit: `feat(xtask): add the licenses QA gate for the allow-list and fresh notices (#363)`
 
 ### Task 8: Ship the three files in the bundles
