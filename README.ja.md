@@ -327,7 +327,8 @@ noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, t
   ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; FakePty for tests)
   ├── noriba-input    (pure Rust: keyboard / mouse encoding)
   ├── noriba-config   (pure Rust: TOML settings / workspace schema, CLI overrides)
-  └── noriba-terminal (pure Rust: VT parser, grid, scrollback, selection)
+  ├── noriba-terminal (pure Rust: VT parser, grid, scrollback, selection)
+  └── noriba-dirs     (per-user folders: config, local data, home, downloads)
 ```
 
 | クレート | 役割 |
@@ -341,8 +342,9 @@ noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, t
 | `noriba-input` | 純粋な Rust: キーボード / マウスのエンコード |
 | `noriba-config` | 純粋な Rust: TOML の設定 / ワークスペースのスキーマ、CLI による上書き |
 | `noriba-terminal` | 純粋な Rust: VT パーサー、グリッド、スクロールバック、選択範囲 |
+| `noriba-dirs` | ユーザーごとのフォルダー (設定、ローカルデータ、ホーム、ダウンロード) を OS に聞く |
 
-図には `noriba-gui` の直接の依存だけを示しています (たとえば `noriba-config` と `noriba-pty` も `noriba-terminal` に依存しています)。`noriba-terminal`、`noriba-input`、`noriba-config`、`noriba-viewer`、`noriba-messaging` は OS に直接は依存しません (ユーザーごとのフォルダーを OS に聞くのは `noriba-dirs` だけです)。開発専用の `xtask` メンバー (QA ランナー、macOS のバンドラー、README のスクリーンショット撮影キット) はこの依存グラフの外にあります。メッセージループと描画パイプラインは [`docs/architecture.md`](docs/architecture.md) を見てください (英語)。
+図には `noriba-gui` の直接の依存だけを示しています (たとえば `noriba-config` と `noriba-pty` も `noriba-terminal` に依存しています)。`noriba-terminal`、`noriba-input`、`noriba-config`、`noriba-viewer`、`noriba-messaging` は OS に直接は依存しません (ユーザーごとのフォルダーを OS に聞くのは `noriba-dirs` だけです)。開発専用の `xtask` メンバー (QA ランナー、macOS のアプリバンドルと Windows の MSIX のビルド、README のスクリーンショット撮影キット) はこの依存グラフの外にあります。メッセージループと描画パイプラインは [`docs/architecture.md`](docs/architecture.md) を見てください (英語)。
 
 ## 開発とテスト
 

@@ -562,7 +562,7 @@ noriba-gui       (bins `noriba` + `noriba-cli`; App state, shared InputRouter, t
 Only the direct dependencies of `noriba-gui` are shown (for example, `noriba-config`
 and `noriba-pty` also depend on `noriba-terminal`). `noriba-terminal`, `noriba-input`,
 `noriba-config`, `noriba-viewer` and `noriba-messaging` carry no direct OS dependency (the per-user
-folders are asked of the OS in `noriba-dirs` only). A dev-only `xtask` member (the QA runner, the macOS bundler and the README screenshot kit) sits outside
+folders are asked of the OS in `noriba-dirs` only). A dev-only `xtask` member (the QA runner, the macOS app bundle and Windows MSIX builder and the README screenshot kit) sits outside
 this graph. See [`docs/architecture.md`](docs/architecture.md) for the message loop and
 render pipeline.
 

@@ -395,6 +395,7 @@ paths = [
 steps = """
 1. cargo xtask bundle
 2. Open target\\bundle\\noriba-<version>-x64.msix as a zip archive
+3. Compare the SHA-256 of LICENSE, NOTICE and THIRD-PARTY-NOTICES.md in the archive with the repository files (Get-FileHash)
 """
 expect = "LICENSE, NOTICE and THIRD-PARTY-NOTICES.md are at the root, equal to the repository files"
 
@@ -413,5 +414,6 @@ steps = """
 1. cargo xtask bundle
 2. ls target/bundle/noriba.app/Contents/Resources
 3. codesign --verify --deep --strict target/bundle/noriba.app
+4. shasum -a 256 LICENSE NOTICE THIRD-PARTY-NOTICES.md target/bundle/noriba.app/Contents/Resources/{LICENSE,NOTICE,THIRD-PARTY-NOTICES.md}
 """
 expect = "LICENSE, NOTICE and THIRD-PARTY-NOTICES.md are there, equal to the repository files, and the signature verifies"

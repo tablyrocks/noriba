@@ -98,7 +98,7 @@ crates/noriba-dirs/
   Cargo.toml        license.workspace = true。Windows でだけ windows (ワークスペースで固定した版) に依存する
   src/lib.rs        4 つの公開関数と、OS ごとのモジュールの切り替え
   src/windows.rs    #[cfg(target_os = "windows")]: known_folder(&GUID) -> Option<PathBuf>
-  src/macos.rs      #[cfg(target_os = "macos")]: home_dir から組み立てる
+  src/home.rs       #[cfg(not(target_os = "windows"))]: home_dir から組み立てる (macOS)
 ```
 
 公開する関数 (どれも、通常の環境では `dirs` 6.0 の同名の関数と同じ値を返す。違うのは §4 の監査基準 3 の空 / 相対パスだけ):
@@ -225,5 +225,5 @@ ADR が要る決定が 2 つある。どちらにも、検討して採らなか�
 - **Liberation Sans (§5.4)**: pdf.js に入っている Liberation Sans 1.07.4 は OFL-1.1 ではなく、フォント例外付きの GPL-2.0 だった。同じファイル名のまま、OFL-1.1 の 2.1.5 に置き換えることを選んだ。v0.14.0 までのリリースと git の履歴には 1.07.4 が残る。
 - **cargo-about のインストール (§5.4、§5.5、§5.8)**: バイナリは `cli` feature を付けないとビルドされないので、`--features cli` が要る。
 - **Mermaid のパッケージ一覧 (§5.4)**: インストールした npm の依存ツリーではなく、バンドルの sourcemap と、ビルド済みのファイルを読んだ結果から作った。npm のツリーは、バンドルに入っているより新しい版を解決するため。
-- **同梱物の許可リスト (§5.4)**: WebView2 SDK の条項などに加えて、`ISC` と `Unlicense` (`OpenConsole.exe` の中の wyhash) を、洋一郎さんの了承を得て足した。
+- **同梱物の許可リスト (§5.4)**: WebView2 SDK の条項などに加えて、`ISC` と `Unlicense` (`OpenConsole.exe` の中の wyhash) を、洋一郎さんの了承を得て足した。一覧には `BSD-2-Clause` (OpenJPEG と pdf.js の wasm ラッパーの 2 項目) も入っている。最初の見込みにはなかったが、クレートの許可リストではすでに許可している。
 - **proc-macro (§5.4)**: 通常の依存になっている proc-macro は `ignore-build-dependencies` では外れないので、表記に載る。

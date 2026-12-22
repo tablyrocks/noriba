@@ -42,8 +42,9 @@ The reasons are those of design spec §3.2.
 - The rule for the OS-independent crates is reworded: they have no **direct** `windows-rs` / `objc2` dependency, and the OS
   calls that find the per-user folders live only in `noriba-dirs`.
 - The product graph has ten crates.
-- A change to these functions moves users' settings and data, so the values are pinned by tests against the environment
-  variables Windows sets (and against `$HOME` on macOS).
+- A change to these functions moves users' settings and data. Three of the four values are pinned by tests against the
+  environment variables Windows sets (and against `$HOME` on macOS); on Windows the Downloads folder is only checked to be an
+  absolute path.
 
 ## References
 

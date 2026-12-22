@@ -58,12 +58,12 @@ The alternatives for the one MPL-2.0 dependency are in [ADR 0046](0046-noriba-di
   pdf.js, and the third-party parts of `OpenConsole.exe`, covered by Windows Terminal's `NOTICE.md` (3a953ba2).
 - `ISC` and `Unlicense` were added to the asset list during the work, both approved by the maintainer on 2026-12-22.
   `Unlicense` is for wyhash inside `OpenConsole.exe` (b5cf5df7).
+- The asset list also holds `BSD-2-Clause`, used by the two OpenJPEG entries (OpenJPEG and its pdf.js wasm wrapper). It was
+  not in the list the design spec expected; the crate list already allows it.
 
 ## Known limits
 
-The maintainer asked for these to be recorded.
-
-- Ten MIT crates ship no license file, so their copyright line is the canonical placeholder: block2 0.6.2, objc2 0.6.4,
+- Ten MIT crates ship no license text (serial-windows has a `LICENSE` file that holds only the path `../LICENSE`), so their copyright line is the canonical placeholder: block2 0.6.2, objc2 0.6.4,
   objc2-encode 4.1.0, objc2-foundation 0.3.2, serial 0.4.0, serial-windows 0.4.0, taffy 0.9.2, webview2-com 0.39.1,
   webview2-com-macros 0.8.1, webview2-com-sys 0.39.1.
 - A crate without a clarification whose text cargo-about cannot match falls back with a debug-level line only. It shows only
@@ -71,12 +71,13 @@ The maintainer asked for these to be recorded.
 - Two points could not be verified. Four distance functions inside cytoscape link to
   <https://iquilezles.org/articles/distfunctions2d/> and <https://www.shadertoy.com/view/4lsXDN>, and no license statement was
   found. A comment in pdf.js `jpg.js` says "A port of poppler's IDCT method"; pdf.js distributes the file under Apache-2.0.
-  Both ship inside upstream bundles as upstream distributes them. noriba notes the cytoscape links in the notices and takes no
-  other action.
+  Both ship inside upstream bundles as upstream distributes them. noriba notes the cytoscape links in the notices. On 2026-12-22
+  the maintainer chose to keep both as they are and to record them here as points that could not be verified.
 - A two-line Stack Overflow idiom (`RandomSeed` in layout-base) is noted with its link. CC BY-SA is not in the allow list and
-  was not added for it.
+  was not added for it. On
+  2026-12-22 the maintainer chose to keep the note as it is.
 - Windows Terminal's `NOTICE.md` is shipped unedited. It quotes licenses (for example CC BY-SA 4.0 for cmark's test spec) of
-  parts that are not in noriba's binaries.
+  parts that are not in noriba's binaries. On 2026-12-22 the maintainer chose to keep it unedited.
 - The search for inlined code was by reading and string search. It does not prove completeness.
 
 ## Consequences
