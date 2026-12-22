@@ -247,10 +247,10 @@
 - Create: `docs/adr/0046-noriba-dirs-resolves-per-user-folders.md`, `docs/adr/0047-license-allow-list-and-third-party-notices.md`
 - Modify: `docs/adr/README.md` (index rows), `docs/adr/0015-macos-distribution-adhoc-signed-bundle.md` and `docs/adr/0044-windows-msix-distribution.md` ("Later changes": ADR 0047 adds the three files), `.agents/rules/architecture.md` (10 crates, the OS-independent rule reworded: no direct `windows-rs` / `objc2`; the per-user folder OS calls live only in `noriba-dirs`), `CLAUDE.md` and `AGENTS.md` (crate tree, "Pure-Rust Isolation", `cargo xtask notices [--check]` in the cheat sheet, "9 product crates"), `docs/crate-structure.md`, `docs/architecture.md`, `README.md` / `README.ja.md` (License section links `THIRD-PARTY-NOTICES.md`; the development section says QA needs `cargo install --locked cargo-about@0.9.3 --features cli` and `cargo install --locked cargo-deny`), `docs/qa/qa-tooling.toml` and `docs/qa/app-bundle.toml` (items for the gate, the notices check and the bundled files, registered with the `noriba-qa-manifest` rules)
 
-- [ ] **Step 1:** Write both ADRs in English in the `docs/adr/README.md` format (Date 2026-12-22, rejected alternatives exactly as spec §3.1-§3.3), add the index rows and the later-change notes.
-- [ ] **Step 2:** Update the rules and docs listed above; `git grep -n -i "nine product crates\|9 product crates\|dirs::\|\bdirs = "` must print nothing outside `docs/history.md`, `docs/superpowers/` and `docs/adr/`.
-- [ ] **Step 3:** Register the QA items and run `cargo xtask qa lint`.
-- [ ] **Step 4: Commit, push, post the verdict.**
+- [x] **Step 1:** Write both ADRs in English in the `docs/adr/README.md` format (Date 2026-12-22, rejected alternatives exactly as spec §3.1-§3.3), add the index rows and the later-change notes.
+- [x] **Step 2:** Update the rules and docs listed above; `git grep -n -i "nine product crates\|9 product crates\|dirs::\|\bdirs = "` must print nothing outside `docs/history.md`, `docs/superpowers/` and `docs/adr/`.
+- [x] **Step 3:** Register the QA items and run `cargo xtask qa lint`.
+- [x] **Step 4: Commit, push, post the verdict.**
   Commit: `docs: record ADRs 0046 and 0047 and document noriba-dirs, the licenses gate and the notices (#363)`
 
 ### Task 10: Look task (both OSes)
