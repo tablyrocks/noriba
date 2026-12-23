@@ -1,0 +1,13 @@
+# Secret scan settings for `cargo xtask qa run` (the `secrets` gate, #364, ADR 0049).
+# Ask the maintainer before adding an entry: an entry lets that text through everywhere.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Not secrets: a cipher name in prose, and the id of the project board"
+regexTarget = "secret"
+regexes = [
+  '''^ChaCha20-Poly1305$''',
+  '''^PVT_kwDOA2cJY84BniYK$''',
+]

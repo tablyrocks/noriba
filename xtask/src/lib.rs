@@ -18,6 +18,7 @@ pub mod report;
 pub mod results;
 pub mod run;
 pub mod screenshot;
+pub mod secrets_gate;
 pub mod select;
 pub mod sync_skills;
 pub mod testlist;

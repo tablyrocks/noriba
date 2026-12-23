@@ -16,9 +16,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const GATES: [&str; 12] = [
+pub const GATES: [&str; 13] = [
     "lint",
     "licenses",
+    "secrets",
     "fmt",
     "clippy",
     "check-cross",
@@ -504,7 +505,14 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
         gates.insert("licenses".into(), status);
     }
 
-    // 3-5. fmt / clippy / cross-target type check
+    // 3. secrets: the history scan and its canary
+    if cx.want("secrets") {
+        let (status, log) = crate::secrets_gate::run_gate(root, opts.timeout_build);
+        cx.log("secrets", &log);
+        gates.insert("secrets".into(), status);
+    }
+
+    // 4-6. fmt / clippy / cross-target type check
     let cross = if os == Os::Windows {
         "check-mac"
     } else {
@@ -533,7 +541,7 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
         }
     }
 
-    // 6. build
+    // 7. build
     let exes = if ["build", "test", "link", "ignored"]
         .iter()
         .any(|g| cx.want(g))
@@ -554,7 +562,7 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
     };
     let built = gates.get("build") == Some(&GateStatus::Pass);
 
-    // 7. test: every test executable, one at a time
+    // 8. test: every test executable, one at a time
     let mut runs: BTreeMap<TargetId, BinaryRun> = BTreeMap::new();
     let mut totals = Totals::default();
     if cx.want("test") {
@@ -584,7 +592,7 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
         gates.insert("test".into(), status);
     }
 
-    // 8. doctest
+    // 9. doctest
     if cx.want("doctest") {
         let mut cmd = cx.cargo_cmd(&["test", "--workspace", "--doc"]);
         if Os::current() == Os::Macos {
@@ -604,7 +612,7 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
         gates.insert("doctest".into(), status);
     }
 
-    // 9. link: collect test lists
+    // 10. link: collect test lists
     let mut lists: BTreeMap<TargetId, TargetList> = BTreeMap::new();
     let mut failed_lists: BTreeSet<TargetId> = BTreeSet::new();
     if cx.want("link") && built {
@@ -621,7 +629,7 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
         }
     }
 
-    // 10. ignored
+    // 11. ignored
     let mut ignored_runs: BTreeMap<String, Outcome> = BTreeMap::new();
     if cx.want("ignored") {
         let status = if built {
@@ -632,7 +640,7 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
         gates.insert("ignored".into(), status);
     }
 
-    // 11. pixel gates; gates `--gates` did not select are recorded as skipped
+    // 12. pixel gates; gates `--gates` did not select are recorded as skipped
     let pixel_gates = {
         let want = |g: &str| cx.want(g);
         crate::pixel::run_gates(root, os, &cx.cargo, &cx.out_dir, opts.timeout_build, &want)
@@ -807,6 +815,14 @@ mod tests {
         assert_eq!(GATES.get(lint + 1), Some(&"licenses"));
         let o = parse_run_options(&args(&["--gates", "licenses"])).unwrap();
         assert_eq!(o.gates, Some(BTreeSet::from(["licenses".to_string()])));
+    }
+
+    #[test]
+    fn the_secrets_gate_is_selectable_and_follows_licenses() {
+        let licenses = GATES.iter().position(|g| *g == "licenses").unwrap();
+        assert_eq!(GATES.get(licenses + 1), Some(&"secrets"));
+        let o = parse_run_options(&args(&["--gates", "secrets"])).unwrap();
+        assert_eq!(o.gates, Some(BTreeSet::from(["secrets".to_string()])));
     }
 
     #[test]
