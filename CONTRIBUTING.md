@@ -79,6 +79,18 @@ Always run these commands before submitting changes:
 | `cargo xtask qa lint` | Validate syntax, schemas, and test proofs across all QA manifests in [`docs/qa/`](docs/qa/). |
 | `cargo xtask notices [--check]` | Write or check `THIRD-PARTY-NOTICES.md` (needs cargo-about 0.9.3). |
 
+### Known Test Problems
+
+A few tests can fail, or the run can be heavy, on a correct tree. If one of these stops you and your change does not touch that area, run the test binary again on its own, and name the test and its issue in your pull request. A failure outside this list is treated as real.
+
+| Where | What happens | What to do | Issue |
+| :--- | :--- | :--- | :--- |
+| Windows, `noriba-render` | `d2d::glyph_cache::tests::cached_glyph_matches_direct_draw_text` fails every time on some machines. One case went away after a reboot that followed a GPU driver update; on another machine the cause is not known. | Reboot if the GPU driver was updated. If it still fails, name it in the pull request. | [#234](https://github.com/tablyrocks/noriba/issues/234), [#320](https://github.com/tablyrocks/noriba/issues/320) |
+| Windows, `noriba-gui` | One `downloads::*` test of the `browser_windows` binary sometimes times out after 30 seconds; which test changes between runs. In a full `cargo test --workspace` run the binary once did not finish for hours. | Run `cargo test -p noriba-gui --test browser_windows` on its own. If it runs far longer than a few minutes, stop it and run it again. | [#282](https://github.com/tablyrocks/noriba/issues/282), [#389](https://github.com/tablyrocks/noriba/issues/389) |
+| Windows, `noriba-gui` | `cargo test -p noriba-gui --lib` peaks at about 13 GB of memory (measured on Windows). On a 32 GB PC that left about 1 GB free, and tests with a time limit failed. | Close other heavy programs before a full run, or run the tests of the modules you changed with a filter. | [#377](https://github.com/tablyrocks/noriba/issues/377), [#381](https://github.com/tablyrocks/noriba/issues/381) |
+| macOS on Wi-Fi, `noriba-gui` | `a_message_sent_by_one_host_reaches_the_joined_terminal_of_another_over_mdns_and_tcp` in the `messaging_loopback` binary fails in some runs on some networks. | Run `cargo test -p noriba-gui --test messaging_loopback` again. | [#132](https://github.com/tablyrocks/noriba/issues/132) |
+| Windows under load, `noriba-gui` | The save-thread debounce tests in `state::persist` (`save_thread_writes_after_debounce` and its neighbours) failed once while other cargo jobs were running. | Run them again without other jobs. | [#293](https://github.com/tablyrocks/noriba/issues/293) |
+
 ---
 
 ## 5. Development Workflow (The Noriba Way)
@@ -133,7 +145,7 @@ Before designing features or changing subsystem behavior, consult the modular ru
 When you are ready to submit a contribution, please verify that your branch complies with this checklist:
 
 - [ ] **Cross-Platform Type Checking**: Both `cargo check-win` and `cargo check-mac` pass cleanly with zero warnings (`-D warnings`).
-- [ ] **Automated Tests**: `cargo test --workspace` passes with 0 failures.
+- [ ] **Automated Tests**: `cargo test --workspace` passes with 0 failures, or every failure is one of the [known test problems](#known-test-problems) and is named in the pull request.
 - [ ] **Formatting & Linting**: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all --check` pass without errors.
 - [ ] **QA Manifests**: All affected manifests in [`docs/qa/`](docs/qa/) are updated with accurate proofs, and `cargo xtask qa lint` passes.
 - [ ] **File Size Limit**: All modified or newly created files adhere to the ~1,000-line guideline ([#77](https://github.com/tablyrocks/noriba/issues/77)).
