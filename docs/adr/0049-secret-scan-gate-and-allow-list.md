@@ -26,6 +26,11 @@ Two facts found on the way shaped the decision (design spec §1):
   maintainer before adding an entry, as for the license allow lists ([ADR 0047](0047-license-allow-list-and-third-party-notices.md)).
 - **A `secrets` gate in `cargo xtask qa run`**, right after `licenses`. It scans the history of every local ref
   (`gitleaks git --log-opts=--all`), always with `--redact`, and lists each finding in the gate log.
+- **Exit code 0 is not enough to pass.** gitleaks also exits 0 with "no leaks found" when the `git log` it runs fails or
+  writes to stderr (a clone owned by another user, `GIT_TRACE=1`). The gate passes only if at least one commit was
+  scanned and no error was logged (found by the whole-branch review, 2026-12-23).
+- **No side doors.** A `.gitleaksignore` file in the repository root fails the gate, and `gitleaks:allow` comments are
+  ignored (`--ignore-gitleaks-allow`). `.gitleaks.toml` is the only place that allows a value.
 - **A canary check first.** The gate writes a made-up token to a temporary folder and requires gitleaks to find it with the
   same config. The token is joined at run time; no committed file holds it whole.
 - **A missing gitleaks fails the gate** and names the install commands. The version is not pinned; the log records it.
@@ -37,7 +42,8 @@ Two facts found on the way shaped the decision (design spec §1):
 The maintainer chose each of these on 2026-12-23, from the options and reasons in the design spec (§3).
 
 - **A `.gitleaksignore` file with the 8 fingerprints** (§3.1): not chosen. A fingerprint holds the commit, so every later
-  edit of one of those lines is found again. The two strings are not secrets wherever they stand.
+  edit of one of those lines is found again. The two strings are not secrets wherever they stand. gitleaks reads such a
+  file even when it is untracked, which is why the gate refuses to run beside one.
 - **Skipping the gate when gitleaks is not installed** (§3.2): not chosen. A PC without the tool would release unscanned.
 - **A local pre-push hook** (§3.3): not chosen. It has to be installed in every clone and worktree and cannot be required
   of contributors.

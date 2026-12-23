@@ -158,6 +158,11 @@ pub fn run_gate(root: &Path, timeout: Duration) -> (GateStatus, String)
 - 確認用のスキャンが Fail でも、履歴のスキャンは走らせる。ログに両方の結果を残すため (`licenses` ゲートと同じ考え方)。
 - 終了コード 1 は「検出あり」と「gitleaks 自身のエラー」の両方で返る。どちらも Fail にして出力を見せるので、区別しない。
 - 確認用のスキャンだけは逆で、終了コード 1 が期待どおり。エラーで 1 が返った場合を取り違えないよう、出力に `leaks found: 1` があることも確かめる。
+- **実装後の追記 (2026-12-23、ブランチ全体のレビューと実装中の確認から)。** 上の表に次の 4 点を足した。理由は ADR 0049。
+  - 履歴のスキャンに `--verbose` を付ける。付けないと、検出時のログが件数だけで、ファイルもコミットもわからない。値は `--redact` で伏せ字のまま。
+  - 履歴のスキャンが終了コード 0 でも、ログに `ERR` の行があるか、「N commits scanned」の N が 0 (または行がない) なら Fail。gitleaks は、中で走らせる `git log` が失敗しても「no leaks found」で 0 を返す (所有者の違う clone、`GIT_TRACE=1` で確認)。
+  - リポジトリのルートに `.gitleaksignore` があれば、スキャンせずに Fail。gitleaks は、追跡していないファイルでもこれを読んで検出を隠す。
+  - 履歴のスキャンに `--ignore-gitleaks-allow` を付ける。行に `gitleaks:allow` と書くだけで検出を隠せるのを止める。
 - インストール方法の文言: `gitleaks is not installed: run "winget install Gitleaks.Gitleaks" (Windows) or "brew install gitleaks" (macOS)`。
 - タイムアウトは `opts.timeout_build` を使う (`licenses` ゲートと同じ)。
 
