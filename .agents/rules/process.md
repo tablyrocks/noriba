@@ -176,7 +176,8 @@ A release branch is complete and ready to merge into `main` **only** when both G
 
 ### Gate 1: Mechanical QA Gate
 1. **Automated Suite Execution**:
-   - The full run has 12 gates; `licenses` (after `lint`) runs `cargo deny check licenses` and checks that `THIRD-PARTY-NOTICES.md` is fresh. It needs the two tools listed in [`cross-platform.md`](cross-platform.md) and fails without them.
+   - The full run has 13 gates; `licenses` (after `lint`) runs `cargo deny check licenses` and checks that `THIRD-PARTY-NOTICES.md` is fresh. It needs the two tools listed in [`cross-platform.md`](cross-platform.md) and fails without them.
+   - `secrets` (after `licenses`) scans the history of every local ref with gitleaks and `.gitleaks.toml`, after checking that the scanner finds a made-up token (ADR 0049). It needs gitleaks ([`cross-platform.md`](cross-platform.md)) and fails without it. Ask the maintainer before adding an entry to `.gitleaks.toml`.
    - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~6,800 tests, 0 failures; v0.14.0: 6,972 on Windows, 6,815 on macOS).
    - Test results are recorded into `docs/qa/results/<ver>-windows.json` and `docs/qa/results/<ver>-macos.json`.
 2. **Manifest Status Merge & Verification**:

@@ -377,6 +377,13 @@ cargo install --locked cargo-about@0.9.3 --features cli
 cargo install --locked cargo-deny
 ```
 
+git の履歴を調べる secrets ゲート用に、[gitleaks](https://github.com/gitleaks/gitleaks) も必要です。
+
+```sh
+winget install Gitleaks.Gitleaks     # Windows
+brew install gitleaks                # macOS
+```
+
 - `check-mac` / `check-win`: もう一方の OS のマシンがなくても、相手側のターゲットの型チェックができます (Windows から `aarch64-apple-darwin`、macOS から `x86_64-pc-windows-msvc`)。
 - `noriba-gallery`: ウィジェットを単体で確認するショーケースです。
 - QA ランナー: `qa lint` は `docs/qa/*.toml` のマニフェストを検証し、`qa run` はこの OS の QA ゲートをすべて実行して `target/qa/<run>/report.md` にレポートを書きます。`--record <ver>` を付けると結果を `docs/qa/results/<ver>-<os>.json` に保存します (作業ツリーがクリーンである必要があります)。`qa merge` は Windows と macOS の記録をまとめて判定し、`qa status` は両 OS の記録が同じコードで合格していれば終了コード 0 を返します。`qa bless` はこの OS のピクセル比較の基準画像を書き直します (リポジトリの外に保存)。

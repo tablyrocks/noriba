@@ -26,6 +26,9 @@
   - `cargo install --locked cargo-about@0.9.3 --features cli` (the version is pinned: another one may write different bytes; the binary needs the `cli` feature).
   - `cargo install --locked cargo-deny`.
   - A normal build and the tests never need them.
+- **Secret scanner (Gate 1 only, #364, ADR 0049)**:
+  - Windows: `winget install Gitleaks.Gitleaks`. macOS: `brew install gitleaks`.
+  - The version is not pinned; the gate log records it. A normal build and the tests never need it.
 
 ---
 

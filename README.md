@@ -597,6 +597,13 @@ cargo install --locked cargo-about@0.9.3 --features cli
 cargo install --locked cargo-deny
 ```
 
+and [gitleaks](https://github.com/gitleaks/gitleaks) for the secrets gate, which scans the git history:
+
+```sh
+winget install Gitleaks.Gitleaks     # Windows
+brew install gitleaks                # macOS
+```
+
 QA items live in per-area manifests ([`docs/qa/`](docs/qa/)) linked to real tests; OS
 events are synthesized against the real window procedure (Windows) and the real
 `NSApplication` / `NSWindow` (macOS), and pixel snapshots run on both Direct2D and Metal.
