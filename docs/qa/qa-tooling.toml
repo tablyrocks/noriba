@@ -222,3 +222,30 @@ kind = "auto"
 tests = [
   "gate:licenses",
 ]
+
+[[item]]
+id = "QAT-018"
+title = "The secrets gate judgement passes only when the canary token is found and the history scan exits 0, logs the gitleaks version and both parts, a missing gitleaks is an error that names both install commands, and the history scan covers every ref with values redacted and findings listed (#364)"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::secrets_gate::tests::a_missing_gitleaks_names_both_install_commands",
+  "xtask[lib]::secrets_gate::tests::the_canary_must_be_found",
+  "xtask[lib]::secrets_gate::tests::a_canary_run_that_fails_without_a_finding_is_an_error",
+  "xtask[lib]::secrets_gate::tests::a_history_scan_passes_only_on_exit_zero_and_shows_its_output",
+  "xtask[lib]::secrets_gate::tests::the_gate_passes_only_when_both_checks_pass_and_logs_all_three_parts",
+  "xtask[lib]::secrets_gate::tests::the_history_scan_covers_every_ref_redacts_values_and_lists_its_findings",
+  "xtask[lib]::secrets_gate::tests::the_canary_has_the_shape_of_a_github_token",
+  "xtask[lib]::run::tests::the_secrets_gate_is_selectable_and_follows_licenses",
+]
+
+[[item]]
+id = "QAT-019"
+title = "The secrets gate is green on the host: gitleaks finds the canary token with .gitleaks.toml and finds nothing in the history of the local refs (#364)"
+introduced = "v0.15.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "gate:secrets",
+]
