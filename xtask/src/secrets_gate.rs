@@ -41,12 +41,38 @@ fn judge_canary(result: std::io::Result<Output>) -> Result<String, String> {
     }
 }
 
-/// Judge the scan of the history: only exit code 0 passes.
+/// The number in gitleaks' "N commits scanned." line.
+fn commits_scanned(text: &str) -> Option<u64> {
+    text.lines().find_map(|line| {
+        let (before, _) = line.split_once(" commits scanned")?;
+        before.split_whitespace().last()?.parse().ok()
+    })
+}
+
+/// Exit code 0 alone is not proof of a clean history: gitleaks also exits 0 with "no leaks
+/// found" when the `git log` it runs fails or writes to stderr.
+fn clean_scan(text: String) -> Result<String, String> {
+    let logged_error = text
+        .lines()
+        .any(|line| line.split_whitespace().any(|word| word == "ERR"));
+    if logged_error {
+        return Err(format!(
+            "gitleaks reported an error, so the history may not have been scanned:\n{text}"
+        ));
+    }
+    if commits_scanned(&text).unwrap_or(0) == 0 {
+        return Err(format!("gitleaks scanned no commit:\n{text}"));
+    }
+    Ok(text)
+}
+
+/// Judge the scan of the history: it passes only on exit code 0 with at least one commit
+/// scanned and no error logged.
 fn judge_scan(result: std::io::Result<Output>) -> Result<String, String> {
     match result {
         Err(e) if e.kind() == ErrorKind::NotFound => Err(format!("{MISSING} ({e})")),
         Err(e) => Err(format!("gitleaks: {e}")),
-        Ok(out) if out.exit.success() => Ok(out.text),
+        Ok(out) if out.exit.success() => clean_scan(out.text),
         Ok(out) if out.exit == Exit::TimedOut => Err(format!("gitleaks timed out:\n{}", out.text)),
         Ok(out) => Err(format!(
             "gitleaks found a secret or failed (values are redacted):\n{}",
@@ -77,6 +103,14 @@ fn combine(
     (status, log)
 }
 
+/// A `.gitleaksignore` file would hide findings from the history scan (ADR 0049 rejects it).
+fn no_ignore_file(root: &Path) -> Result<(), String> {
+    if root.join(".gitleaksignore").exists() {
+        return Err("a `.gitleaksignore` file is in the repository root and hides findings from this scan: remove it (a confirmed false positive goes into `.gitleaks.toml`, after asking the maintainer)".to_string());
+    }
+    Ok(())
+}
+
 /// Scan a temporary folder that holds only the canary.
 fn scan_canary(config: &Path, timeout: Duration) -> std::io::Result<Output> {
     let dir = tempfile::tempdir()?;
@@ -95,10 +129,15 @@ fn scan_canary(config: &Path, timeout: Duration) -> std::io::Result<Output> {
 }
 
 /// The scan of the history of every local ref. `--verbose` lists each finding (file, commit,
-/// line) in the log, with its value redacted.
+/// line) in the log, with its value redacted; a `gitleaks:allow` comment does not hide one.
 fn history_scan(root: &Path, config: &Path, timeout: Duration) -> Cmd {
     Cmd::new("gitleaks")
-        .args(["git", "--log-opts=--all", "--verbose"])
+        .args([
+            "git",
+            "--log-opts=--all",
+            "--verbose",
+            "--ignore-gitleaks-allow",
+        ])
         .args(COMMON)
         .arg("-c")
         .arg(config.to_string_lossy())
@@ -115,7 +154,8 @@ pub fn run_gate(root: &Path, timeout: Duration) -> (GateStatus, String) {
         Err(e) => format!("unknown ({e})"),
     };
     let canary = judge_canary(scan_canary(&config, timeout));
-    let scan = judge_scan(exec::run(&history_scan(root, &config, timeout)));
+    let scan = no_ignore_file(root)
+        .and_then(|()| judge_scan(exec::run(&history_scan(root, &config, timeout))));
     combine(&version, canary, scan)
 }
 
@@ -172,14 +212,44 @@ mod tests {
 
     #[test]
     fn a_history_scan_passes_only_on_exit_zero_and_shows_its_output() {
+        let clean = "INF 12 commits scanned.\nINF no leaks found\n";
         assert_eq!(
-            judge_scan(output(Exit::Code(0), "INF no leaks found\n")),
-            Ok("INF no leaks found\n".to_string())
+            judge_scan(output(Exit::Code(0), clean)),
+            Ok(clean.to_string())
         );
         for exit in [Exit::Code(1), Exit::Abnormal(None), Exit::TimedOut] {
             let err = judge_scan(output(exit, "WRN leaks found: 2\n")).unwrap_err();
             assert!(err.contains("leaks found: 2"), "{err}");
         }
+    }
+
+    #[test]
+    fn an_exit_zero_scan_that_logged_an_error_or_scanned_no_commit_fails() {
+        // gitleaks exits 0 with "no leaks found" when its `git log` fails or writes to stderr.
+        let logged_error =
+            "ERR error=\"stderr is not empty\"\nINF 5 commits scanned.\nINF no leaks found\n";
+        let err = judge_scan(output(Exit::Code(0), logged_error)).unwrap_err();
+        assert!(err.contains("reported an error"), "{err}");
+        assert!(err.contains("stderr is not empty"), "{err}");
+
+        for text in [
+            "INF 0 commits scanned.\nINF no leaks found\n",
+            "INF no leaks found\n",
+            "",
+        ] {
+            let err = judge_scan(output(Exit::Code(0), text)).unwrap_err();
+            assert!(err.contains("scanned no commit"), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_gitleaksignore_file_in_the_repository_fails_the_scan() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(no_ignore_file(root.path()), Ok(()));
+        std::fs::write(root.path().join(".gitleaksignore"), "").unwrap();
+        let err = no_ignore_file(root.path()).unwrap_err();
+        assert!(err.contains(".gitleaksignore"), "{err}");
+        assert!(err.contains(".gitleaks.toml"), "{err}");
     }
 
     #[test]
@@ -223,7 +293,14 @@ mod tests {
             Duration::from_secs(1),
         );
         let line = cmd.display();
-        for flag in ["git", "--log-opts=--all", "--redact", "--verbose", "-c"] {
+        for flag in [
+            "git",
+            "--log-opts=--all",
+            "--redact",
+            "--verbose",
+            "--ignore-gitleaks-allow",
+            "-c",
+        ] {
             assert!(line.contains(flag), "{flag} is missing: {line}");
         }
     }
