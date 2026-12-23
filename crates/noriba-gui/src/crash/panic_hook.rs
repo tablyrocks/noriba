@@ -35,8 +35,11 @@ pub fn install_panic_hook_early() {
         //    a signal handler on another thread claimed it first, no second
         //    report is written here.
         let claimed = super::claim_crash_in_progress();
+        // What may be recorded about this panic (#337). Every step below but
+        // the standard hook uses this value and never `info`.
+        let summary = summarize(info);
         // 1) Log via tracing — keeps a record even if the writer below fails.
-        tracing::error!(panic = %info, "noriba panicked");
+        log_panic(&summary);
 
         // 2) Write the crash report at most once per process (CRASH_ONCE is
         //    shared with the SEH filter for the same reason).
@@ -46,8 +49,8 @@ pub fn install_panic_hook_early() {
             };
             let backtrace = std::backtrace::Backtrace::force_capture();
             let trigger = TriggerKind::RustPanic {
-                message: recordable_message(info.payload()).to_string(),
-                location: info.location().map(location_to_panic_location),
+                message: summary.message.to_string(),
+                location: summary.location.clone(),
                 backtrace: parse_backtrace(&backtrace),
             };
             // Best-effort: a writer failure must not stop the panic hook.
@@ -56,7 +59,8 @@ pub fn install_panic_hook_early() {
             }
         });
 
-        // 3) Standard stderr dump, same as before v0.4.8.
+        // 3) Standard stderr dump, same as before v0.4.8. stderr is the only
+        //    place that gets the full message (#337).
         default_hook(info);
 
         // #144: remove the tray icon before the dialog (exit(1) below leaves a ghost icon).
@@ -65,12 +69,12 @@ pub fn install_panic_hook_early() {
 
         // 4) User-facing dialog, now including the report path when available.
         #[cfg(target_os = "windows")]
-        show_message_box_with_report_path(info, get_last_report_path());
+        show_message_box_with_report_path(&summary, get_last_report_path());
         #[cfg(target_os = "macos")]
         {
             let message = fatal_error_message(
-                &panic_location(info),
-                recordable_message(info.payload()),
+                &location_text(summary.location.as_ref()),
+                summary.message,
                 get_last_report_path().as_deref(),
             );
             match DIALOG_PRESENTER.get() {
@@ -172,6 +176,37 @@ fn recordable_message(payload: &(dyn std::any::Any + Send)) -> &'static str {
     }
 }
 
+/// What the hook records about a panic (#337): where it happened and the
+/// recordable part of its message. The log line, the report and the dialog are
+/// built from this value only; `PanicHookInfo` goes to `summarize` and to the
+/// standard hook (stderr) and nowhere else.
+struct PanicSummary {
+    location: Option<PanicLocation>,
+    message: &'static str,
+}
+
+fn summarize(info: &std::panic::PanicHookInfo) -> PanicSummary {
+    PanicSummary {
+        location: info.location().map(location_to_panic_location),
+        message: recordable_message(info.payload()),
+    }
+}
+
+/// `file:line:column` of the panic, or `<unknown location>`.
+fn location_text(location: Option<&PanicLocation>) -> String {
+    location
+        .map(|l| format!("{}:{}:{}", l.file, l.line, l.column))
+        .unwrap_or_else(|| "<unknown location>".to_string())
+}
+
+fn log_panic(summary: &PanicSummary) {
+    tracing::error!(
+        location = %location_text(summary.location.as_ref()),
+        message = summary.message,
+        "noriba panicked"
+    );
+}
+
 fn location_to_panic_location(l: &std::panic::Location<'_>) -> PanicLocation {
     PanicLocation {
         file: l.file().to_string(),
@@ -235,14 +270,6 @@ pub(crate) fn fatal_error_message(
     )
 }
 
-/// `file:line:column` of the panic, or `<unknown location>`.
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-fn panic_location(info: &std::panic::PanicHookInfo) -> String {
-    info.location()
-        .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
-        .unwrap_or_else(|| "<unknown location>".to_string())
-}
-
 /// Test-only replacement for the fatal-error `MessageBoxW` (v0.4.17 CRASH-002).
 /// Never set by the product.
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -261,15 +288,15 @@ pub fn set_panic_dialog_presenter_for_test(f: fn(&str, &str)) {
 /// when the writer succeeded, falling back to the v0.3.3 message otherwise.
 #[cfg(target_os = "windows")]
 fn show_message_box_with_report_path(
-    info: &std::panic::PanicHookInfo,
+    summary: &PanicSummary,
     report_path: Option<std::path::PathBuf>,
 ) {
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_TASKMODAL, MessageBoxW};
     use windows::core::PCWSTR;
 
     let full_msg = fatal_error_message(
-        &panic_location(info),
-        recordable_message(info.payload()),
+        &location_text(summary.location.as_ref()),
+        summary.message,
         report_path.as_deref(),
     );
 
@@ -431,6 +458,45 @@ mod tests {
         let m = marker.clone();
         let compared = payload_of(move || assert_eq!(m, "other"));
         assert_eq!(recordable_message(compared.as_ref()), WITHHELD_MESSAGE);
+    }
+
+    #[derive(Clone, Default)]
+    struct LogBuffer(std::sync::Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogBuffer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_log_line_carries_the_location_and_the_recordable_message_only() {
+        let buffer = LogBuffer::default();
+        let writer = buffer.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let summary = PanicSummary {
+            location: Some(PanicLocation {
+                file: "src/app/mod.rs".into(),
+                line: 10,
+                column: 5,
+            }),
+            message: WITHHELD_MESSAGE,
+        };
+        tracing::subscriber::with_default(subscriber, || log_panic(&summary));
+        let line = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+        assert!(line.contains("noriba panicked"), "{line}");
+        assert!(line.contains("src/app/mod.rs:10:5"), "{line}");
+        assert!(line.contains(WITHHELD_MESSAGE), "{line}");
+
+        assert_eq!(location_text(None), "<unknown location>");
     }
 
     #[test]
