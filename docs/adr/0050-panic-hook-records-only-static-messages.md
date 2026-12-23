@@ -8,7 +8,7 @@
 
 ## Context
 
-The panic hook wrote the panic message to the log file, to the crash report (`TriggerKind::RustPanic.message`) and to the
+The panic hook wrote the panic message to the log (a file when `NORIBA_TRACE_LOG` is set, standard output otherwise), to the crash report (`TriggerKind::RustPanic.message`) and to the
 fatal-error dialog, and the standard hook printed it to stderr. A panic message can hold values from run time: the error
 inside a failed `unwrap()`, the two sides of `assert_eq!`, an argument of `panic!("{}", x)`. A passcode, a key or a message
 body in such a value would stay in the log and in a report that users are expected to attach to a public issue
@@ -41,8 +41,10 @@ argument (`fmt::Arguments::as_str()` is `Some`), and a `String` otherwise. Measu
 | `panic!("{x}")`, `panic!("{}", x)`, `Result::unwrap()` on `Err`, `Option::expect("literal")`, an index out of bounds, `assert_eq!`, a `RefCell` borrowed twice | `String` | withheld |
 | `panic_any(7u32)` | other | named as non-string |
 
-A unit test panics in each of the main ways and checks the outcome, so a change of the standard library's payload types
-fails a test.
+A unit test panics in nine of these ways (a literal, a formatted message, `Result::unwrap()`, `assert_eq!`,
+`Option::unwrap()`, `assert!` with a literal, `unreachable!` with a literal, `Option::expect`, an index out of bounds) and
+checks the outcome, so a change of the standard library's payload type for one of them fails a test. The other rows were
+measured once and are not tested.
 
 ## Alternatives considered
 
@@ -73,7 +75,8 @@ fails a test.
 ## Consequences
 
 - **Good**: a secret formatted into a panic message cannot reach the log, the report or the dialog, and the type of
-  `PanicSummary.message` (`&'static str`) keeps a later change from passing a run-time string by mistake.
+  `PanicSummary.message` and of the dialog text's message argument (`&'static str`) keeps a later change from passing a
+  run-time string by mistake.
 - **Cost**: a report of an index out of bounds or a failed `unwrap()` no longer shows the numbers or the error. The location
   and the backtrace remain; a developer who can reproduce the crash from a terminal reads the full message on stderr.
 - Item 3 of Issue #337 (a thread that catches its own panics, such as the passcode store worker, opting out of the report,

@@ -12,7 +12,7 @@ panic フック (`crates/noriba-gui/src/crash/panic_hook.rs`) は、panic のメ
 
 | 出る先 | コード | 残るか |
 | :--- | :--- | :--- |
-| ログファイル | `tracing::error!(panic = %info, ...)` | 残る |
+| ログ | `tracing::error!(panic = %info, ...)` | `NORIBA_TRACE_LOG` を設定したときはファイルに残る。既定は標準出力 (実装後の追記、レビューの指摘) |
 | クラッシュレポートの JSON | `TriggerKind::RustPanic { message }` | 残る。利用者が Issue に貼る想定 (ADR 0014) |
 | 致命的エラーのダイアログ | `fatal_error_message` の `Details:` | 画面だけ。スクリーンショットで貼られうる |
 | stderr | 標準のフック (`default_hook`) | 残らない。端末から起動した人だけが見る |

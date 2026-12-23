@@ -266,7 +266,7 @@ introduced = "v0.15.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::crash::panic_hook::tests::the_log_line_carries_the_location_and_the_recordable_message_only",
+  "noriba-gui[lib]::crash::panic_hook::tests::the_log_line_carries_the_location_and_the_recordable_message",
 ]
 
 [[item]]

@@ -256,7 +256,7 @@ pub(crate) const FATAL_ERROR_TITLE: &str = "noriba - fatal error";
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(crate) fn fatal_error_message(
     location: &str,
-    payload: &str,
+    message: &'static str,
     report_path: Option<&std::path::Path>,
 ) -> String {
     let report_line = report_path
@@ -266,7 +266,7 @@ pub(crate) fn fatal_error_message(
         "noriba encountered a fatal error and must exit.\n\n\
          Location: {}\n\n\
          Details: {}{}",
-        location, payload, report_line
+        location, message, report_line
     )
 }
 
@@ -458,6 +458,43 @@ mod tests {
         let m = marker.clone();
         let compared = payload_of(move || assert_eq!(m, "other"));
         assert_eq!(recordable_message(compared.as_ref()), WITHHELD_MESSAGE);
+
+        // Values the compiler cannot see through, so the panics happen at run time.
+        let none: Option<u8> = std::hint::black_box(None);
+        let n = std::hint::black_box(3usize);
+
+        let unwrapped_none = payload_of(move || {
+            let _ = none.unwrap();
+        });
+        assert_eq!(
+            recordable_message(unwrapped_none.as_ref()),
+            "called `Option::unwrap()` on a `None` value"
+        );
+
+        let asserted = payload_of(move || assert!(n == 7, "n must be 7"));
+        assert_eq!(recordable_message(asserted.as_ref()), "n must be 7");
+
+        let unreachable = payload_of(move || {
+            if n == 3 {
+                unreachable!("never reached")
+            }
+        });
+        assert_eq!(
+            recordable_message(unreachable.as_ref()),
+            "internal error: entered unreachable code: never reached"
+        );
+
+        // A fixed text, but std builds a `String` for it, so it is withheld.
+        let expected = payload_of(move || {
+            let _ = none.expect("must be set");
+        });
+        assert_eq!(recordable_message(expected.as_ref()), WITHHELD_MESSAGE);
+
+        let items = [1u8];
+        let out_of_bounds = payload_of(move || {
+            let _ = items[n];
+        });
+        assert_eq!(recordable_message(out_of_bounds.as_ref()), WITHHELD_MESSAGE);
     }
 
     #[derive(Clone, Default)]
@@ -475,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn the_log_line_carries_the_location_and_the_recordable_message_only() {
+    fn the_log_line_carries_the_location_and_the_recordable_message() {
         let buffer = LogBuffer::default();
         let writer = buffer.clone();
         let subscriber = tracing_subscriber::fmt()
