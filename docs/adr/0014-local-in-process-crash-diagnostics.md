@@ -1,6 +1,6 @@
 # ADR 0014: Crash diagnostics are local and in-process (JSON report + OS standard dump, opt-in snapshots, nothing sent)
 
-**Status:** Accepted
+**Status:** Accepted (narrowed by [ADR 0050](0050-panic-hook-records-only-static-messages.md); see "Later changes" below)
 **Date:** 2026-09-24
 **Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
 **Deciders:** Yoichiro
@@ -49,3 +49,9 @@ noriba is going to be published as OSS, and users are expected to attach crash r
 - #23 design spec [`2026-12-02-noriba-issue23-seh-crash-once-reentry-design.md`](../superpowers/specs/2026-12-02-noriba-issue23-seh-crash-once-reentry-design.md)
 - #213 design spec [`2026-11-12-noriba-issue213-replace-toasts-design.md`](../superpowers/specs/2026-11-12-noriba-issue213-replace-toasts-design.md) (§5.4)
 - v0.4.12 in `docs/history.md` (DbgHelp deadlock fix), Issue #22
+
+## Later changes (added 2026-12-23, Issue #337)
+
+- The report's trigger no longer holds every panic message. A message built at run time is replaced by a fixed text in the
+  report, the log and the fatal-error dialog; a compile-time message, the location and the backtrace are recorded as before
+  ([ADR 0050](0050-panic-hook-records-only-static-messages.md)).

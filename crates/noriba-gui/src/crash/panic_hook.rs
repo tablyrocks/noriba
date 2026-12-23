@@ -35,8 +35,11 @@ pub fn install_panic_hook_early() {
         //    a signal handler on another thread claimed it first, no second
         //    report is written here.
         let claimed = super::claim_crash_in_progress();
+        // What may be recorded about this panic (#337). Every step below but
+        // the standard hook uses this value and never `info`.
+        let summary = summarize(info);
         // 1) Log via tracing — keeps a record even if the writer below fails.
-        tracing::error!(panic = %info, "noriba panicked");
+        log_panic(&summary);
 
         // 2) Write the crash report at most once per process (CRASH_ONCE is
         //    shared with the SEH filter for the same reason).
@@ -46,8 +49,8 @@ pub fn install_panic_hook_early() {
             };
             let backtrace = std::backtrace::Backtrace::force_capture();
             let trigger = TriggerKind::RustPanic {
-                message: extract_payload(info),
-                location: info.location().map(location_to_panic_location),
+                message: summary.message.to_string(),
+                location: summary.location.clone(),
                 backtrace: parse_backtrace(&backtrace),
             };
             // Best-effort: a writer failure must not stop the panic hook.
@@ -56,7 +59,8 @@ pub fn install_panic_hook_early() {
             }
         });
 
-        // 3) Standard stderr dump, same as before v0.4.8.
+        // 3) Standard stderr dump, same as before v0.4.8. stderr is the only
+        //    place that gets the full message (#337).
         default_hook(info);
 
         // #144: remove the tray icon before the dialog (exit(1) below leaves a ghost icon).
@@ -65,12 +69,12 @@ pub fn install_panic_hook_early() {
 
         // 4) User-facing dialog, now including the report path when available.
         #[cfg(target_os = "windows")]
-        show_message_box_with_report_path(info, get_last_report_path());
+        show_message_box_with_report_path(&summary, get_last_report_path());
         #[cfg(target_os = "macos")]
         {
             let message = fatal_error_message(
-                &panic_location(info),
-                &extract_payload(info),
+                &location_text(summary.location.as_ref()),
+                summary.message,
                 get_last_report_path().as_deref(),
             );
             match DIALOG_PRESENTER.get() {
@@ -156,13 +160,51 @@ pub(super) fn apply_settings_inner(new_cfg: CrashConfig) {
     }
 }
 
-fn extract_payload(info: &std::panic::PanicHookInfo) -> String {
-    info.payload()
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("<non-string panic payload>")
-        .to_string()
+/// Text recorded in place of a panic message that was built at run time (#337).
+pub const WITHHELD_MESSAGE: &str = "<panic message withheld: it was built at run time>";
+
+/// The part of a panic payload that may be recorded (#337): a `&'static str`
+/// is a compile-time text and is kept; a `String` was built at run time and can
+/// hold a secret, so it is withheld; anything else is named as a non-string payload.
+fn recordable_message(payload: &(dyn std::any::Any + Send)) -> &'static str {
+    if let Some(text) = payload.downcast_ref::<&'static str>() {
+        text
+    } else if payload.is::<String>() {
+        WITHHELD_MESSAGE
+    } else {
+        "<non-string panic payload>"
+    }
+}
+
+/// What the hook records about a panic (#337): where it happened and the
+/// recordable part of its message. The log line, the report and the dialog are
+/// built from this value only; `PanicHookInfo` goes to `summarize` and to the
+/// standard hook (stderr) and nowhere else.
+struct PanicSummary {
+    location: Option<PanicLocation>,
+    message: &'static str,
+}
+
+fn summarize(info: &std::panic::PanicHookInfo) -> PanicSummary {
+    PanicSummary {
+        location: info.location().map(location_to_panic_location),
+        message: recordable_message(info.payload()),
+    }
+}
+
+/// `file:line:column` of the panic, or `<unknown location>`.
+fn location_text(location: Option<&PanicLocation>) -> String {
+    location
+        .map(|l| format!("{}:{}:{}", l.file, l.line, l.column))
+        .unwrap_or_else(|| "<unknown location>".to_string())
+}
+
+fn log_panic(summary: &PanicSummary) {
+    tracing::error!(
+        location = %location_text(summary.location.as_ref()),
+        message = summary.message,
+        "noriba panicked"
+    );
 }
 
 fn location_to_panic_location(l: &std::panic::Location<'_>) -> PanicLocation {
@@ -214,7 +256,7 @@ pub(crate) const FATAL_ERROR_TITLE: &str = "noriba - fatal error";
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(crate) fn fatal_error_message(
     location: &str,
-    payload: &str,
+    message: &'static str,
     report_path: Option<&std::path::Path>,
 ) -> String {
     let report_line = report_path
@@ -224,16 +266,8 @@ pub(crate) fn fatal_error_message(
         "noriba encountered a fatal error and must exit.\n\n\
          Location: {}\n\n\
          Details: {}{}",
-        location, payload, report_line
+        location, message, report_line
     )
-}
-
-/// `file:line:column` of the panic, or `<unknown location>`.
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-fn panic_location(info: &std::panic::PanicHookInfo) -> String {
-    info.location()
-        .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
-        .unwrap_or_else(|| "<unknown location>".to_string())
 }
 
 /// Test-only replacement for the fatal-error `MessageBoxW` (v0.4.17 CRASH-002).
@@ -254,15 +288,15 @@ pub fn set_panic_dialog_presenter_for_test(f: fn(&str, &str)) {
 /// when the writer succeeded, falling back to the v0.3.3 message otherwise.
 #[cfg(target_os = "windows")]
 fn show_message_box_with_report_path(
-    info: &std::panic::PanicHookInfo,
+    summary: &PanicSummary,
     report_path: Option<std::path::PathBuf>,
 ) {
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_TASKMODAL, MessageBoxW};
     use windows::core::PCWSTR;
 
     let full_msg = fatal_error_message(
-        &panic_location(info),
-        &extract_payload(info),
+        &location_text(summary.location.as_ref()),
+        summary.message,
         report_path.as_deref(),
     );
 
@@ -381,6 +415,125 @@ mod tests {
              Details: boom"
         );
         assert_eq!(FATAL_ERROR_TITLE, "noriba - fatal error");
+    }
+
+    const MARKER: &str = "MARKER-337-do-not-record";
+
+    fn payload_of(f: impl FnOnce() + std::panic::UnwindSafe) -> Box<dyn std::any::Any + Send> {
+        std::panic::catch_unwind(f).expect_err("the closure panics")
+    }
+
+    #[test]
+    fn a_static_payload_is_recorded_and_a_string_payload_is_withheld() {
+        let fixed: Box<dyn std::any::Any + Send> = Box::new("fixed text");
+        assert_eq!(recordable_message(fixed.as_ref()), "fixed text");
+
+        let built: Box<dyn std::any::Any + Send> = Box::new(format!("key={MARKER}"));
+        let recorded = recordable_message(built.as_ref());
+        assert_eq!(recorded, WITHHELD_MESSAGE);
+        assert!(!recorded.contains(MARKER));
+
+        let other: Box<dyn std::any::Any + Send> = Box::new(7u32);
+        assert_eq!(
+            recordable_message(other.as_ref()),
+            "<non-string panic payload>"
+        );
+    }
+
+    #[test]
+    fn real_panics_with_a_literal_are_recorded_and_those_with_run_time_values_are_withheld() {
+        let marker = String::from(MARKER);
+
+        let literal = payload_of(|| panic!("a literal message"));
+        assert_eq!(recordable_message(literal.as_ref()), "a literal message");
+
+        let m = marker.clone();
+        let formatted = payload_of(move || panic!("value: {m}"));
+        assert_eq!(recordable_message(formatted.as_ref()), WITHHELD_MESSAGE);
+
+        let m = marker.clone();
+        let unwrapped = payload_of(move || m.parse::<u8>().map(drop).map_err(|_| m).unwrap());
+        assert_eq!(recordable_message(unwrapped.as_ref()), WITHHELD_MESSAGE);
+
+        let m = marker.clone();
+        let compared = payload_of(move || assert_eq!(m, "other"));
+        assert_eq!(recordable_message(compared.as_ref()), WITHHELD_MESSAGE);
+
+        // Values the compiler cannot see through, so the panics happen at run time.
+        let none: Option<u8> = std::hint::black_box(None);
+        let n = std::hint::black_box(3usize);
+
+        let unwrapped_none = payload_of(move || {
+            let _ = none.unwrap();
+        });
+        assert_eq!(
+            recordable_message(unwrapped_none.as_ref()),
+            "called `Option::unwrap()` on a `None` value"
+        );
+
+        let asserted = payload_of(move || assert!(n == 7, "n must be 7"));
+        assert_eq!(recordable_message(asserted.as_ref()), "n must be 7");
+
+        let unreachable = payload_of(move || {
+            if n == 3 {
+                unreachable!("never reached")
+            }
+        });
+        assert_eq!(
+            recordable_message(unreachable.as_ref()),
+            "internal error: entered unreachable code: never reached"
+        );
+
+        // A fixed text, but std builds a `String` for it, so it is withheld.
+        let expected = payload_of(move || {
+            let _ = none.expect("must be set");
+        });
+        assert_eq!(recordable_message(expected.as_ref()), WITHHELD_MESSAGE);
+
+        let items = [1u8];
+        let out_of_bounds = payload_of(move || {
+            let _ = items[n];
+        });
+        assert_eq!(recordable_message(out_of_bounds.as_ref()), WITHHELD_MESSAGE);
+    }
+
+    #[derive(Clone, Default)]
+    struct LogBuffer(std::sync::Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogBuffer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_log_line_carries_the_location_and_the_recordable_message() {
+        let buffer = LogBuffer::default();
+        let writer = buffer.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let summary = PanicSummary {
+            location: Some(PanicLocation {
+                file: "src/app/mod.rs".into(),
+                line: 10,
+                column: 5,
+            }),
+            message: WITHHELD_MESSAGE,
+        };
+        tracing::subscriber::with_default(subscriber, || log_panic(&summary));
+        let line = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+        assert!(line.contains("noriba panicked"), "{line}");
+        assert!(line.contains("src/app/mod.rs:10:5"), "{line}");
+        assert!(line.contains(WITHHELD_MESSAGE), "{line}");
+
+        assert_eq!(location_text(None), "<unknown location>");
     }
 
     #[test]
