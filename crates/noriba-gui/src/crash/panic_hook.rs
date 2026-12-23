@@ -46,7 +46,7 @@ pub fn install_panic_hook_early() {
             };
             let backtrace = std::backtrace::Backtrace::force_capture();
             let trigger = TriggerKind::RustPanic {
-                message: extract_payload(info),
+                message: recordable_message(info.payload()).to_string(),
                 location: info.location().map(location_to_panic_location),
                 backtrace: parse_backtrace(&backtrace),
             };
@@ -70,7 +70,7 @@ pub fn install_panic_hook_early() {
         {
             let message = fatal_error_message(
                 &panic_location(info),
-                &extract_payload(info),
+                recordable_message(info.payload()),
                 get_last_report_path().as_deref(),
             );
             match DIALOG_PRESENTER.get() {
@@ -156,13 +156,20 @@ pub(super) fn apply_settings_inner(new_cfg: CrashConfig) {
     }
 }
 
-fn extract_payload(info: &std::panic::PanicHookInfo) -> String {
-    info.payload()
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("<non-string panic payload>")
-        .to_string()
+/// Text recorded in place of a panic message that was built at run time (#337).
+pub const WITHHELD_MESSAGE: &str = "<panic message withheld: it was built at run time>";
+
+/// The part of a panic payload that may be recorded (#337): a `&'static str`
+/// is a compile-time text and is kept; a `String` was built at run time and can
+/// hold a secret, so it is withheld; anything else is named as a non-string payload.
+fn recordable_message(payload: &(dyn std::any::Any + Send)) -> &'static str {
+    if let Some(text) = payload.downcast_ref::<&'static str>() {
+        text
+    } else if payload.is::<String>() {
+        WITHHELD_MESSAGE
+    } else {
+        "<non-string panic payload>"
+    }
 }
 
 fn location_to_panic_location(l: &std::panic::Location<'_>) -> PanicLocation {
@@ -262,7 +269,7 @@ fn show_message_box_with_report_path(
 
     let full_msg = fatal_error_message(
         &panic_location(info),
-        &extract_payload(info),
+        recordable_message(info.payload()),
         report_path.as_deref(),
     );
 
@@ -381,6 +388,49 @@ mod tests {
              Details: boom"
         );
         assert_eq!(FATAL_ERROR_TITLE, "noriba - fatal error");
+    }
+
+    const MARKER: &str = "MARKER-337-do-not-record";
+
+    fn payload_of(f: impl FnOnce() + std::panic::UnwindSafe) -> Box<dyn std::any::Any + Send> {
+        std::panic::catch_unwind(f).expect_err("the closure panics")
+    }
+
+    #[test]
+    fn a_static_payload_is_recorded_and_a_string_payload_is_withheld() {
+        let fixed: Box<dyn std::any::Any + Send> = Box::new("fixed text");
+        assert_eq!(recordable_message(fixed.as_ref()), "fixed text");
+
+        let built: Box<dyn std::any::Any + Send> = Box::new(format!("key={MARKER}"));
+        let recorded = recordable_message(built.as_ref());
+        assert_eq!(recorded, WITHHELD_MESSAGE);
+        assert!(!recorded.contains(MARKER));
+
+        let other: Box<dyn std::any::Any + Send> = Box::new(7u32);
+        assert_eq!(
+            recordable_message(other.as_ref()),
+            "<non-string panic payload>"
+        );
+    }
+
+    #[test]
+    fn real_panics_with_a_literal_are_recorded_and_those_with_run_time_values_are_withheld() {
+        let marker = String::from(MARKER);
+
+        let literal = payload_of(|| panic!("a literal message"));
+        assert_eq!(recordable_message(literal.as_ref()), "a literal message");
+
+        let m = marker.clone();
+        let formatted = payload_of(move || panic!("value: {m}"));
+        assert_eq!(recordable_message(formatted.as_ref()), WITHHELD_MESSAGE);
+
+        let m = marker.clone();
+        let unwrapped = payload_of(move || m.parse::<u8>().map(drop).map_err(|_| m).unwrap());
+        assert_eq!(recordable_message(unwrapped.as_ref()), WITHHELD_MESSAGE);
+
+        let m = marker.clone();
+        let compared = payload_of(move || assert_eq!(m, "other"));
+        assert_eq!(recordable_message(compared.as_ref()), WITHHELD_MESSAGE);
     }
 
     #[test]
