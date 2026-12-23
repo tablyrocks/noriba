@@ -310,7 +310,7 @@ source = "https://www.npmjs.com/package/cytoscape/v/3.34.0"
 license = "MIT"
 license_files = ["crates/noriba-viewer/assets/licenses/mermaid/cytoscape@3.34.0.txt"]
 ships_in = ["windows", "macos"]
-note = "Bundled inside mermaid.min.js. Its file also carries MIT snippets with their own copyright comments (thenable by Ralf S. Engelschall, bezier by Gaetan Renaudeau, spring physics by Koen Bok) and an event object based on jQuery events (MIT). Its WebGL shaders include distance functions that cite https://iquilezles.org/articles/distfunctions2d/ and https://www.shadertoy.com/view/4lsXDN (no license statement found)"
+note = "Bundled inside mermaid.min.js. Its file also carries MIT snippets with their own copyright comments (thenable by Ralf S. Engelschall, bezier by Gaetan Renaudeau, spring physics by Koen Bok) and an event object based on jQuery events (MIT). Its WebGL shaders include four distance functions (circle, rectangle, round rectangle, ellipse) from the articles of Inigo Quilez, https://iquilezles.org/articles/distfunctions2d/ and https://iquilezles.org/articles/ellipsedist/ (the ellipse is also at https://www.shadertoy.com/view/4lsXDN); https://iquilezles.org/articles/ says the technical code snippets of the articles are under the MIT license"
 
 [[asset]]
 name = "heap"

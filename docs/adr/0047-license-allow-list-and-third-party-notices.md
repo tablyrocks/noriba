@@ -111,11 +111,19 @@ upstream archive of the 1.07.4 sources was not found at `releases.pagure.org/lib
   webview2-com-macros 0.8.1, webview2-com-sys 0.39.1.
 - A crate without a clarification whose text cargo-about cannot match falls back with a debug-level line only. It shows only
   in the diff of the notices.
-- Two points could not be verified. Four distance functions inside cytoscape link to
-  <https://iquilezles.org/articles/distfunctions2d/> and <https://www.shadertoy.com/view/4lsXDN>, and no license statement was
-  found. A comment in pdf.js `jpg.js` says "A port of poppler's IDCT method"; pdf.js distributes the file under Apache-2.0.
-  Both ship inside upstream bundles as upstream distributes them. noriba notes the cytoscape links in the notices. On 2026-12-22
-  the maintainer chose to keep both as they are and to record them here as points that could not be verified.
+- One point could not be verified. A comment in pdf.js `jpg.js` says "A port of poppler's IDCT method"; pdf.js distributes
+  the file under Apache-2.0. It ships inside the upstream bundle as upstream distributes it. On 2026-12-22 the maintainer
+  chose to keep it as it is and to record it here as a point that could not be verified.
+- The four distance functions inside cytoscape (`shader-sdf.mjs`: circle, rectangle, round rectangle, ellipse; WebGL shader
+  code) were listed here as a second such point until Issue #413. They link to
+  <https://iquilezles.org/articles/distfunctions2d/> and <https://www.shadertoy.com/view/4lsXDN>. On 2026-12-23 they were
+  compared with the articles of Inigo Quilez: three match the formulas of the first article, and the ellipse is the Newton
+  solver of <https://iquilezles.org/articles/ellipsedist/>, which gives the Shadertoy link as the same code. The index of the
+  articles, <https://iquilezles.org/articles/>, says "all technical code snippets you'll find are under the MIT license".
+  The note in the notices now says this. What is still open: the Shadertoy page itself could not be read (it refuses automated
+  requests), so its own license comment was not seen, and the articles carry no copyright line, so no MIT text with a
+  copyright line is shipped for these functions. On 2026-12-23 the maintainer chose to record this in the note and not to
+  ask upstream.
 - A two-line Stack Overflow idiom (`RandomSeed` in layout-base) is noted with its link. CC BY-SA is not in the allow list and
   was not added for it. On
   2026-12-22 the maintainer chose to keep the note as it is.
@@ -135,5 +143,5 @@ upstream archive of the 1.07.4 sources was not found at `releases.pagure.org/lib
 
 ## References
 
-- Issue #363, Issue #361, Issue #415
+- Issue #363, Issue #361, Issue #415, Issue #413
 - Design spec [`2026-12-22-noriba-issue363-third-party-notices-design.md`](../superpowers/specs/2026-12-22-noriba-issue363-third-party-notices-design.md) (§3, §5, §7)
