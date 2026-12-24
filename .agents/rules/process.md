@@ -178,7 +178,7 @@ A release branch is complete and ready to merge into `main` **only** when both G
 1. **Automated Suite Execution**:
    - The full run has 13 gates; `licenses` (after `lint`) runs `cargo deny check licenses` and checks that `THIRD-PARTY-NOTICES.md` is fresh. It needs the two tools listed in [`cross-platform.md`](cross-platform.md) and fails without them.
    - `secrets` (after `licenses`) scans the history of every local ref with gitleaks and `.gitleaks.toml`, after checking that the scanner finds a made-up token (ADR 0049). It fails on a `.gitleaksignore` file in the repository root and ignores `gitleaks:allow` comments. It needs gitleaks ([`cross-platform.md`](cross-platform.md)) and fails without it. Ask the maintainer before adding an entry to `.gitleaks.toml`.
-   - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~6,800 tests, 0 failures; v0.14.0: 6,972 on Windows, 6,815 on macOS).
+   - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~7,000 tests, 0 failures; v1.0.0: 7,215 on Windows, 6,989 on macOS), one OS at a time: the messaging tests of two hosts on one LAN can disturb each other.
    - Test results are recorded into `docs/qa/results/<ver>-windows.json` and `docs/qa/results/<ver>-macos.json`.
 2. **Manifest Status Merge & Verification**:
    - Run `cargo xtask qa merge <ver>` to merge OS test records.

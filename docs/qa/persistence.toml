@@ -127,7 +127,7 @@ tests = [
 [[item]]
 id = "PERSIST-010"
 title = "Windows: the config, local data and home folders noriba-dirs returns equal APPDATA, LOCALAPPDATA and USERPROFILE, and the downloads folder is an absolute path (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows"]
 kind = "auto"
 tests = [
@@ -140,7 +140,7 @@ tests = [
 [[item]]
 id = "PERSIST-011"
 title = "macOS: the config, local data, downloads and home folders noriba-dirs returns are built from HOME (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["macos"]
 kind = "auto"
 tests = [
@@ -150,7 +150,7 @@ tests = [
 [[item]]
 id = "PERSIST-012"
 title = "The per-user folder path filter keeps an absolute path and gives none for an empty or relative path or home (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [

@@ -64,7 +64,7 @@ pub fn info_plist(version: &str) -> String {
         ("NSPrincipalClass", "<string>NSApplication</string>".into()),
         (
             "NSHumanReadableCopyright",
-            "<string>Copyright © 2026 Yoichiro Tanaka</string>".into(),
+            "<string>Copyright © 2026 Tably Inc.</string>".into(),
         ),
         // Without these macOS drops the messaging mDNS multicast silently and gives no clear prompt (#373).
         (
@@ -121,7 +121,7 @@ mod tests {
             ("NSPrincipalClass", "<string>NSApplication</string>"),
             (
                 "NSHumanReadableCopyright",
-                "<string>Copyright © 2026 Yoichiro Tanaka</string>",
+                "<string>Copyright © 2026 Tably Inc.</string>",
             ),
             (
                 "NSLocalNetworkUsageDescription",

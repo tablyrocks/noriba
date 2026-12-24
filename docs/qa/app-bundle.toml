@@ -225,7 +225,7 @@ expect = "noriba-cli resolves to /Applications/noriba.app/Contents/MacOS/noriba-
 [[item]]
 id = "BUNDLE-017"
 title = "MSIX manifest (#399): the version maps a semver to four parts and refuses what MSIX cannot hold; the manifest has the TablyRocks.noriba identity with an escaped publisher, file-system and registry write virtualization off, two Applications (noriba, noriba-cli without an app-list entry) with one execution alias each, inbound TCP and UDP firewall rules for noriba.exe only under the package Extensions, and a toast activator COM server (noriba.exe -ToastActivated) whose brace-less CLSID equals the one in the GUI identity module; its tags balance"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -244,7 +244,7 @@ tests = [
 [[item]]
 id = "BUNDLE-018"
 title = "MSIX tools (#399): the newest Windows SDK version that has both makeappx and signtool wins (compared numerically), and incomplete or non-version folders are skipped"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -256,7 +256,7 @@ tests = [
 [[item]]
 id = "BUNDLE-019"
 title = "MSIX signing certificate scripts (#399): the thumbprint comes from --sign, then NORIBA_MSIX_CERT, then the friendly-name lookup (a valid code-signing certificate with a private key), else a new one, blanks counting as absent; a thumbprint is 40 hex digits; the create script has exactly the spec properties (custom type, DigitalSignature, code-signing EKU only, non-CA, NonExportable, 5 years, CurrentUser\\My); no script writes LocalMachine and the printed trust command targets LocalMachine\\TrustedPeople; paths are single-quoted with straight and typographic quotes doubled; every script runs in the shared frame (Windows PowerShell by absolute path, Windows-only module path, Cert: guard, console encoding restored); bool and JSON answers are read from their last line"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -281,7 +281,7 @@ tests = [
 [[item]]
 id = "BUNDLE-020"
 title = "MSIX install gate (#399): --install is refused while a process runs from the package's install location (case and slash direction ignored, a same-prefix sibling folder or an unpackaged noriba not counted) and, checked after that, while the certificate is untrusted, and goes ahead otherwise; the trust command is printed once; bundle paths use one separator style; the file name drops the fourth version part; the install scripts quote the package name and the MSIX path"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -305,7 +305,7 @@ tests = [
 [[item]]
 id = "BUNDLE-021"
 title = "Windows MSIX sideload (#399): cargo xtask bundle makes and signs the package with a new self-signed certificate, and after the printed trust command --install installs it with two inbound firewall rules for noriba.exe before any launch and both execution aliases"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows"]
 kind = "manual"
 reason = "os-event"
@@ -326,7 +326,7 @@ expect = "1: a certificate CN=noriba self-signed (code signing only, NonExportab
 [[item]]
 id = "BUNDLE-022"
 title = "Packaged noriba on Windows (#399): through its alias it opens the viewer from PowerShell and from WSL, writes no HKCU AUMID and nothing to the package LocalCache, a toast click from the banner and from the Notification Center brings it forward and focuses the terminal that notified without a relaunch, messaging with another PC works both ways with no firewall prompt, and a pinned tray icon stays shown after an update"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows"]
 kind = "manual"
 reason = "os-event"
@@ -352,7 +352,7 @@ expect = "2: the README shows in the viewer both times; 3: every click brings no
 [[item]]
 id = "BUNDLE-023"
 title = "The legal files are copied byte for byte, a missing one is an error naming it, and stale notices stop a bundle only where cargo-about is installed (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -364,7 +364,7 @@ tests = [
 [[item]]
 id = "BUNDLE-024"
 title = "Windows: the MSIX layout holds LICENSE, NOTICE and THIRD-PARTY-NOTICES.md beside noriba.exe (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows"]
 kind = "auto"
 tests = [
@@ -374,7 +374,7 @@ tests = [
 [[item]]
 id = "BUNDLE-025"
 title = "macOS: the laid-out app holds LICENSE, NOTICE and THIRD-PARTY-NOTICES.md in Contents/Resources before signing (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["macos"]
 kind = "auto"
 tests = [
@@ -384,7 +384,7 @@ tests = [
 [[item]]
 id = "BUNDLE-026"
 title = "Windows: the built .msix contains the three legal files (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows"]
 kind = "manual"
 reason = "other"
@@ -402,7 +402,7 @@ expect = "LICENSE, NOTICE and THIRD-PARTY-NOTICES.md are at the root, equal to t
 [[item]]
 id = "BUNDLE-027"
 title = "macOS: the built and signed noriba.app contains the three legal files (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["macos"]
 kind = "manual"
 reason = "other"

@@ -1157,7 +1157,7 @@ expect = "The page is black text on white, as in Chrome / Edge / Safari, not on 
 
 [[item]]
 id = "BROWSER-064"
-title = "Windows: a first page held back for a profile clear loads once no clear is in flight, in whichever order two overlapping clears finish (#282: the older clear used to reload the page in the middle of its first navigation and left it blank); a clear that finishes while the pane is on its way to another page navigates to that page again and never brings the old document back; a move inside the document shown (a fragment) is reloaded, so the document that ran with the old session does not stay"
+title = "Windows: a first page held back for a profile clear loads once no clear is in flight, in whichever order two overlapping clears finish (#282: the older clear used to reload the page in the middle of its first navigation and left it blank); a clear that finishes while the pane is on its way to another page navigates to that page again and never brings the old document back; a move inside the document shown (a fragment) is reloaded, so the document that ran with the old session does not stay; when the navigation made again commits no document (a download, a 204), the document shown is reloaded then"
 introduced = "v1.0.0"
 os = ["windows"]
 kind = "auto"
@@ -1165,6 +1165,7 @@ tests = [
   "noriba-gui[test:browser_windows]::downloads::a_first_page_whose_own_clear_finishes_before_an_older_one_still_loads",
   "noriba-gui[test:browser_windows]::downloads::a_clear_that_finishes_while_a_newer_page_is_on_its_way_does_not_bring_the_old_one_back",
   "noriba-gui[test:browser_windows]::downloads::a_clear_after_a_move_inside_the_document_still_loads_the_document_again",
+  "noriba-gui[test:browser_windows]::downloads::a_clear_while_the_pane_is_on_its_way_to_a_download_still_reloads_the_page",
   "noriba-gui[lib]::platform::windows::browser::view::reload_after_clear_tests::a_page_on_its_way_to_another_document_is_navigated_to_again",
   "noriba-gui[lib]::platform::windows::browser::view::reload_after_clear_tests::a_move_inside_the_document_shown_reloads_that_document",
   "noriba-gui[lib]::platform::windows::browser::view::reload_after_clear_tests::nothing_on_its_way_or_an_unreadable_source_reloads",

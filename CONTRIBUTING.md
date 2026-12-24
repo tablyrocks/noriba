@@ -13,7 +13,7 @@ noriba is a fast, native terminal emulator for Windows and macOS built with Rust
 
 noriba is engineered around three pillars:
 
-1. **High Performance**: Native rendering pipelines (Direct2D / DirectComposition on Windows, Metal on Apple Silicon), sub-millisecond input response, and low memory overhead.
+1. **High Performance**: Native rendering pipelines (Direct2D / DirectComposition on Windows, Metal on Apple Silicon) and low memory overhead.
 2. **Zero Accidental Breakage**: Rigorous regression prevention through cross-platform automated quality assurance, subsystem behavioral invariants, and a Dual-Gate release process.
 3. **Human–AI Pair Programming**: Development on noriba is built upon close collaboration between human software engineers and autonomous AI coding agents (such as Claude Code and Google Antigravity CLI). Both humans and AI agents follow the same architectural specifications, file structure rules, and quality gates.
 
@@ -97,7 +97,7 @@ A few tests can fail, or the run can be heavy, on a correct tree. If one of thes
 
 ## 5. Development Workflow (The Noriba Way)
 
-To maintain stability across 16 subsystems and dual operating systems, noriba follows a disciplined four-step development lifecycle:
+To maintain stability across 19 subsystems and dual operating systems, noriba follows a disciplined four-step development lifecycle:
 
 ### Step 1: Spec & Plan First
 For non-trivial or architectural changes:
@@ -123,7 +123,7 @@ Every user-visible or architectural feature is tracked in a manifest under [`doc
 
 ### Step 4: Dual-Gate Verification
 Before any release or branch merge:
-- **Gate 1 (Automated Test Matrix)**: All automated tests (~3,500+ tests across pure Rust and platform-specific targets) must pass cleanly with 0 failures on both Windows and macOS (`cargo xtask qa run`).
+- **Gate 1 (Automated Test Matrix)**: All automated tests (~6,800 tests across pure Rust and platform-specific targets) must pass cleanly with 0 failures on both Windows and macOS (`cargo xtask qa run`).
 - **Gate 2 (Whole-Branch Review)**: Perform a holistic code review covering architectural invariants, memory safety, UI responsiveness, and document the verdict under [`docs/superpowers/reviews/`](docs/superpowers/reviews/).
 - **Release History**: Record version milestones, features, fixes, and decisions in [`docs/history.md`](docs/history.md).
 

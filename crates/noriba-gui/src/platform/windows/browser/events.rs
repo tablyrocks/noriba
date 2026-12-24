@@ -46,6 +46,8 @@ pub(super) struct Ctx {
     /// `BrowserView::on_its_way`: emptied when a document commits or the
     /// current navigation ends.
     on_its_way: Arc<Mutex<Option<String>>>,
+    /// `BrowserView::reload_owed`.
+    reload_owed: Arc<AtomicBool>,
     /// The view was parked (closed for the App, controller kept until its
     /// profile clears completed): the guards only deny and say nothing.
     parked: Arc<AtomicBool>,
@@ -63,6 +65,7 @@ impl Ctx {
             cert_error: Arc::new(AtomicBool::new(false)),
             nav_log: Arc::default(),
             on_its_way: Arc::default(),
+            reload_owed: Arc::default(),
             parked: Arc::new(AtomicBool::new(true)),
         }
     }
@@ -311,6 +314,7 @@ impl BrowserView {
             cert_error: self.cert_error.clone(),
             nav_log: self.nav_log.clone(),
             on_its_way: self.on_its_way.clone(),
+            reload_owed: self.reload_owed.clone(),
             parked: self.parked.clone(),
         }
     }
@@ -521,6 +525,8 @@ impl BrowserView {
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .take();
+                    // The document that ran with the old session is gone.
+                    cc.reload_owed.store(false, Ordering::Release);
                     if committed {
                         cc.send(BrowserEvent::NavigationStarting);
                     }
@@ -557,6 +563,15 @@ impl BrowserView {
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .take();
+                    // A clear navigated again instead of reloading, and that
+                    // navigation committed nothing: the document that ran
+                    // with the old session is still shown. Reload it now.
+                    if cc.reload_owed.swap(false, Ordering::AcqRel)
+                        && let Some(sender) = sender.as_ref()
+                        && let Err(e) = sender.Reload()
+                    {
+                        tracing::warn!(error = %e, "browser: the reload owed after a clear failed");
+                    }
                     // A navigation that did not commit (cancelled by a
                     // beforeunload, Stop, a 204, a download) leaves the old
                     // page: report its real Source so the header stops

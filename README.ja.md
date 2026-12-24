@@ -15,7 +15,7 @@ noriba は Tably Inc. が開発し、[Apache License 2.0](LICENSE) で公開し�
 ### プロジェクトとターミナル
 - ターミナルのセッションを**プロジェクト**にまとめられます。プロジェクトの作成・名前の変更・削除ができ、シェルはいくつでも並行して動かせます。
 - **サイドバー** (v0.5.16): プロジェクトごとに 1 つのタイルが並ぶレールと、その隣のアクティブなプロジェクトのターミナル一覧でできています。一覧の下の **ELSEWHERE** には、ほかのプロジェクトで対応が必要なターミナル (入力待ち、失敗、終了、ベル、切断) が並び、入力待ちには待ち時間が出ます。レールと一覧はそれぞれ別にスクロールし、タイルをクリックするとそのプロジェクトで最後に使ったターミナルを開きます。タイルにポインターを重ねるとプロジェクトのフルネームが、アイコンボタンにはその名前が、ツールチップで表示されます。
-- **ステータスの印** (v0.5.32): ターミナルの状態は、どの画面でも色のついたドット 1 つで表します。琥珀は入力待ち、緑は完了、赤はエラーや失敗、青はエージェントの作業中、灰色は普通のプロセスで、色はテーマごとに調整しています。それ以外の印 (メッセージング、終了、ベル、ビューア、切断、リモートの OS) は単色のアイコンです。対応してほしい待ちだけがバウンドし、ほかは動きません。トレイ / メニューバーの点も、レールと同じ色と優先順位で表示します。
+- **ステータスの印** (v0.5.32): ターミナルの状態は、どの画面でも色のついたドット 1 つで表します。琥珀は入力待ち、緑は完了、赤はエラーや失敗、青はエージェントの作業中、灰色は普通のプロセスで、色はテーマごとに調整しています。それ以外の印 (メッセージング、終了、ベル、ビューア、切断、リモートの OS) は単色のアイコンです。対応してほしい待ちはバウンドし、作業中のエージェントは回転します (v0.10.0、#272)。作業中が完了と見分けられるようにするためで、ほかは動きません。トレイ / メニューバーの点も、レールと同じ色と優先順位で表示します。
 - **トレイ／メニューバーのステータス** (v0.5.28, #144): Windows の通知領域や macOS のメニューバーに常駐するアイコンで、平常、エージェント作業中 (青い点)、要対応 (琥珀や赤の点と件数) を表示します。クリックすると全プロジェクトやリモートのターミナルを一覧する `StatusPopup` が開き、項目をクリックして外部から直接そのターミナルを前面に呼び出せます。
 - ほかのターミナルをライブでプレビューする **PreviewCarousel** が、サイドバーの行、メインのターミナルと連動します。
 - **プレビューを隠す**: `Ctrl+Shift+P` / `⌘P`、メインのターミナルのヘッダーにある二重矢印のボタン、または View ▸ Toggle Previews で、いまのプロジェクトのカルーセルを隠し、その 140 px をターミナルとビューアに回せます。そのプロジェクトのターミナルの顔ぶれが変わると、また表示されます。
@@ -48,7 +48,7 @@ noriba は Tably Inc. が開発し、[Apache License 2.0](LICENSE) で公開し�
 
 ### ターミナル間メッセージング (v0.5.4)
 - 同じプロジェクトのターミナル同士が、同じマシン内でも LAN 上の別のマシンとの間でも、サーバーなしでメッセージを送り合えます。`noriba-cli msg join --role <role>` でターミナルを受信できる状態にし、`msg send --role <role> "text"` でそのターミナルに文字列を貼り付けます。エージェント同士で作業を頼み合えます (たとえば Windows のターミナルが Mac のターミナルにビルドを頼む、など)。
-- 相手の発見には mDNS を使い、接続はすべてプロジェクトのパスコードで認証します (Argon2id で導出した鍵、CPace のハンドシェイクと鍵の確認、ChaCha20-Poly1305 のフレーム)。パスコードのないプロジェクトは参加できません。
+- 相手は mDNS で見つけます。Tailscale (または各 PC に /32 のアドレスを割り当てるほかの VPN) 越しのときは、設定 > Network でほかの PC を名前で指定します。接続はすべてプロジェクトのパスコードで認証します (Argon2id で導出した鍵、CPace のハンドシェイクと鍵の確認、ChaCha20-Poly1305 のフレーム)。パスコードのないプロジェクトは参加できません。
 - 届いたメッセージは送信者の行 (`[noriba msg from <role>@<host> <id>]`、v0.5.7) の後に貼り付けられるので、受け取ったエージェントは誰に返事をすればよいか分かります。Enter を押すかどうかは受信側が決めます (`--auto-enter`)。
 - 参加中のターミナルには、サイドバーの行、プレビューカード、メインのヘッダに稲妻のアイコン (届いたら実行) または一時停止のアイコン (貼り付けだけ) が表示されます。[ターミナル間メッセージングを使う](#ターミナル間メッセージングを使う) も見てください。
 - **参加の永続化** (v0.5.35, #65): 参加中のターミナルとロールは `workspace.toml` に保存され、noriba の次回起動時やプロジェクト復元時に自動的に再参加します。
@@ -76,11 +76,11 @@ noriba は Tably Inc. が開発し、[Apache License 2.0](LICENSE) で公開し�
 - **クリックできるパスと URL** (v0.5.19): ターミナルの出力にあるファイルのパス (`:行` 付きも可) や URL を `Ctrl`+クリック (macOS は `Cmd`+クリック) すると、ファイルはビューアで、URL は noriba のブラウザーで開き、それ以外は確認してから開きます (Shift + クリックや `open_links_in = "system"` の OS のブラウザー、表示と行き先が違うリンク、`xn--` のホストのリンクは、いつも確認します)。開けなかったときは、その理由がメインのターミナルのヘッダーに数秒だけ赤い文字で出ます。
 - ブラケットペースト、シェルの出力があっても消えない選択範囲、VT のスクロール領域に対応しているので、全画面のアプリ (vim、less、htop、tmux) も正しく動きます。
 - **`reset` / `tput reset` でターミナルを直せます** (#5): アプリが異常終了して、マウスの追跡、代替画面、罫線の文字、スクロール領域が残ったときは、完全リセット (RIS、`ESC c`) で画面、色、モードが最初の状態に戻り、カーソルは設定で選んだ形に戻ります。xterm と同じく、スクロールバックも消えます。
-- **プログラムから noriba の版が分かります** (#7): XTVERSION の問い合わせ (`ESC [ > 0 q`) に、`noriba` とリリースの版 (たとえば `noriba 0.14.0`) で答えます。
+- **プログラムから noriba の版が分かります** (#7): XTVERSION の問い合わせ (`ESC [ > 0 q`) に、`noriba` とリリースの版 (たとえば `noriba 1.0.0`) で答えます。
 
 ### 見た目とデスクトップとの統合
 - GPU による描画 (Direct2D + DirectWrite + DirectComposition / Metal + CoreText)。全角文字や絵文字に合わせたカーソル、囲み英数字 (①、❶) は 1 セルに収めます。
-- **設定** (`Ctrl+,` / `⌘,`): タブ付きのモーダル (Terminal、Appearance、Notifications、Web Browser) で、フォントの種類とサイズ、カーソルの形と点滅、29 種類のターミナル配色、26 種類のアプリのテーマ、ベル、クリップボードを設定できます。[外観](#外観) も見てください。
+- **設定** (`Ctrl+,` / `⌘,`): タブ付きのモーダル (Terminal、Appearance、Notifications、Web Browser、Network) で、フォントの種類とサイズ、カーソルの形と点滅、29 種類のターミナル配色、26 種類のアプリのテーマ、ベル、クリップボードを設定できます。[外観](#外観) も見てください。
 - ネイティブのダイアログ: モーダルは Windows ではそれぞれが独立したウィンドウ、macOS ではシートです。
 - ネイティブのメニューバー (Windows: File / Edit / View / Help、macOS: noriba / Shell / Edit / View / Window)。About ボックスにバージョンとコミットを表示します。
 - 電力への配慮: 最小化中やほかのウィンドウに隠れている間は描画を止め、バッテリー駆動中 / 低電力モードでは裏の定期処理を遅くします。
@@ -90,7 +90,7 @@ noriba は Tably Inc. が開発し、[Apache License 2.0](LICENSE) で公開し�
 
 - **Windows 10 22H2 または Windows 11** (x64)。ファイルビューアには [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) が必要です (Windows 11 には標準で入っています)。または **Apple Silicon の macOS 14 以降**。
 - **Rust 1.98.1**: [`rust-toolchain.toml`](rust-toolchain.toml) で固定しているので、`rustup` が自動でインストールします (edition 2024、`resolver = "3"`)。
-- **Windows**: Visual Studio 2022 または Build Tools と、「C++ によるデスクトップ開発」ワークロード。
+- **Windows**: Visual Studio 2022 または Build Tools と、「C++ によるデスクトップ開発」ワークロード。Windows SDK は MSIX パッケージを作るとき (`cargo xtask bundle`) だけ必要です。
 - **macOS**: Xcode Command Line Tools。
 
 ## はじめかた
@@ -112,7 +112,7 @@ cargo run -p noriba-gui -- --help             # all options (--font, --font-size
 
 `noriba-cli` は `noriba` の実行ファイルと同じフォルダーに置く必要があります。noriba は各シェルの `PATH` の末尾にそのフォルダーを追加します。
 
-新しいターミナル: Windows では `+` ボタンまたは `Ctrl+Shift+T` でシェルの選択肢 (PowerShell 5、PowerShell 7、WSL) が開きます。macOS では `⌘T` でログインシェルがすぐに起動します。
+新しいターミナル: Windows では `+` ボタンまたは `Ctrl+Shift+T` でシェルの選択肢 (PowerShell 5、PowerShell 7、WSL) が開きます。この PC にないシェルは理由を添えて灰色で表示し、ターミナルを起動できなかったときは小さなダイアログで知らせます。macOS では `⌘T` でログインシェルがすぐに起動します。
 
 ### macOS のアプリバンドル
 
@@ -138,6 +138,22 @@ cargo xtask bundle --install   # ...and replace /Applications/noriba.app
 - `--install` は、実行中の `/Applications/noriba.app` や、バンドル ID が違う・読めないアプリを置き換えません。先に noriba を終了してください。
 - アプリは公証 (notarization) を受けていません。別の Mac にコピーすると Gatekeeper にブロックされるので、システム設定 ▸ プライバシーとセキュリティ ▸ 「このまま開く」で許可するか、`xattr -dr com.apple.quarantine /Applications/noriba.app` を実行してください。
 - Finder や Dock から起動し、`LANG` / `LC_ALL` / `LC_CTYPE` のどれも設定されていない場合 (launchd はどれも設定しません)、ログインシェルには `LANG=<地域>.UTF-8` が渡されます。そのロケールがインストールされていなければ `en_US.UTF-8` になります。
+
+### Windows のパッケージ (MSIX)
+
+```powershell
+cargo xtask bundle             # build, sign and write target\bundle\noriba-<version>-x64.msix (release, includes noriba-cli)
+cargo xtask bundle --install   # ...and install it (Add-AppxPackage)
+```
+
+- **Windows SDK** が必要です (makeappx / signtool。インストール済みのうち最新の版を使います)。必要なのは `cargo xtask bundle` だけで、普通のビルドには要りません。
+- 署名: 自己署名です。初回の実行で `CN=noriba self-signed` の証明書 (フレンドリ名は `noriba MSIX signing`。コード署名専用、秘密鍵はエクスポート不可、有効期間は 5 年) を `Cert:\CurrentUser\My` に作り、その公開部分を `target\bundle\noriba-msix-signing.cer` に書き出して、**管理者**の PowerShell で実行するコマンドを 1 行表示します。このコマンドは証明書を `Cert:\LocalMachine\TrustedPeople` に追加します。それが済むまでと、インストール済みのパッケージのプロセスが動いている間は、`--install` は実行を断ります。別の証明書を使うには `--sign <thumbprint>` か `NORIBA_MSIX_CERT` を指定します。
+  - `LocalMachine\TrustedPeople` での信頼は PC 全体に効きます。その PC のどの利用者も、この証明書で署名されたパッケージをインストールできるようになります。鍵はエクスポートできませんが、あなたの権限で動くプログラムはこの鍵で署名できます。
+  - 両方を取り除くには、管理者の PowerShell で `Remove-Item Cert:\LocalMachine\TrustedPeople\<thumbprint>` を実行し、`Cert:\CurrentUser\My` の `noriba MSIX signing` の証明書を削除します。
+  - 5 年たったら `cargo xtask bundle` をもう一度実行してください。同じ Publisher の新しい証明書が作られ、それを信頼すると、パッケージは更新としてインストールされます。
+- パッケージは、実行エイリアスの `noriba` と `noriba-cli` (`%LOCALAPPDATA%\Microsoft\WindowsApps`)、`noriba.exe` への受信を許可するファイアウォールの規則 (メッセージングでファイアウォールの確認が出ないようにするため)、専用のトーストの ID を登録します。`noriba-cli` が動かなくなったときは、設定 > アプリ > アプリの詳細設定 > アプリ実行エイリアス で、そのエイリアスがオンになっているか確かめてください。`PATH` の前のほうに `cargo install` で入れたものがあると、エイリアスよりそちらが使われます。
+- パッケージ版と `cargo install` 版の noriba は、同じ設定とパスコード (`%APPDATA%\noriba`) を使いますが、別々のインスタンスとして動きます。どちらか一方だけを起動してください。
+- アンインストール: 設定 > アプリ、または `Get-AppxPackage TablyRocks.noriba | Remove-AppxPackage`。
 
 ### ファイルビューアを使う
 
@@ -188,9 +204,10 @@ noriba-cli msg leave
 - メッセージを受け取れるのは参加中のターミナルだけなので、返事を期待するなら先に参加してください。送信者の行には送信者のロールが出ます (送信者が参加していなければ `-`)。
 - 届いたコマンドを `--auto-enter` で実行する素のシェルは、`--raw` を付けて参加してください。送信者の行を付けずに文字列だけを貼り付けます。
 - 参加すると、同じプロジェクトの別のマシンの noriba から、このターミナルの画面を見られるだけでなく、(v0.5.17 から) その GUI で文字やキー (文と Enter、矢印キー、Esc、Tab、Ctrl+C) を打ち込まれることもあります。どちらも避けたいときは `--no-screen` を付けて参加してください。
-- noriba は IPv4 でのみ待ち受けます。また、マシン間の LAN が mDNS (マルチキャスト) を通す必要があります。
+- noriba は IPv4 でのみ待ち受けます。LAN では、マシン間で mDNS (マルチキャスト) が通る必要があります。Tailscale 越しでは、それぞれの PC の設定 > Network に、すべての PC の MagicDNS 名か `100.x` のアドレスを登録します (検索用のポートはどの PC でも同じにします)。詳しくは [Tailscale 越しに使う](docs/guide/ja/messaging.md#9-tailscale-越しに使う) を見てください。
 - macOS では、noriba にローカルネットワークの許可が必要です (システム設定 ▸ プライバシーとセキュリティ ▸ ローカルネットワーク)。許可がないと `msg list` は空のままです。
 - `noriba-cli demo sdd` は、AI を使わずに偽のエージェントで複数ターミナルのワークフローをリハーサルします (`--check` で手早く合否を確認、`--json` で結果を JSON に)。パスコード付きのメッセージングが要り、実行したターミナル自体は参加させません。詳しくは [ワークフローのリハーサル](docs/guide/ja/messaging.md#63-ワークフローのリハーサル) を見てください。
+- `noriba-cli sdd` は、`noriba-subagent-driven-development` スキルが使う補助コマンドの集まりです (作業用タブの `open` / `send` / `close`、作業役の状態の行を待つ `wait`、サイドバーの進み具合のリストの `plan` / `progress`、`hosts`)。git は実行せず、自分では AI モデルも呼びません (`open` で開いたタブは、渡した `<launch>` のコマンドを実行します)。詳しくは [SDD ヘルパー](docs/guide/ja/messaging.md#64-sdd-ヘルパー-noriba-cli-sdd) を見てください。
 - 詳しい使い方: [`docs/guide/ja/messaging.md`](docs/guide/ja/messaging.md)
 
 ### ターミナルを開く・閉じる (v0.5.36)
@@ -234,7 +251,7 @@ noriba-cli list clear                                       # リストを消す
 
 ### エージェント用スキル
 
-[`skills/`](skills/README.md) には、noriba のターミナルで動く AI コーディングエージェント (Claude Code、Codex CLI、Antigravity CLI) に `noriba-cli` の使い方を教えるスキルがあります。`noriba-viewer` は頼まれたときにビューアを開閉し (「計画書をビューアで開いて」)、`noriba-guided-tour` は素材をビューアに少しずつ順番に出して解説し、1 つごとに返事を待ちます (「順番に見せながら解説して」)。`noriba-messaging` はほかのターミナルへの参加・一覧・送信・返信を行い、`noriba-terminal` はビルドや補助エージェントを実行するターミナルタブを開閉し、`noriba-subagent-driven-development` は実装計画を、見えるタブで動く実装役とレビュー役のエージェントで進めます。エージェントのユーザースキル用フォルダー (`~/.claude/skills/`、`~/.agents/skills/`、`~/.gemini/config/skills/`) にインストールしてください。コマンドは [`skills/README.md`](skills/README.md) にあります (英語)。
+[`skills/`](skills/README.md) には、noriba のターミナルで動く AI コーディングエージェント (Claude Code、Codex CLI、Antigravity CLI) に `noriba-cli` の使い方を教えるスキルがあります。`noriba-viewer` は頼まれたときにビューアを開閉し (「計画書をビューアで開いて」)、`noriba-guided-tour` は素材をビューアに少しずつ順番に出して解説し、1 つごとに返事を待ちます (「順番に見せながら解説して」)。`noriba-messaging` はほかのターミナルへの参加・一覧・送信・返信を行い、`noriba-terminal` はビルドや補助エージェントを実行するターミナルタブを開閉し、`noriba-list` は Issue、変更したファイル、検索結果をサイドバーのリストに並べ、`noriba-subagent-driven-development` は実装計画を、見えるタブで動く実装役とレビュー役のエージェントで進めます。エージェントのユーザースキル用フォルダー (`~/.claude/skills/`、`~/.agents/skills/`、`~/.gemini/config/skills/`) にインストールしてください。コマンドは [`skills/README.md`](skills/README.md) にあります (英語)。
 
 ### OS 通知
 
@@ -428,7 +445,7 @@ noriba のバージョン番号は `A.B.C` の形です。Semantic Versioning �
 
 ## ロードマップ
 
-これから取り組む作業は [GitHub Issues](https://github.com/tablyrocks/noriba/issues) と [GitHub Projects](https://github.com/orgs/tablyrocks/projects/3) で管理しています。
+これから取り組む作業は [GitHub Issues](https://github.com/tablyrocks/noriba/issues) で管理しています。
 
 不具合の報告や要望は Issue でお寄せください。Pull Request は現在受け付けていません。将来は受け付ける予定です ([`CONTRIBUTING.md`](CONTRIBUTING.md))。
 

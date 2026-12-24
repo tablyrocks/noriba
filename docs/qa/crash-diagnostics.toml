@@ -251,7 +251,7 @@ tests = [
 [[item]]
 id = "CRASH-019"
 title = "A panic message that is a compile-time text is recorded; one built at run time (a formatted panic, an unwrap of an Err, assert_eq) is replaced by a fixed text; a non-string payload is named as such"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -262,7 +262,7 @@ tests = [
 [[item]]
 id = "CRASH-020"
 title = "The panic log line carries the location and the recordable message"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -272,7 +272,7 @@ tests = [
 [[item]]
 id = "CRASH-021"
 title = "Windows: a panic message built at run time is in neither the report file nor the fatal-error dialog; both show the fixed text"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows"]
 kind = "auto"
 tests = [
@@ -282,7 +282,7 @@ tests = [
 [[item]]
 id = "CRASH-022"
 title = "macOS: a panic message built at run time is in neither the report file nor the fatal-error alert; both show the fixed text"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["macos"]
 kind = "auto"
 tests = [

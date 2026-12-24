@@ -187,12 +187,12 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   colours and modes to their initial state and the cursor to the shape chosen in Settings. It also clears the
   scrollback, as in xterm.
 - **Programs can tell which noriba they run in** (#7): the XTVERSION query (`ESC [ > 0 q`) is answered with
-  `noriba` and the release version, for example `noriba 0.14.0`.
+  `noriba` and the release version, for example `noriba 1.0.0`.
 
 ### Look and desktop integration
 - GPU-accelerated rendering (Direct2D + DirectWrite + DirectComposition / Metal + CoreText),
   wide-character and emoji aware cursor, enclosed alphanumerics (①, ❶) kept in one cell.
-- **Settings** (`Ctrl+,` / `⌘,`): tabbed modal (Terminal, Appearance, Notifications, Web Browser) covering
+- **Settings** (`Ctrl+,` / `⌘,`): tabbed modal (Terminal, Appearance, Notifications, Web Browser, Network) covering
   font family and size, cursor style and blink, 29 terminal colour schemes, 26 app themes, bell, and clipboard.
   See [Appearance](#appearance).
 - Native dialogs: every modal is its own window on Windows and a sheet on macOS.
@@ -654,8 +654,7 @@ say so.
 
 ## Roadmap
 
-Planned work is tracked in [GitHub Issues](https://github.com/tablyrocks/noriba/issues) and
-[GitHub Projects](https://github.com/orgs/tablyrocks/projects/3).
+Planned work is tracked in [GitHub Issues](https://github.com/tablyrocks/noriba/issues).
 
 Bug reports and requests are welcome as issues. Pull requests are not accepted at present; we plan
 to accept them later ([`CONTRIBUTING.md`](CONTRIBUTING.md)).

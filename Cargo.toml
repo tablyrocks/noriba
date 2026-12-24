@@ -17,7 +17,7 @@ members = [
 [workspace.package]
 edition = "2024"
 license = "Apache-2.0"
-authors = ["Yoichiro Tanaka <yoichiro@tably.rocks>"]
+authors = ["Tably Inc."]
 repository = "https://github.com/tablyrocks/noriba"
 publish = false
 
