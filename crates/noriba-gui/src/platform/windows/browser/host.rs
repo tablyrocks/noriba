@@ -513,7 +513,7 @@ impl BrowserHost {
                     && v.pending_url.is_none()
                     && v.clears.is_empty()
                 {
-                    v.reload();
+                    v.reload_after_clear();
                 }
             }
         }

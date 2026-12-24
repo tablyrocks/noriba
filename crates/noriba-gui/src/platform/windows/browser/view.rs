@@ -92,6 +92,10 @@ pub(super) struct BrowserView {
     pub(super) cert_error: Arc<AtomicBool>,
     /// The top-level navigations seen starting (see `events::NavLog`).
     pub(super) nav_log: Arc<Mutex<super::events::NavLog>>,
+    /// The address of the last `navigate` whose navigation has neither
+    /// committed a document nor ended yet. `Reload` then would cancel it and
+    /// load the document before it again (a blank one on a first page).
+    pub(super) on_its_way: Arc<Mutex<Option<String>>>,
     /// What `SetIsVisible` last received.
     pub(super) visible: Option<bool>,
     /// The client-pixel rect `SetBounds` last received.
@@ -173,6 +177,7 @@ impl BrowserView {
             generation: Arc::new(AtomicU64::new(generation)),
             cert_error: Arc::new(AtomicBool::new(false)),
             nav_log: Arc::default(),
+            on_its_way: Arc::default(),
             visible: None,
             bounds: None,
             cursor: None,
@@ -202,9 +207,28 @@ impl BrowserView {
     }
 
     pub(super) fn navigate(&self, url: &str) {
+        *self
+            .on_its_way
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(url.to_owned());
         let url = HSTRING::from(url);
         if let Err(e) = unsafe { self.webview.Navigate(&url) } {
             tracing::warn!(error = %e, "browser: Navigate failed");
+        }
+    }
+
+    /// Load the page again after a profile clear. A page that is still on
+    /// its way is navigated to again: a `Reload` would cancel it and bring
+    /// the document before it back (#282).
+    pub(super) fn reload_after_clear(&self) {
+        let on_its_way = self
+            .on_its_way
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        match on_its_way {
+            Some(url) => self.navigate(&url),
+            None => self.reload(),
         }
     }
 

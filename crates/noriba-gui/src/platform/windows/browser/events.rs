@@ -43,6 +43,9 @@ pub(super) struct Ctx {
     /// `NavigationCompleted` of one that a newer one superseded (an
     /// `OpenUrl` while it loaded) says nothing about the page now loading.
     nav_log: Arc<Mutex<NavLog>>,
+    /// `BrowserView::on_its_way`: emptied when a document commits or the
+    /// current navigation ends.
+    on_its_way: Arc<Mutex<Option<String>>>,
     /// The view was parked (closed for the App, controller kept until its
     /// profile clears completed): the guards only deny and say nothing.
     parked: Arc<AtomicBool>,
@@ -59,6 +62,7 @@ impl Ctx {
             generation: Arc::new(AtomicU64::new(0)),
             cert_error: Arc::new(AtomicBool::new(false)),
             nav_log: Arc::default(),
+            on_its_way: Arc::default(),
             parked: Arc::new(AtomicBool::new(true)),
         }
     }
@@ -306,6 +310,7 @@ impl BrowserView {
             generation: self.generation.clone(),
             cert_error: self.cert_error.clone(),
             nav_log: self.nav_log.clone(),
+            on_its_way: self.on_its_way.clone(),
             parked: self.parked.clone(),
         }
     }
@@ -510,6 +515,12 @@ impl BrowserView {
                         .is_some_and(|a| a.IsErrorPage(&mut error_page).is_ok())
                         && !error_page.as_bool();
                     reset_cert_error_on_commit(&cc.cert_error, committed);
+                    // A document (or an error page) is in place: a reload
+                    // now loads this one.
+                    cc.on_its_way
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .take();
                     if committed {
                         cc.send(BrowserEvent::NavigationStarting);
                     }
@@ -540,6 +551,12 @@ impl BrowserView {
                             return Ok(());
                         }
                     }
+                    // The current navigation ended, committed or not (a
+                    // download must not be asked for again by a reload).
+                    cc.on_its_way
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .take();
                     // A navigation that did not commit (cancelled by a
                     // beforeunload, Stop, a 204, a download) leaves the old
                     // page: report its real Source so the header stops
