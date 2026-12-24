@@ -96,6 +96,10 @@ pub(super) struct BrowserView {
     /// committed a document nor ended yet. `Reload` then would cancel it and
     /// load the document before it again (a blank one on a first page).
     pub(super) on_its_way: Arc<Mutex<Option<String>>>,
+    /// A profile clear navigated again instead of reloading, so the document
+    /// shown still ran with the old session: it is reloaded if that
+    /// navigation ends without committing a document (a download, a 204).
+    pub(super) reload_owed: Arc<std::sync::atomic::AtomicBool>,
     /// What `SetIsVisible` last received.
     pub(super) visible: Option<bool>,
     /// The client-pixel rect `SetBounds` last received.
@@ -197,6 +201,7 @@ impl BrowserView {
             cert_error: Arc::new(AtomicBool::new(false)),
             nav_log: Arc::default(),
             on_its_way: Arc::default(),
+            reload_owed: Arc::default(),
             visible: None,
             bounds: None,
             cursor: None,
@@ -225,7 +230,8 @@ impl BrowserView {
         configure_webview(&self.webview, &self.controller)
     }
 
-    pub(super) fn navigate(&self, url: &str) {
+    /// `false`: the navigation could not be started.
+    pub(super) fn navigate(&self, url: &str) -> bool {
         *self
             .on_its_way
             .lock()
@@ -238,7 +244,9 @@ impl BrowserView {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take();
+            return false;
         }
+        true
     }
 
     /// Load the page again after a profile clear. A page that is still on
@@ -257,7 +265,17 @@ impl BrowserView {
             .ok()
             .map(|()| webview2_com::take_pwstr(src));
         match navigate_again_after_clear(on_its_way.as_deref(), shown.as_deref()) {
-            Some(url) => self.navigate(url),
+            Some(url) => {
+                // The document shown is still the old one until the new one
+                // commits; the handlers reload it if none does.
+                self.reload_owed
+                    .store(true, std::sync::atomic::Ordering::Release);
+                if !self.navigate(url) {
+                    self.reload_owed
+                        .store(false, std::sync::atomic::Ordering::Release);
+                    self.reload();
+                }
+            }
             None => self.reload(),
         }
     }

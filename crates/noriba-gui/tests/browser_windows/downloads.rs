@@ -926,3 +926,27 @@ fn a_clear_after_a_move_inside_the_document_still_loads_the_document_again() {
     f.until_eval("typeof window.fromBeforeTheClear", "\"undefined\"");
     assert_eq!(f.window.test_browser_clears_in_flight(), 0);
 }
+
+#[test]
+fn a_clear_while_the_pane_is_on_its_way_to_a_download_still_reloads_the_page() {
+    // A page on its way is navigated to again after a clear, not reloaded.
+    // When that navigation commits no document (a download), the page that
+    // ran with the old session is still there and must be reloaded.
+    let (mut f, _dl) = open_with_downloads(&[
+        ("/p", page("P", "p")),
+        ("/dl", attachment("attachment; filename=\"a.txt\"", "x")),
+    ]);
+    f.eval("window.fromBeforeTheClear = 1; 1");
+    f.until_eval("typeof window.fromBeforeTheClear", "\"number\"");
+    f.window.test_browser_hold_clear_completions();
+    f.window.request_clear_browser_data();
+    f.until("the clear finished", |f| {
+        f.window.test_browser_held_clears() == 1
+    });
+    f.open_url("/dl");
+    f.h.send(WM_PAINT, 0, 0);
+    f.window.test_browser_release_clear_completions();
+    f.until_eval("typeof window.fromBeforeTheClear", "\"undefined\"");
+    f.until("title P", |f| f.page().title == "P");
+    assert_eq!(f.window.test_browser_clears_in_flight(), 0);
+}

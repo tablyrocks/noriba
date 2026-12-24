@@ -907,7 +907,9 @@ impl BrowserHost {
                     // the clear finishes, nor the new one load before it.
                     match view.pending_url.as_mut() {
                         Some(held) => *held = spec.url.as_str().to_owned(),
-                        None => view.navigate(spec.url.as_str()),
+                        None => {
+                            view.navigate(spec.url.as_str());
+                        }
                     }
                 }
                 let px = crate::viewer::surface::body_rect_px(spec.body_rect_dip, spec.scale);
