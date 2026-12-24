@@ -416,6 +416,16 @@ QA の項目は領域ごとのマニフェスト ([`docs/qa/`](docs/qa/)) にあ
 - ターミナルの作成と終了 CLI: [`docs/superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md`](docs/superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md)
 - ADR: [`docs/adr/`](docs/adr/)
 
+## バージョン番号
+
+noriba のバージョン番号は `A.B.C` の形です。Semantic Versioning には従っていません。
+
+- **C** は、不具合を修正し、機能は変えないリリースで上がります。
+- **B** は、機能を追加または変更するリリースで上がります。
+- **A** は、大きなリリースで上がります。
+
+**B** のリリースでは、`noriba-cli` のコマンド、設定ファイル、メッセージングの通信形式が変わることがあります。たとえば v0.14.0 ではメッセージングの接続手順が変わり、それより古いバージョンとは通信できません。こうした変更があるリリースでは、[`docs/history.md`](docs/history.md) のリリースノートにその旨を書きます。
+
 ## ロードマップ
 
 これから取り組む作業は [GitHub Issues](https://github.com/tablyrocks/noriba/issues) と [GitHub Projects](https://github.com/orgs/tablyrocks/projects/3) で管理しています。
