@@ -496,6 +496,31 @@ fn a_new_page_while_the_first_one_waits_for_the_clear_replaces_it() {
 }
 
 #[test]
+fn a_first_page_whose_own_clear_finishes_before_an_older_one_still_loads() {
+    // #282: with no page open the clear runs through the throwaway
+    // controller, and the page opened meanwhile starts a clear of its own.
+    // The profile may finish the page's clear first.
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    close_the_pane(&mut f);
+    let hits = |f: &Fixture| f.http.hits().iter().filter(|h| *h == "/p").count();
+    let p0 = hits(&f);
+    f.window.test_browser_hold_clear_completions();
+    f.window.request_clear_browser_data();
+    f.open_url("/p");
+    f.until("both clears finished", |f| {
+        f.window.test_browser_held_clears() == 2
+    });
+    assert_eq!(hits(&f), p0, "the page loaded before the clears finished");
+    f.window
+        .test_browser_release_clear_completions_first_loads_first();
+    f.until("title P after both clears", |f| f.page().title == "P");
+    f.settle(500);
+    assert_eq!(f.page().title, "P", "the page was lost after it loaded");
+    assert_eq!(f.window.test_browser_clears_in_flight(), 0);
+}
+
+#[test]
 fn a_view_made_while_a_ready_clear_is_in_flight_holds_its_first_page() {
     let mut f = Fixture::open(&[("/p", page("P", "p")), ("/q", page("Q", "q"))], "/p");
     f.until("title P", |f| f.page().title == "P");

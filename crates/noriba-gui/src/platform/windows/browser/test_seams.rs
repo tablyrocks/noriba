@@ -174,6 +174,18 @@ pub fn release_clear(hwnd: HWND) {
     }
 }
 
+/// The same, but the completions of held first pages go first: the order in
+/// which the profile finishes two clears is not fixed.
+pub fn release_clear_first_loads_first(hwnd: HWND) {
+    let mut held = HOLD_CLEAR
+        .with(|m| m.borrow_mut().remove(&key(hwnd)))
+        .unwrap_or_default();
+    held.sort_by_key(|(via, _)| !matches!(via, super::profile::ClearVia::FirstLoad(_)));
+    for (via, result) in held {
+        super::queue_internal(hwnd, Internal::ClearCompleted(via, result));
+    }
+}
+
 /// A destroyed window keeps no seam.
 pub(super) fn clear_window(hwnd: HWND) {
     HOLD_CLEAR.with(|m| m.borrow_mut().remove(&key(hwnd)));

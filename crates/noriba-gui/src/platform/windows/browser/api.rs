@@ -197,6 +197,13 @@ impl Window {
         super::test_seams::release_clear(self.hwnd);
     }
 
+    /// Test-only: let the held clear completions through, the ones of held
+    /// first pages before the others.
+    #[doc(hidden)]
+    pub fn test_browser_release_clear_completions_first_loads_first(&self) {
+        super::test_seams::release_clear_first_loads_first(self.hwnd);
+    }
+
     /// Test-only: make the next clear attempt fail.
     #[doc(hidden)]
     pub fn test_browser_fail_next_clear(&self) {

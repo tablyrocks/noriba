@@ -115,9 +115,6 @@ pub(super) struct BrowserView {
     /// was closed, so a view with any of these is parked, not closed
     /// (`BrowserView::park`), until they all arrived.
     pub(super) clears: Vec<u64>,
-    /// The generation this view was made for (identifies it among views of
-    /// the same terminal made one after another).
-    pub(super) born: u64,
     /// A mouse press was forwarded to the page: the next `GotFocus` is the
     /// user's (spec §4 [focus]); consumed by it, expires on its own.
     user_action_at: Option<Instant>,
@@ -186,7 +183,6 @@ impl BrowserView {
             move_focus_pending: false,
             pending_url: None,
             clears: Vec::new(),
-            born: generation,
             user_action_at: None,
         };
         // On failure `view` drops here, which closes it (registrations too).
