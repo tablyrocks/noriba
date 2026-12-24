@@ -3,9 +3,9 @@
   "release": "v1.0.0",
   "os": "macos",
   "os_version": "27.0.1",
-  "commit": "fd28c0f72bdda08dfcd46bf597981dcce08364ef",
+  "commit": "0e50ce4ec7d0dce607b2a2c4e4fc673de2d99474",
   "dirty": false,
-  "started_at": "2026-12-24T04:52:19Z",
+  "started_at": "2026-12-24T09:50:46Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -903,6 +903,14 @@
     },
     "BROWSER-063": {
       "status": "manual",
+      "tests": {}
+    },
+    "BROWSER-064": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "BROWSER-065": {
+      "status": "not-applicable",
       "tests": {}
     },
     "BUNDLE-001": {
