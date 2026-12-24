@@ -639,6 +639,19 @@ A release is complete when **Gate 1** (`qa run --record` passes on both OSes and
 - Terminal open and close CLI: [`docs/superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md`](docs/superpowers/specs/2026-11-06-noriba-issue178-terminal-open-close-design.md)
 - ADRs: [`docs/adr/`](docs/adr/)
 
+## Versioning
+
+noriba's version numbers have the form `A.B.C`. They do not follow Semantic Versioning.
+
+- **C** goes up for a release that fixes bugs and leaves the features as they are.
+- **B** goes up for a release that adds or changes a feature.
+- **A** goes up for a large release.
+
+A **B** release can change the `noriba-cli` commands, the configuration file or the wire format of
+messaging; for example, v0.14.0 changed the messaging handshake and does not talk to older
+versions. When a release makes such a change, its notes in [`docs/history.md`](docs/history.md)
+say so.
+
 ## Roadmap
 
 Planned work is tracked in [GitHub Issues](https://github.com/tablyrocks/noriba/issues) and
