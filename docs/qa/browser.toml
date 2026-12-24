@@ -304,7 +304,6 @@ tests = [
   "noriba-gui[test:browser_windows]::downloads::a_parked_page_is_stopped_and_blanked",
   "noriba-gui[test:browser_windows]::downloads::a_parked_page_that_keeps_running_is_held_by_the_guards_alone",
   "noriba-gui[lib]::platform::windows::browser::profile::tests::a_completion_removes_exactly_its_own_clear_whatever_the_order",
-  "noriba-gui[lib]::platform::windows::browser::profile::tests::a_completion_releases_only_its_own_hold",
   "noriba-gui[lib]::platform::windows::browser::profile::tests::a_ready_view_clears_the_profile_through_itself",
   "noriba-gui[lib]::platform::windows::browser::profile::tests::a_view_still_being_made_is_waited_for",
   "noriba-gui[lib]::platform::windows::browser::profile::tests::an_environment_without_a_view_clears_through_a_throwaway_never_deleting",
@@ -1155,3 +1154,28 @@ steps = """
 2. Serve a page with no background color (for example `python -m http.server` in a folder holding `index.html` with `<!doctype html><title>T</title><h1>Hello</h1>`) and open it with `noriba-cli view open http://127.0.0.1:8000/`
 """
 expect = "The page is black text on white, as in Chrome / Edge / Safari, not on the theme's dark background; a page that sets its own background keeps it"
+
+[[item]]
+id = "BROWSER-064"
+title = "Windows: a first page held back for a profile clear loads once no clear is in flight, in whichever order two overlapping clears finish (#282: the older clear used to reload the page in the middle of its first navigation and left it blank); a clear that finishes while the pane is on its way to another page navigates to that page again and never brings the old document back; a move inside the document shown (a fragment) is reloaded, so the document that ran with the old session does not stay"
+introduced = "v1.0.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:browser_windows]::downloads::a_first_page_whose_own_clear_finishes_before_an_older_one_still_loads",
+  "noriba-gui[test:browser_windows]::downloads::a_clear_that_finishes_while_a_newer_page_is_on_its_way_does_not_bring_the_old_one_back",
+  "noriba-gui[test:browser_windows]::downloads::a_clear_after_a_move_inside_the_document_still_loads_the_document_again",
+  "noriba-gui[lib]::platform::windows::browser::view::reload_after_clear_tests::a_page_on_its_way_to_another_document_is_navigated_to_again",
+  "noriba-gui[lib]::platform::windows::browser::view::reload_after_clear_tests::a_move_inside_the_document_shown_reloads_that_document",
+  "noriba-gui[lib]::platform::windows::browser::view::reload_after_clear_tests::nothing_on_its_way_or_an_unreadable_source_reloads",
+]
+
+[[item]]
+id = "BROWSER-065"
+title = "Windows: the message pumps of the test harness are bounded, so a queue that never runs dry (a tick whose frame waits in Present) cannot keep a waiting test from its deadline (#389: a test binary ran for hours)"
+introduced = "v1.0.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::platform::windows::test_synth::pump_tests::pumping_a_queue_that_never_runs_dry_returns",
+]

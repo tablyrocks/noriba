@@ -320,6 +320,12 @@ pub(super) fn complete_all(hwnd: HWND, tid: TerminalId) {
     }
 }
 
+/// How many downloads this thread has held for an answer so far (tests: a
+/// request the App answers at once is gone before it can be seen held).
+pub(super) fn requests_made() -> u64 {
+    NEXT.with(Cell::get) - 1
+}
+
 /// The requests held for this window (tests).
 pub(super) fn pending_requests(hwnd: HWND) -> Vec<u64> {
     PENDING.with(|m| {

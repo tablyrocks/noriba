@@ -3,6 +3,7 @@
 //! (`test_set_download_dir`), never the user's Downloads, and the profile is a
 //! temp folder too.
 use std::path::{Path, PathBuf};
+use windows::Win32::UI::WindowsAndMessaging::WM_PAINT;
 
 use super::fixture::{Fixture, Route};
 use noriba_gui::browser::event::BrowserCommand;
@@ -229,15 +230,19 @@ fn save_as_ui_is_cancelled() {
     assert_eq!(f.page().notice.as_deref(), Some("Blocked a download"));
 }
 
-/// Whether the App is asking about a download right now; the modal is
-/// closed again (its answer goes to the page as `keep: false`).
-fn take_confirmation(f: &mut Fixture) -> bool {
-    let asking = f
-        .app()
+/// Whether the App is asking about a download right now.
+fn asking_about_a_download(f: &mut Fixture) -> bool {
+    f.app()
         .state()
         .modal_stack
         .last()
-        .is_some_and(|m| m.form.kind_name() == "BrowserDownload");
+        .is_some_and(|m| m.form.kind_name() == "BrowserDownload")
+}
+
+/// Whether the App is asking about a download right now; the modal is
+/// closed again (its answer goes to the page as `keep: false`).
+fn take_confirmation(f: &mut Fixture) -> bool {
+    let asking = asking_about_a_download(f);
     if asking {
         f.app().test_pop_modal();
     }
@@ -258,14 +263,22 @@ fn repeated_download_navigations_do_not_reset_the_gate_but_a_page_load_does() {
     let (tid, window) = (f.tid, f.window);
     let seq = f.page().document_seq;
     let mut asked = 0;
+    let held_before = window.test_browser_downloads_held_so_far();
     for n in 1..=4 {
         f.click_element(&format!("d{n}"));
-        // (Past the limit the App discards at once, so a held download is
-        // not always to be seen: the server's hit is.)
         f.until(&format!("download {n} reached the server"), |f| {
             f.http.hits().iter().filter(|p| *p == "/dl").count() >= n
         });
-        f.settle(500);
+        // The download is held, and then the App has decided: it asks, or,
+        // past the limit, it has discarded by itself. No fixed wait: on a
+        // busy machine the question came after one, and the modal then
+        // covered the page for the next click (#282).
+        f.until(&format!("download {n} was held"), |f| {
+            f.window.test_browser_downloads_held_so_far() >= held_before + n as u64
+        });
+        f.until(&format!("download {n} was decided"), |f| {
+            asking_about_a_download(f) || f.window.test_browser_pending_downloads().is_empty()
+        });
         // The App asks (or, past the limit, discards by itself); the user's
         // "no" goes to the page either way, and the modal closes.
         asked += usize::from(take_confirmation(&mut f));
@@ -299,7 +312,8 @@ fn repeated_download_navigations_do_not_reset_the_gate_but_a_page_load_does() {
     f.until("download 5 is held", |f| {
         !f.window.test_browser_pending_downloads().is_empty()
     });
-    f.settle(300);
+    // Asked again: the App's question follows the hold with no fixed delay.
+    f.until("download 5 is asked about", asking_about_a_download);
     assert!(take_confirmation(&mut f), "a new document was not asked");
     for request in window.test_browser_pending_downloads() {
         window.browser_command(
@@ -493,6 +507,31 @@ fn a_new_page_while_the_first_one_waits_for_the_clear_replaces_it() {
     f.window.test_browser_release_clear_completions();
     f.until("the newer page", |f| f.page().title == "Q");
     assert_eq!(hits(&f, "/p"), p0, "the stale first page came back");
+}
+
+#[test]
+fn a_first_page_whose_own_clear_finishes_before_an_older_one_still_loads() {
+    // #282: with no page open the clear runs through the throwaway
+    // controller, and the page opened meanwhile starts a clear of its own.
+    // The profile may finish the page's clear first.
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    close_the_pane(&mut f);
+    let hits = |f: &Fixture| f.http.hits().iter().filter(|h| *h == "/p").count();
+    let p0 = hits(&f);
+    f.window.test_browser_hold_clear_completions();
+    f.window.request_clear_browser_data();
+    f.open_url("/p");
+    f.until("both clears finished", |f| {
+        f.window.test_browser_held_clears() == 2
+    });
+    assert_eq!(hits(&f), p0, "the page loaded before the clears finished");
+    f.window
+        .test_browser_release_clear_completions_first_loads_first();
+    f.until("title P after both clears", |f| f.page().title == "P");
+    f.settle(500);
+    assert_eq!(f.page().title, "P", "the page was lost after it loaded");
+    assert_eq!(f.window.test_browser_clears_in_flight(), 0);
 }
 
 #[test]
@@ -847,4 +886,43 @@ fn the_throwaway_clear_controller_is_locked_down_and_guarded_like_a_page() {
     f.until("the clear finished", |f| {
         f.window.test_browser_throwaway_probe().is_none()
     });
+}
+
+#[test]
+fn a_clear_that_finishes_while_a_newer_page_is_on_its_way_does_not_bring_the_old_one_back() {
+    // #282: a completed clear reloads the pages that are open. A page the
+    // pane was just sent to has not committed yet, and a plain reload would
+    // cancel it and load the old document again.
+    let mut f = Fixture::open(&[("/p", page("P", "p")), ("/q", page("Q", "q"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.window.test_browser_hold_clear_completions();
+    f.window.request_clear_browser_data();
+    f.until("the clear finished", |f| {
+        f.window.test_browser_held_clears() == 1
+    });
+    // The navigation to the newer page starts, and the completion arrives
+    // before the page commits.
+    f.open_url("/q");
+    f.h.send(WM_PAINT, 0, 0);
+    f.window.test_browser_release_clear_completions();
+    f.until("the newer page", |f| f.page().title == "Q");
+    f.settle(500);
+    assert_eq!(f.page().title, "Q", "the old page came back");
+    assert_eq!(f.window.test_browser_clears_in_flight(), 0);
+}
+
+#[test]
+fn a_clear_after_a_move_inside_the_document_still_loads_the_document_again() {
+    // #282: a move to a fragment of the page shown loads nothing, so after a
+    // clear the document is reloaded, not navigated to again: the one that
+    // ran with the old session must not stay.
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.open_url("/p#x");
+    f.until_url("/p#x");
+    f.eval("window.fromBeforeTheClear = 1; 1");
+    f.until_eval("typeof window.fromBeforeTheClear", "\"number\"");
+    f.window.request_clear_browser_data();
+    f.until_eval("typeof window.fromBeforeTheClear", "\"undefined\"");
+    assert_eq!(f.window.test_browser_clears_in_flight(), 0);
 }

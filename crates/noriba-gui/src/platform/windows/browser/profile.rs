@@ -14,7 +14,6 @@ use windows::Win32::Foundation::HWND;
 use windows::core::Interface;
 
 use super::Internal;
-use crate::state::ids::TerminalId;
 
 /// Which clear a completion belongs to, so it releases only its own hold.
 /// Every clear has a unique `id` (`ClearLedger::begin`); a completion removes
@@ -25,29 +24,21 @@ pub(in crate::platform::windows) enum ClearVia {
     Ready(u64),
     /// Through the throwaway controller.
     Throwaway(u64),
-    /// Through a view whose first page waits for it: the terminal and the
-    /// generation the view was made for.
-    FirstLoad { tid: TerminalId, born: u64, id: u64 },
+    /// Through a view whose first page waits for it.
+    FirstLoad(u64),
 }
 
 impl ClearVia {
     /// The unique id of this clear.
     pub(super) fn id(self) -> u64 {
         match self {
-            ClearVia::Ready(id) | ClearVia::Throwaway(id) | ClearVia::FirstLoad { id, .. } => id,
+            ClearVia::Ready(id) | ClearVia::Throwaway(id) | ClearVia::FirstLoad(id) => id,
         }
     }
 
     /// Whether this completion ends the throwaway controller's job.
     pub(super) fn ends_throwaway(self) -> bool {
         matches!(self, ClearVia::Throwaway(_))
-    }
-
-    /// Whether this completion releases the held first page of the view of
-    /// `tid` that was made for generation `born` (a view of the same terminal
-    /// made later has another one).
-    pub(super) fn releases(self, tid: TerminalId, born: u64) -> bool {
-        matches!(self, ClearVia::FirstLoad { tid: t, born: g, .. } if t == tid && g == born)
     }
 }
 
@@ -252,32 +243,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_completion_releases_only_its_own_hold() {
-        let (t, other) = (TerminalId::new(), TerminalId::new());
-        let via = ClearVia::FirstLoad {
-            tid: t,
-            born: 3,
-            id: 1,
-        };
-        assert!(via.releases(t, 3));
-        assert!(!via.releases(t, 4), "a view made later was released");
-        assert!(!via.releases(other, 3), "another terminal was released");
-        assert!(!ClearVia::Ready(1).releases(t, 3));
-        assert!(!ClearVia::Throwaway(1).releases(t, 3));
-    }
-
-    #[test]
     fn only_the_throwaways_own_completion_ends_it() {
         assert!(ClearVia::Throwaway(1).ends_throwaway());
         assert!(!ClearVia::Ready(1).ends_throwaway());
-        assert!(
-            !ClearVia::FirstLoad {
-                tid: TerminalId::new(),
-                born: 1,
-                id: 2
-            }
-            .ends_throwaway()
-        );
+        assert!(!ClearVia::FirstLoad(2).ends_throwaway());
     }
 
     #[test]

@@ -404,11 +404,7 @@ impl BrowserHost {
                     // The profile is cleared before this page's first load.
                     view.pending_url = Some(url);
                     let webview = view.webview.clone();
-                    let id = self.begin_clear(&webview, |id| super::profile::ClearVia::FirstLoad {
-                        tid,
-                        born: generation,
-                        id,
-                    });
+                    let id = self.begin_clear(&webview, super::profile::ClearVia::FirstLoad);
                     view.clears.push(id);
                 } else {
                     view.navigate(&url);
@@ -511,25 +507,33 @@ impl BrowserHost {
         // its document, script state and in-memory tokens, and could write its
         // cookies back at once. Reload every page that already loaded (one
         // that still waits for its first load loads after the clear anyway).
-        if cleared && !matches!(via, super::profile::ClearVia::FirstLoad { .. }) {
+        if cleared && !matches!(via, super::profile::ClearVia::FirstLoad(_)) {
             for slot in self.views.values() {
                 if let ViewSlot::Ready(v) = slot
                     && v.pending_url.is_none()
                     && v.clears.is_empty()
                 {
-                    v.reload();
+                    v.reload_after_clear();
                 }
             }
         }
         if via.ends_throwaway() {
             self.throwaway = Throwaway::Idle;
         }
-        if let super::profile::ClearVia::FirstLoad { tid, .. } = via
-            && let Some(v) = self.ready_mut(tid)
-            && via.releases(tid, v.born)
-            && let Some(url) = v.pending_url.take()
-        {
-            v.navigate(&url);
+        // A held first page loads once no clear is in flight at all, not
+        // when its own clear arrives: the profile finishes two clears in
+        // either order, and an older one that arrived after the page had
+        // started would reload it in the middle of its first navigation,
+        // which leaves the page blank (#282).
+        if self.clears.is_empty() {
+            for slot in self.views.values_mut() {
+                if let ViewSlot::Ready(v) = slot
+                    && v.clears.is_empty()
+                    && let Some(url) = v.pending_url.take()
+                {
+                    v.navigate(&url);
+                }
+            }
         }
     }
 

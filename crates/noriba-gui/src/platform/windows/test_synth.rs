@@ -32,6 +32,10 @@ use super::{Window, WindowHandler};
 /// Messages go through `send` / `pump` (`&mut self`) and state through
 /// `handler` / `handler_mut`, so a handler borrow can never overlap the
 /// `&mut H` that `wnd_proc` creates while a message is dispatched.
+/// The longest one `pump` / `pump_all` call dispatches messages for. Far
+/// more than a queue that does run dry needs (a few milliseconds).
+const PUMP_BUDGET: std::time::Duration = std::time::Duration::from_millis(250);
+
 pub struct HandlerHarness<H: WindowHandler> {
     window: Window,
     handler: NonNull<H>,
@@ -87,12 +91,18 @@ impl<H: WindowHandler> HandlerHarness<H> {
     /// Dispatch every message queued for this window. Filtered by hwnd, so a
     /// thread `WM_QUIT` left by an earlier `DestroyWindow` (`WM_DESTROY` ->
     /// `PostQuitMessage`) is never taken.
+    ///
+    /// Bounded by `PUMP_BUDGET`, like `pump_all`.
     pub fn pump(&mut self) {
         let mut msg = MSG::default();
+        let end = std::time::Instant::now() + PUMP_BUDGET;
         unsafe {
             while PeekMessageW(&mut msg, Some(self.hwnd()), 0, 0, PM_REMOVE).as_bool() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
+                if std::time::Instant::now() >= end {
+                    break;
+                }
             }
         }
     }
@@ -114,14 +124,24 @@ impl<H: WindowHandler> HandlerHarness<H> {
     /// Dispatch every message of this thread, including those for windows
     /// WebView2 creates on it, but never `WM_QUIT` (left by an earlier
     /// `DestroyWindow`; taking it would end nothing and lose it).
+    ///
+    /// Bounded by `PUMP_BUDGET`: a source that posts faster than its
+    /// messages are handled (a tick whose frame waits for the display in
+    /// `Present`) never runs dry, and a caller that waits with a deadline
+    /// would never get to check it (#389: a test binary ran for hours).
+    /// A caller that needs more calls again, as every waiting loop does.
     pub fn pump_all(&mut self) {
         use windows::Win32::UI::WindowsAndMessaging::WM_QUIT;
         let mut msg = MSG::default();
+        let end = std::time::Instant::now() + PUMP_BUDGET;
         unsafe {
-            for (lo, hi) in [(0, WM_QUIT - 1), (WM_QUIT + 1, u32::MAX)] {
+            'ranges: for (lo, hi) in [(0, WM_QUIT - 1), (WM_QUIT + 1, u32::MAX)] {
                 while PeekMessageW(&mut msg, None, lo, hi, PM_REMOVE).as_bool() {
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
+                    if std::time::Instant::now() >= end {
+                        break 'ranges;
+                    }
                 }
             }
         }
@@ -638,5 +658,54 @@ impl ImeReader for FakeImeReader {
     }
     fn cursor_wchar(&self, _hwnd: HWND) -> usize {
         self.cursor
+    }
+}
+
+#[cfg(test)]
+mod pump_tests {
+    use super::*;
+    use crate::platform::windows::timer::WM_NORIBA_ANIM_TICK;
+    use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+    /// Posts the next tick from inside every tick: a queue that never runs dry.
+    struct NeverDry {
+        hwnd: HWND,
+        ticks: u32,
+    }
+
+    impl WindowHandler for NeverDry {
+        fn on_paint(&mut self) {}
+        fn on_key_down(&mut self, _vk: u32, _mods: u32, _repeat: u16) {}
+        fn on_char(&mut self, _ch: u16, _repeat: u16) {}
+        fn on_resize(&mut self, _w: u32, _h: u32) {}
+        fn on_close_request(&mut self) {}
+        fn on_anim_tick(&mut self) {
+            self.ticks += 1;
+            unsafe {
+                let _ = PostMessageW(Some(self.hwnd), WM_NORIBA_ANIM_TICK, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
+    #[test]
+    fn pumping_a_queue_that_never_runs_dry_returns() {
+        // #389: the caller's deadline must get its turn.
+        let window = Window::create_test_with_real_proc().unwrap();
+        let hwnd = window.hwnd();
+        let mut h = install_handler_for_test(window, NeverDry { hwnd, ticks: 0 });
+        let started = std::time::Instant::now();
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_NORIBA_ANIM_TICK, WPARAM(0), LPARAM(0));
+        }
+        h.pump_all();
+        assert!(h.handler().ticks > 0, "the tick never reached the handler");
+        let ticks = h.handler().ticks;
+        h.pump();
+        assert!(h.handler().ticks > ticks, "the second pump handled nothing");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "the pumps took {:?}",
+            started.elapsed()
+        );
     }
 }
