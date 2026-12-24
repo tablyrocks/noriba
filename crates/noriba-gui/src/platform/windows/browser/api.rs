@@ -92,6 +92,13 @@ impl Window {
         super::downloads::pending_requests(self.hwnd)
     }
 
+    /// Test-only: how many executable downloads were held so far, answered
+    /// or not (counted per thread, so compare with an earlier value).
+    #[doc(hidden)]
+    pub fn test_browser_downloads_held_so_far(&self) -> u64 {
+        super::downloads::requests_made()
+    }
+
     /// Test-only: the script dialogs held for an answer.
     #[doc(hidden)]
     pub fn test_browser_pending_dialogs(&self) -> Vec<u64> {
@@ -195,6 +202,13 @@ impl Window {
     #[doc(hidden)]
     pub fn test_browser_release_clear_completions(&self) {
         super::test_seams::release_clear(self.hwnd);
+    }
+
+    /// Test-only: let the held clear completions through, the ones of held
+    /// first pages before the others.
+    #[doc(hidden)]
+    pub fn test_browser_release_clear_completions_first_loads_first(&self) {
+        super::test_seams::release_clear_first_loads_first(self.hwnd);
     }
 
     /// Test-only: make the next clear attempt fail.
