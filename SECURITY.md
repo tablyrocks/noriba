@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-noriba is at v0.x. Security fixes go into the latest release only; older releases get no fixes.
+Security fixes go into the latest release only; older releases get no fixes.
 
 ## Reporting a vulnerability
 

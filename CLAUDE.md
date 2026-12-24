@@ -54,7 +54,7 @@ cargo fmt --all --check
 # Testing
 cargo test --workspace                              # all unit & integration tests
 cargo test -p <crate-name>
-cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored  # viewer exit + leak checks (Windows)
+cargo test -p noriba-gui --test viewer_exit_windows  # viewer exit + leak checks (Windows)
 cargo test -p noriba-gui --test macos_events -- keys::  # AppKit main-thread tests (macOS; libtest-style filters)
 
 # Quality Assurance & Release (xtask)

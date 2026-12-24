@@ -1,6 +1,6 @@
 # Threat model
 
-This page says what an attacker can and cannot do against noriba, mainly against terminal messaging and the remote terminal view. It describes the design of v0.14.0, plus the Windows MSIX package that is on the main branch and not yet released. It is an explanation, not a guarantee; the reasons behind each point are in the linked ADRs. To report a vulnerability, see [`SECURITY.md`](../../SECURITY.md).
+This page says what an attacker can and cannot do against noriba, mainly against terminal messaging and the remote terminal view. It describes the design of v1.0.0. It is an explanation, not a guarantee; the reasons behind each point are in the linked ADRs. To report a vulnerability, see [`SECURITY.md`](../../SECURITY.md).
 
 ## What is protected
 
@@ -75,4 +75,4 @@ A PC that mDNS cannot find can be written by name in Settings > Network ([ADR 00
 - Products that end a TCP connection and open a new one (traffic-inspecting security software, transparent proxies, some VPN routers): messaging fails to connect through them rather than connecting unsafely.
 - Reaching a PC across the internet (NAT traversal, relays) is not implemented.
 - noriba publishes no signed binaries. A package you build with `cargo xtask bundle` is ad-hoc signed on macOS and signed with a self-signed certificate on Windows, unless you give your own identity ([ADR 0015](../adr/0015-macos-distribution-adhoc-signed-bundle.md), [ADR 0044](../adr/0044-windows-msix-distribution.md)).
-- The firewall rule of the Windows MSIX package (not yet released) allows inbound TCP and UDP to `noriba.exe` on every network profile; the protection is the handshake, not the firewall ([ADR 0044](../adr/0044-windows-msix-distribution.md)).
+- The firewall rule of the Windows MSIX package allows inbound TCP and UDP to `noriba.exe` on every network profile; the protection is the handshake, not the firewall ([ADR 0044](../adr/0044-windows-msix-distribution.md)).

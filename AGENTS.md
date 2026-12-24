@@ -85,7 +85,7 @@ cargo test --workspace
 cargo test -p <crate-name>
 
 # Run Windows viewer exit and resource leak verification tests
-cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored
+cargo test -p noriba-gui --test viewer_exit_windows
 ```
 
 ### Quality Assurance & Dual-Gate Release Automation (`xtask`)
@@ -114,7 +114,7 @@ cargo xtask qa merge <version>
 # Check Dual-Gate release readiness (exits 0 if both platforms pass)
 cargo xtask qa status <version>
 
-# Build macOS app bundle (noriba.app)
+# Build macOS app bundle (noriba.app) / signed Windows MSIX package
 cargo xtask bundle [--install] [--sign <identity>]
 
 # Stage, launch and clean up the README screenshot scene (docs/readme-screenshot.md)
