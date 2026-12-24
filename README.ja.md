@@ -8,7 +8,7 @@
 
 Rust で作られています。Windows では `windows-rs` / Direct2D / DirectComposition / WebView2、macOS では `objc2` / AppKit / Metal / CoreText / WKWebView を使っています。
 
-noriba はオープンソースでの公開に向けて開発中の個人プロジェクトです。各バージョンのリリースノートは [`docs/history.md`](docs/history.md) にあります (英語)。
+noriba は Tably Inc. が開発し、[Apache License 2.0](LICENSE) で公開しているオープンソースのソフトウェアです。各バージョンのリリースノートは [`docs/history.md`](docs/history.md) にあります (英語)。
 
 ## 機能
 

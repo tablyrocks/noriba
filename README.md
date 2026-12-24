@@ -12,7 +12,7 @@ terminal, and let terminals message, watch and answer each other across the LAN.
 Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Windows,
 `objc2` / AppKit / Metal / CoreText / WKWebView on macOS.
 
-noriba is a personal project being developed towards an open-source release. Release
+noriba is open source under the [Apache License 2.0](LICENSE), developed by Tably Inc. Release
 notes for every version are in [`docs/history.md`](docs/history.md).
 
 ## Features
