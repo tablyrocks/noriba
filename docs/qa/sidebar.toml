@@ -849,7 +849,7 @@ expect = "The working agent's dot is a turning ring-and-arc spinner, the idle ag
 [[item]]
 id = "SIDEBAR-043"
 title = "A keyboard project cycle in progress follows a project created or deleted with the mouse (#97): create and delete bump the display order revision, so the next press restarts from the current order and the current active project and never activates a deleted project"
-introduced = "v0.14.1"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [

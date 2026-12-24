@@ -326,7 +326,7 @@ tests = [
 [[item]]
 id = "OSNOTIFY-018"
 title = "Toast identity (#399): unpackaged noriba posts under rocks.tably.noriba and registers it in HKCU; a packaged one posts under <PackageFamilyName>!noriba and never touches HKCU; on Windows the unpackaged registration counts only when the HKCU write succeeds"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests_macos = [
@@ -343,7 +343,7 @@ tests_windows = [
 [[item]]
 id = "OSNOTIFY-019"
 title = "Packaged toast clicks (#399): -ToastActivated is accepted only alone and only when packaged; a click identifier is accepted only when it is at most 64 bytes and a canonical NotifyKey; the COM activator (created in-process, never registered by a test) reads its argument bounded by the NUL or 65 UTF-16 units, queues only a valid identifier, and its factory hands out the activator and refuses aggregation; its CLSID is the one the manifest declares; the clicked-toast queue holds at most 64 identifiers, and a click that finds it full is dropped but still wakes the UI thread"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests_macos = [

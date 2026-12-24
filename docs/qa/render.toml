@@ -546,7 +546,7 @@ tests = [
 [[item]]
 id = "RENDER-040"
 title = "GPU device loss (#397, Windows): after a simulated loss the next begin_frame rebuilds the D3D / Direct2D device (device_generation + 1) and draws the same pixels as before the loss for a scene with a fill, a grid glyph, a shadow and a cached layer; the glyph and the layer are baked again, a ShadowId made before the loss draws the same shadow and is returned again for the same spec, and a shadow created while the device is lost is baked by the rebuild; a second loss rebuilds again and a healthy backend never rebuilds. On the swap-chain backend the rebuilt surface presents, and the DirectComposition device and root visual (the tree the WebViews hang on) are the same COM objects before and after the rebuild, also when the first rebuild failed; two rebuilds with a resize between them keep the new size and draw again"
-introduced = "v0.14.1"
+introduced = "v1.0.0"
 os = ["windows"]
 kind = "auto"
 tests = [
@@ -569,7 +569,7 @@ tests = [
 [[item]]
 id = "RENDER-041"
 title = "GPU device loss (#397, Windows): after five failed hardware rebuilds the sixth attempt uses WARP, which draws the hardware frame within 2 per channel (a WARP backend draws and reads back on its own too); a hardware success resets the failure count. On WARP the hardware driver is tried again only once 60 s have passed since the last hardware attempt (not after 30 s); a failed hardware retry keeps drawing on WARP and tries again 60 s later, and a hardware device that was created but whose rebuild then failed leaves the frame drawn on a rebuilt WARP device"
-introduced = "v0.14.1"
+introduced = "v1.0.0"
 os = ["windows"]
 kind = "auto"
 tests = [
@@ -586,7 +586,7 @@ tests = [
 [[item]]
 id = "RENDER-042"
 title = "GPU device loss (#397, Windows): D2DERR_RECREATE_TARGET and DXGI DEVICE_REMOVED / RESET / HUNG / DRIVER_INTERNAL_ERROR are a device loss (E_FAIL, E_OUTOFMEMORY and D2DERR_WRONG_STATE are not) and become RenderError::DeviceLost; an EndDraw that returns RECREATE_TARGET reports DeviceLost and the next frame rebuilds; a rebuild that fails reports DeviceLost from begin_frame or render_offscreen and is not counted, and the next frame retries; resize and set_dpi on a lost swap-chain backend rebuild the device and take the new size / scale, and set_dpi records the scale even when its rebuild fails. In the App a lost frame arms a DeviceRecovery deadline 250, 500, 1000, 2000, 4000, 4000 ms ahead (not an ambient kind), a presented frame drops it and starts the delay over, and a minimized window drops it; a lost frame drops due and per-frame draw deadlines so only the retry wakes a draw, while an event-armed one still ahead is kept; a frame between retries is held without a rebuild attempt and asks for the retry's wake-up again, a frame lost again after it rebuilt keeps the hold and doubles the delay, and a rebuild outside render (a resize) ends the hold; the frame that rebuilt asks for one more frame; a DPI change while lost reaches the painter and records the shadows again; after a rebuild the preview cards are baked again and the next plan refreshes every card instead of reusing an old image"
-introduced = "v0.14.1"
+introduced = "v1.0.0"
 os = ["windows"]
 kind = "auto"
 tests = [
@@ -619,7 +619,7 @@ tests = [
 [[item]]
 id = "RENDER-043"
 title = "GPU device loss (#397, Windows): a native modal window and the status popup each rebuild their own lost device in their own paint (their device_generation + 1) and present again without the main window; after the main window's rebuild the open status popup, which the main frame does not draw, is drawn again, while an ordinary main frame leaves it alone"
-introduced = "v0.14.1"
+introduced = "v1.0.0"
 os = ["windows"]
 kind = "auto"
 tests = [
@@ -631,7 +631,7 @@ tests = [
 [[item]]
 id = "RENDER-044"
 title = "GPU device loss (#397, Windows, real TDR): after a real driver reset the window, the viewer and browser pages and an open modal are drawn again within seconds, the pages are not reloaded and keep their state, and the log records the rebuild"
-introduced = "v0.14.1"
+introduced = "v1.0.0"
 os = ["windows"]
 kind = "manual"
 reason = "other"

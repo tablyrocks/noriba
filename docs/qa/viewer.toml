@@ -1525,7 +1525,7 @@ expect = "2-4: the page scrolls sideways with the swipe; 5: the sideways swipe d
 [[item]]
 id = "VIEW-075"
 title = "Packaged CLI folder (#399): the folder appended to a shell's PATH and used for the WSL NORIBA_CLI is %LOCALAPPDATA%\\Microsoft\\WindowsApps (the execution alias) only when packaged and LOCALAPPDATA is set, else the exe's folder"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1535,7 +1535,7 @@ tests = [
 [[item]]
 id = "VIEW-076"
 title = "The vendored Liberation Sans standard fonts are version 2 under the OFL, with no GPL text in their license (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1546,7 +1546,7 @@ tests = [
 [[item]]
 id = "VIEW-077"
 title = "Windows: a PDF that does not embed Helvetica is drawn with the replaced Liberation Sans fonts (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows"]
 kind = "manual"
 reason = "other"
@@ -1562,7 +1562,7 @@ expect = "The text is drawn in a Helvetica-like sans serif, with no missing glyp
 [[item]]
 id = "VIEW-078"
 title = "macOS: a PDF that does not embed Helvetica is drawn with the replaced Liberation Sans fonts (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["macos"]
 kind = "manual"
 reason = "other"

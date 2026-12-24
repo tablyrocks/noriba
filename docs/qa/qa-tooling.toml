@@ -164,7 +164,7 @@ tests = [
 [[item]]
 id = "QAT-014"
 title = "The notices check rejects a stale or missing THIRD-PARTY-NOTICES.md (byte for byte, CRLF included), a cargo-about version other than the pinned one, a generate run that fails, times out or logs a warning or error, and an invalid asset list (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -180,7 +180,7 @@ tests = [
 [[item]]
 id = "QAT-015"
 title = "The bundled-asset list is refused for a license outside its allow list, an unsupported or unchosen expression, a missing, empty or outside-the-repository license file, a duplicate name, an unknown key or OS and a multi-line note (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -203,7 +203,7 @@ tests = [
 [[item]]
 id = "QAT-016"
 title = "The licenses gate judgement passes only when cargo deny and the notices check both pass and logs both, and a missing cargo-deny or cargo-about is an error that names its install command (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -216,7 +216,7 @@ tests = [
 [[item]]
 id = "QAT-017"
 title = "The licenses gate is green on the host: every crate license is in the allow list and THIRD-PARTY-NOTICES.md is fresh (#363)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -226,7 +226,7 @@ tests = [
 [[item]]
 id = "QAT-018"
 title = "The secrets gate judgement passes only when the canary token is found and the history scan exits 0 with at least one commit scanned and no error logged, logs the gitleaks version and both parts, a missing gitleaks is an error that names both install commands, a .gitleaksignore file in the repository fails the scan, and the history scan covers every ref with values redacted, findings listed and gitleaks:allow comments ignored (#364)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -245,7 +245,7 @@ tests = [
 [[item]]
 id = "QAT-019"
 title = "The secrets gate is green on the host: gitleaks finds the canary token with .gitleaks.toml and finds nothing in the history of the local refs (#364)"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [

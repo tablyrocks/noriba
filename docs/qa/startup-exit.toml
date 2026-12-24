@@ -196,7 +196,7 @@ tests = ["noriba-gui[lib]::cli::v0_4_6_tests::inbox_conpty_is_requested_by_1_or_
 [[item]]
 id = "START-013"
 title = "Instance key (#399): an unpackaged process keys on its exe path as before, and a packaged one keys on its package family name (16 hex digits, independent of the exe path and different from any exe-path key); a test process is unpackaged, so this_instance_key is its exe key"
-introduced = "v0.15.0"
+introduced = "v1.0.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests_macos = [
