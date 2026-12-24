@@ -654,8 +654,7 @@ say so.
 
 ## Roadmap
 
-Planned work is tracked in [GitHub Issues](https://github.com/tablyrocks/noriba/issues) and
-[GitHub Projects](https://github.com/orgs/tablyrocks/projects/3).
+Planned work is tracked in [GitHub Issues](https://github.com/tablyrocks/noriba/issues).
 
 Bug reports and requests are welcome as issues. Pull requests are not accepted at present; we plan
 to accept them later ([`CONTRIBUTING.md`](CONTRIBUTING.md)).

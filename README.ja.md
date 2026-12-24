@@ -445,7 +445,7 @@ noriba のバージョン番号は `A.B.C` の形です。Semantic Versioning �
 
 ## ロードマップ
 
-これから取り組む作業は [GitHub Issues](https://github.com/tablyrocks/noriba/issues) と [GitHub Projects](https://github.com/orgs/tablyrocks/projects/3) で管理しています。
+これから取り組む作業は [GitHub Issues](https://github.com/tablyrocks/noriba/issues) で管理しています。
 
 不具合の報告や要望は Issue でお寄せください。Pull Request は現在受け付けていません。将来は受け付ける予定です ([`CONTRIBUTING.md`](CONTRIBUTING.md))。
 

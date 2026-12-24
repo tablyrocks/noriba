@@ -13,7 +13,7 @@ noriba is a fast, native terminal emulator for Windows and macOS built with Rust
 
 noriba is engineered around three pillars:
 
-1. **High Performance**: Native rendering pipelines (Direct2D / DirectComposition on Windows, Metal on Apple Silicon), sub-millisecond input response, and low memory overhead.
+1. **High Performance**: Native rendering pipelines (Direct2D / DirectComposition on Windows, Metal on Apple Silicon) and low memory overhead.
 2. **Zero Accidental Breakage**: Rigorous regression prevention through cross-platform automated quality assurance, subsystem behavioral invariants, and a Dual-Gate release process.
 3. **Human–AI Pair Programming**: Development on noriba is built upon close collaboration between human software engineers and autonomous AI coding agents (such as Claude Code and Google Antigravity CLI). Both humans and AI agents follow the same architectural specifications, file structure rules, and quality gates.
 

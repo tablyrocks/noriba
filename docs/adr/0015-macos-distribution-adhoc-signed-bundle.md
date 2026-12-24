@@ -52,3 +52,4 @@ The goal of mac.6 (2026-10-06) was to let noriba be launched every day as `/Appl
 ## Later changes
 
 - 2026-12-22, [ADR 0047](0047-license-allow-list-and-third-party-notices.md) (#363): the app also carries `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.md` in `Contents/Resources`, copied before signing.
+- 2026-12-24, v1.0.0 release: Developer ID signing and notarization are no longer part of v1.0.0. v1.0.0 is the first open-source release and ships the ad-hoc signed `.app` described here, so the manual open procedure on other Macs stays after v1.0.0. No version is set for signing and notarization; the work is tracked in #338. Read "deferred to v1.0.0" in the title and the text above as "deferred, with no version set".

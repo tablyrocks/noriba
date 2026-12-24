@@ -16,11 +16,10 @@
 - キーマップのカスタマイズ
 - 色の細かい編集 (ANSI 16 色の個別編集、カスタムテーマを作る UI)
 
-## v1.0.0 — 両 OS で安定した版 (ロードマップ §4)
+## v1.0.0 より後 — 配布の整備ほか (ロードマップ §4)
 
-v0.5.x / v0.6.x が両 OS の普段使いに耐えると判断できてから。
+ロードマップ §4 はこの節の項目を v1.0.0 の中身としていた。v1.0.0 は OSS として公開する最初の版になり、2026-12-24 にこの節の項目を v1.0.0 から外した。どの版で取り組むかは決めていない。Developer ID 署名と公証は Issue #338 にある。
 
-- ドキュメントの整備
 - インストーラ (Windows Store、macOS の `.dmg`)
 - macOS の Developer ID 署名と公証 (`notarytool` + `stapler`)、CI での署名・公証、証明書などの GitHub Secrets 管理 (Apple Developer Program への登録を含む)
 - 常駐サービス (`noribasvc` / LaunchAgent) の再評価
