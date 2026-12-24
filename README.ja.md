@@ -420,6 +420,8 @@ QA の項目は領域ごとのマニフェスト ([`docs/qa/`](docs/qa/)) にあ
 
 これから取り組む作業は [GitHub Issues](https://github.com/tablyrocks/noriba/issues) と [GitHub Projects](https://github.com/orgs/tablyrocks/projects/3) で管理しています。
 
+不具合の報告や要望は Issue でお寄せください。Pull Request は現在受け付けていません。将来は受け付ける予定です ([`CONTRIBUTING.md`](CONTRIBUTING.md))。
+
 ## ライセンス
 
 Copyright 2026 Tably Inc.

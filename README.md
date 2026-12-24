@@ -644,6 +644,9 @@ A release is complete when **Gate 1** (`qa run --record` passes on both OSes and
 Planned work is tracked in [GitHub Issues](https://github.com/tablyrocks/noriba/issues) and
 [GitHub Projects](https://github.com/orgs/tablyrocks/projects/3).
 
+Bug reports and requests are welcome as issues. Pull requests are not accepted at present; we plan
+to accept them later ([`CONTRIBUTING.md`](CONTRIBUTING.md)).
+
 ## License
 
 Copyright 2026 Tably Inc.
