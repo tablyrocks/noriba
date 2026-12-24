@@ -124,6 +124,25 @@ pub(super) struct BrowserView {
     user_action_at: Option<Instant>,
 }
 
+/// `url` without its fragment.
+fn without_fragment(url: &str) -> &str {
+    url.split_once('#').map_or(url, |(before, _)| before)
+}
+
+/// The address to navigate to again after a profile clear, or `None` to
+/// reload the document shown. Only a navigation that replaces the document
+/// is navigated to again: one to the address shown, or to a fragment of it,
+/// would be a same-document move that loads nothing, and the document that
+/// ran with the old session would stay.
+fn navigate_again_after_clear<'a>(
+    on_its_way: Option<&'a str>,
+    shown: Option<&str>,
+) -> Option<&'a str> {
+    let url = on_its_way?;
+    let shown = shown?;
+    (without_fragment(url) != without_fragment(shown)).then_some(url)
+}
+
 impl BrowserView {
     /// Turn a created composition controller into a locked-down view. A
     /// failure closes the controller (and unhooks the visual once it was
@@ -214,20 +233,31 @@ impl BrowserView {
         let url = HSTRING::from(url);
         if let Err(e) = unsafe { self.webview.Navigate(&url) } {
             tracing::warn!(error = %e, "browser: Navigate failed");
+            // Nothing is on its way: a reload must load the document shown.
+            self.on_its_way
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
         }
     }
 
     /// Load the page again after a profile clear. A page that is still on
     /// its way is navigated to again: a `Reload` would cancel it and bring
-    /// the document before it back (#282).
+    /// the document before it back (#282). Everything else is reloaded, so
+    /// the document that ran with the old session never stays.
     pub(super) fn reload_after_clear(&self) {
         let on_its_way = self
             .on_its_way
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        match on_its_way {
-            Some(url) => self.navigate(&url),
+        let mut src = windows::core::PWSTR::null();
+        // An unreadable Source counts as a document to reload.
+        let shown = unsafe { self.webview.Source(&mut src) }
+            .ok()
+            .map(|()| webview2_com::take_pwstr(src));
+        match navigate_again_after_clear(on_its_way.as_deref(), shown.as_deref()) {
+            Some(url) => self.navigate(url),
             None => self.reload(),
         }
     }
@@ -492,4 +522,45 @@ fn require_interfaces(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod reload_after_clear_tests {
+    use super::navigate_again_after_clear;
+
+    #[test]
+    fn a_page_on_its_way_to_another_document_is_navigated_to_again() {
+        assert_eq!(
+            navigate_again_after_clear(Some("http://h/p"), Some("about:blank")),
+            Some("http://h/p")
+        );
+        assert_eq!(
+            navigate_again_after_clear(Some("http://h/q#x"), Some("http://h/p")),
+            Some("http://h/q#x")
+        );
+    }
+
+    #[test]
+    fn a_move_inside_the_document_shown_reloads_that_document() {
+        // Navigating to a fragment of the page shown loads nothing: the
+        // document must be reloaded, or it keeps running with the old session.
+        assert_eq!(
+            navigate_again_after_clear(Some("http://h/p#x"), Some("http://h/p")),
+            None
+        );
+        assert_eq!(
+            navigate_again_after_clear(Some("http://h/p"), Some("http://h/p#y")),
+            None
+        );
+        assert_eq!(
+            navigate_again_after_clear(Some("http://h/p"), Some("http://h/p")),
+            None
+        );
+    }
+
+    #[test]
+    fn nothing_on_its_way_or_an_unreadable_source_reloads() {
+        assert_eq!(navigate_again_after_clear(None, Some("http://h/p")), None);
+        assert_eq!(navigate_again_after_clear(Some("http://h/q"), None), None);
+    }
 }

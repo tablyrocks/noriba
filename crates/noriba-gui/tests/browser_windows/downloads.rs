@@ -910,3 +910,19 @@ fn a_clear_that_finishes_while_a_newer_page_is_on_its_way_does_not_bring_the_old
     assert_eq!(f.page().title, "Q", "the old page came back");
     assert_eq!(f.window.test_browser_clears_in_flight(), 0);
 }
+
+#[test]
+fn a_clear_after_a_move_inside_the_document_still_loads_the_document_again() {
+    // #282: a move to a fragment of the page shown loads nothing, so after a
+    // clear the document is reloaded, not navigated to again: the one that
+    // ran with the old session must not stay.
+    let mut f = Fixture::open(&[("/p", page("P", "p"))], "/p");
+    f.until("title P", |f| f.page().title == "P");
+    f.open_url("/p#x");
+    f.until_url("/p#x");
+    f.eval("window.fromBeforeTheClear = 1; 1");
+    f.until_eval("typeof window.fromBeforeTheClear", "\"number\"");
+    f.window.request_clear_browser_data();
+    f.until_eval("typeof window.fromBeforeTheClear", "\"undefined\"");
+    assert_eq!(f.window.test_browser_clears_in_flight(), 0);
+}
