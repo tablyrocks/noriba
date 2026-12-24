@@ -3,9 +3,9 @@
   "release": "v1.0.0",
   "os": "windows",
   "os_version": "10.0.26300.10253",
-  "commit": "ef77ac1eb376d14cf7907795cb96f6ae5c5091b2",
+  "commit": "6c20d8d92aebc7c8711cb986b7361548c27e09f5",
   "dirty": false,
-  "started_at": "2026-12-24T03:20:06Z",
+  "started_at": "2026-12-24T09:32:41Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -432,7 +432,6 @@
     "BROWSER-014": {
       "status": "pass",
       "tests": {
-        "noriba-gui[lib]::platform::windows::browser::profile::tests::a_completion_releases_only_its_own_hold": "ok",
         "noriba-gui[lib]::platform::windows::browser::profile::tests::a_completion_removes_exactly_its_own_clear_whatever_the_order": "ok",
         "noriba-gui[lib]::platform::windows::browser::profile::tests::a_ready_view_clears_the_profile_through_itself": "ok",
         "noriba-gui[lib]::platform::windows::browser::profile::tests::a_view_still_being_made_is_waited_for": "ok",
@@ -921,6 +920,24 @@
     "BROWSER-063": {
       "status": "manual",
       "tests": {}
+    },
+    "BROWSER-064": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::platform::windows::browser::view::reload_after_clear_tests::a_move_inside_the_document_shown_reloads_that_document": "ok",
+        "noriba-gui[lib]::platform::windows::browser::view::reload_after_clear_tests::a_page_on_its_way_to_another_document_is_navigated_to_again": "ok",
+        "noriba-gui[lib]::platform::windows::browser::view::reload_after_clear_tests::nothing_on_its_way_or_an_unreadable_source_reloads": "ok",
+        "noriba-gui[test:browser_windows]::downloads::a_clear_after_a_move_inside_the_document_still_loads_the_document_again": "ok",
+        "noriba-gui[test:browser_windows]::downloads::a_clear_that_finishes_while_a_newer_page_is_on_its_way_does_not_bring_the_old_one_back": "ok",
+        "noriba-gui[test:browser_windows]::downloads::a_clear_while_the_pane_is_on_its_way_to_a_download_still_reloads_the_page": "ok",
+        "noriba-gui[test:browser_windows]::downloads::a_first_page_whose_own_clear_finishes_before_an_older_one_still_loads": "ok"
+      }
+    },
+    "BROWSER-065": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::platform::windows::test_synth::pump_tests::pumping_a_queue_that_never_runs_dry_returns": "ok"
+      }
     },
     "BUNDLE-001": {
       "status": "pass",
@@ -9521,7 +9538,7 @@
     }
   },
   "test_totals": {
-    "passed": 7208,
+    "passed": 7215,
     "failed": 0,
     "ignored": 8
   }
