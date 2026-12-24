@@ -2,6 +2,9 @@
 
 Welcome to **noriba**! We are delighted that you are interested in contributing.
 
+> [!IMPORTANT]
+> **Pull requests are not accepted at present.** For now, only the maintainers can open a pull request in this repository. Bug reports and requests are welcome as [issues](https://github.com/tablyrocks/noriba/issues). We plan to accept pull requests later, and this guide is kept ready for that day; until then, use it to build, test and understand the code. For a security problem, follow [`SECURITY.md`](SECURITY.md) instead of opening an issue.
+
 noriba is a fast, native terminal emulator for Windows and macOS built with Rust (`windows-rs` / Direct2D on Windows, `objc2` / AppKit / Metal on macOS). Group your terminals into projects, see every session at a glance, read Markdown, PDF, and source files right next to the terminal, and let terminals message each other across your local network.
 
 ---
@@ -141,6 +144,9 @@ Before designing features or changing subsystem behavior, consult the modular ru
 ---
 
 ## 7. Submitting a Pull Request
+
+> [!IMPORTANT]
+> Pull requests are not accepted at present (see the note at the top of this guide). Please open an [issue](https://github.com/tablyrocks/noriba/issues) instead. The checklist below is what a pull request will have to meet once they are accepted.
 
 When you are ready to submit a contribution, please verify that your branch complies with this checklist:
 
