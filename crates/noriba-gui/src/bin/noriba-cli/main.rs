@@ -498,9 +498,12 @@ fn list_stdin_failure(reason: &str) -> ExitCode {
     ExitCode::from(1)
 }
 
+/// Whether the caller's stdin is a terminal. #442: the WSL script replaces a
+/// terminal stdin with /dev/null and says so in NORIBA_CLI_STDIN_TTY.
 fn atty_stdin() -> bool {
     use std::io::IsTerminal;
     std::io::stdin().is_terminal()
+        || std::env::var_os("NORIBA_CLI_STDIN_TTY").is_some_and(|v| v == "1")
 }
 
 #[cfg(test)]

@@ -23,6 +23,7 @@ fn unique_server() -> IpcServer {
 fn cli_in(server: &IpcServer) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_noriba-cli"));
     c.env_remove("WSL_DISTRO_NAME")
+        .env_remove("NORIBA_CLI_STDIN_TTY")
         .env("NORIBA_TERMINAL_ID", "tid-1")
         .env("NORIBA_IPC", server.endpoint())
         .stdin(Stdio::piped())
@@ -185,4 +186,62 @@ fn msg_list_ignores_an_open_pipe() {
     assert_eq!(child.exit_within(PROMPT), Some(0));
     assert!(started.elapsed() < PROMPT, "it waited for stdin");
     drop(held);
+}
+
+/// #442: the WSL script starts the exe with stdin from /dev/null when the
+/// caller's stdin is a terminal and says so in NORIBA_CLI_STDIN_TTY.
+fn cli_behind_the_wsl_script_on_a_terminal(server: &IpcServer) -> Command {
+    let mut c = cli_in(server);
+    c.env("NORIBA_CLI_STDIN_TTY", "1").stdin(Stdio::null());
+    c
+}
+
+#[test]
+fn a_terminal_stdin_replaced_by_the_wsl_script_still_asks_for_the_message() {
+    let server = unique_server();
+    let mut child = Running(
+        cli_behind_the_wsl_script_on_a_terminal(&server)
+            .args(["msg", "send", "--role", "mac"])
+            .spawn()
+            .unwrap(),
+    );
+    assert_eq!(child.exit_within(PROMPT), Some(2));
+    let err = child.stderr();
+    assert!(
+        err.contains("missing message text (give it as an argument or pipe it on stdin)"),
+        "{err}"
+    );
+    assert!(server.try_recv().is_none(), "nothing may be sent");
+}
+
+#[test]
+fn a_terminal_stdin_replaced_by_the_wsl_script_still_asks_for_the_list_rows() {
+    let server = unique_server();
+    let mut child = Running(
+        cli_behind_the_wsl_script_on_a_terminal(&server)
+            .args(["list", "set"])
+            .spawn()
+            .unwrap(),
+    );
+    assert_eq!(child.exit_within(PROMPT), Some(2));
+    let err = child.stderr();
+    assert!(err.contains("pipe the rows on stdin"), "{err}");
+    assert!(server.try_recv().is_none(), "nothing may be sent");
+}
+
+#[test]
+fn a_message_argument_is_sent_behind_the_wsl_script_on_a_terminal() {
+    let server = unique_server();
+    let mut child = Running(
+        cli_behind_the_wsl_script_on_a_terminal(&server)
+            .args(["msg", "send", "--role", "mac", "hello"])
+            .spawn()
+            .unwrap(),
+    );
+    let req = answer(&server, IpcResponse::ok());
+    assert!(
+        matches!(&req, IpcRequest::MsgSend { message, .. } if message == "hello"),
+        "{req:?}"
+    );
+    assert_eq!(child.exit_within(PROMPT), Some(0));
 }

@@ -1574,3 +1574,49 @@ steps = """
 1. In noriba run noriba-cli view open crates/noriba-gui/tests/fixtures/helvetica-not-embedded.pdf
 """
 expect = "The text is drawn in a Helvetica-like sans serif, with no missing glyphs, overlap or clipping"
+
+[[item]]
+id = "VIEW-079"
+title = "WSL noriba-cli script on a terminal stdin (#442): the script tests stdin, redirects it from /dev/null, sets NORIBA_CLI_STDIN_TTY=1 and adds it to WSLENV, and leaves a `-` argument alone (script text, checked on both OSes); on macOS a real sh on a PTY runs the written script: the exe reads an empty stdin, sees the flag and WSLENV, and its exit code comes back; with a `-` argument the exe keeps the terminal and no flag; a piped stdin reaches the exe untouched with no flag"
+introduced = "v1.0.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::shell_integration::tests::the_wsl_noriba_cli_script_replaces_a_terminal_stdin",
+]
+tests_macos = [
+  "noriba-gui[lib]::shell_integration::tests::the_wsl_noriba_cli_script_replaces_a_terminal_stdin",
+  "noriba-gui[test:shell_integration_unix]::the_cli_script_replaces_a_terminal_stdin_and_tells_the_exe",
+  "noriba-gui[test:shell_integration_unix]::the_cli_script_keeps_a_terminal_stdin_for_a_dash_argument",
+  "noriba-gui[test:shell_integration_unix]::the_cli_script_passes_a_piped_stdin_on",
+]
+
+[[item]]
+id = "VIEW-080"
+title = "noriba-cli started with NORIBA_CLI_STDIN_TTY=1 and an empty stdin (what the WSL script gives it on a terminal, #442) treats stdin as a terminal: msg send with no message and list set with no `-` exit 2 with their terminal messages and send nothing, and a message given as an argument is sent"
+introduced = "v1.0.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:noriba_cli_msg_stdin]::a_terminal_stdin_replaced_by_the_wsl_script_still_asks_for_the_message",
+  "noriba-gui[test:noriba_cli_msg_stdin]::a_terminal_stdin_replaced_by_the_wsl_script_still_asks_for_the_list_rows",
+  "noriba-gui[test:noriba_cli_msg_stdin]::a_message_argument_is_sent_behind_the_wsl_script_on_a_terminal",
+]
+
+[[item]]
+id = "VIEW-081"
+title = "A real WSL distribution: noriba-cli run by Antigravity CLI with no sandbox returns with its output and exit code (#442)"
+introduced = "v1.0.1"
+os = ["windows"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/shell_integration/bin/noriba-cli",
+]
+steps = """
+1. Start noriba, open a WSL terminal and start Antigravity CLI (agy) with no sandbox
+2. Ask it to run `noriba-cli msg status; echo exit=$?`
+3. Ask it to run `noriba-cli terminal close deadbeef00; echo exit=$?`
+"""
+expect = "Both commands return within a few seconds: step 2 prints the status lines and exit=0, step 3 prints `terminal not found` and exit=1"
