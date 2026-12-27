@@ -988,6 +988,96 @@ fn the_cli_script_outside_noriba_says_so_and_exits_2() {
     );
 }
 
+/// A stand-in for `noriba-cli.exe` that reports what the script gave it:
+/// its stdin (a terminal, or what could be read from it), the flag, WSLENV
+/// and its arguments. It exits 7.
+fn reporting_exe(h: &Hooks) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = h.home.join("reportbin");
+    fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("noriba-cli.exe");
+    fs::write(
+        &p,
+        "#!/bin/sh\n\
+         if [ -t 0 ]; then s=tty; else s=\"read:$(cat)\"; fi\n\
+         echo \"EXE stdin=[$s] flag=[$NORIBA_CLI_STDIN_TTY] WSLENV=[$WSLENV] args=[$*]\"\n\
+         exit 7\n",
+    )
+    .unwrap();
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+/// Run `line` in `/bin/sh` under a real PTY (stdin, stdout and stderr are
+/// all the terminal, as in an agent's command terminal) with the written
+/// script on PATH, and return everything printed.
+fn run_cli_script_on_a_terminal(h: &Hooks, exe: &Path, line: &str) -> String {
+    let base = [
+        ("HOME", h.home.display().to_string()),
+        (
+            "PATH",
+            format!("/usr/bin:/bin:{}", h.hook.join("bin").display()),
+        ),
+        ("LANG", "en_US.UTF-8".to_string()),
+        ("NORIBA_CLI", exe.display().to_string()),
+    ];
+    let s = ShellSession::spawn(
+        PtySpec {
+            exe: "/bin/sh".into(),
+            args: vec!["-c".into(), line.into()],
+            cols: 80,
+            rows: 24,
+            cwd: None,
+            env: Vec::new(),
+        },
+        &base,
+    );
+    String::from_utf8_lossy(&s.finish()).into_owned()
+}
+
+/// #442: on a terminal the exe gets /dev/null as stdin (WSL would wait for
+/// an answer to its cursor position query otherwise) and the flag that says
+/// so, passed on through WSLENV; its exit code comes back.
+#[test]
+fn the_cli_script_replaces_a_terminal_stdin_and_tells_the_exe() {
+    let h = hooks();
+    let exe = reporting_exe(&h);
+    let out = run_cli_script_on_a_terminal(&h, &exe, "noriba-cli msg status; echo RC=$?");
+    assert!(out.contains("EXE stdin=[read:] flag=[1]"), "{out:?}");
+    assert!(
+        out.contains("WSLENV=[WSL_DISTRO_NAME:NORIBA_CLI_STDIN_TTY]"),
+        "{out:?}"
+    );
+    assert!(out.contains("args=[msg status]"), "{out:?}");
+    assert!(out.contains("RC=7"), "{out:?}");
+}
+
+/// #442: `-` asks for stdin to its end, a terminal included.
+#[test]
+fn the_cli_script_keeps_a_terminal_stdin_for_a_dash_argument() {
+    let h = hooks();
+    let exe = reporting_exe(&h);
+    let out = run_cli_script_on_a_terminal(&h, &exe, "noriba-cli msg send --role mac -");
+    assert!(out.contains("EXE stdin=[tty] flag=[]"), "{out:?}");
+    assert!(out.contains("WSLENV=[WSL_DISTRO_NAME]"), "{out:?}");
+    assert!(out.contains("args=[msg send --role mac -]"), "{out:?}");
+}
+
+/// #442: a pipe on stdin reaches the exe untouched, also when stdout and
+/// stderr are a terminal.
+#[test]
+fn the_cli_script_passes_a_piped_stdin_on() {
+    let h = hooks();
+    let exe = reporting_exe(&h);
+    let out =
+        run_cli_script_on_a_terminal(&h, &exe, "echo piped text | noriba-cli msg send --role mac");
+    assert!(
+        out.contains("EXE stdin=[read:piped text] flag=[]"),
+        "{out:?}"
+    );
+    assert!(out.contains("WSLENV=[WSL_DISTRO_NAME]"), "{out:?}");
+}
+
 /// The WSL wrapper cannot run here (no /mnt/c), but it must at least be a
 /// syntactically valid POSIX sh program.
 #[test]

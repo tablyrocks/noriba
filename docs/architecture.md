@@ -73,6 +73,9 @@ forget its preview-card images and redraw the modals and the status popup.
 finds the hosting noriba through the `NORIBA_IPC` / `NORIBA_TERMINAL_ID` environment of the
 terminal it runs in, sends one `IpcRequest` (`noriba_viewer::protocol`) per connection over the
 current-user-only endpoint (named pipe on Windows, unix socket on macOS), and prints the reply.
+In WSL the command is a sh script that runs the Windows `noriba-cli.exe`; on a terminal stdin it
+gives the exe `/dev/null` and `NORIBA_CLI_STDIN_TTY=1` (#442), so an agent whose command terminal
+never answers WSL's cursor position query (Antigravity CLI) still gets the command back.
 
 ```
 noriba-cli view … / msg … / terminal … / list …

@@ -444,6 +444,27 @@ mod tests {
         }
     }
 
+    /// #442: a terminal stdin is replaced by /dev/null (WSL would wait for
+    /// an answer to its cursor position query otherwise), the exe is told
+    /// through NORIBA_CLI_STDIN_TTY, and a `-` argument keeps the terminal.
+    #[test]
+    fn the_wsl_noriba_cli_script_replaces_a_terminal_stdin() {
+        let s = WSL_NORIBA_CLI;
+        let test = pos(s, "[ -t 0 ]");
+        let redirected = pos(s, "</dev/null");
+        assert!(test < redirected, "{s}");
+        assert!(pos(s, "\"$arg\" = \"-\"") < redirected, "{s}");
+        let line = s[..redirected].rsplit('\n').next().unwrap();
+        assert!(line.contains("NORIBA_CLI_STDIN_TTY=1"), "{line}");
+        assert!(
+            line.contains("WSL_DISTRO_NAME:NORIBA_CLI_STDIN_TTY"),
+            "{line}"
+        );
+        assert!(line.contains("exec \"$exe\" \"$@\""), "{line}");
+        // The other path still runs the exe with the caller's stdin.
+        assert!(s[redirected..].contains("exec \"$exe\" \"$@\"\n"), "{s}");
+    }
+
     /// The wrapper appends the script's folder at the END of PATH, so a
     /// user's own `noriba-cli` earlier on PATH still wins (spec R8), and
     /// every shell it execs (and their children) inherits it.
