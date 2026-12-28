@@ -1,6 +1,6 @@
 # Using noriba-cli from a sandboxed agent
 
-For people who run an AI coding agent such as Claude Code, Codex CLI or Antigravity CLI in a noriba terminal (#440, #445). Read this when one of the following is true:
+For people who run an AI coding agent such as Claude Code, Codex CLI or Antigravity CLI in a noriba terminal (#440, #445, #450). Read this when one of the following is true:
 
 - The agent ran `noriba-cli` and it failed with a permission error. A line starting with `noriba-cli: hint:` may have sent you here.
 - The agent runs in a sandbox and you are about to install the noriba skills.
@@ -47,10 +47,10 @@ The IPC endpoint is where noriba listens for connections from `noriba-cli`: a Un
 | Agent | When the sandbox stops `noriba-cli` | Run without a sandbox | Allow only the IPC endpoint | Run `noriba-cli` outside the sandbox |
 | :- | :- | :- | :- | :- |
 | Claude Code | On macOS and in WSL, once you enable the sandbox. On Windows the sandbox does not work | Works (the default) | macOS only | Works |
-| Codex CLI | On macOS and in WSL, with no settings at all. In an ordinary session on Windows it was not stopped | Works | macOS only (several settings) | Did not work with a person answering the confirmation. With the automatic reviewer it works, depending on how you ask |
+| Codex CLI | On macOS and in WSL, with no settings at all. In an ordinary session on Windows it was not stopped | Works | macOS only (several settings) | Works. With a saved rule it runs with no confirmation. With the approval policy `on-request`, it runs when you approve on the confirmation screen |
 | Antigravity CLI | On macOS, on Windows and in WSL, when the sandbox is enabled and in auto mode | Works | No such setting | Works |
 
-The "Run `noriba-cli` outside the sandbox" method depends on the agent running the command again outside the sandbox after the first failure. If you ask the agent to run a command "exactly once", it may end with the failure and not run it again.
+The "Run `noriba-cli` outside the sandbox" method depends on the agent running the command again outside the sandbox after the first failure. If you ask the agent to run a command "exactly once", it may end with the failure and not run it again. "Exclude it from the sandbox" in Claude Code and "Save a rule" in Codex CLI run `noriba-cli` outside the sandbox from the first run, so they do not depend on how you ask.
 
 ## 3. Finding the folder of the IPC endpoint (macOS)
 
@@ -162,15 +162,33 @@ codex \
 
 ### 5.3 Run noriba-cli outside the sandbox
 
-The result depends on who approves.
+There are three ways.
 
-| Who approves | What happens |
-| :- | :- |
-| You (answering a confirmation screen) | Did not work. When the agent requests a run outside the sandbox, no confirmation screen appears and the request is rejected automatically |
-| The automatic reviewer (`approvals_reviewer = "auto_review"`) | When the agent requests a run outside the sandbox, the reviewer decides, and an approved command runs outside the sandbox |
+| Way | Setting | What happens |
+| :- | :- | :- |
+| Save a rule | A rule that allows `noriba-cli` commands in `~/.codex/rules/default.rules` | A command the rule matches runs outside the sandbox from the first run, with no confirmation. The agent does not need to request a run outside the sandbox |
+| Approve each confirmation | Start with the approval policy `on-request` (`-a on-request`) | When the agent requests a run outside the sandbox, a confirmation screen appears. An approved command runs outside the sandbox |
+| Leave it to the automatic reviewer | `approvals_reviewer = "auto_review"` | When the agent requests a run outside the sandbox, the reviewer decides, and an approved command runs outside the sandbox |
 
-- Even with the automatic reviewer, the agent does not always request a run outside the sandbox by itself. It did when asked "if the sandbox blocks it, request to run it outside the sandbox". When not asked, it ended with the failure.
-- To keep the sandbox on and not depend on how you ask, use the method in [5.2](#52-allow-only-the-ipc-endpoint).
+A rule looks like this. This example allows commands that start with `noriba-cli msg`.
+
+```python
+prefix_rule(pattern=["noriba-cli", "msg"], decision="allow")
+```
+
+You can check whether a rule matches a command with the following command. It does not run the command. When the rule matches, the output contains `"decision":"allow"`.
+
+```sh
+codex execpolicy check -r ~/.codex/rules/default.rules -- noriba-cli msg status
+```
+
+- With a saved rule, a matching `noriba-cli` command runs with no confirmation screen and with nothing that says it runs outside the sandbox. You accept the risk in [1.](#1-what-to-know-first) without being asked each time.
+- The rule worked in interactive sessions and in `codex exec`.
+- The words you list decide what the rule covers. `["noriba-cli", "msg"]` allows every `msg` operation, including `msg send` and `msg join`. More words narrow it, as in `["noriba-cli", "msg", "status"]`. With `["noriba-cli"]`, `noriba-cli terminal open` also runs outside the sandbox with no confirmation.
+- The second choice of the confirmation screen, "Yes, and don't ask again for commands that start with ...", makes Codex write a rule to the same file. It covers the words shown in the choice (the three words `noriba-cli msg status` when that command was approved).
+- In an interactive session started with no flags and with no approval policy in the configuration file (`/status` shows `Workspace (granular)` as Permissions), a request to run outside the sandbox was rejected automatically with no confirmation screen when no rule was saved. To answer confirmations yourself, start with `-a on-request` (`/status` then shows `Workspace (Ask for approval)`). A saved rule worked in both kinds of session.
+- With "Approve each confirmation" and "Leave it to the automatic reviewer", the agent does not always request a run outside the sandbox by itself. It did when asked "if the sandbox blocks it, request to run it outside the sandbox". When not asked, it ended with the failure.
+- To keep the sandbox on and not depend on how you ask, use "Save a rule" or the method in [5.2](#52-allow-only-the-ipc-endpoint).
 
 ## 6. Antigravity CLI
 
@@ -228,8 +246,8 @@ For an agent that runs in a WSL terminal opened in noriba on Windows. In WSL the
 ### 7.3 Codex CLI (WSL)
 
 - Run without a sandbox: with `sandbox_mode` set to `danger-full-access`, `noriba-cli` works.
-- Run outside the sandbox: as on macOS, it did not work with a person answering the confirmation. With the automatic reviewer (`approvals_reviewer = "auto_review"`), the run outside the sandbox was approved when the agent was asked "if the sandbox blocks it, request to run it outside the sandbox". The same holds in an interactive session.
-- The "Allow only the IPC endpoint" method cannot be used in WSL, so the only method that does not depend on how you ask is "Run without a sandbox".
+- Run outside the sandbox: the three ways in [5.3](#53-run-noriba-cli-outside-the-sandbox) (save a rule, approve each confirmation, leave it to the automatic reviewer) gave the same results in WSL as on macOS. The rule is written the same way and the same notes apply.
+- The "Allow only the IPC endpoint" method cannot be used in WSL, so what does not depend on how you ask is the "Run without a sandbox" method and "Save a rule".
 - Allowing `/run/WSL` in a permission profile, or enabling the network, has no effect.
 
 ### 7.4 Antigravity CLI (WSL)
@@ -252,7 +270,7 @@ The noriba skills (`noriba-messaging`, `noriba-terminal`, `noriba-viewer`, `nori
 
 - To use the skills from a sandboxed agent, you need one of the three methods in [2. The methods you can choose](#2-the-methods-you-can-choose).
 - In Claude Code, installing the skills means choosing "add an allow rule" of the "Run `noriba-cli` outside the sandbox" method ([4.3](#43-when-you-use-the-noriba-skills)).
-- Codex CLI and Antigravity CLI did not treat a skill's `allowed-tools` as a permission. Installing the skills does not change how approvals behave there.
+- Codex CLI and Antigravity CLI did not treat a skill's `allowed-tools` as a permission. Installing the skills does not change how approvals behave there. To run without confirmations in Codex CLI, save a rule ([5.3](#53-run-noriba-cli-outside-the-sandbox)).
 - `noriba-terminal` and `noriba-subagent-driven-development` use `noriba-cli terminal open`: the agent starts other agents and commands in new terminals.
 
 ## 9. When it does not work
@@ -263,6 +281,8 @@ The noriba skills (`noriba-messaging`, `noriba-terminal`, `noriba-viewer`, `nori
 | `Operation not permitted (os error 1)` (macOS) | The sandbox stops the connection to the Unix socket |
 | `Access is denied. (os error 5)` (Windows) | A command inside the sandbox cannot connect to the named pipe |
 | `Command denied by sandbox` (Codex CLI) | Same as above. Codex replaces the error text |
+| A request to run outside the sandbox is rejected with no confirmation screen (Codex CLI). The error text contains `sandbox_approval: false` | The approval policy of the session does not accept such requests. Start with `-a on-request`, or save a rule ([5.3](#53-run-noriba-cli-outside-the-sandbox)) |
+| `noriba-cli: unknown terminal` (Codex CLI, an interactive session started with no flags) | Not related to a sandbox. Codex's background server (`/status` shows `Server: Local background server`) was started earlier in another terminal and still carries that terminal's `NORIBA_TERMINAL_ID`. A session started with a `-c` option does not use the background server and did not show this |
 | `run this inside a noriba terminal` | Not related to a sandbox. The agent is not running inside a noriba terminal |
 | Antigravity CLI, run with nobody answering, ends without running the command | An operation that needs approval was rejected automatically. The exit code is still 0 |
 | Codex CLI fails although you added a permission profile | `--sandbox` is passed as well, so the permission profile is ignored |
@@ -278,8 +298,11 @@ The steps in this guide were tested from 2026-12-25 to 2026-12-28 with the versi
 
 Not tested:
 
-- Settings written in the per-user settings files (`~/.claude/settings.json`, `~/.codex/config.toml`, `~/.gemini/antigravity-cli/settings.json`). What was tested are settings in a project's settings file and settings given at start.
+- Settings written in the per-user settings files (`~/.claude/settings.json`, `~/.codex/config.toml`, `~/.gemini/antigravity-cli/settings.json`). What was tested are settings in a project's settings file and settings given at start. The Codex CLI rules file (`~/.codex/rules/default.rules`) was tested as the per-user file.
 - Codex CLI with its Windows sandbox enabled. What was tested is a PC with the feature flags at their defaults.
+- Whether a Codex CLI rule also matches a command that names `noriba-cli` by an absolute path or has `env` in front. What was tested is the command written with the bare name `noriba-cli`.
+- A reliable way to fix Codex CLI's background server when it still carries the `NORIBA_TERMINAL_ID` of an old terminal.
+- A saved rule in Codex CLI on Windows.
 - Linux other than WSL.
 - Antigravity CLI in WSL with an installed noriba later than v1.0.0. What was tested is v1.0.0 combined with copies of the `noriba-cli` files that change in the later version.
 - How Codex CLI and Antigravity CLI treat a skill's `allowed-tools` on macOS and Windows. What was tested is WSL.
