@@ -1,5 +1,5 @@
-//! #452 mockup (temporary): three candidate arrangements of the reply panel's
-//! fourteen keys, each at a wide panel and at the panel's minimum width.
+//! #452 mockup (temporary): the proposed arrangement of the reply panel's
+//! sixteen keys, in two rows and in three, each at four panel widths.
 //! It is here to be looked at and compared; the chosen arrangement moves into
 //! `RemoteInputPanelLayout` and this file goes away.
 
@@ -18,10 +18,15 @@ const KEY_H: f32 = 28.0;
 const KEY_GAP: f32 = 6.0;
 const KEY_UNIT_MAX: f32 = 48.0;
 const STATUS_H: f32 = 16.0;
-const PANEL_H: f32 = PAD * 2.0 + FIELD_H + ROW_GAP + KEY_H + ROW_GAP + KEY_H + ROW_GAP + STATUS_H;
+/// The tallest panel (three key rows); every sample gets this much room.
+const PANEL_H: f32 = panel_height(3);
 
-/// The panel's width on a 1200 px terminal (62 %), a middle width and its minimum width.
-const WIDTHS: [f32; 3] = [744.0, 520.0, 360.0];
+const fn panel_height(key_rows: usize) -> f32 {
+    PAD * 2.0 + FIELD_H + ROW_GAP + (KEY_H + ROW_GAP) * key_rows as f32 + STATUS_H
+}
+
+/// The panel's width on a 1200 px terminal (62 %), the width where the rows change, one under it and the minimum.
+const WIDTHS: [f32; 4] = [744.0, 520.0, 480.0, 360.0];
 const NOTE_H: f32 = 22.0;
 const PANEL_GAP: f32 = 12.0;
 const LAYOUT_H: f32 = NOTE_H + (PANEL_H + PANEL_GAP) * WIDTHS.len() as f32 + 8.0;
@@ -35,102 +40,15 @@ struct Row {
 
 struct Arrangement {
     note: &'static str,
-    rows: [Row; 2],
+    rows: &'static [Row],
 }
 
-const ARRANGEMENTS: [Arrangement; 4] = [
+const ARRANGEMENTS: [Arrangement; 2] = [
     Arrangement {
-        note: "A. by purpose, 7 + 7: choose and answer / erase, stop, look back",
-        rows: [
+        note: "Wide (520 px and up): two rows. Answer / erase left, arrows with Home / End, up / down pairs stacked",
+        rows: &[
             Row {
-                cols: &[1.0, 1.0, 1.0, 1.0, 0.4, 1.6, 1.2, 1.2],
-                cells: &[
-                    (0, 1, "↑"),
-                    (1, 1, "↓"),
-                    (2, 1, "←"),
-                    (3, 1, "→"),
-                    (5, 1, "Enter"),
-                    (6, 1, "Esc"),
-                    (7, 1, "Tab"),
-                ],
-            },
-            Row {
-                cols: &[1.2, 1.2, 0.4, 1.8, 0.4, 1.5, 1.5, 1.9, 1.9],
-                cells: &[
-                    (0, 1, "BS"),
-                    (1, 1, "Del"),
-                    (3, 1, "Ctrl+C"),
-                    (5, 1, "PgUp"),
-                    (6, 1, "PgDn"),
-                    (7, 1, "Scroll ▲"),
-                    (8, 1, "Scroll ▼"),
-                ],
-            },
-        ],
-    },
-    Arrangement {
-        note: "B. keys that reach the app (9) / Ctrl+C apart, then the view keys",
-        rows: [
-            Row {
-                cols: &[1.0, 1.0, 1.0, 1.0, 0.4, 1.6, 1.2, 1.2, 0.4, 1.2, 1.2],
-                cells: &[
-                    (0, 1, "↑"),
-                    (1, 1, "↓"),
-                    (2, 1, "←"),
-                    (3, 1, "→"),
-                    (5, 1, "Enter"),
-                    (6, 1, "Esc"),
-                    (7, 1, "Tab"),
-                    (9, 1, "BS"),
-                    (10, 1, "Del"),
-                ],
-            },
-            Row {
-                cols: &[1.8, 1.2, 1.5, 1.5, 1.9, 1.9],
-                cells: &[
-                    (0, 1, "Ctrl+C"),
-                    (2, 1, "PgUp"),
-                    (3, 1, "PgDn"),
-                    (4, 1, "Scroll ▲"),
-                    (5, 1, "Scroll ▼"),
-                ],
-            },
-        ],
-    },
-    Arrangement {
-        note: "C. keyboard-like: answer / erase left, arrows as an inverted T, up / down pairs stacked",
-        rows: [
-            Row {
-                cols: &C_COLS,
-                cells: &[
-                    (0, 1, "Esc"),
-                    (1, 1, "Tab"),
-                    (2, 1, "BS"),
-                    (3, 1, "Del"),
-                    (4, 1, "Enter"),
-                    (7, 1, "↑"),
-                    (10, 1, "PgUp"),
-                    (11, 1, "Scroll ▲"),
-                ],
-            },
-            Row {
-                cols: &C_COLS,
-                cells: &[
-                    (0, 2, "Ctrl+C"),
-                    (6, 1, "←"),
-                    (7, 1, "↓"),
-                    (8, 1, "→"),
-                    (10, 1, "PgDn"),
-                    (11, 1, "Scroll ▼"),
-                ],
-            },
-        ],
-    },
-    Arrangement {
-        note: "D. C with Home / End beside the up arrow (16 keys)",
-        rows: [
-            Row {
-                cols: &D_COLS,
+                cols: &WIDE_COLS,
                 cells: &[
                     (0, 1, "Esc"),
                     (1, 1, "Tab"),
@@ -145,7 +63,7 @@ const ARRANGEMENTS: [Arrangement; 4] = [
                 ],
             },
             Row {
-                cols: &D_COLS,
+                cols: &WIDE_COLS,
                 cells: &[
                     (0, 2, "Ctrl+C"),
                     (6, 1, "←"),
@@ -157,13 +75,50 @@ const ARRANGEMENTS: [Arrangement; 4] = [
             },
         ],
     },
+    Arrangement {
+        note: "Narrow (under 520 px): three rows. The answer / erase keys get their own row",
+        rows: &[
+            Row {
+                cols: &[1.2, 1.2, 1.2, 1.2, 1.7],
+                cells: &[
+                    (0, 1, "Esc"),
+                    (1, 1, "Tab"),
+                    (2, 1, "BS"),
+                    (3, 1, "Del"),
+                    (4, 1, "Enter"),
+                ],
+            },
+            Row {
+                cols: &NARROW_COLS,
+                cells: &[
+                    (0, 1, "Ctrl+C"),
+                    (2, 1, "Home"),
+                    (3, 1, "↑"),
+                    (4, 1, "End"),
+                    (6, 1, "PgUp"),
+                    (7, 1, "Scroll ▲"),
+                ],
+            },
+            Row {
+                cols: &NARROW_COLS,
+                cells: &[
+                    (2, 1, "←"),
+                    (3, 1, "↓"),
+                    (4, 1, "→"),
+                    (6, 1, "PgDn"),
+                    (7, 1, "Scroll ▼"),
+                ],
+            },
+        ],
+    },
 ];
 
-/// Arrangement D's columns: the arrow block's side columns are wide enough for Home / End.
-const D_COLS: [f32; 12] = [1.2, 1.2, 1.2, 1.2, 1.6, 0.3, 1.4, 1.0, 1.4, 0.3, 1.5, 1.9];
+/// The two-row columns, shared by both rows so the pairs line up; each weight
+/// follows the width its label needs, so every label fits from 520 px up.
+const WIDE_COLS: [f32; 12] = [1.2, 1.2, 1.2, 1.2, 1.7, 0.2, 1.45, 1.0, 1.45, 0.2, 1.5, 2.4];
 
-/// Arrangement C's columns, shared by both rows so the pairs line up.
-const C_COLS: [f32; 12] = [1.2, 1.2, 1.2, 1.2, 1.6, 0.3, 1.0, 1.0, 1.0, 0.3, 1.5, 1.9];
+/// The columns of the lower two rows of the three-row arrangement.
+const NARROW_COLS: [f32; 8] = [1.9, 0.2, 1.4, 0.95, 1.4, 0.2, 1.45, 2.3];
 
 pub const HEIGHT: f32 = CAPTION_HEIGHT + LAYOUT_H * ARRANGEMENTS.len() as f32 + SECTION_GAP;
 
@@ -186,7 +141,7 @@ pub fn draw_remote_key_layout_mockup(
         fonts,
         palette,
         top_y,
-        "#452 mockup — reply panel key arrangements (744 px, 520 px and the 360 px minimum)",
+        "#452 mockup — reply panel key arrangements (744, 520, 480 and the 360 px minimum)",
     );
     let mut y = top_y + CAPTION_HEIGHT;
     for arrangement in &ARRANGEMENTS {
@@ -203,7 +158,7 @@ pub fn draw_remote_key_layout_mockup(
                 canvas,
                 fonts,
                 palette,
-                Rect::new(CANVAS_PAD_X, y, width, PANEL_H),
+                Rect::new(CANVAS_PAD_X, y, width, panel_height(arrangement.rows.len())),
                 arrangement,
             );
             y += PANEL_H + PANEL_GAP;
@@ -270,7 +225,7 @@ fn draw_panel(
         .map(|row| unit_for(row, inner_w))
         .fold(f32::INFINITY, f32::min);
     let mut key_y = row_y + FIELD_H + ROW_GAP;
-    for row in &arrangement.rows {
+    for row in arrangement.rows {
         let mut xs = Vec::with_capacity(row.cols.len());
         let mut x = inner_x;
         for weight in row.cols {
