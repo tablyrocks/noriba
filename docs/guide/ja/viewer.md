@@ -293,6 +293,7 @@ PDF でも同じ流れが使えます。エージェントが PDF に注釈を�
 | `noriba-cli: view open: <理由>` | `noriba-cli` 自身が、noriba に尋ねる前に URL を断りました (http / https でない、ユーザー情報がある、ホストがない、長すぎるなど)。終了コードは 2 です。URL を直してください |
 | `unknown terminal` | noriba がこのターミナルを知りません。ターミナルを開き直してください |
 | `cannot communicate with noriba: ...` / `noriba is not responding` | noriba が応答しません。終了しているか、忙しい可能性があります |
+| `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` (`cannot communicate with noriba` の次の行) | 権限のエラーで、`noriba-cli` が noriba に届きませんでした。エージェントにかけたサンドボックスが理由かもしれません。[サンドボックスをかけたエージェントから noriba-cli を使う](sandbox.md) を見てください |
 | `cannot encode the request (is the path valid UTF-8?): ...` | パスに扱えない文字が含まれています |
 
 `noriba-cli` は、成功すると終了コード 0、使い方の誤り・noriba の外での実行・`noriba-cli` 自身が (noriba に尋ねる前に) URL を断ったときは 2、noriba が断ったか応答しなかったときは 1 で終わります。

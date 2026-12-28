@@ -167,6 +167,7 @@ nothing either. Otherwise:
 | 1 | `noriba-cli: this noriba does not support `list set` (update noriba)` | The running noriba is too old; the user needs to update it. |
 | 1 | `unknown terminal` | noriba no longer knows the calling terminal; the user should reopen it. |
 | 1 | `cannot communicate with noriba` / `noriba is not responding` | noriba did not answer; it may have been closed or be busy. |
+| 1 | `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` (a line after `cannot communicate with noriba`, or after a WSL error) | A permission error kept `noriba-cli` from noriba, and a sandbox around you may be the reason. Tell the user so, and give them the address in that line. |
 | 127 / not found | `noriba-cli: command not found` | `noriba-cli` is not on PATH: noriba is probably not the host terminal. |
 
 Report errors in a sentence, quoting the error text; do not loop on retries.
