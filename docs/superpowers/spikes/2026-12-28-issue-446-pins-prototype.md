@@ -48,6 +48,7 @@ Text in an app that takes the mouse (such as Claude Code) is selected with Shift
 - A view of finished pins, and undo for the check button.
 - The list slot is shared with `noriba-cli list set` (#298): unfolded pins hide that list until they are folded.
 - Showing a long copy replaces the file open in that terminal's viewer.
+- In an app that takes the mouse (Claude Code in full screen, vim) the app gets the drag and noriba has no selection. Pin Selection then takes the screen text between press and release, whole rows in between. Text the app scrolled past during the drag, and a double-click selection, are not covered; Shift+drag works for text on the screen. With nothing to pin, a dialog says so.
 - The file is written on the UI thread.
 - `skills/`, `docs/security/threat-model.md` and `.agents/rules/invariants.md` are not updated.
 
@@ -61,4 +62,6 @@ Text in an app that takes the mouse (such as Claude Code) is selected with Shift
 
 ## 5. Findings
 
-To be filled in after use in real work.
+- 2026-12-29: Cmd+S did nothing, without a word, on text selected in Claude Code in full screen. The app had taken the drag, so noriba had no selection. Fixed as described in section 3.
+
+More to be filled in during the trial.

@@ -340,9 +340,7 @@ impl App {
                 ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
                     self.state.projects.len() >= 2
                 }
-                ShortcutAction::PinSelection => {
-                    self.selected_text().is_some_and(|t| !t.trim().is_empty())
-                }
+                ShortcutAction::PinSelection => self.pinnable_text().is_some(),
                 ShortcutAction::TogglePreviews => {
                     active_project.is_some_and(|p| self.state.previews_toggle_available(p.id))
                 }

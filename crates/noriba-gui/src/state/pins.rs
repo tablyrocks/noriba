@@ -11,6 +11,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::state::ids::TerminalId;
+
 /// Marks a sidebar list revision as the pins pane's. `ListHub` counts up from
 /// 0, so its revisions never carry this bit.
 const PIN_REV_BIT: u64 = 1 << 63;
@@ -46,6 +48,18 @@ pub struct PinOrigin {
     pub from_cli: bool,
 }
 
+/// A left-button drag that went to the app in the terminal (Claude Code in full
+/// screen, vim). noriba has no selection then, so it notes the text itself.
+#[derive(Debug, Clone)]
+pub struct AppDrag {
+    pub tid: TerminalId,
+    /// Screen cell of the press, (col, row).
+    pub from: (u16, u16),
+    /// The text between press and release, as the screen showed it at the
+    /// release. `None` while the button is down.
+    pub text: Option<String>,
+}
+
 /// What became of an added text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Added {
@@ -62,6 +76,8 @@ pub struct PinHub {
     unreadable: bool,
     pins: Vec<Pin>,
     seq: u64,
+    /// The last drag an app with mouse tracking took, for Pin Selection.
+    pub app_drag: Option<AppDrag>,
     /// The pane is hidden; the rail button keeps the count.
     pub collapsed: bool,
     pub scroll_y: f32,

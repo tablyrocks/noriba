@@ -1,12 +1,17 @@
 //! #446 prototype: pins from the CLI and clicks in the pins pane.
 
+use std::sync::{Arc, Mutex};
+
+use noriba_pty::FakePty;
 use noriba_viewer::protocol::IpcRequest;
 
 use crate::app::App;
 use crate::dispatch::WidgetAction;
+use crate::shortcut::ShortcutAction;
 use crate::state::ids::TerminalId;
 use crate::state::modal::ModalForm;
 use crate::state::shell_choice::available_picker_shells;
+use crate::window::{MOD_SHIFT, MouseButton};
 
 fn two_terminals() -> (App, TerminalId, TerminalId) {
     let mut app = App::new_test_app().unwrap();
@@ -129,4 +134,81 @@ fn the_rail_button_folds_unfolds_and_opens_a_collapsed_sidebar() {
     app.dispatch(WidgetAction::TogglePins);
     assert!(!app.state().sidebar_collapsed);
     assert!(!app.state().pins.collapsed);
+}
+
+/// A terminal whose app takes the mouse (Claude Code in full screen).
+fn mouse_app() -> (App, TerminalId, Arc<Mutex<FakePty>>) {
+    let mut app = App::new_test_app().unwrap();
+    let (tid, fake) = app.test_seed_fake_session();
+    let mut router =
+        crate::app::input::router::InputRouter::with_scheme(crate::shortcut::ShortcutScheme::Mac);
+    router.render_frame(&mut app, &mut super::links_hover::Rec::default());
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b[?1002h\x1b[?1006hdecide A or B");
+    app.test_pump_all_sessions();
+    (app, tid, fake)
+}
+
+fn drag(app: &mut App, from: u16, to: u16, mods: u32) {
+    let (x, y) = app.test_cell_center_px(from, 0).expect("laid out");
+    let route = app.handle_mouse_click(MouseButton::Left, x, y, mods);
+    let (x, y) = app.test_cell_center_px(to, 0).expect("laid out");
+    app.handle_mouse_release(MouseButton::Left, x, y, mods, route);
+}
+
+fn open_texts(app: &App) -> Vec<String> {
+    app.state().pins.open().map(|p| p.text.clone()).collect()
+}
+
+#[test]
+fn text_dragged_over_in_a_mouse_app_is_pinned() {
+    let (mut app, _, fake) = mouse_app();
+    drag(&mut app, 0, 5, 0);
+    // The app redraws after the release; the pin keeps what was dragged over.
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\r\x1b[2Kdecide A or B, later");
+    app.test_pump_all_sessions();
+    fake.lock().unwrap().push_incoming(b"\rDECIDE A or B");
+    app.test_pump_all_sessions();
+    app.dispatch_shortcut(ShortcutAction::PinSelection);
+    assert_eq!(open_texts(&app), ["decide"]);
+    assert!(
+        app.selected_text().is_none(),
+        "no highlight of noriba's own"
+    );
+    // Backwards, too.
+    drag(&mut app, 12, 7, 0);
+    app.dispatch_shortcut(ShortcutAction::PinSelection);
+    assert_eq!(open_texts(&app)[0], "A or B");
+}
+
+#[test]
+fn a_click_typing_or_another_terminal_forgets_the_dragged_text() {
+    let (mut app, tid, _) = mouse_app();
+    drag(&mut app, 0, 5, 0);
+    drag(&mut app, 3, 3, 0);
+    app.dispatch_shortcut(ShortcutAction::PinSelection);
+    drag(&mut app, 0, 5, 0);
+    app.note_user_input(tid);
+    app.dispatch_shortcut(ShortcutAction::PinSelection);
+    drag(&mut app, 0, 5, 0);
+    drag(&mut app, 0, 5, MOD_SHIFT);
+    app.dispatch_shortcut(ShortcutAction::PinSelection);
+    drag(&mut app, 0, 5, 0);
+    app.test_seed_fake_session();
+    app.dispatch_shortcut(ShortcutAction::PinSelection);
+    assert!(open_texts(&app).is_empty(), "{:?}", open_texts(&app));
+}
+
+#[test]
+fn pinning_nothing_says_so() {
+    let (mut app, ..) = mouse_app();
+    app.dispatch_shortcut(ShortcutAction::PinSelection);
+    app.flush_pending_notices();
+    let top = app.modal_stack().last().map(|m| &m.form);
+    assert!(
+        matches!(top, Some(ModalForm::Notice { lines, .. }) if lines.join(" ").contains("Shift"))
+    );
 }

@@ -190,6 +190,8 @@ impl App {
     /// (spec §2.6, `AttentionTracker::user_input`). Not called for wheel reports, DSR / CPR replies,
     /// focus reports or shortcuts.
     pub(super) fn note_user_input(&mut self, tid: TerminalId) {
+        // #446 prototype: input moves the app on from the text dragged over.
+        self.state.pins.app_drag.take_if(|d| d.tid == tid);
         let Some(session) = self.sessions.get_mut(&tid) else {
             return;
         };

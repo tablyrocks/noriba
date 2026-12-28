@@ -1,12 +1,13 @@
 //! #446 PROTOTYPE (throwaway): adding pins, and clicks in the pins pane.
 
+use noriba_terminal::SelectionMode;
 use noriba_viewer::protocol::IpcResponse;
 
 use super::App;
 use super::viewer::tid_of;
 use crate::state::ids::TerminalId;
 use crate::state::modal::Modal;
-use crate::state::pins::{MAX_TEXT_CHARS, PinOrigin, now_unix};
+use crate::state::pins::{AppDrag, MAX_TEXT_CHARS, PinOrigin, now_unix};
 
 fn cut_message() -> String {
     format!("The text was longer than {MAX_TEXT_CHARS} characters; only the start was kept.")
@@ -43,12 +44,60 @@ impl App {
         }
     }
 
-    /// Edit > Pin Selection and its shortcut. No selection: nothing happens.
+    /// The text Pin Selection takes: noriba's selection, else what was last
+    /// dragged over in an app that takes the mouse.
+    pub(in crate::app) fn pinnable_text(&self) -> Option<String> {
+        self.selected_text()
+            .or_else(|| {
+                let drag = self.state.pins.app_drag.as_ref()?;
+                (Some(drag.tid) == self.state.active_terminal)
+                    .then(|| drag.text.clone())
+                    .flatten()
+            })
+            .filter(|t| !t.trim().is_empty())
+    }
+
+    /// The app got the left press at this screen cell.
+    pub(in crate::app) fn app_drag_begin(&mut self, from: (u16, u16)) {
+        self.state.pins.app_drag = self.state.active_terminal.map(|tid| AppDrag {
+            tid,
+            from,
+            text: None,
+        });
+    }
+
+    /// The app got the matching release: read the cells in between now, before
+    /// the app redraws them. A click without a drag leaves nothing.
+    pub(in crate::app) fn app_drag_end(&mut self, to: (u16, u16)) {
+        let Some(mut drag) = self.state.pins.app_drag.take() else {
+            return;
+        };
+        if drag.from == to || Some(drag.tid) != self.state.active_terminal {
+            return;
+        }
+        let Some(session) = self.active_session_mut() else {
+            return;
+        };
+        // Borrows the selection for one read; the press already cleared it.
+        session.begin_selection(drag.from.1, drag.from.0, SelectionMode::Character);
+        session.update_selection(to.1, to.0);
+        drag.text = session.selected_text();
+        session.clear_selection();
+        self.state.pins.app_drag = Some(drag);
+    }
+
+    /// Edit > Pin Selection and its shortcut. Nothing to pin: say so, since an
+    /// app's own highlight looks like a selection.
     pub(in crate::app) fn pin_selection(&mut self) {
         let Some(tid) = self.state.active_terminal else {
             return;
         };
-        let Some(text) = self.selected_text().filter(|t| !t.trim().is_empty()) else {
+        let Some(text) = self.pinnable_text() else {
+            self.queue_notice(Modal::notice(
+                "Nothing to pin",
+                &["Drag over the text first. If that does not work in this app, hold Shift while dragging."
+                    .to_string()],
+            ));
             return;
         };
         let origin = self.pin_origin(tid, false);
