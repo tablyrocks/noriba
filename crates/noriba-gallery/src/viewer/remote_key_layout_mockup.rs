@@ -7,6 +7,7 @@ use crate::primitives::{Rect, RoundedRect, StrokeSpec, Text, TextAlign};
 use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
+use crate::widgets::{DotSurface, StatusLabel, StatusTone, draw_status_label};
 use noriba_render::Canvas;
 
 const PAD: f32 = 12.0;
@@ -249,13 +250,19 @@ fn draw_panel(
         key_y += KEY_H + ROW_GAP;
     }
 
-    label(
+    // The status line as the app draws it, with the hint for an old peer.
+    draw_status_label(
         canvas,
         fonts,
+        palette,
         Rect::new(inner_x, key_y, inner_w, STATUS_H),
-        "Delivered",
-        palette.on_surface_variant,
-        TextAlign::Leading,
+        &StatusLabel::plain(
+            "BS / Del / Home / End need v1.1.0+".to_string(),
+            StatusTone::Waiting,
+        ),
+        TextStyle::LabelSm,
+        DotSurface::Panel,
+        None,
     );
 }
 
