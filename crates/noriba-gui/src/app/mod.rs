@@ -472,6 +472,7 @@ mod messaging_notice;
 mod name_collision;
 mod named_status;
 mod peer_links;
+mod pins;
 pub use named_status::{NamedRowState, NamedRowView};
 pub use peer_links::{FoundVia, PeerLink, PeerLinkRow};
 /// The project layer's builder and the sidebar mark's rule, for the named-peers end-to-end tests (#375).

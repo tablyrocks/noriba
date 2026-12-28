@@ -239,7 +239,8 @@ impl ModalFormView {
 /// #298: the active terminal's list as the pane shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SidebarListNode {
-    pub tid: TerminalId,
+    /// `None` for the pins pane, which belongs to no terminal (#446).
+    pub tid: Option<TerminalId>,
     pub rev: u64,
     pub heading: String,
     pub rows: Vec<String>,
@@ -250,6 +251,8 @@ pub struct SidebarListNode {
     pub insert_enabled: bool,
     /// #318: no insert button, every row in the normal color.
     pub display_only: bool,
+    /// #446 prototype: this is the pins pane.
+    pub pins: bool,
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`
@@ -282,6 +285,8 @@ pub enum WidgetNode {
         /// #298: `None` while collapsed, without an active local terminal, or
         /// when that terminal has no list.
         list: Option<SidebarListNode>,
+        /// #446 prototype: the count on the rail's pin button.
+        open_pins: usize,
     },
     Splitter {
         rect: Rect,

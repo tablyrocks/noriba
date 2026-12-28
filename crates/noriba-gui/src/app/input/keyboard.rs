@@ -264,6 +264,10 @@ impl App {
                 }
                 true
             }
+            ShortcutAction::PinSelection => {
+                self.pin_selection();
+                true
+            }
             ShortcutAction::JumpToNextWaiting => {
                 self.jump_to_next_waiting();
                 true

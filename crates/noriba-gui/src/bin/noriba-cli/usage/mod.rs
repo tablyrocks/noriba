@@ -5,6 +5,7 @@
 mod demo;
 mod list;
 mod msg;
+mod pin;
 mod sdd;
 mod terminal;
 mod view;
@@ -18,6 +19,7 @@ pub(crate) enum Group {
     Msg,
     Terminal,
     List,
+    Pin,
     Demo,
     Sdd,
 }
@@ -30,6 +32,7 @@ impl Group {
             Group::Msg => "msg",
             Group::Terminal => "terminal",
             Group::List => "list",
+            Group::Pin => "pin",
             Group::Demo => "demo",
             Group::Sdd => "sdd",
         }
@@ -42,6 +45,7 @@ impl Group {
             Group::Msg => "cross-machine terminal messaging",
             Group::Terminal => "open and close terminal tabs of this project",
             Group::List => "set or clear this terminal's sidebar list",
+            Group::Pin => "add to the person's pins (prototype)",
             Group::Demo => "rehearse noriba's multi-terminal agent workflow",
             Group::Sdd => "helpers for the SDD skill: tabs, waits and progress",
         }
@@ -99,6 +103,7 @@ fn table() -> impl Iterator<Item = &'static CommandSpec> {
         .chain(terminal::COMMANDS)
         .chain(msg::COMMANDS)
         .chain(list::COMMANDS)
+        .chain(pin::COMMANDS)
         .chain(demo::COMMANDS)
         .chain(sdd::COMMANDS)
 }
@@ -248,6 +253,7 @@ pub(crate) fn render_usage() -> String {
         &[],
     );
     push_section(&mut out, "Sidebar list", Group::List, &[]);
+    push_section(&mut out, "Pins (prototype)", Group::Pin, &[]);
     push_section(&mut out, "Rehearsal", Group::Demo, &[]);
     push_section(&mut out, "SDD helpers", Group::Sdd, &[]);
     out.push_str("  A flag takes its value as the next word or as --flag=value; `--` ends the\n");

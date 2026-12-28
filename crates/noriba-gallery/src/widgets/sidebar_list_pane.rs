@@ -145,6 +145,9 @@ pub struct SidebarListPane {
     /// #318: no insert button, labels wrapped over the full row width and
     /// every row drawn in the normal token.
     pub display_only: bool,
+    /// #446 prototype: the pins pane: a check button on each row and a fold
+    /// button in the heading.
+    pub pins: bool,
 }
 
 impl SidebarListPane {
@@ -183,6 +186,7 @@ impl SidebarListPane {
             scroll_y: 0.0,
             insert_enabled: true,
             display_only: false,
+            pins: false,
         }
     }
 
@@ -241,6 +245,12 @@ impl SidebarListPane {
     /// `Sidebar::with_list` / `placed()`, because labels are wrapped there.
     pub fn with_display_only(mut self, on: bool) -> Self {
         self.display_only = on;
+        self
+    }
+
+    /// #446 prototype: see `pins`.
+    pub fn with_pins(mut self, on: bool) -> Self {
+        self.pins = on;
         self
     }
 
@@ -428,9 +438,14 @@ impl SidebarListPane {
         .with_truncate(TruncateMode::End)
         .draw(canvas, fonts);
 
+        let (close_icon, row_icon) = if self.pins {
+            (IconName::ChevronDown, IconName::Check)
+        } else {
+            (IconName::Close, IconName::Terminal)
+        };
         let close = self.close_rect();
         if close.width > 0.0 {
-            IconButton::new(close, IconName::Close)
+            IconButton::new(close, close_icon)
                 .with_size(IconButtonSize::Sm)
                 .draw(canvas, fonts, palette);
         }
@@ -487,7 +502,7 @@ impl SidebarListPane {
                 }
                 // A display-only pane's button is zero-width, so this guard also skips it.
                 if button.width > 0.0 {
-                    IconButton::new(button, IconName::Terminal)
+                    IconButton::new(button, row_icon)
                         .with_size(IconButtonSize::Sm)
                         .with_state(button_state)
                         .draw(canvas, fonts, palette);

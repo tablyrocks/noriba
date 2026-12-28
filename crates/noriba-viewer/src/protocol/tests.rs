@@ -868,7 +868,8 @@ fn no_ipc_request_changes_a_projects_passcode_or_name() {
             | IpcRequest::TerminalClose { .. }
             | IpcRequest::ListSet { .. }
             | IpcRequest::ListClear { .. }
-            | IpcRequest::TerminalPeek { .. } => Effect::NoCredential,
+            | IpcRequest::TerminalPeek { .. }
+            | IpcRequest::PinAdd { .. } => Effect::NoCredential,
         }
     }
     let samples = [

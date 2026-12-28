@@ -2,11 +2,12 @@
 
 use super::{Group, command, commands, flag_label, render_command, render_group, render_usage};
 
-const GROUPS: [Group; 6] = [
+const GROUPS: [Group; 7] = [
     Group::View,
     Group::Msg,
     Group::Terminal,
     Group::List,
+    Group::Pin,
     Group::Demo,
     Group::Sdd,
 ];
@@ -127,6 +128,7 @@ fn command_lookup_finds_every_row_and_nothing_else() {
     assert_eq!(commands(Group::Msg).count(), 5);
     assert_eq!(commands(Group::Terminal).count(), 3);
     assert_eq!(commands(Group::List).count(), 2);
+    assert_eq!(commands(Group::Pin).count(), 1);
     assert_eq!(commands(Group::Demo).count(), 3);
     assert_eq!(commands(Group::Sdd).count(), 7);
 }

@@ -261,6 +261,9 @@ impl App {
                 target_id,
                 lines,
             } => IpcStep::Reply(self.answer_terminal_peek(&terminal, &target_id, lines)),
+            IpcRequest::PinAdd { terminal, text } => {
+                IpcStep::Reply(self.answer_pin_add(&terminal, &text))
+            }
             IpcRequest::Goto { .. }
             | IpcRequest::Find { .. }
             | IpcRequest::FindStep { .. }
@@ -440,6 +443,7 @@ Viewers: {}",
             IpcRequest::ListSet { .. } | IpcRequest::ListClear { .. } => {
                 unreachable!("list requests are answered by answer_list_request")
             }
+            IpcRequest::PinAdd { .. } => unreachable!("pin add is answered by answer_pin_add"),
             IpcRequest::TerminalPeek { .. } => {
                 unreachable!("terminal peek is answered by answer_terminal_peek")
             }

@@ -7,6 +7,7 @@ use std::time::Instant;
 use noriba_gallery::widgets::{ProjectRail, TooltipSide};
 
 use crate::shortcut::ShortcutScheme;
+use crate::state::pins::PinHub;
 use crate::state::tooltip::TooltipTarget;
 use crate::widget_id::WidgetId;
 use crate::widget_tree::WidgetNode;
@@ -68,6 +69,22 @@ impl App {
                         _ => None,
                     })?;
                 (previews_label(button).to_string(), TooltipSide::Below)
+            }
+            // #446 prototype: the whole text of a pin.
+            WidgetId::SidebarListRow(rev, index) if PinHub::is_pin_rev(*rev) => (
+                self.state.pins.open_at(*rev, *index)?.text.clone(),
+                TooltipSide::Right,
+            ),
+            WidgetId::SidebarListInsert(rev, _) if PinHub::is_pin_rev(*rev) => {
+                ("Mark done".to_string(), TooltipSide::Right)
+            }
+            WidgetId::SidebarListClose(rev) if PinHub::is_pin_rev(*rev) => {
+                ("Fold pins".to_string(), TooltipSide::Right)
+            }
+            WidgetId::SidebarPinsButton => {
+                let label = ProjectRail::PINS_LABEL;
+                let text = format!("{label}: {}", self.state.pins.open().count());
+                (text, TooltipSide::Right)
             }
             // #298: the full label only; a row's target (a path or a URL) is
             // never shown (invariants §18 "No Leaks").

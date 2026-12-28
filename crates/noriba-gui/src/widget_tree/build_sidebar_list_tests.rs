@@ -87,7 +87,7 @@ fn the_active_terminals_list_becomes_the_pane_node() {
     assert_eq!(
         list.as_ref(),
         Some(&SidebarListNode {
-            tid: active,
+            tid: Some(active),
             rev,
             heading: "OPEN ISSUES \u{00b7} 2".to_string(),
             rows: vec!["docs/a.md".to_string(), "#1 Title".to_string()],
@@ -95,6 +95,7 @@ fn the_active_terminals_list_becomes_the_pane_node() {
             scroll_y: 0.0,
             insert_enabled: true,
             display_only: false,
+            pins: false,
         })
     );
 }
@@ -538,4 +539,52 @@ fn a_normal_list_still_has_insert_hits() {
                 .is_some()
         );
     }
+}
+
+/// #446 prototype: unfolded pins take the pane; folded they give it back to
+/// the terminal's list. The rail button is there in every state.
+#[test]
+fn open_pins_take_the_pane_and_fold_to_the_rail_button() {
+    use crate::state::pins::{PinOrigin, now_unix};
+    use crate::widget_id::WidgetId;
+    let (mut s, ids) = state();
+    let origin = PinOrigin {
+        project: "P".into(),
+        ..PinOrigin::default()
+    };
+    s.pins.add("decide A or B", origin, now_unix()).unwrap();
+    s.lists.set(ids[1], None, vec![file_row("a.md")]);
+    let rev = s.pins.rev();
+
+    let tree = build(&mut s, Instant::now());
+    let node = list_node(&tree);
+    assert_eq!(node.heading, "PINS \u{00b7} 1");
+    assert_eq!(node.rows, ["decide A or B — P · now"]);
+    let (_, hits) = draw_with_hover(&tree, None);
+    for id in [
+        WidgetId::SidebarListRow(rev, 0),
+        WidgetId::SidebarListInsert(rev, 0),
+        WidgetId::SidebarListClose(rev),
+    ] {
+        assert!(hits.rect_of(&id).is_some(), "{id:?}");
+    }
+
+    assert!(hits.rect_of(&WidgetId::SidebarPinsButton).is_some());
+
+    // Folded: the terminal's own list is back, untouched.
+    s.pins.collapsed = true;
+    let tree = build(&mut s, Instant::now());
+    assert_eq!(list_node(&tree).heading, "LIST \u{00b7} 1");
+    let (_, hits) = draw_with_hover(&tree, None);
+    assert!(hits.rect_of(&WidgetId::SidebarPinsButton).is_some());
+
+    // The count stays in reach with the sidebar collapsed.
+    s.sidebar_collapsed = true;
+    let tree = build(&mut s, Instant::now());
+    let WidgetNode::Sidebar { open_pins, .. } = sidebar_node(&tree) else {
+        unreachable!()
+    };
+    assert_eq!(*open_pins, 1);
+    let (_, hits) = draw_with_hover(&tree, None);
+    assert!(hits.rect_of(&WidgetId::SidebarPinsButton).is_some());
 }

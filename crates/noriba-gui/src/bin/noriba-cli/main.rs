@@ -339,6 +339,7 @@ fn main() -> ExitCode {
             target_id,
             lines,
         },
+        Cli::PinAdd { text } => IpcRequest::PinAdd { terminal, text },
         Cli::ListClear => IpcRequest::ListClear { terminal },
         Cli::ListSet {
             title,

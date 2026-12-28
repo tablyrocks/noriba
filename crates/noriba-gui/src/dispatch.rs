@@ -53,6 +53,8 @@ pub enum WidgetAction {
         rev: u64,
         index: u16,
     },
+    /// #446 prototype: show or fold the pins.
+    TogglePins,
     /// #298: the pane's close button.
     ListClose {
         rev: u64,
@@ -234,6 +236,7 @@ pub fn widget_id_to_action(
         WidgetId::RemoteInputSend => Some(WidgetAction::RemoteInput(RemoteInputAction::Send)),
         WidgetId::RemoteInputClose => Some(WidgetAction::RemoteInput(RemoteInputAction::Close)),
         WidgetId::SidebarSettingsButton => Some(WidgetAction::OpenTerminalSettings),
+        WidgetId::SidebarPinsButton => Some(WidgetAction::TogglePins),
         WidgetId::SidebarCollapseButton | WidgetId::SidebarExpandButton => {
             Some(WidgetAction::ToggleSidebar)
         }

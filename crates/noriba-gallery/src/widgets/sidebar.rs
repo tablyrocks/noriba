@@ -81,6 +81,7 @@ impl Sidebar {
     pub fn with_rail(mut self, rail: ProjectRail) -> Self {
         self.rail = ProjectRail::new(self.rail.rect)
             .with_collapsed(self.rail.collapsed)
+            .with_open_pins(rail.open_pins)
             .with_tiles(rail.tiles)
             .with_scroll_y(rail.scroll_y)
             .with_motion(rail.motion)

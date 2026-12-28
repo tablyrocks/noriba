@@ -51,6 +51,8 @@ pub enum WidgetId {
     SidebarListInsert(u64, u16),
     /// #298: the list pane's close button.
     SidebarListClose(u64),
+    /// #446 prototype: the rail's pin button.
+    SidebarPinsButton,
     Splitter,
     /// v0.5.0: the viewer splitter.
     ViewerSplitter,

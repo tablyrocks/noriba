@@ -394,6 +394,9 @@ impl App {
         self.action_history.push(ActionKind::Click {
             widget_id: format!("mouse:{button:?}@({x},{y})"),
         });
+        if button == GuiMouseButton::Left {
+            self.state.pins.app_drag = None;
+        }
         match self.route_mouse(mods) {
             ClickRoute::Selection => ClickRoute::Selection,
             ClickRoute::Pty => {
@@ -414,6 +417,9 @@ impl App {
                 }
                 if let Some(tid) = self.state.active_terminal {
                     self.note_user_input(tid);
+                }
+                if button == GuiMouseButton::Left {
+                    self.app_drag_begin((col, row));
                 }
                 ClickRoute::Pty
             }
@@ -490,6 +496,9 @@ impl App {
                     row + 1,
                     mods_to_input(mods),
                 );
+                if button == GuiMouseButton::Left {
+                    self.app_drag_end((col, row));
+                }
                 if let Some(session) = self.active_session_mut() {
                     let _ = session.send(&bytes);
                 }
@@ -606,6 +615,7 @@ impl App {
         } else {
             InputMouseButton::WheelDown
         };
+        self.state.pins.app_drag = None;
         if let Some(session) = self.active_session_mut() {
             // The app scrolls its own content, moving it out from under
             // any selection.
