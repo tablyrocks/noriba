@@ -441,6 +441,12 @@ issues, changed files or search hits in the sidebar list, and
 agents in visible tabs. Install them in your agent's user skills directory (`~/.claude/skills/`,
 `~/.agents/skills/` or `~/.gemini/config/skills/`); [`skills/README.md`](skills/README.md) has the commands.
 
+`noriba-cli` gives an agent a way to run commands outside its sandbox (`terminal open` starts any
+command in a new terminal), and a sandbox may stop `noriba-cli` from reaching noriba. Before you use
+`noriba-cli` or the skills from a sandboxed agent, read
+[`docs/guide/en/sandbox.md`](docs/guide/en/sandbox.md)
+(日本語: [`docs/guide/ja/sandbox.md`](docs/guide/ja/sandbox.md)).
+
 ### OS notifications
 
 - Turn them on or off with **OS notifications** in Terminal Settings
