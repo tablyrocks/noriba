@@ -8,6 +8,7 @@
 mod browser_section;
 pub mod modal_sections;
 mod remote_input_section;
+mod remote_key_layout_mockup;
 pub mod sections;
 mod sidebar_v0516_section;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
