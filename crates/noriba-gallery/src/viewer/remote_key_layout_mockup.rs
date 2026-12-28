@@ -20,8 +20,8 @@ const KEY_UNIT_MAX: f32 = 48.0;
 const STATUS_H: f32 = 16.0;
 const PANEL_H: f32 = PAD * 2.0 + FIELD_H + ROW_GAP + KEY_H + ROW_GAP + KEY_H + ROW_GAP + STATUS_H;
 
-/// The panel's minimum width and its width on a 1200 px terminal (62 %).
-const WIDTHS: [f32; 2] = [744.0, 360.0];
+/// The panel's width on a 1200 px terminal (62 %), a middle width and its minimum width.
+const WIDTHS: [f32; 3] = [744.0, 520.0, 360.0];
 const NOTE_H: f32 = 22.0;
 const PANEL_GAP: f32 = 12.0;
 const LAYOUT_H: f32 = NOTE_H + (PANEL_H + PANEL_GAP) * WIDTHS.len() as f32 + 8.0;
@@ -38,7 +38,7 @@ struct Arrangement {
     rows: [Row; 2],
 }
 
-const ARRANGEMENTS: [Arrangement; 3] = [
+const ARRANGEMENTS: [Arrangement; 4] = [
     Arrangement {
         note: "A. by purpose, 7 + 7: choose and answer / erase, stop, look back",
         rows: [
@@ -126,7 +126,41 @@ const ARRANGEMENTS: [Arrangement; 3] = [
             },
         ],
     },
+    Arrangement {
+        note: "D. C with Home / End beside the up arrow (16 keys)",
+        rows: [
+            Row {
+                cols: &D_COLS,
+                cells: &[
+                    (0, 1, "Esc"),
+                    (1, 1, "Tab"),
+                    (2, 1, "BS"),
+                    (3, 1, "Del"),
+                    (4, 1, "Enter"),
+                    (6, 1, "Home"),
+                    (7, 1, "↑"),
+                    (8, 1, "End"),
+                    (10, 1, "PgUp"),
+                    (11, 1, "Scroll ▲"),
+                ],
+            },
+            Row {
+                cols: &D_COLS,
+                cells: &[
+                    (0, 2, "Ctrl+C"),
+                    (6, 1, "←"),
+                    (7, 1, "↓"),
+                    (8, 1, "→"),
+                    (10, 1, "PgDn"),
+                    (11, 1, "Scroll ▼"),
+                ],
+            },
+        ],
+    },
 ];
+
+/// Arrangement D's columns: the arrow block's side columns are wide enough for Home / End.
+const D_COLS: [f32; 12] = [1.2, 1.2, 1.2, 1.2, 1.6, 0.3, 1.4, 1.0, 1.4, 0.3, 1.5, 1.9];
 
 /// Arrangement C's columns, shared by both rows so the pairs line up.
 const C_COLS: [f32; 12] = [1.2, 1.2, 1.2, 1.2, 1.6, 0.3, 1.0, 1.0, 1.0, 0.3, 1.5, 1.9];
@@ -152,7 +186,7 @@ pub fn draw_remote_key_layout_mockup(
         fonts,
         palette,
         top_y,
-        "#452 mockup — reply panel key arrangements (744 px and the 360 px minimum)",
+        "#452 mockup — reply panel key arrangements (744 px, 520 px and the 360 px minimum)",
     );
     let mut y = top_y + CAPTION_HEIGHT;
     for arrangement in &ARRANGEMENTS {
