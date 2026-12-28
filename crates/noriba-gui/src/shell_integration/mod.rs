@@ -438,7 +438,6 @@ mod tests {
         assert!(s.starts_with("#!/bin/sh\n"), "{s}");
         assert!(pos(s, "$NORIBA_CLI") < pos(s, "command -v noriba-cli.exe"));
         assert!(s.contains("WSL_DISTRO_NAME"), "{s}");
-        assert!(s.contains("exec "), "{s}");
         for hook in [BASH_RCFILE, ZSH_INTEGRATION] {
             assert!(!hook.contains("noriba-cli()"), "no shell function any more");
         }
@@ -460,9 +459,24 @@ mod tests {
             line.contains("WSL_DISTRO_NAME:NORIBA_CLI_STDIN_TTY"),
             "{line}"
         );
-        assert!(line.contains("exec \"$exe\" \"$@\""), "{line}");
+        assert!(line.contains("\"$exe\" \"$@\""), "{line}");
         // The other path still runs the exe with the caller's stdin.
-        assert!(s[redirected..].contains("exec \"$exe\" \"$@\"\n"), "{s}");
+        assert!(s[redirected..].contains(" \"$exe\" \"$@\"\n"), "{s}");
+    }
+
+    /// #444: the script keeps the exe's exit code, and on a failure probes whether a Windows program can start
+    /// at all before it prints the sandbox hint, the same line the exe prints.
+    #[test]
+    fn the_wsl_noriba_cli_script_prints_the_sandbox_hint_only_after_a_failed_probe() {
+        let s = WSL_NORIBA_CLI;
+        assert!(!s.contains("exec "), "the script must outlive the exe: {s}");
+        let code = pos(s, "code=$?");
+        let probe = pos(s, "\"$exe\" --version >/dev/null 2>&1 </dev/null");
+        let hint = pos(s, noriba_viewer::protocol::SANDBOX_HINT);
+        assert!(code < probe && probe < hint, "{s}");
+        let line = s[..probe].rsplit('\n').next().unwrap();
+        assert!(line.contains("[ \"$code\" -ne 0 ]"), "{line}");
+        assert!(s.trim_end().ends_with("exit \"$code\""), "{s}");
     }
 
     /// The wrapper appends the script's folder at the END of PATH, so a

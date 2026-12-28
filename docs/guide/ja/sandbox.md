@@ -2,7 +2,7 @@
 
 noriba のターミナルで、Claude Code、Codex CLI、Antigravity CLI などのコード生成 AI エージェントを動かしている人に向けた説明です (#440、#445)。次のどちらかに当てはまるときに読んでください。
 
-- エージェントが `noriba-cli` を実行して、権限のエラーで失敗した。
+- エージェントが `noriba-cli` を実行して、権限のエラーで失敗した。`noriba-cli: hint:` で始まる行に、この文書の URL が出ていることもあります。
 - エージェントにサンドボックスをかけていて、noriba のスキルを入れようとしている。
 
 この文書は、noriba v1.0.0 より後の版を前提にしています。
@@ -241,7 +241,7 @@ Windows の noriba で WSL のターミナルを開き、その中でエージ�
 
 | 表示や症状 | 考えられる原因 |
 | :- | :- |
-| `UtilBindVsockAnyPort:317: socket failed 1` や `UtilConnectUnix:552: connect failed 2` を含む、`WSL` で始まるエラー | サンドボックスが、Windows のプログラムの起動を止めている |
+| `UtilBindVsockAnyPort:317: socket failed 1` や `UtilConnectUnix:552: connect failed 2` を含む、`WSL` で始まるエラー | サンドボックスが、Windows のプログラムの起動を止めている。このあとに `noriba-cli: hint:` の行が続く |
 | `Sandbox disabled` と `socat not installed` を含む警告 (Claude Code) | サンドボックスが働いていない。コマンドは制限なしで実行されている |
 | `noriba-cli: command not found` (Antigravity CLI、サンドボックスあり) | シェルスクリプトのあるフォルダーが、サンドボックスの中から見えていない。サンドボックスの外での再実行では見つかる |
 | コマンドが終わらない (Antigravity CLI) | noriba が v1.0.0 以前の版である (#442)。noriba を更新する |
@@ -259,6 +259,7 @@ noriba のスキル (`noriba-messaging`、`noriba-terminal`、`noriba-viewer`、
 
 | 表示や症状 | 考えられる原因 |
 | :- | :- |
+| `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` | 権限のエラーで noriba に届かなかったとき (WSL では、Windows のプログラムを起動できなかったとき) に、`noriba-cli` が足す行。サンドボックスが理由かもしれない、という意味で、確実ではない (WSL では、interop を無効にしているなど、ほかの理由で Windows のプログラムを起動できないときにも出る)。1 つ前の行のエラーを、この表で探す |
 | `Operation not permitted (os error 1)` (macOS) | サンドボックスが、Unix ソケットへの接続を止めている |
 | 「アクセスが拒否されました (os error 5)」(Windows) | サンドボックスの中のコマンドが、名前付きパイプに接続できない |
 | `Command denied by sandbox` (Codex CLI) | 上と同じ。Codex がエラーの文を差し替えている |

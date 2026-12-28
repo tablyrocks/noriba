@@ -30,7 +30,19 @@ if [ -t 0 ]; then
         fi
     done
 fi
+# The exe is run, not exec'ed: the script has to see its exit code (#444).
 if [ -z "$keep_stdin" ]; then
-    NORIBA_CLI_STDIN_TTY=1 WSLENV="${WSLENV:+$WSLENV:}WSL_DISTRO_NAME:NORIBA_CLI_STDIN_TTY" exec "$exe" "$@" </dev/null
+    NORIBA_CLI_STDIN_TTY=1 WSLENV="${WSLENV:+$WSLENV:}WSL_DISTRO_NAME:NORIBA_CLI_STDIN_TTY" "$exe" "$@" </dev/null
+else
+    WSLENV="${WSLENV:+$WSLENV:}WSL_DISTRO_NAME" "$exe" "$@"
 fi
-WSLENV="${WSLENV:+$WSLENV:}WSL_DISTRO_NAME" exec "$exe" "$@"
+code=$?
+# #444: an agent's sandbox may refuse to start any Windows program; the exe
+# then never runs and only WSL's own error is shown. So after a failure the
+# exe is asked for its version (that reaches nothing), and when that cannot
+# start either, the hint the exe prints for a refused connection is printed
+# here.
+if [ "$code" -ne 0 ] && ! "$exe" --version >/dev/null 2>&1 </dev/null; then
+    echo "noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba. For the user: using noriba-cli from a sandboxed agent is explained at https://github.com/tablyrocks/noriba/blob/main/docs/guide/en/sandbox.md" >&2
+fi
+exit "$code"

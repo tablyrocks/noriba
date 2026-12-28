@@ -17,6 +17,9 @@ pub const PAGE_REPLY_SECS: u64 = 30;
 /// What the IPC server answers when nothing answered a request in time or the answering side went away. A
 /// `msg send` given this does not know whether its message was delivered.
 pub const NOT_RESPONDING: &str = "noriba is not responding";
+/// The line `noriba-cli` (and its WSL script) adds when a permission error kept it from reaching noriba: a
+/// sandbox around the calling agent may be the reason (#444). The address is permanent (invariants §17).
+pub const SANDBOX_HINT: &str = "noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba. For the user: using noriba-cli from a sandboxed agent is explained at https://github.com/tablyrocks/noriba/blob/main/docs/guide/en/sandbox.md";
 /// What a `msg` request is answered while its project's messaging host is
 /// still starting; `noriba-cli` resends on exactly this error.
 pub const MSG_STARTING: &str = "messaging is starting, retry";

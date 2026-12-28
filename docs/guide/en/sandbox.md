@@ -2,7 +2,7 @@
 
 For people who run an AI coding agent such as Claude Code, Codex CLI or Antigravity CLI in a noriba terminal (#440, #445). Read this when one of the following is true:
 
-- The agent ran `noriba-cli` and it failed with a permission error.
+- The agent ran `noriba-cli` and it failed with a permission error. A line starting with `noriba-cli: hint:` may have sent you here.
 - The agent runs in a sandbox and you are about to install the noriba skills.
 
 This guide assumes a noriba version later than v1.0.0.
@@ -241,7 +241,7 @@ For an agent that runs in a WSL terminal opened in noriba on Windows. In WSL the
 
 | Message or symptom | Likely cause |
 | :- | :- |
-| An error starting with `WSL` that contains `UtilBindVsockAnyPort:317: socket failed 1` or `UtilConnectUnix:552: connect failed 2` | The sandbox stops the Windows program from starting |
+| An error starting with `WSL` that contains `UtilBindVsockAnyPort:317: socket failed 1` or `UtilConnectUnix:552: connect failed 2` | The sandbox stops the Windows program from starting. The `noriba-cli: hint:` line follows it |
 | A warning containing `Sandbox disabled` and `socat not installed` (Claude Code) | The sandbox is not working. Commands run with no restriction |
 | `noriba-cli: command not found` (Antigravity CLI with the sandbox) | The folder of the shell script is not visible from inside the sandbox. The run outside the sandbox finds it |
 | The command never returns (Antigravity CLI) | noriba is v1.0.0 or older (#442). Update noriba |
@@ -259,6 +259,7 @@ The noriba skills (`noriba-messaging`, `noriba-terminal`, `noriba-viewer`, `nori
 
 | Message or symptom | Likely cause |
 | :- | :- |
+| `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` | `noriba-cli` adds this line when a permission error kept it from noriba (in WSL: when no Windows program could be started). A sandbox may be the reason; it is not certain (in WSL the line also appears when WSL cannot start Windows programs for another reason, such as interop being turned off). Look up the error on the line before it in this table |
 | `Operation not permitted (os error 1)` (macOS) | The sandbox stops the connection to the Unix socket |
 | `Access is denied. (os error 5)` (Windows) | A command inside the sandbox cannot connect to the named pipe |
 | `Command denied by sandbox` (Codex CLI) | Same as above. Codex replaces the error text |

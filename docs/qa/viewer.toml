@@ -1620,3 +1620,59 @@ steps = """
 3. Ask it to run `noriba-cli terminal close deadbeef00; echo exit=$?`
 """
 expect = "Both commands return within a few seconds: step 2 prints the status lines and exit=0, step 3 prints `terminal not found` and exit=1"
+
+[[item]]
+id = "VIEW-082"
+title = "noriba-cli that gets a permission error before its request was written (macOS os error 1, Windows os error 5: what an agent's sandbox answers) prints the `cannot communicate with noriba` line, then the one-line sandbox hint that says \"may\" and ends with the address of docs/guide/en/sandbox.md, and exits 1, for msg send and for every other command (#444)"
+introduced = "v1.0.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::send_result::tests::a_permission_error_before_the_request_was_written_adds_the_sandbox_hint",
+  "noriba-gui[bin:noriba-cli]::send_result::tests::the_os_errors_a_sandbox_returns_count_as_permission_errors",
+  "noriba-gui[bin:noriba-cli]::send_result::tests::the_sandbox_hint_is_one_line_with_the_guide_address",
+]
+
+[[item]]
+id = "VIEW-083"
+title = "noriba-cli prints no sandbox hint for a failure that is not a permission error (no endpoint, a refused connection, a timeout) or for a permission error after the request was written (#444)"
+introduced = "v1.0.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[bin:noriba-cli]::send_result::tests::other_failures_get_no_sandbox_hint",
+]
+
+[[item]]
+id = "VIEW-084"
+title = "WSL noriba-cli script and the sandbox hint (#444): the script does not exec the exe, keeps its exit code, probes `\"$exe\" --version` only after a non-zero exit and prints the same hint line as the exe only when the probe fails (script text, checked on both OSes); on macOS a real sh runs the written script with a stand-in exe: one that never starts gets the hint and keeps exit 7, one that starts and fails gets no hint, one that succeeds is not probed"
+introduced = "v1.0.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::shell_integration::tests::the_wsl_noriba_cli_script_prints_the_sandbox_hint_only_after_a_failed_probe",
+]
+tests_macos = [
+  "noriba-gui[lib]::shell_integration::tests::the_wsl_noriba_cli_script_prints_the_sandbox_hint_only_after_a_failed_probe",
+  "noriba-gui[test:wsl_cli_script_hint_unix]::an_exe_that_cannot_start_at_all_gets_the_hint_and_keeps_its_exit_code",
+  "noriba-gui[test:wsl_cli_script_hint_unix]::an_exe_that_starts_and_fails_gets_no_hint",
+  "noriba-gui[test:wsl_cli_script_hint_unix]::a_successful_exe_is_not_probed",
+]
+
+[[item]]
+id = "VIEW-085"
+title = "A real WSL distribution: noriba-cli run inside an agent's sandbox shows WSL's error followed by the sandbox hint, and with no sandbox it shows no hint (#444)"
+introduced = "v1.0.1"
+os = ["windows"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/shell_integration/bin/noriba-cli",
+]
+steps = """
+1. Start noriba, open a WSL terminal, and start Claude Code in a scratch folder whose .claude/settings.local.json has sandbox.enabled true and sandbox.allowUnsandboxedCommands false (socat and bwrap installed)
+2. Ask it to run `noriba-cli msg status; echo exit=$?`
+3. In the WSL terminal itself (no agent), run `noriba-cli terminal close deadbeef00; echo exit=$?`
+"""
+expect = "Step 2 shows an error starting with WSL (UtilBindVsockAnyPort ... socket failed), then the line `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba. ...` and a non-zero exit; step 3 prints `terminal not found` and exit=1 with no hint line"

@@ -4,7 +4,9 @@
 //! resend it blindly. It is given for a single target whose frame may have left, for `--all` with at least one
 //! such target, and for a request that was written to noriba but got no answer.
 
-use noriba_viewer::protocol::{IpcResponse, NOT_RESPONDING, TargetState, decode_response};
+use noriba_viewer::protocol::{
+    IpcResponse, NOT_RESPONDING, SANDBOX_HINT, TargetState, decode_response,
+};
 
 use crate::ipc::RoundTripError;
 
@@ -80,6 +82,17 @@ pub(crate) fn settle(result: Result<String, RoundTripError>, is_msg_send: bool) 
         }),
         Err(RoundTripError::NoReply(e)) if is_msg_send => {
             Settled::Done(no_reply_verdict(&e.to_string()))
+        }
+        // A permission error before the request was written is what an agent's sandbox looks like from here
+        // (#444): say so, and name the guide. Nothing else changes.
+        Err(RoundTripError::NotWritten(e)) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            Settled::Done(Verdict {
+                stdout: String::new(),
+                stderr: format!(
+                    "noriba-cli: cannot communicate with noriba: {e}\n{SANDBOX_HINT}\n"
+                ),
+                code: 1,
+            })
         }
         Err(RoundTripError::NotWritten(e) | RoundTripError::NoReply(e)) => Settled::Done(Verdict {
             stdout: String::new(),

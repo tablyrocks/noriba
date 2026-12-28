@@ -293,6 +293,7 @@ The viewer is built so that opening a document does not put your computer at ris
 | `noriba-cli: view open: <reason>` | `noriba-cli` itself refused the URL before asking noriba (not http / https, userinfo, no host, too long, ...). Exit code 2. Fix the URL |
 | `unknown terminal` | noriba no longer knows this terminal. Reopen the terminal |
 | `cannot communicate with noriba: ...` / `noriba is not responding` | noriba does not answer. It may have quit or be busy |
+| `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` (a line after `cannot communicate with noriba`) | A permission error kept `noriba-cli` from noriba, and a sandbox around the agent may be the reason. See [Using noriba-cli from a sandboxed agent](sandbox.md) |
 | `cannot encode the request (is the path valid UTF-8?): ...` | The path contains characters that cannot be handled |
 
 `noriba-cli` exits with 0 on success, 2 on a usage error, when run outside noriba, or when it refuses a URL itself (before asking noriba), and 1 when noriba refused or did not answer.

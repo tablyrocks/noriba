@@ -486,6 +486,7 @@ A debug build started with `NORIBA_DEV_PROFILE` has its own settings. If its loo
 | `messaging is starting, retry` | Right after noriba starts, messaging is still being set up. `noriba-cli` retries by itself for up to 5 seconds; if this still shows, run the command again |
 | `unknown terminal` | noriba no longer knows this terminal. Reopen the terminal |
 | `cannot communicate with noriba: ...` / `noriba is not responding` | noriba does not answer. It may have quit or be busy. This is for every command except `msg send`: a `msg send` whose request was already written gets the `delivery uncertain: noriba did not answer ...` row above (exit code 3), not this one |
+| `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` (a line after `cannot communicate with noriba`) | A permission error kept `noriba-cli` from noriba, and a sandbox around the agent may be the reason. See [Using noriba-cli from a sandboxed agent](sandbox.md) |
 
 `noriba-cli` exits with 0 on success, 2 on a usage error or when run outside noriba, and 1 when noriba refused or did not answer (a `msg send` that got no answer after its request was written is the exception: see below). `msg send` exits with 3 when the delivery is uncertain: the message may or may not have arrived, so it is never sent again for you.
 

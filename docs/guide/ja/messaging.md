@@ -486,6 +486,7 @@ mDNS はインターネットを越えないので、別々のネットワーク
 | `messaging is starting, retry` | noriba を起動した直後で、メッセージングの準備がまだ終わっていません。`noriba-cli` が最大 5 秒まで自動でやり直します。それでも出るときは、もう一度実行してください |
 | `unknown terminal` | noriba がこのターミナルを知りません。ターミナルを開き直してください |
 | `cannot communicate with noriba: ...` / `noriba is not responding` | noriba が応答しません。終了しているか、忙しい可能性があります。これは `msg send` 以外のコマンドの場合です。要求を書いたあとの `msg send` は、上の `delivery uncertain: noriba did not answer ...` の行 (終了コード 3) になります |
+| `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` (`cannot communicate with noriba` の次の行) | 権限のエラーで、`noriba-cli` が noriba に届きませんでした。エージェントにかけたサンドボックスが理由かもしれません。[サンドボックスをかけたエージェントから noriba-cli を使う](sandbox.md) を見てください |
 
 `noriba-cli` は、成功すると終了コード 0、使い方の誤りや noriba の外での実行では 2、noriba が断ったか応答しなかったときは 1 (要求を書いたあとに応答がなかった `msg send` だけは例外で、次のとおり) で終わります。`msg send` は、届いたかどうか分からないときに終了コード 3 で終わります。そのときメッセージは自動では送り直されません。
 

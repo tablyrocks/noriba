@@ -1,5 +1,5 @@
 use noriba_viewer::protocol::{
-    IpcResponse, NOT_RESPONDING, TargetOutcome, TargetState, decode_response,
+    IpcResponse, NOT_RESPONDING, SANDBOX_HINT, TargetOutcome, TargetState, decode_response,
 };
 
 use super::*;
@@ -221,5 +221,72 @@ fn another_commands_answer_is_left_to_the_caller() {
     assert_eq!(
         settle(Ok("{\"ok\":true}\n".into()), false),
         Settled::Answer("{\"ok\":true}\n".into())
+    );
+}
+
+/// What `settle` gives for a round trip that could not reach noriba, with or without the sandbox hint (#444).
+fn cannot_communicate(e: &std::io::Error, hint: bool) -> Settled {
+    let mut stderr = format!("noriba-cli: cannot communicate with noriba: {e}\n");
+    if hint {
+        stderr.push_str(SANDBOX_HINT);
+        stderr.push('\n');
+    }
+    Settled::Done(Verdict {
+        stdout: String::new(),
+        stderr,
+        code: 1,
+    })
+}
+
+#[test]
+fn a_permission_error_before_the_request_was_written_adds_the_sandbox_hint() {
+    for is_msg_send in [false, true] {
+        let e = io(std::io::ErrorKind::PermissionDenied);
+        let want = cannot_communicate(&e, true);
+        assert_eq!(
+            settle(Err(RoundTripError::NotWritten(e)), is_msg_send),
+            want
+        );
+    }
+}
+
+#[test]
+fn the_os_errors_a_sandbox_returns_count_as_permission_errors() {
+    // macOS answers EPERM (1) to a sandboxed connect, Windows ERROR_ACCESS_DENIED (5) to a sandboxed pipe open.
+    let code = if cfg!(windows) { 5 } else { 1 };
+    let e = std::io::Error::from_raw_os_error(code);
+    let want = cannot_communicate(&e, true);
+    assert_eq!(settle(Err(RoundTripError::NotWritten(e)), false), want);
+}
+
+#[test]
+fn other_failures_get_no_sandbox_hint() {
+    for kind in [
+        std::io::ErrorKind::NotFound,
+        std::io::ErrorKind::ConnectionRefused,
+        std::io::ErrorKind::TimedOut,
+    ] {
+        let e = io(kind);
+        let want = cannot_communicate(&e, false);
+        assert_eq!(
+            settle(Err(RoundTripError::NotWritten(e)), false),
+            want,
+            "{kind:?}"
+        );
+    }
+    // The request was written: noriba was reached, so a sandbox is not what stopped it.
+    let e = io(std::io::ErrorKind::PermissionDenied);
+    let want = cannot_communicate(&e, false);
+    assert_eq!(settle(Err(RoundTripError::NoReply(e)), false), want);
+}
+
+#[test]
+fn the_sandbox_hint_is_one_line_with_the_guide_address() {
+    assert!(SANDBOX_HINT.starts_with("noriba-cli: hint: "));
+    assert!(!SANDBOX_HINT.contains('\n'));
+    assert!(SANDBOX_HINT.contains(" may "));
+    assert!(
+        SANDBOX_HINT
+            .ends_with("https://github.com/tablyrocks/noriba/blob/main/docs/guide/en/sandbox.md")
     );
 }
