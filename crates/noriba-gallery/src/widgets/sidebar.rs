@@ -81,6 +81,7 @@ impl Sidebar {
     pub fn with_rail(mut self, rail: ProjectRail) -> Self {
         self.rail = ProjectRail::new(self.rail.rect)
             .with_collapsed(self.rail.collapsed)
+            .with_open_pins(rail.open_pins)
             .with_tiles(rail.tiles)
             .with_scroll_y(rail.scroll_y)
             .with_motion(rail.motion)
@@ -115,8 +116,7 @@ impl Sidebar {
         let Some(panel) = self.panel.take() else {
             return self;
         };
-        // #446 prototype: a folded pins pane is its heading alone.
-        if pane.rows.is_empty() && pane.pins.is_none() {
+        if pane.rows.is_empty() {
             self.panel = Some(panel);
             return self;
         }

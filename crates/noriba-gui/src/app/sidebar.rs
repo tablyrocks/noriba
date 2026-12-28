@@ -124,7 +124,7 @@ impl App {
     fn pins_pane_shown(&self) -> bool {
         matches!(
             self.last_sidebar_node(),
-            Some(WidgetNode::Sidebar { list: Some(l), .. }) if l.pins.is_some()
+            Some(WidgetNode::Sidebar { list: Some(l), .. }) if l.pins
         )
     }
 

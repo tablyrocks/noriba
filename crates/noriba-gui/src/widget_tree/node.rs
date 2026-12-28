@@ -251,8 +251,8 @@ pub struct SidebarListNode {
     pub insert_enabled: bool,
     /// #318: no insert button, every row in the normal color.
     pub display_only: bool,
-    /// #446 prototype: `Some(collapsed)` for the pins pane.
-    pub pins: Option<bool>,
+    /// #446 prototype: this is the pins pane.
+    pub pins: bool,
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`
@@ -285,6 +285,8 @@ pub enum WidgetNode {
         /// #298: `None` while collapsed, without an active local terminal, or
         /// when that terminal has no list.
         list: Option<SidebarListNode>,
+        /// #446 prototype: the count on the rail's pin button.
+        open_pins: usize,
     },
     Splitter {
         rect: Rect,

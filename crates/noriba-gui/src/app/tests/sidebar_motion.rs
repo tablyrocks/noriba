@@ -528,6 +528,7 @@ fn tile_only_tree(
             elsewhere_heading: None,
             drag: None,
             list: None,
+            open_pins: 0,
         }],
     }
 }

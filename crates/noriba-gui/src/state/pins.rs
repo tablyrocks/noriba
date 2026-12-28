@@ -46,14 +46,23 @@ pub struct PinOrigin {
     pub from_cli: bool,
 }
 
+/// What became of an added text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Added {
+    /// It was longer than `MAX_TEXT_CHARS`; the rest is not kept.
+    pub cut: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct PinHub {
-    /// `None` keeps the pins in memory only (tests, or an unreadable file that
-    /// must not be overwritten).
+    /// `None` keeps the pins in memory only (tests, no persistence).
     path: Option<PathBuf>,
+    /// The file is there but could not be read: it is never overwritten, and
+    /// every add is refused rather than kept only until noriba exits.
+    unreadable: bool,
     pins: Vec<Pin>,
     seq: u64,
-    /// Only the heading with the count is shown.
+    /// The pane is hidden; the rail button keeps the count.
     pub collapsed: bool,
     pub scroll_y: f32,
 }
@@ -71,19 +80,26 @@ impl PinHub {
                 Ok(pins) => pins,
                 Err(e) => {
                     // The position only: a serde message can quote the text.
-                    tracing::warn!(line = e.line(), "pins.json is broken; pins are not saved");
-                    return Self::default();
+                    tracing::warn!(line = e.line(), "pins.json is broken; pins are refused");
+                    return Self::refusing();
                 }
             },
             Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(e) => {
-                tracing::warn!(kind = ?e.kind(), "pins.json is unreadable; pins are not saved");
-                return Self::default();
+                tracing::warn!(kind = ?e.kind(), "pins.json is unreadable; pins are refused");
+                return Self::refusing();
             }
         };
         Self {
             path: Some(path),
             pins,
+            ..Self::default()
+        }
+    }
+
+    fn refusing() -> Self {
+        Self {
+            unreadable: true,
             ..Self::default()
         }
     }
@@ -109,12 +125,19 @@ impl PinHub {
             .flatten()
     }
 
-    pub fn add(&mut self, text: &str, origin: PinOrigin, now: u64) -> Result<u64, String> {
-        let text: String = crate::messaging::sanitize_content(text)
-            .trim()
-            .chars()
-            .take(MAX_TEXT_CHARS)
-            .collect();
+    pub fn add(&mut self, text: &str, origin: PinOrigin, now: u64) -> Result<Added, String> {
+        if self.unreadable {
+            return Err(
+                "pins.json could not be read; repair or move it, then restart noriba".into(),
+            );
+        }
+        let clean = crate::messaging::sanitize_content(text);
+        let clean = clean.trim();
+        let cut = clean.chars().count() > MAX_TEXT_CHARS;
+        let mut text: String = clean.chars().take(MAX_TEXT_CHARS).collect();
+        if cut {
+            text.push_str("\n[cut here: the text was longer]");
+        }
         if text.is_empty() {
             return Err("the text is empty".into());
         }
@@ -139,7 +162,7 @@ impl PinHub {
         }
         self.seq += 1;
         self.scroll_y = 0.0;
-        Ok(id)
+        Ok(Added { cut })
     }
 
     /// Mark a pin done. It stays in the file. `false` when nothing changed.
@@ -160,6 +183,19 @@ impl PinHub {
         true
     }
 
+    /// Write the text of a pin to `pin-view.txt` beside `pins.json`, for the
+    /// viewer. One file, replaced each time. `None` without persistence.
+    pub fn write_view_file(&self, text: &str) -> Option<PathBuf> {
+        let path = self.path.as_ref()?.with_file_name("pin-view.txt");
+        match write_private(&path, text.as_bytes()) {
+            Ok(()) => Some(path),
+            Err(e) => {
+                tracing::warn!(kind = ?e.kind(), "the pin's text could not be written for the viewer");
+                None
+            }
+        }
+    }
+
     fn save(&self) -> io::Result<()> {
         match &self.path {
             Some(path) => write_private(path, &serde_json::to_vec_pretty(&self.pins)?),
@@ -173,7 +209,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
+    let tmp = path.with_extension("tmp");
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -247,12 +283,13 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_file_is_left_alone() {
+    fn a_broken_file_is_left_alone_and_nothing_seems_saved() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pins.json");
         std::fs::write(&path, "{ broken").unwrap();
         let mut hub = PinHub::load(path.clone());
-        hub.add("a", origin(), 0).unwrap();
+        assert!(hub.add("a", origin(), 0).is_err());
+        assert_eq!(hub.open().count(), 0);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ broken");
     }
 
@@ -266,6 +303,22 @@ mod tests {
         hub.add("a", origin(), 0).unwrap();
         let mode = std::fs::metadata(path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_text_over_the_limit_is_cut_and_says_so() {
+        let mut hub = PinHub::default();
+        assert!(
+            !hub.add(&"a".repeat(MAX_TEXT_CHARS), origin(), 0)
+                .unwrap()
+                .cut
+        );
+        assert!(
+            hub.add(&"a".repeat(MAX_TEXT_CHARS + 1), origin(), 0)
+                .unwrap()
+                .cut
+        );
+        assert!(hub.open().next().unwrap().text.ends_with("was longer]"));
     }
 
     #[test]

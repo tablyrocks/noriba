@@ -11,7 +11,12 @@ Things the person must do or decide scroll away in the chats of several agents. 
 1. Is selecting text and pinning it light enough that the person keeps doing it?
 2. Does one list of pins for all projects reduce what is missed?
 
-If the answer to either is no, the feature should not go to a design spec in this form.
+Trial: one week of real work. The feature goes on to a design spec only when both hold:
+
+- the person pins at least one thing a day themselves;
+- of the things noticed too late or almost missed, those a pin did save outnumber those a pin would have saved but nobody made.
+
+Note each such case here when it happens (section 5).
 
 ## 2. Experiment & Methodology
 
@@ -21,11 +26,13 @@ The code is throwaway: it is not to be merged. It is built into noriba because t
 |---|---|
 | Pin | Edit > Pin Selection, `Cmd+S` (macOS) / `Ctrl+Shift+S` (Windows) |
 | List | The lower part of the sidebar: `PINS` and the count, newest first, all projects |
-| Row click | Goes to the terminal tab. When the tab is gone, shows the copy. Shift+click always shows the copy |
+| Row click | Goes to the terminal tab. When the tab is gone, shows the copy. Shift+click always shows the copy. Terminal IDs are saved, so this also works after a restart |
 | Check button | Marks the pin done. It leaves the list and stays in the file |
-| Heading button | Folds the list to its heading and count |
+| Rail button | A pin with the count of open pins, shown whenever there is one, also with the sidebar collapsed. Shows or folds the list |
+| Long copy | Opens whole in the viewer of the active terminal, through `pin-view.txt` beside `pins.json`. A short one is shown in a dialog |
+| Limits | 4,000 characters a pin, 200 open pins. A longer text is cut, and the person or the CLI caller is told |
 | Agent | `noriba-cli pin add <TEXT>`; no command lists, finishes or deletes a pin |
-| Storage | `pins.json` beside `workspace.toml`, plain text, mode 0600 on macOS |
+| Storage | `pins.json` beside `workspace.toml`, plain text, mode 0600 on macOS. One file for the whole app, so deleting a project deletes no pin. When the file cannot be read, adding a pin fails and the file is left alone |
 
 How to try it beside an installed noriba:
 
@@ -39,8 +46,8 @@ Text in an app that takes the mouse (such as Claude Code) is selected with Shift
 
 - The optional note on a pin and deleting a pin (Issue items 1 and 2).
 - A view of finished pins, and undo for the check button.
-- With the sidebar collapsed, neither the list nor the count is shown.
-- The list slot is shared with `noriba-cli list set` (#298): unfolded pins hide that list. Folded, the list comes back, its heading carries the pin count, and the pins can be unfolded only after that list is closed.
+- The list slot is shared with `noriba-cli list set` (#298): unfolded pins hide that list until they are folded.
+- Showing a long copy replaces the file open in that terminal's viewer.
 - The file is written on the UI thread.
 - `skills/`, `docs/security/threat-model.md` and `.agents/rules/invariants.md` are not updated.
 
@@ -49,6 +56,8 @@ Text in an app that takes the mouse (such as Claude Code) is selected with Shift
 - Pinned text can contain secrets and is stored in plain text. Retention of finished pins is not decided: the prototype keeps them forever.
 - A pin added by an agent is data from another program. It is cleaned of control and hidden characters and is never typed into a terminal.
 - `noriba-cli pin add` is a new request on the IPC endpoint, so the threat model needs an entry.
+- Two noriba processes writing `pins.json` at the same time can lose a pin. The single-instance lock makes this rare.
+- An older noriba answers `pin add` with a generic error; the CLI should say that noriba needs an update.
 
 ## 5. Findings
 

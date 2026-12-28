@@ -155,6 +155,9 @@ pub struct ProjectRail {
     pub motion: Option<RailMotion>,
     /// #239: the reorder drag in progress, if any.
     pub drag: Option<RailDragView>,
+    /// #446 prototype: open pins; above 0 the button band gets a pin button
+    /// with the count, on top of the other buttons.
+    pub open_pins: usize,
 }
 
 impl ProjectRail {
@@ -188,6 +191,8 @@ impl ProjectRail {
     pub const EXPAND_LABEL: &str = "Expand Sidebar";
     /// Label of the sidebar toggle while expanded; also its tooltip text (#238).
     pub const COLLAPSE_LABEL: &str = "Collapse Sidebar";
+    /// #446 prototype.
+    pub const PINS_LABEL: &str = "Pins";
 
     pub fn new(rect: Rect) -> Self {
         Self {
@@ -197,6 +202,7 @@ impl ProjectRail {
             collapsed: false,
             motion: None,
             drag: None,
+            open_pins: 0,
         }
     }
 
@@ -216,6 +222,12 @@ impl ProjectRail {
     /// Picks `«` (expanded) or `»` (collapsed) for the toggle button.
     pub fn with_collapsed(mut self, collapsed: bool) -> Self {
         self.collapsed = collapsed;
+        self
+    }
+
+    /// #446 prototype. Call it before `with_scroll_y`: the band's height changes.
+    pub fn with_open_pins(mut self, open_pins: usize) -> Self {
+        self.open_pins = open_pins;
         self
     }
 
@@ -351,7 +363,11 @@ impl ProjectRail {
 
     /// The bottom band: three buttons, the gaps between them and the pads.
     pub fn button_area(&self) -> Rect {
-        let h = Self::BUTTON_PAD_PX * 2.0 + Self::button_dim() * 3.0 + Self::BUTTON_GAP_PX * 2.0;
+        let mut h =
+            Self::BUTTON_PAD_PX * 2.0 + Self::button_dim() * 3.0 + Self::BUTTON_GAP_PX * 2.0;
+        if self.open_pins > 0 {
+            h += Self::button_dim() + Self::BUTTON_GAP_PX;
+        }
         let h = h.min(self.rect.height.max(0.0));
         Rect::new(self.rect.x, self.rect.bottom() - h, self.rect.width, h)
     }
@@ -392,19 +408,41 @@ impl ProjectRail {
             .with_label(label)
     }
 
+    /// #446 prototype: `None` without open pins.
+    pub fn pins_button(&self) -> Option<IconButton> {
+        (self.open_pins > 0).then(|| self.button(0, IconName::PushPin, Self::PINS_LABEL))
+    }
+
+    /// The slot of the first fixed button: the pin button comes before it.
+    fn first_slot(&self) -> usize {
+        usize::from(self.open_pins > 0)
+    }
+
     pub fn new_project_button(&self) -> IconButton {
-        self.button(0, IconName::Add, Self::NEW_PROJECT_LABEL)
+        self.button(self.first_slot(), IconName::Add, Self::NEW_PROJECT_LABEL)
     }
 
     pub fn settings_button(&self) -> IconButton {
-        self.button(1, IconName::Settings, Self::SETTINGS_LABEL)
+        self.button(
+            self.first_slot() + 1,
+            IconName::Settings,
+            Self::SETTINGS_LABEL,
+        )
     }
 
     pub fn toggle_button(&self) -> IconButton {
         if self.collapsed {
-            self.button(2, IconName::DoubleArrowRight, Self::EXPAND_LABEL)
+            self.button(
+                self.first_slot() + 2,
+                IconName::DoubleArrowRight,
+                Self::EXPAND_LABEL,
+            )
         } else {
-            self.button(2, IconName::DoubleArrowLeft, Self::COLLAPSE_LABEL)
+            self.button(
+                self.first_slot() + 2,
+                IconName::DoubleArrowLeft,
+                Self::COLLAPSE_LABEL,
+            )
         }
     }
 
@@ -543,6 +581,19 @@ impl ProjectRail {
         self.new_project_button().draw(canvas, fonts, palette);
         self.settings_button().draw(canvas, fonts, palette);
         self.toggle_button().draw(canvas, fonts, palette);
+        if let Some(button) = self.pins_button() {
+            let dot = Self::wait_dot_rect(button.rect);
+            button.draw(canvas, fonts, palette);
+            disc(canvas, dot, palette.primary, 1.0);
+            centered_text(
+                canvas,
+                fonts,
+                dot,
+                wait_dot_text(self.open_pins),
+                TextStyle::LabelXs,
+                palette.on_primary,
+            );
+        }
     }
 }
 

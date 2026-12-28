@@ -73,6 +73,8 @@ pub enum IconName {
     Warning,
     /// check mark: mark a pin done (#446).
     Check,
+    /// push pin: the open pins (#446).
+    PushPin,
 }
 
 impl IconName {
@@ -113,6 +115,7 @@ impl IconName {
             Self::Language => '\u{e894}',
             Self::Warning => '\u{e002}',
             Self::Check => '\u{e5ca}',
+            Self::PushPin => '\u{f10d}',
         }
     }
 }
@@ -183,6 +186,8 @@ mod tests {
             IconName::Terminal,
             IconName::Settings,
             IconName::Bell,
+            IconName::Check,
+            IconName::PushPin,
             IconName::DoubleArrowLeft,
             IconName::DoubleArrowRight,
             IconName::DoubleArrowUp,

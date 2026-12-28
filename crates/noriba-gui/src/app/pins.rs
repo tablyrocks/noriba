@@ -6,7 +6,24 @@ use super::App;
 use super::viewer::tid_of;
 use crate::state::ids::TerminalId;
 use crate::state::modal::Modal;
-use crate::state::pins::{PinOrigin, now_unix};
+use crate::state::pins::{MAX_TEXT_CHARS, PinOrigin, now_unix};
+
+fn cut_message() -> String {
+    format!("The text was longer than {MAX_TEXT_CHARS} characters; only the start was kept.")
+}
+
+/// Whether a notice shows the whole text. Its limits are 44 cells a line, 6
+/// lines a paragraph and 14 lines in all; this stays well inside them.
+fn fits_a_notice(text: &str) -> bool {
+    let rows = |line: &str| {
+        let cells: usize = line
+            .chars()
+            .map(|c| usize::from(noriba_terminal::char_cell_width(c)))
+            .sum();
+        cells / 30 + 1
+    };
+    text.lines().all(|l| rows(l) <= 5) && text.lines().map(rows).sum::<usize>() <= 9
+}
 
 impl App {
     fn pin_origin(&self, tid: TerminalId, from_cli: bool) -> PinOrigin {
@@ -35,8 +52,14 @@ impl App {
             return;
         };
         let origin = self.pin_origin(tid, false);
-        if let Err(reason) = self.state.pins.add(&text, origin, now_unix()) {
-            self.queue_notice(Modal::notice("Could not pin the selection", &[reason]));
+        match self.state.pins.add(&text, origin, now_unix()) {
+            Ok(added) if added.cut => {
+                self.queue_notice(Modal::notice("Pinned in part", &[cut_message()]));
+            }
+            Ok(_) => {}
+            Err(reason) => {
+                self.queue_notice(Modal::notice("Could not pin the selection", &[reason]));
+            }
         }
         self.list_changed();
     }
@@ -49,8 +72,11 @@ impl App {
         };
         let origin = self.pin_origin(tid, true);
         match self.state.pins.add(text, origin, now_unix()) {
-            Ok(_) => {
+            Ok(added) => {
                 self.list_changed();
+                if added.cut {
+                    return IpcResponse::ok_with_data(cut_message());
+                }
                 IpcResponse::ok()
             }
             Err(reason) => IpcResponse::err(format!("pin add: {reason}")),
@@ -65,6 +91,17 @@ impl App {
         if !shift && let Some(tid) = tid_of(&pin.terminal_id, &self.state) {
             self.set_active_terminal(tid);
             self.list_changed();
+            return;
+        }
+        // A notice shows a few lines only; a longer copy goes to the viewer.
+        if !fits_a_notice(&pin.text)
+            && let Some(tid) = self
+                .state
+                .active_terminal
+                .filter(|t| self.state.find_terminal(*t).is_some())
+            && let Some(path) = self.state.pins.write_view_file(&pin.text)
+        {
+            self.open_viewer(tid, path);
             return;
         }
         let mut lines: Vec<String> = pin.text.lines().map(str::to_string).collect();
@@ -82,9 +119,15 @@ impl App {
         }
     }
 
-    /// The heading's button: fold to the count, or unfold.
+    /// The rail's button and the pane's fold button. With the sidebar
+    /// collapsed there is no pane, so the button opens both.
     pub(in crate::app) fn toggle_pins(&mut self) {
-        self.state.pins.collapsed = !self.state.pins.collapsed;
+        if self.state.sidebar_collapsed {
+            self.toggle_sidebar();
+            self.state.pins.collapsed = false;
+        } else {
+            self.state.pins.collapsed = !self.state.pins.collapsed;
+        }
         self.list_changed();
     }
 }

@@ -419,18 +419,14 @@ fn build_sidebar_node(
             let alive = spec.status == TerminalStatus::Alive;
             let labels: Vec<String> = list.rows.iter().map(|r| r.label.clone()).collect();
             let openable: Vec<bool> = list.rows.iter().map(|r| r.open.is_some()).collect();
-            let mut heading = heading_text(list.title.as_deref().unwrap_or("LIST"), labels.len());
-            let open_pins = state.pins.open().count();
-            if open_pins > 0 {
-                heading.push_str(&format!("  /  {}", heading_text("PINS", open_pins)));
-            }
+            let heading = heading_text(list.title.as_deref().unwrap_or("LIST"), labels.len());
             let pane = GallerySidebarListPane::unplaced(heading, labels)
                 .with_openable(&openable)
                 .with_display_only(list.display_only)
                 .with_scroll_y(list.scroll_y)
                 .with_insert_enabled(alive);
             Some((
-                Some((Some(tid), list.rev, alive, list.display_only, None)),
+                Some((Some(tid), list.rev, alive, list.display_only, false)),
                 Some(pane),
             ))
         })
@@ -444,8 +440,10 @@ fn build_sidebar_node(
     if let Some(heading) = &elsewhere_heading {
         panel = panel.with_elsewhere(placeholder_section(heading, elsewhere.len()));
     }
+    let open_pins = state.pins.open().count();
     let mut sidebar = GallerySidebar::new(rect, collapsed).with_rail(
         GalleryProjectRail::new(Rect::default())
+            .with_open_pins(open_pins)
             .with_tiles(rail_tiles)
             .with_scroll_y(state.rail_scroll_y),
     );
@@ -540,32 +538,29 @@ fn build_sidebar_node(
         elsewhere_heading,
         drag: None,
         list,
+        open_pins,
     }
 }
 
 /// `(tid, rev, buttons enabled, display only, pins)` of the pane in the list slot.
-type ListMeta = (Option<TerminalId>, u64, bool, bool, Option<bool>);
+type ListMeta = (Option<TerminalId>, u64, bool, bool, bool);
 
-/// #446 prototype: the open pins of all projects, or their count when folded.
+/// #446 prototype: the open pins of all projects; nothing when folded.
 fn pins_pane(state: &AppState) -> Option<(Option<ListMeta>, Option<GallerySidebarListPane>)> {
     let pins = &state.pins;
     let count = pins.open().count();
-    if count == 0 {
+    if count == 0 || pins.collapsed {
         return None;
     }
     let now = crate::state::pins::now_unix();
-    let labels = if pins.collapsed {
-        Vec::new()
-    } else {
-        pins.open()
-            .map(|p| crate::state::pins::row_label(p, now))
-            .collect()
-    };
-    let look = Some(pins.collapsed);
+    let labels = pins
+        .open()
+        .map(|p| crate::state::pins::row_label(p, now))
+        .collect();
     let pane = GallerySidebarListPane::unplaced(heading_text("PINS", count), labels)
-        .with_pins(look)
+        .with_pins(true)
         .with_scroll_y(pins.scroll_y);
-    Some((Some((None, pins.rev(), true, false, look)), Some(pane)))
+    Some((Some((None, pins.rev(), true, false, true)), Some(pane)))
 }
 
 /// A section with `n` rows: the panel's geometry depends only on the count.

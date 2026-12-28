@@ -79,7 +79,12 @@ impl App {
                 ("Mark done".to_string(), TooltipSide::Right)
             }
             WidgetId::SidebarListClose(rev) if PinHub::is_pin_rev(*rev) => {
-                ("Fold or unfold pins".to_string(), TooltipSide::Right)
+                ("Fold pins".to_string(), TooltipSide::Right)
+            }
+            WidgetId::SidebarPinsButton => {
+                let label = ProjectRail::PINS_LABEL;
+                let text = format!("{label}: {}", self.state.pins.open().count());
+                (text, TooltipSide::Right)
             }
             // #298: the full label only; a row's target (a path or a URL) is
             // never shown (invariants §18 "No Leaks").

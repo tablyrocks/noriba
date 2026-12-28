@@ -62,7 +62,7 @@ pub(super) fn draw_sidebar(
     } else {
         WidgetId::SidebarCollapseButton
     };
-    let buttons = [
+    let mut buttons = vec![
         (
             sidebar.rail.new_project_button().rect,
             WidgetId::NewProjectButton,
@@ -73,6 +73,9 @@ pub(super) fn draw_sidebar(
         ),
         (sidebar.rail.toggle_button().rect, toggle_id),
     ];
+    if let Some(button) = sidebar.rail.pins_button() {
+        buttons.push((button.rect, WidgetId::SidebarPinsButton));
+    }
     let tile_hits: Vec<(Rect, Rect, WidgetId)> = tiles
         .iter()
         .filter_map(|t| {
@@ -254,6 +257,7 @@ pub(crate) fn gallery_sidebar_from_node(
         elsewhere_heading,
         drag,
         list,
+        open_pins,
     } = node
     else {
         return None;
@@ -261,6 +265,7 @@ pub(crate) fn gallery_sidebar_from_node(
     let rail_motion = (bounce.is_some() || spin.is_some()).then_some(RailMotion { bounce, spin });
 
     let rail = ProjectRail::new(Rect::default())
+        .with_open_pins(*open_pins)
         .with_tiles(tiles.iter().map(|t| t.rail_tile()).collect())
         .with_scroll_y(*rail_scroll_y)
         .with_motion(rail_motion)
@@ -446,8 +451,9 @@ mod tests {
                 scroll_y: 0.0,
                 insert_enabled,
                 display_only: false,
-                pins: None,
+                pins: false,
             }),
+            open_pins: 0,
         }
     }
 

@@ -95,7 +95,7 @@ fn the_active_terminals_list_becomes_the_pane_node() {
             scroll_y: 0.0,
             insert_enabled: true,
             display_only: false,
-            pins: None,
+            pins: false,
         })
     );
 }
@@ -541,10 +541,10 @@ fn a_normal_list_still_has_insert_hits() {
     }
 }
 
-/// #446 prototype: unfolded pins take the pane; folded they leave their count
-/// and give the pane back to the terminal's list.
+/// #446 prototype: unfolded pins take the pane; folded they give it back to
+/// the terminal's list. The rail button is there in every state.
 #[test]
-fn open_pins_take_the_pane_and_fold_to_their_count() {
+fn open_pins_take_the_pane_and_fold_to_the_rail_button() {
     use crate::state::pins::{PinOrigin, now_unix};
     use crate::widget_id::WidgetId;
     let (mut s, ids) = state();
@@ -569,17 +569,22 @@ fn open_pins_take_the_pane_and_fold_to_their_count() {
         assert!(hits.rect_of(&id).is_some(), "{id:?}");
     }
 
+    assert!(hits.rect_of(&WidgetId::SidebarPinsButton).is_some());
+
+    // Folded: the terminal's own list is back, untouched.
     s.pins.collapsed = true;
     let tree = build(&mut s, Instant::now());
-    assert_eq!(
-        list_node(&tree).heading,
-        "LIST \u{00b7} 1  /  PINS \u{00b7} 1"
-    );
-
-    s.lists.clear(ids[1]);
-    let tree = build(&mut s, Instant::now());
-    assert_eq!(list_node(&tree).heading, "PINS \u{00b7} 1");
-    assert!(list_node(&tree).rows.is_empty());
+    assert_eq!(list_node(&tree).heading, "LIST \u{00b7} 1");
     let (_, hits) = draw_with_hover(&tree, None);
-    assert!(hits.rect_of(&WidgetId::SidebarListClose(rev)).is_some());
+    assert!(hits.rect_of(&WidgetId::SidebarPinsButton).is_some());
+
+    // The count stays in reach with the sidebar collapsed.
+    s.sidebar_collapsed = true;
+    let tree = build(&mut s, Instant::now());
+    let WidgetNode::Sidebar { open_pins, .. } = sidebar_node(&tree) else {
+        unreachable!()
+    };
+    assert_eq!(*open_pins, 1);
+    let (_, hits) = draw_with_hover(&tree, None);
+    assert!(hits.rect_of(&WidgetId::SidebarPinsButton).is_some());
 }

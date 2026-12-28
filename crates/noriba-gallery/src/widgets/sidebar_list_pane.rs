@@ -145,9 +145,9 @@ pub struct SidebarListPane {
     /// #318: no insert button, labels wrapped over the full row width and
     /// every row drawn in the normal token.
     pub display_only: bool,
-    /// #446 prototype: `Some(collapsed)` makes this the pins pane: a check
-    /// button on each row and a fold button in the heading.
-    pub pins: Option<bool>,
+    /// #446 prototype: the pins pane: a check button on each row and a fold
+    /// button in the heading.
+    pub pins: bool,
 }
 
 impl SidebarListPane {
@@ -186,7 +186,7 @@ impl SidebarListPane {
             scroll_y: 0.0,
             insert_enabled: true,
             display_only: false,
-            pins: None,
+            pins: false,
         }
     }
 
@@ -249,8 +249,8 @@ impl SidebarListPane {
     }
 
     /// #446 prototype: see `pins`.
-    pub fn with_pins(mut self, collapsed: Option<bool>) -> Self {
-        self.pins = collapsed;
+    pub fn with_pins(mut self, on: bool) -> Self {
+        self.pins = on;
         self
     }
 
@@ -438,15 +438,10 @@ impl SidebarListPane {
         .with_truncate(TruncateMode::End)
         .draw(canvas, fonts);
 
-        let close_icon = match self.pins {
-            None => IconName::Close,
-            Some(true) => IconName::ChevronRight,
-            Some(false) => IconName::ChevronDown,
-        };
-        let row_icon = if self.pins.is_some() {
-            IconName::Check
+        let (close_icon, row_icon) = if self.pins {
+            (IconName::ChevronDown, IconName::Check)
         } else {
-            IconName::Terminal
+            (IconName::Close, IconName::Terminal)
         };
         let close = self.close_rect();
         if close.width > 0.0 {

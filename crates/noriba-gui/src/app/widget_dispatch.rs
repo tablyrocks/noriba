@@ -83,6 +83,10 @@ impl App {
                 self.insert_list_row(rev, index);
                 None
             }
+            WidgetAction::TogglePins => {
+                self.toggle_pins();
+                None
+            }
             WidgetAction::ListClose { rev } => {
                 self.close_list(rev);
                 None
