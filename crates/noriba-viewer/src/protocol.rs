@@ -181,6 +181,11 @@ pub enum IpcRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lines: Option<u16>,
     },
+    /// #446 prototype: add a pin to the person's list.
+    PinAdd {
+        terminal: String,
+        text: String,
+    },
 }
 
 impl IpcRequest {

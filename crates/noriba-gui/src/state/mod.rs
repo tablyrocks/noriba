@@ -13,6 +13,7 @@ mod notice;
 mod pane_tests;
 pub mod persist;
 mod persist_passcode;
+pub mod pins;
 pub mod project;
 pub mod remote;
 pub mod remote_input;

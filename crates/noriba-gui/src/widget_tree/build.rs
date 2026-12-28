@@ -408,6 +408,8 @@ fn build_sidebar_node(
     let (list_meta, list_pane) = (!collapsed)
         .then_some(state.active_terminal)
         .flatten()
+        // #446 prototype: unfolded pins take the pane from the terminal's list.
+        .filter(|_| state.pins.collapsed || state.pins.open().next().is_none())
         .and_then(|tid| {
             let spec = state.find_terminal(tid)?;
             let list = state.lists.get(tid)?;
@@ -417,14 +419,22 @@ fn build_sidebar_node(
             let alive = spec.status == TerminalStatus::Alive;
             let labels: Vec<String> = list.rows.iter().map(|r| r.label.clone()).collect();
             let openable: Vec<bool> = list.rows.iter().map(|r| r.open.is_some()).collect();
-            let heading = heading_text(list.title.as_deref().unwrap_or("LIST"), labels.len());
+            let mut heading = heading_text(list.title.as_deref().unwrap_or("LIST"), labels.len());
+            let open_pins = state.pins.open().count();
+            if open_pins > 0 {
+                heading.push_str(&format!("  /  {}", heading_text("PINS", open_pins)));
+            }
             let pane = GallerySidebarListPane::unplaced(heading, labels)
                 .with_openable(&openable)
                 .with_display_only(list.display_only)
                 .with_scroll_y(list.scroll_y)
                 .with_insert_enabled(alive);
-            Some((Some((tid, list.rev, alive, list.display_only)), Some(pane)))
+            Some((
+                Some((Some(tid), list.rev, alive, list.display_only, None)),
+                Some(pane),
+            ))
         })
+        .or_else(|| (!collapsed).then(|| pins_pane(state)).flatten())
         .unwrap_or((None, None));
 
     let mut panel = GallerySidebarPanel::new(Rect::default());
@@ -497,8 +507,11 @@ fn build_sidebar_node(
         .collect();
 
     let list = match (list_meta, sidebar.list) {
-        (Some((tid, rev, alive, display_only)), Some(pane)) => {
-            state.lists.set_scroll_y(tid, pane.scroll_y);
+        (Some((tid, rev, alive, display_only, pins)), Some(pane)) => {
+            match tid {
+                Some(tid) => state.lists.set_scroll_y(tid, pane.scroll_y),
+                None => state.pins.scroll_y = pane.scroll_y,
+            }
             Some(SidebarListNode {
                 tid,
                 rev,
@@ -508,6 +521,7 @@ fn build_sidebar_node(
                 scroll_y: pane.scroll_y,
                 insert_enabled: alive,
                 display_only,
+                pins,
             })
         }
         _ => None,
@@ -527,6 +541,31 @@ fn build_sidebar_node(
         drag: None,
         list,
     }
+}
+
+/// `(tid, rev, buttons enabled, display only, pins)` of the pane in the list slot.
+type ListMeta = (Option<TerminalId>, u64, bool, bool, Option<bool>);
+
+/// #446 prototype: the open pins of all projects, or their count when folded.
+fn pins_pane(state: &AppState) -> Option<(Option<ListMeta>, Option<GallerySidebarListPane>)> {
+    let pins = &state.pins;
+    let count = pins.open().count();
+    if count == 0 {
+        return None;
+    }
+    let now = crate::state::pins::now_unix();
+    let labels = if pins.collapsed {
+        Vec::new()
+    } else {
+        pins.open()
+            .map(|p| crate::state::pins::row_label(p, now))
+            .collect()
+    };
+    let look = Some(pins.collapsed);
+    let pane = GallerySidebarListPane::unplaced(heading_text("PINS", count), labels)
+        .with_pins(look)
+        .with_scroll_y(pins.scroll_y);
+    Some((Some((None, pins.rev(), true, false, look)), Some(pane)))
 }
 
 /// A section with `n` rows: the panel's geometry depends only on the count.

@@ -184,6 +184,11 @@ pub fn install_main_menu(mtm: MainThreadMarker, app: &NSApplication) -> Retained
         "a",
         cmd,
     ));
+    edit_menu.addItem(&command_item(
+        mtm,
+        &target,
+        MenuCommand::Shortcut(ShortcutAction::PinSelection),
+    ));
 
     let view_menu = submenu(mtm, &main_menu, "View");
     for action in [

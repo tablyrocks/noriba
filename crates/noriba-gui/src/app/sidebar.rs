@@ -78,6 +78,20 @@ impl App {
             && dip_x >= pane.x
             && dip_y >= pane.y
             && dip_y < pane.y + pane.height
+            && self.pins_pane_shown()
+        {
+            let next = (self.state.pins.scroll_y - notches as f32 * Self::LIST_WHEEL_PX).max(0.0);
+            if next == self.state.pins.scroll_y {
+                return Some(WheelOutcome::NoOp);
+            }
+            self.state.pins.scroll_y = next;
+            self.window().invalidate();
+            return Some(WheelOutcome::LocalScrolled);
+        }
+        if let Some(pane) = pane
+            && dip_x >= pane.x
+            && dip_y >= pane.y
+            && dip_y < pane.y + pane.height
             && let Some(tid) = self.state.active_terminal
             && let Some(list) = self.state.lists.get(tid)
         {
@@ -106,6 +120,14 @@ impl App {
 }
 
 impl App {
+    /// #446 prototype: the pane of the last frame shows the pins.
+    fn pins_pane_shown(&self) -> bool {
+        matches!(
+            self.last_sidebar_node(),
+            Some(WidgetNode::Sidebar { list: Some(l), .. }) if l.pins.is_some()
+        )
+    }
+
     /// #90: the ELSEWHERE rows show how long a terminal has waited, in
     /// minutes. While one of them does, ask for a frame a minute from now;
     /// a frame run because that deadline is due must be full (the age is a

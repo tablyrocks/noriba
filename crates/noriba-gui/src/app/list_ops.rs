@@ -8,6 +8,7 @@ use noriba_viewer::list::{ListOpen, ListRow};
 use super::App;
 use crate::browser::link_route::LinkOrigin;
 use crate::state::ids::TerminalId;
+use crate::state::pins::PinHub;
 
 impl App {
     /// The active terminal and row `index` of its list, when the list is
@@ -24,6 +25,9 @@ impl App {
     /// path the probe returns); a URL through `route_web_link`, where a
     /// label that is not the URL itself asks first.
     pub(in crate::app) fn open_list_row(&mut self, rev: u64, index: u16, shift: bool) {
+        if PinHub::is_pin_rev(rev) {
+            return self.open_pin(rev, index, shift);
+        }
         let Some((tid, row)) = self.list_row(rev, index) else {
             return;
         };
@@ -49,6 +53,9 @@ impl App {
     /// and `paste_into(.., false)` turns any line break into a space on a
     /// terminal without bracketed paste.
     pub(in crate::app) fn insert_list_row(&mut self, rev: u64, index: u16) {
+        if PinHub::is_pin_rev(rev) {
+            return self.finish_pin(rev, index);
+        }
         let Some((tid, row)) = self.list_row(rev, index) else {
             return;
         };
@@ -79,6 +86,9 @@ impl App {
 
     /// Remove the active terminal's list (the pane's close button).
     pub(in crate::app) fn close_list(&mut self, rev: u64) {
+        if PinHub::is_pin_rev(rev) {
+            return self.toggle_pins();
+        }
         let Some(tid) = self.state.active_terminal else {
             return;
         };

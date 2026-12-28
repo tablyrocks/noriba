@@ -211,6 +211,10 @@ pub(crate) enum Cli {
         display_only: bool,
     },
     ListClear,
+    /// #446 prototype: `pin add`.
+    PinAdd {
+        text: String,
+    },
 }
 
 /// The text to print on stderr before exiting with status 2.
@@ -688,6 +692,19 @@ fn parse_list(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
     }
 }
 
+fn parse_pin(sub: &str, rest: &[String]) -> Result<Cli, Stop> {
+    match sub {
+        "add" => {
+            let t = tokenize(spec(Group::Pin, sub), rest)?;
+            match t.positionals.as_slice() {
+                [text] if !text.trim().is_empty() => Ok(Cli::PinAdd { text: text.clone() }),
+                _ => Err(stop_err("pin add: expected one non-empty <TEXT>")),
+            }
+        }
+        other => Err(unknown_sub(Group::Pin, other)),
+    }
+}
+
 /// Parse the command line (without the program name).
 pub(crate) fn parse_args(args: &[OsString]) -> Result<Cli, UsageError> {
     match parse_words(args) {
@@ -724,6 +741,7 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
         [Some("msg"), Some("--help" | "-h"), ..] => group_help(Group::Msg),
         [Some("terminal" | "term"), Some("--help" | "-h"), ..] => group_help(Group::Terminal),
         [Some("list"), Some("--help" | "-h"), ..] => group_help(Group::List),
+        [Some("pin"), Some("--help" | "-h"), ..] => group_help(Group::Pin),
         [Some("demo"), Some("--help" | "-h"), ..] => group_help(Group::Demo),
         [Some("sdd"), Some("--help" | "-h"), ..] => group_help(Group::Sdd),
         [Some("view"), Some("open"), ..] => parse_view_open(&args[2..]),
@@ -733,6 +751,7 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
         }
         [Some("msg"), Some(sub), rest @ ..] => parse_msg(sub, &utf8_words(rest, Group::Msg)?),
         [Some("list"), Some(sub), rest @ ..] => parse_list(sub, &utf8_words(rest, Group::List)?),
+        [Some("pin"), Some(sub), rest @ ..] => parse_pin(sub, &utf8_words(rest, Group::Pin)?),
         [Some("demo"), Some(sub), rest @ ..] => parse_demo(sub, &utf8_words(rest, Group::Demo)?),
         [Some("sdd"), Some(sub), rest @ ..] => parse_sdd(sub, &utf8_words(rest, Group::Sdd)?),
         // A bare group names its children on stderr (exit 2).
@@ -740,6 +759,7 @@ fn parse_words(args: &[OsString]) -> Result<Cli, Stop> {
         [Some("msg")] => bare_group(Group::Msg),
         [Some("terminal")] | [Some("term")] => bare_group(Group::Terminal),
         [Some("list")] => bare_group(Group::List),
+        [Some("pin")] => bare_group(Group::Pin),
         [Some("demo")] => bare_group(Group::Demo),
         [Some("sdd")] => bare_group(Group::Sdd),
         _ => Err(Stop::Usage(UsageError(render_usage()))),

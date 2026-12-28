@@ -39,6 +39,7 @@ const VK_J: u32 = 0x4A;
 const VK_N: u32 = 0x4E;
 const VK_P: u32 = 0x50;
 const VK_R: u32 = 0x52;
+const VK_S: u32 = 0x53;
 const VK_T: u32 = 0x54;
 const VK_V: u32 = 0x56;
 const VK_W: u32 = 0x57;
@@ -73,13 +74,16 @@ pub enum ShortcutAction {
     // #139: hide / show the preview carousel of the active project.
     TogglePreviews,
 
+    /// #446 prototype: pin the selected text.
+    PinSelection,
+
     // Settings (Windows: Ctrl, Mac: Cmd; v0.4.0)
     OpenTerminalSettings,
 }
 
 /// Every `ShortcutAction` the tables can produce, in menu order. Iterated by
 /// the round-trip test and available to the macOS menu builder.
-pub const SHORTCUT_ACTIONS: [ShortcutAction; 23] = [
+pub const SHORTCUT_ACTIONS: [ShortcutAction; 24] = [
     ShortcutAction::SelectTerminalByIndex(1),
     ShortcutAction::SelectTerminalByIndex(2),
     ShortcutAction::SelectTerminalByIndex(3),
@@ -102,6 +106,7 @@ pub const SHORTCUT_ACTIONS: [ShortcutAction; 23] = [
     ShortcutAction::DeleteActiveProject,
     ShortcutAction::ToggleSidebar,
     ShortcutAction::TogglePreviews,
+    ShortcutAction::PinSelection,
     ShortcutAction::OpenTerminalSettings,
 ];
 
@@ -196,6 +201,7 @@ fn group_action(vk: u32) -> Option<ShortcutAction> {
         VK_E => Some(ShortcutAction::ToggleViewerFocus),
         VK_B => Some(ShortcutAction::ToggleSidebar),
         VK_P => Some(ShortcutAction::TogglePreviews),
+        VK_S => Some(ShortcutAction::PinSelection),
         VK_T => Some(ShortcutAction::OpenShellPicker),
         VK_W => Some(ShortcutAction::CloseActiveTerminal),
         VK_N => Some(ShortcutAction::OpenNewProject),
@@ -226,6 +232,7 @@ pub fn key_equivalent_for(action: ShortcutAction, scheme: ShortcutScheme) -> Opt
         ShortcutAction::ToggleViewerFocus => VK_E,
         ShortcutAction::ToggleSidebar => VK_B,
         ShortcutAction::TogglePreviews => VK_P,
+        ShortcutAction::PinSelection => VK_S,
         ShortcutAction::OpenShellPicker => VK_T,
         ShortcutAction::CloseActiveTerminal => VK_W,
         ShortcutAction::CycleProjectPrev => VK_UP,

@@ -115,7 +115,8 @@ impl Sidebar {
         let Some(panel) = self.panel.take() else {
             return self;
         };
-        if pane.rows.is_empty() {
+        // #446 prototype: a folded pins pane is its heading alone.
+        if pane.rows.is_empty() && pane.pins.is_none() {
             self.panel = Some(panel);
             return self;
         }

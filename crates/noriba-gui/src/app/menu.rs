@@ -39,7 +39,7 @@ pub enum MenuCommand {
 
 /// Every noriba item in the main menu, in menu order (spec §2-1).
 /// `Cmd+1..9` (`SelectTerminalByIndex`) is deliberately not in the menu.
-pub const MENU_COMMANDS: [MenuCommand; 17] = [
+pub const MENU_COMMANDS: [MenuCommand; 18] = [
     MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings),
     MenuCommand::Shortcut(ShortcutAction::OpenShellPicker),
     MenuCommand::Shortcut(ShortcutAction::CloseActiveTerminal),
@@ -48,6 +48,7 @@ pub const MENU_COMMANDS: [MenuCommand; 17] = [
     MenuCommand::Shortcut(ShortcutAction::DeleteActiveProject),
     MenuCommand::Copy,
     MenuCommand::Paste,
+    MenuCommand::Shortcut(ShortcutAction::PinSelection),
     MenuCommand::Shortcut(ShortcutAction::FocusPrevTerminal),
     MenuCommand::Shortcut(ShortcutAction::FocusNextTerminal),
     MenuCommand::Shortcut(ShortcutAction::JumpToNextWaiting),
@@ -79,6 +80,7 @@ impl MenuCommand {
                 ShortcutAction::ToggleViewerFocus => 12,
                 ShortcutAction::ToggleSidebar => 13,
                 ShortcutAction::TogglePreviews => 14,
+                ShortcutAction::PinSelection => 17,
                 ShortcutAction::SelectTerminalByIndex(i) => 100 + isize::from(i),
             },
             MenuCommand::Copy => 20,
@@ -107,6 +109,7 @@ impl MenuCommand {
             12 => ShortcutAction::ToggleViewerFocus,
             13 => ShortcutAction::ToggleSidebar,
             14 => ShortcutAction::TogglePreviews,
+            17 => ShortcutAction::PinSelection,
             20 => return Some(MenuCommand::Copy),
             21 => return Some(MenuCommand::Paste),
             30 => return Some(MenuCommand::About),
@@ -135,6 +138,7 @@ impl MenuCommand {
                 ShortcutAction::ToggleViewerFocus => "Toggle Viewer Focus",
                 ShortcutAction::ToggleSidebar => "Toggle Sidebar",
                 ShortcutAction::TogglePreviews => "Toggle Previews",
+                ShortcutAction::PinSelection => "Pin Selection",
                 ShortcutAction::CycleProjectPrev => "Previous Project",
                 ShortcutAction::CycleProjectNext => "Next Project",
                 ShortcutAction::SelectTerminalByIndex(_) => "Select Terminal",
@@ -205,6 +209,7 @@ pub const WINDOWS_MENU: &[MenuSection] = &[
         entries: &[
             MenuEntry::Command(MenuCommand::Copy),
             MenuEntry::Command(MenuCommand::Paste),
+            sc(ShortcutAction::PinSelection),
         ],
     },
     MenuSection {
@@ -334,6 +339,9 @@ impl App {
                 }
                 ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
                     self.state.projects.len() >= 2
+                }
+                ShortcutAction::PinSelection => {
+                    self.selected_text().is_some_and(|t| !t.trim().is_empty())
                 }
                 ShortcutAction::TogglePreviews => {
                     active_project.is_some_and(|p| self.state.previews_toggle_available(p.id))
@@ -469,7 +477,7 @@ mod tests {
     #[test]
     fn mac_menu_key_equivalents_match_the_spec_table() {
         // Spec §2-1: every noriba item is Cmd + one key, no other modifier.
-        let expected: [(MenuCommand, Option<u32>); 17] = [
+        let expected: [(MenuCommand, Option<u32>); 18] = [
             (
                 MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings),
                 Some(VK_OEM_COMMA),
@@ -496,6 +504,10 @@ mod tests {
             ),
             (MenuCommand::Copy, Some(0x43)),
             (MenuCommand::Paste, Some(0x56)),
+            (
+                MenuCommand::Shortcut(ShortcutAction::PinSelection),
+                Some(0x53),
+            ),
             (
                 MenuCommand::Shortcut(ShortcutAction::FocusPrevTerminal),
                 Some(VK_LEFT),

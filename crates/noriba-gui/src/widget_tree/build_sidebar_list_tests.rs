@@ -87,7 +87,7 @@ fn the_active_terminals_list_becomes_the_pane_node() {
     assert_eq!(
         list.as_ref(),
         Some(&SidebarListNode {
-            tid: active,
+            tid: Some(active),
             rev,
             heading: "OPEN ISSUES \u{00b7} 2".to_string(),
             rows: vec!["docs/a.md".to_string(), "#1 Title".to_string()],
@@ -95,6 +95,7 @@ fn the_active_terminals_list_becomes_the_pane_node() {
             scroll_y: 0.0,
             insert_enabled: true,
             display_only: false,
+            pins: None,
         })
     );
 }
@@ -538,4 +539,47 @@ fn a_normal_list_still_has_insert_hits() {
                 .is_some()
         );
     }
+}
+
+/// #446 prototype: unfolded pins take the pane; folded they leave their count
+/// and give the pane back to the terminal's list.
+#[test]
+fn open_pins_take_the_pane_and_fold_to_their_count() {
+    use crate::state::pins::{PinOrigin, now_unix};
+    use crate::widget_id::WidgetId;
+    let (mut s, ids) = state();
+    let origin = PinOrigin {
+        project: "P".into(),
+        ..PinOrigin::default()
+    };
+    s.pins.add("decide A or B", origin, now_unix()).unwrap();
+    s.lists.set(ids[1], None, vec![file_row("a.md")]);
+    let rev = s.pins.rev();
+
+    let tree = build(&mut s, Instant::now());
+    let node = list_node(&tree);
+    assert_eq!(node.heading, "PINS \u{00b7} 1");
+    assert_eq!(node.rows, ["decide A or B — P · now"]);
+    let (_, hits) = draw_with_hover(&tree, None);
+    for id in [
+        WidgetId::SidebarListRow(rev, 0),
+        WidgetId::SidebarListInsert(rev, 0),
+        WidgetId::SidebarListClose(rev),
+    ] {
+        assert!(hits.rect_of(&id).is_some(), "{id:?}");
+    }
+
+    s.pins.collapsed = true;
+    let tree = build(&mut s, Instant::now());
+    assert_eq!(
+        list_node(&tree).heading,
+        "LIST \u{00b7} 1  /  PINS \u{00b7} 1"
+    );
+
+    s.lists.clear(ids[1]);
+    let tree = build(&mut s, Instant::now());
+    assert_eq!(list_node(&tree).heading, "PINS \u{00b7} 1");
+    assert!(list_node(&tree).rows.is_empty());
+    let (_, hits) = draw_with_hover(&tree, None);
+    assert!(hits.rect_of(&WidgetId::SidebarListClose(rev)).is_some());
 }

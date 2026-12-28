@@ -108,6 +108,8 @@ pub struct AppState {
     pub viewer: crate::viewer::state::ViewerHub,
     /// #298: per-terminal sidebar list state (runtime only).
     pub lists: crate::state::list::ListHub,
+    /// #446 prototype: the person's pins, for all projects.
+    pub pins: crate::state::pins::PinHub,
     /// #169: per-terminal in-app browser state (runtime; the URL is persisted
     /// through `persist`, never stored in `TerminalSpec`).
     pub browser: crate::browser::state::BrowserHub,
@@ -178,6 +180,7 @@ impl AppState {
             window_state: WindowState::boot(),
             viewer: Default::default(),
             lists: Default::default(),
+            pins: Default::default(),
             browser: Default::default(),
             pane_front: HashMap::new(),
             remote: Default::default(),
@@ -224,6 +227,7 @@ impl AppState {
             window_state: WindowState::boot(),
             viewer: Default::default(),
             lists: Default::default(),
+            pins: Default::default(),
             browser: Default::default(),
             pane_front: HashMap::new(),
             remote: Default::default(),

@@ -284,6 +284,7 @@ pub(crate) fn gallery_sidebar_from_node(
             noriba_gallery::widgets::SidebarListPane::unplaced(l.heading.clone(), l.rows.clone())
                 .with_openable(&l.openable)
                 .with_display_only(l.display_only)
+                .with_pins(l.pins)
                 .with_scroll_y(l.scroll_y)
                 .with_insert_enabled(l.insert_enabled),
         ),
@@ -437,7 +438,7 @@ mod tests {
             elsewhere_heading: None,
             drag: None,
             list: Some(crate::widget_tree::node::SidebarListNode {
-                tid: crate::state::ids::TerminalId::new(),
+                tid: Some(crate::state::ids::TerminalId::new()),
                 rev: 42,
                 heading: "LIST \u{00b7} 1".into(),
                 rows: vec!["a.md".into()],
@@ -445,6 +446,7 @@ mod tests {
                 scroll_y: 0.0,
                 insert_enabled,
                 display_only: false,
+                pins: None,
             }),
         }
     }

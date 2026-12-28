@@ -38,6 +38,7 @@ mod open_external;
 mod passcode_dialog;
 mod passcode_ime;
 mod passcode_store;
+mod pins;
 mod pixel_to_cell;
 mod preview_refresh;
 mod previews_remote;

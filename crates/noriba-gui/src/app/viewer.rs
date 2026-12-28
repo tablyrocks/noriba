@@ -190,6 +190,7 @@ impl App {
                 target_id,
                 lines,
             } => self.answer_terminal_peek(&terminal, &target_id, lines),
+            IpcRequest::PinAdd { terminal, text } => self.answer_pin_add(&terminal, &text),
             IpcRequest::Goto { .. }
             | IpcRequest::Find { .. }
             | IpcRequest::FindStep { .. }

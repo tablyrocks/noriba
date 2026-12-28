@@ -266,6 +266,11 @@ impl App {
             animations.start_gradient_in(tid, Instant::now() - Duration::from_millis(1000));
         }
 
+        // #446 prototype: pins live beside workspace.toml.
+        if let Persistence::Enabled { workspace, .. } = &persistence {
+            state.pins = crate::state::pins::PinHub::load(workspace.with_file_name("pins.json"));
+        }
+
         let (save, settings_save) = match persistence {
             Persistence::Enabled {
                 workspace: workspace_path,

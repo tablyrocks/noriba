@@ -189,6 +189,8 @@ pub fn menu001_menu_bar_matches_the_spec() {
         ],
         "Copy, Paste and Select All lead the Edit menu"
     );
+    // #446 prototype.
+    assert_eq!(edit[3], row("Pin Selection", "s", cmd));
     // v0.5.0: Select All is the page's (nil target, AppKit's selectAll:).
     let select_all = items(&menu_named(&h, "Edit"))
         .into_iter()

@@ -24,11 +24,12 @@ fn err(line: &[&str]) -> String {
     err_of(parse(line))
 }
 
-const GROUPS: [Group; 6] = [
+const GROUPS: [Group; 7] = [
     Group::View,
     Group::Msg,
     Group::Terminal,
     Group::List,
+    Group::Pin,
     Group::Demo,
     Group::Sdd,
 ];
@@ -176,7 +177,7 @@ fn run_flag(g: Group, name: &str, extra: &[&str]) -> Result<Cli, UsageError> {
             line.push("abcdef12")
         }
         (Group::View, "goto") => line.push("3"),
-        (Group::View, "find") => line.push("x"),
+        (Group::View, "find") | (Group::Pin, "add") => line.push("x"),
         _ => {}
     }
     line.extend(extra);
