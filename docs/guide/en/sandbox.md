@@ -259,7 +259,7 @@ The noriba skills (`noriba-messaging`, `noriba-terminal`, `noriba-viewer`, `nori
 
 | Message or symptom | Likely cause |
 | :- | :- |
-| `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` | `noriba-cli` adds this line when a permission error kept it from noriba (in WSL: when no Windows program could be started). A sandbox may be the reason; it is not certain. Look up the error on the line before it in this table |
+| `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` | `noriba-cli` adds this line when a permission error kept it from noriba (in WSL: when no Windows program could be started). A sandbox may be the reason; it is not certain (in WSL the line also appears when WSL cannot start Windows programs for another reason, such as interop being turned off). Look up the error on the line before it in this table |
 | `Operation not permitted (os error 1)` (macOS) | The sandbox stops the connection to the Unix socket |
 | `Access is denied. (os error 5)` (Windows) | A command inside the sandbox cannot connect to the named pipe |
 | `Command denied by sandbox` (Codex CLI) | Same as above. Codex replaces the error text |

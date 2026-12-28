@@ -227,7 +227,7 @@ table for `list`, `Message delivered to N terminal(s)` for `send`, and for
 | 1 | `failed to send message: address paused after an authentication failure; retrying after HH:MM` | The address of that terminal is paused after a failed authentication (usually a different passcode on that machine); nothing was sent. Tell the user the time and ask them to check the passcode there. |
 | 1 | `unknown terminal` | noriba no longer knows this terminal; the user should reopen it. |
 | 1 | `cannot communicate with noriba` / `corrupted response` | noriba did not answer; it may have been closed or be busy. Not for `msg send` after its request was written: an unanswered or unreadable answer there is the exit-3 `delivery uncertain: noriba did not answer ...` row above. |
-| 1 | `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` (a line after `cannot communicate with noriba`, or after a WSL error) | A permission error kept `noriba-cli` from noriba, and a sandbox around you may be the reason. Tell the user so, and give them the address in that line. |
+| not 0 | `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` (a line after `cannot communicate with noriba`, or after a WSL error) | A permission error kept `noriba-cli` from noriba, and a sandbox around you may be the reason. Tell the user so, and give them the address in that line. |
 | 127 / not found | `noriba-cli: command not found` | `noriba-cli` is not on PATH: noriba is probably not the host terminal. |
 
 Report errors in a sentence, quoting the error text; do not loop on retries.

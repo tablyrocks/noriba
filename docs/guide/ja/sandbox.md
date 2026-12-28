@@ -259,7 +259,7 @@ noriba のスキル (`noriba-messaging`、`noriba-terminal`、`noriba-viewer`、
 
 | 表示や症状 | 考えられる原因 |
 | :- | :- |
-| `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` | 権限のエラーで noriba に届かなかったとき (WSL では、Windows のプログラムを起動できなかったとき) に、`noriba-cli` が足す行。サンドボックスが理由かもしれない、という意味で、確実ではない。1 つ前の行のエラーを、この表で探す |
+| `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba ...` | 権限のエラーで noriba に届かなかったとき (WSL では、Windows のプログラムを起動できなかったとき) に、`noriba-cli` が足す行。サンドボックスが理由かもしれない、という意味で、確実ではない (WSL では、interop を無効にしているなど、ほかの理由で Windows のプログラムを起動できないときにも出る)。1 つ前の行のエラーを、この表で探す |
 | `Operation not permitted (os error 1)` (macOS) | サンドボックスが、Unix ソケットへの接続を止めている |
 | 「アクセスが拒否されました (os error 5)」(Windows) | サンドボックスの中のコマンドが、名前付きパイプに接続できない |
 | `Command denied by sandbox` (Codex CLI) | 上と同じ。Codex がエラーの文を差し替えている |
