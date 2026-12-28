@@ -91,7 +91,6 @@ const ARRANGEMENTS: [Arrangement; 2] = [
             Row {
                 cols: &NARROW_COLS,
                 cells: &[
-                    (0, 1, "Ctrl+C"),
                     (2, 1, "Home"),
                     (3, 1, "↑"),
                     (4, 1, "End"),
@@ -102,6 +101,7 @@ const ARRANGEMENTS: [Arrangement; 2] = [
             Row {
                 cols: &NARROW_COLS,
                 cells: &[
+                    (0, 1, "Ctrl+C"),
                     (2, 1, "←"),
                     (3, 1, "↓"),
                     (4, 1, "→"),
