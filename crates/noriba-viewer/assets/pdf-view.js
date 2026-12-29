@@ -264,8 +264,9 @@ function popupsOf(s, trigger) {
 
 /// Re-places a popup in the same task pdf.js shows it (the observer runs as
 /// a microtask), so it is never painted at pdf.js' position first. Tracks
-/// pinning: a click on a trigger or a popup toggles pdf.js' pin, after
-/// which the popup is visible exactly when it is pinned.
+/// pinning: a click on a trigger or a popup, or an Enter with no modifier
+/// on one, toggles pdf.js' pin, after which the popup is visible exactly
+/// when it is pinned.
 function watchPopups(s) {
   s.mo = new MutationObserver((records) => {
     if (st !== s) return;
@@ -276,12 +277,18 @@ function watchPopups(s) {
     }
   });
   s.mo.observe(s.viewer, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
-  s.viewer.addEventListener('click', (e) => {
+  const track = (e) => {
     if (st !== s) return;
     const t = e.target instanceof Element ? e.target.closest('.popupTriggerArea, .popupAnnotation') : null;
     if (!t) return;
     const els = t.classList.contains('popupAnnotation') ? [t] : popupsOf(s, t);
     for (const el of els) el.classList.toggle('noriba-pinned', !el.hidden);
+  };
+  s.viewer.addEventListener('click', track);
+  // #33: pdf.js toggles the pin on an Enter with no modifier too. Its
+  // Escape only unpins, which hides the popup: the observer drops the class.
+  s.viewer.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) track(e);
   });
 }
 

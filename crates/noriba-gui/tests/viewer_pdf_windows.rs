@@ -118,6 +118,53 @@ fn the_annotation_layer_draws_the_annotated_pdfs_annotations() {
     );
 }
 
+/// #33: a popup pinned from the keyboard (Enter on its annotation, as
+/// pdf.js binds it) takes pointer events like one pinned with a click, so
+/// its text can be selected; Escape unpins it; and an Enter with a modifier,
+/// which pdf.js ignores, does not make a hover popup take pointer events.
+#[test]
+fn a_popup_pinned_with_enter_takes_pointer_events() {
+    let mut f = Fixture::open_file("r.pdf", &noriba_viewer::test_pdf::annotated());
+    wait_pdf(&mut f, 2);
+    f.eval("scrollTo(0, document.documentElement.scrollHeight); 1");
+    f.until_eval(
+        "document.querySelectorAll('#pdf-root .annotationLayer section:not(.popupAnnotation)').length",
+        "3",
+    );
+    let trigger =
+        "document.querySelector('#pdf-root .popupTriggerArea[data-annotation-id=\"6R\"]')";
+    let key = |f: &mut Fixture, init: &str| {
+        f.eval(&format!(
+            "{trigger}.dispatchEvent(new KeyboardEvent('keydown', {{ bubbles: true, {init} }})); 1"
+        ));
+    };
+    // "<shown> <pinned class> <pointer-events of the popup's box>"
+    let state = |f: &mut Fixture| {
+        f.eval("(() => { const p = document.querySelector('#pdf-root .popupAnnotation[aria-controls=\"pdfjs_internal_id_6R\"]'); const b = p.querySelector('.popup'); return [!p.hidden, p.classList.contains('noriba-pinned'), b ? getComputedStyle(b).pointerEvents : 'no box'].join(' '); })()")
+    };
+    key(&mut f, "key: 'Enter'");
+    assert_eq!(
+        state(&mut f),
+        "\"true true auto\"",
+        "Enter pins the popup and it takes pointer events"
+    );
+    key(&mut f, "key: 'Escape'");
+    assert_eq!(
+        state(&mut f),
+        "\"false false none\"",
+        "Escape unpins and hides it"
+    );
+    f.eval(&format!(
+        "{trigger}.dispatchEvent(new PointerEvent('pointerenter')); 1"
+    ));
+    key(&mut f, "key: 'Enter', ctrlKey: true");
+    assert_eq!(
+        state(&mut f),
+        "\"true false none\"",
+        "an Enter that pdf.js ignores leaves a hover popup unpinned"
+    );
+}
+
 #[test]
 fn a_saved_change_reloads_the_pdf_at_the_same_page() {
     let mut f = Fixture::open_file("r.pdf", &noriba_viewer::test_pdf::simple_text(4));
