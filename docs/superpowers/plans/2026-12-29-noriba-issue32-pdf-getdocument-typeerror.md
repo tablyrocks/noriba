@@ -162,7 +162,7 @@ test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 20 filtered out
 **Files:**
 - Modify: `docs/qa/viewer.toml`
 
-- [ ] **Step 1: Add a row** to `docs/qa/viewer.toml` immediately after the `VIEW-044` item (after the `]` that closes its `tests_macos` list and one blank line, before the `[[item]]` of `VIEW-045`), not at the end of the file: the end of the file and the id `VIEW-086` are used by another open pull request (#457), and the lint does not require ids in order.
+- [x] **Step 1: Add a row** to `docs/qa/viewer.toml` immediately after the `VIEW-044` item (after the `]` that closes its `tests_macos` list and one blank line, before the `[[item]]` of `VIEW-045`), not at the end of the file: the end of the file and the id `VIEW-086` are used by another open pull request (#457), and the lint does not require ids in order.
 
 ```toml
 [[item]]
@@ -179,8 +179,8 @@ tests = [
 
   `introduced` is the workspace version with its last number raised by one, provisional until the release picks the version.
 
-- [ ] **Step 2: Run `cargo xtask qa lint`** and fix what it reports about this row.
-- [ ] **Step 3: Commit** with `docs: add the QA row for the getDocument TypeError (#32)` and push.
+- [x] **Step 2: Run `cargo xtask qa lint`** and fix what it reports about this row.
+- [x] **Step 3: Commit** with `docs: add the QA row for the getDocument TypeError (#32)` and push.
 
 ### Task 3: Documents made stale by the fix
 
