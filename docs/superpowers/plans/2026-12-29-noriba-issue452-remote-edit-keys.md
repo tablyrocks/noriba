@@ -335,7 +335,7 @@
 - [x] **Step 4: Run tests and checks.** `cargo test -p noriba-gallery`, `cargo check-win`, `cargo check-mac`. Render once and read the widgets page: `cargo run -p noriba-gallery -- --snapshot <scratch dir>`; no label may be cut in samples 2-6.
 - [x] **Step 5: Commit, push, post the review verdict to the PR.**
   Commit: `feat(gallery): show the reply panel in two and three key rows and with disabled edit keys, drop the mockup (#452)`
-- [ ] **Step 6: Look gate (human).** Ask 洋一郎さん to run `cargo run -p noriba-gallery` on this branch and look at the remote reply panel samples on the Widgets page. Wait for the answer; do not start Phase 2 before it. Pixel baselines change here: they are blessed on both OSes at Gate 1 (`cargo xtask qa bless`, never `--help`), not in this task.
+- [x] **Step 6: Look gate (human).** Ask 洋一郎さん to run `cargo run -p noriba-gallery` on this branch and look at the remote reply panel samples on the Widgets page. Wait for the answer; do not start Phase 2 before it. Pixel baselines change here: they are blessed on both OSes at Gate 1 (`cargo xtask qa bless`, never `--help`), not in this task.
 
 ---
 
