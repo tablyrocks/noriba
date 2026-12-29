@@ -156,7 +156,7 @@
   ```
   `HEIGHT_PX` is removed.
 
-- [ ] **Step 1: Write failing tests.** Replace `the_twelve_key_buttons_do_not_overlap_and_sit_in_two_rows` with:
+- [x] **Step 1: Write failing tests.** Replace `the_twelve_key_buttons_do_not_overlap_and_sit_in_two_rows` with:
   ```rust
   fn panel(width: f32) -> RemoteInputPanelLayout {
       // A viewport whose 62 % is `width` (or the minimum when narrower).
@@ -235,8 +235,8 @@
   }
   ```
   `NEED` is a starting point: before relying on it, measure each label once with `UiFonts` (or read the mockup snapshot) and correct the numbers; the test must fail for a real cut label and pass for the tables below.
-- [ ] **Step 2: Run tests to verify failure.** `cargo test -p noriba-gallery remote_input_panel`: compile errors (`key_rows`, sixteen keys).
-- [ ] **Step 3: Implement.** Labels: append `"BS", "Del", "Home", "End"`. Tables and placement:
+- [x] **Step 2: Run tests to verify failure.** `cargo test -p noriba-gallery remote_input_panel`: compile errors (`key_rows`, sixteen keys).
+- [x] **Step 3: Implement.** Labels: append `"BS", "Del", "Home", "End"`. Tables and placement:
   ```rust
   /// One key row: its column weights (a column no cell covers stays blank)
   /// and its cells as (key index in wire order, first column, columns covered).
@@ -314,8 +314,8 @@
   }
   ```
   Add a unit test that every index 0..16 appears exactly once in `WIDE_ROWS` and in `NARROW_ROWS`. Popover: add `edit_keys_enabled`; in `draw`, a key whose index is in `REMOTE_INPUT_EDIT_KEYS` uses `self.edit_keys_enabled`, the others `self.keys_enabled`. Update the module's doc comment and the label constant's comment (no "button order" claim: `keys` and the labels are in wire order; the tables place them). In `noriba-gui`'s `draw/remote_input.rs` pass `edit_keys_enabled: view.keys_enabled` for now (Task 4 replaces it with the view's own field) so the workspace builds.
-- [ ] **Step 4: Run tests and checks.** `cargo test -p noriba-gallery`, `cargo test -p noriba-gui --lib remote_input` (a GUI test that reads a key rect by wire index still passes; fix any that assumed a row by index), `cargo check-win`, `cargo check-mac`.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR.**
+- [x] **Step 4: Run tests and checks.** `cargo test -p noriba-gallery`, `cargo test -p noriba-gui --lib remote_input` (a GUI test that reads a key rect by wire index still passes; fix any that assumed a row by index), `cargo check-win`, `cargo check-mac`.
+- [x] **Step 5: Commit, push, post the review verdict to the PR.**
   Commit: `feat(gallery): place the reply panel's sixteen keys from tables in two or three rows (#452)`
   Review comment: `gh pr comment <PR> --body "Task 2 review: <verdict and findings>"`.
 
