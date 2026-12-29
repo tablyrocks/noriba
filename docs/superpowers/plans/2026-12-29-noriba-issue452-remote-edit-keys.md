@@ -363,7 +363,7 @@
   pub struct RemoteInputPanelView { /* as before */ pub edit_keys_enabled: bool }
   ```
 
-- [ ] **Step 1: Write failing tests** in `remote_input_edit_keys.rs` (helpers from `super::remote_input_panel`):
+- [x] **Step 1: Write failing tests** in `remote_input_edit_keys.rs` (helpers from `super::remote_input_panel`):
   ```rust
   const EDIT: [InputKey; 4] = [InputKey::Backspace, InputKey::Delete, InputKey::Home, InputKey::End];
 
@@ -440,8 +440,8 @@
   }
   ```
   Write the two commented tests out in full, with the same assertions the comments name. In `dispatch_matrix.rs` add the row `(WidgetId::RemoteInputKey(InputKey::Backspace), RemoteInputAction::Key(InputKey::Backspace))` beside the `CtrlC` one (line 196).
-- [ ] **Step 2: Run tests to verify failure.** `cargo test -p noriba-gui --lib remote_input_edit_keys` (compile errors on `edit_keys_enabled` and the third `status_label` argument; after stubbing, the older-peer test fails because the key is sent).
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run tests to verify failure.** `cargo test -p noriba-gui --lib remote_input_edit_keys` (compile errors on `edit_keys_enabled` and the third `status_label` argument; after stubbing, the older-peer test fails because the key is sent).
+- [x] **Step 3: Implement.**
   `state/remote_input.rs`:
   ```rust
   pub fn edit_keys_supported(remote: &RemoteHub, panel: &RemoteInputPanel) -> bool {
@@ -466,8 +466,8 @@
   }
   ```
   `widget_tree/remote_input.rs`: compute `let edit_keys = edit_keys_supported(&state.remote, state.remote_input.as_ref()?);` before the mutable borrow, set `edit_keys_enabled: keys_enabled && edit_keys`, call `status_label(blocked, panel.last_result, edit_keys)`; in `status_label` turn the `(None, None) => return None` arm into: the hint `("BS / Del / Home / End need v1.1.0+", StatusTone::Waiting)` when `!edit_keys`, else `return None`. `draw/remote_input.rs`: pass `edit_keys_enabled: view.edit_keys_enabled`; the hover overlay's `enabled` for `WidgetId::RemoteInputKey(key)` is `if key.is_edit() { view.edit_keys_enabled } else { view.keys_enabled }`. Fix the other callers of `status_label` and `RemoteInputPanelView { .. }` literals (Grep both names across `crates/`, tests included: `widget_tree/draw/tests.rs`, `tests/macos_events/remote_input.rs`, `tests/ime_modal_smoke.rs`).
-- [ ] **Step 4: Run tests and checks.** `cargo test -p noriba-gui --lib remote_input`, `cargo test -p noriba-gui --test dispatch_matrix`, `cargo check-win`, `cargo check-mac`, `cargo clippy --workspace --all-targets -- -D warnings`.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR.**
+- [x] **Step 4: Run tests and checks.** `cargo test -p noriba-gui --lib remote_input`, `cargo test -p noriba-gui --test dispatch_matrix`, `cargo check-win`, `cargo check-mac`, `cargo clippy --workspace --all-targets -- -D warnings`.
+- [x] **Step 5: Commit, push, post the review verdict to the PR.**
   Commit: `feat(gui): send the reply panel's edit keys only to a peer that takes them and grey them otherwise (#452)`
 
 ### Task 5: Documents, ADR note and QA manifest
