@@ -4487,7 +4487,7 @@ tests = [
 
 [[item]]
 id = "MSG-192"
-title = "Reply panel key layout (#452): the sixteen buttons do not overlap, two key rows from a 520 px panel and three below it, the up / down, page, scroll, Home / Left and End / Right pairs share a column, Ctrl+C is at the left of the bottom row, every key is at least as wide as its label measured over DirectWrite from the minimum width up, each key has its label and a hit rect, the edit keys and the other keys grey independently, and the gallery's two-row and three-row samples fit their cards"
+title = "Reply panel key layout (#452): the sixteen buttons do not overlap, two key rows from a 520 px panel and three below it, the up / down, page, scroll, Home / Left and End / Right pairs share a column, Ctrl+C is at the left of the bottom row, every key is at least as wide as its label's recorded DirectWrite width from the minimum width up, each key has its label and a hit rect, the edit keys and the other keys grey independently, and the gallery's two-row and three-row samples fit their cards"
 introduced = "v1.1.0"
 os = ["windows", "macos"]
 kind = "auto"

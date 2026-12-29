@@ -132,13 +132,13 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   icon. Their screens follow live, and their waits raise the waiting dot and a local OS
   notification; a lost machine shows a disconnected icon and is removed within about 2.5 minutes.
 - The `⌨ Type` button in a remote terminal's header opens a small floating panel: a
-  one-line text field (sent with Enter) and the keys ↑ ↓ ← → Enter Esc Tab Ctrl+C, enough to
+  one-line text field (sent with Enter) and the keys ↑ ↓ ← → Enter Esc Tab Ctrl+C `BS` `Del` `Home` `End`, enough to
   answer an agent's prompt or choice list. Replies are sent only from the GUI, never through
   `noriba-cli`, and only to noriba v0.5.17 or later.
 - **Remote scrollback** (v0.5.35, #174): inspect past output on a remote session using `PageUp` / `PageDown`
   (sends PTY escape sequences for TUI agents like Claude Code), `Shift+PageUp` / `Shift+PageDown` and mouse
   wheel (scrolls the publisher's history buffer directly for stdout agents like Antigravity CLI and standard shells).
-  The `⌨ Type` popover includes a second row of navigation keys (`PgUp`, `PgDn`, `Scroll ▲`, `Scroll ▼`).
+  The `⌨ Type` popover has sixteen key buttons in two rows, or three in a narrow panel; `PgUp`, `PgDn`, `Scroll ▲` and `Scroll ▼` are the right-hand columns.
   Scrolling does not clear waiting marks.
 - Looking is seeing (v0.5.31): activating a remote terminal acknowledges its wait on the other
   machine exactly as activating a local one does. A Done / Error ring clears on both machines,
@@ -366,7 +366,7 @@ noriba-cli msg leave
 - A plain shell that runs delivered commands with `--auto-enter` should join with `--raw`,
   which pastes the text without the sender line.
 - Joining also lets another machine's noriba of the same project show this terminal's screen and, since v0.5.17, type
-  text and keys into it (text plus Enter, arrow keys, Esc, Tab, Ctrl+C) from its GUI; join with `--no-screen` to avoid both.
+  text and keys into it (text plus Enter, arrow keys, Esc, Tab, Ctrl+C and, since v1.1.0, Backspace, Delete, Home, End) from its GUI; join with `--no-screen` to avoid both.
 - noriba listens on IPv4 only. On a LAN, mDNS (multicast) must pass between the machines; across Tailscale, list every PC's
   MagicDNS name or `100.x` address in Settings > Network on each PC (same lookup port everywhere). See
   [Using noriba over Tailscale](docs/guide/en/messaging.md#9-using-noriba-over-tailscale).
