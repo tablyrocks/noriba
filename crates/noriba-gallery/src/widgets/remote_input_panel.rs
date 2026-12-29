@@ -507,11 +507,11 @@ mod tests {
 
     #[test]
     fn every_label_has_room_from_the_minimum_width_up() {
-        // Each label's DirectWrite width at LabelMd (Plus Jakarta Sans 500,
-        // 12 px), rounded up, plus 2 px.
+        // Each label's width as `UiFonts::measure` gives it at LabelMd
+        // (JetBrains Mono 500, 12 px) over DirectWrite, rounded up, plus 2 px.
         const NEED: [f32; 16] = [
-            10.0, 10.0, 11.0, 11.0, 33.0, 23.0, 23.0, 40.0, 34.0, 34.0, 47.0, 47.0, 19.0, 22.0,
-            37.0, 25.0,
+            10.0, 10.0, 10.0, 10.0, 38.0, 24.0, 24.0, 46.0, 31.0, 31.0, 60.0, 60.0, 17.0, 24.0,
+            31.0, 24.0,
         ];
         for l in [panel(360.0), panel(519.0), panel(520.0), panel(744.0)] {
             for (i, key) in l.keys.iter().enumerate() {
