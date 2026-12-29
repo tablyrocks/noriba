@@ -18,7 +18,6 @@ use noriba_render::Canvas;
 const NOTE_H: f32 = 20.0;
 const CELL_GAP: f32 = 16.0;
 
-/// Each sample's card (width, height), in drawing order.
 /// A card wide enough for two key rows, and one that needs three.
 const WIDE_CARD: (f32, f32) = (900.0, 240.0);
 const NARROW_CARD: (f32, f32) = (560.0, 260.0);
@@ -299,10 +298,10 @@ mod tests {
             assert!(l.frame.x >= card.x && l.frame.y >= card.y, "{note}");
             assert!(l.frame.right() <= card.right(), "{note}");
             assert!(l.frame.bottom() <= card.bottom(), "{note}");
-            // A card too short would squeeze the panel instead of overflowing.
+            // In a card that is too short the panel moves up over the header.
             assert_eq!(
-                l.frame.height,
-                RemoteInputPanelLayout::height_px(l.key_rows),
+                l.frame.y,
+                c.reply_button().rect.bottom() + RemoteInputPanelLayout::ANCHOR_GAP_PX,
                 "{note}"
             );
             row_counts.push(l.key_rows);
