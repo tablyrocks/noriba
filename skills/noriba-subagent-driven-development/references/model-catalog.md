@@ -1,6 +1,6 @@
 # Model Catalog & CLI Reference
 
-**Last verified: 2026-11-30** with Claude Code 2.1.332, codex-cli 0.171.0 and agy 1.5.19.
+**Last verified: 2026-12-30** with Claude Code 2.1.358, codex-cli 0.180.0 and agy 1.6.5.
 
 This file is the single source of the model names this skill uses. `SKILL.md` names no model: it launches every subagent through a launch line (`<WORKER_LAUNCH>`, `<REVIEWER_LAUNCH>`, `<LEAD_LAUNCH>`) that Step 0.1 copies from [section 3](#3-launch-lines-by-role) into `environment.md`. When a vendor adds or retires a model, change this file alone, following [section 5](#5-refreshing-this-catalog).
 
@@ -31,14 +31,14 @@ Every value below is accepted by the engine's model flag as of the date above. T
 | Alias | Model | Full ID | Notes |
 | :--- | :--- | :--- | :--- |
 | `fable` | Fable 5.2 | `claude-fable-5-2` | Most capable. No plan includes it by default; it can bill to usage credits. Needs Claude Code 2.1.321 or later. |
-| `opus` (same as `best`) | Opus 5.5 | `claude-opus-5-5` | The account default on Pro, Max, Team, Enterprise and API. |
-| `sonnet` | Sonnet 5.5 | `claude-sonnet-5-5` | Balanced. |
+| `opus` (same as `best`) | Opus 5.6 | `claude-opus-5-6` | The account default on Pro, Max, Team and API. Needs Claude Code 2.1.354 or later. On Enterprise the default is Opus 5.5 (`claude-opus-5-5`) until the organization allows Opus 5.6. |
+| `sonnet` | Sonnet 5.6 | `claude-sonnet-5-6` | Balanced. Needs Claude Code 2.1.354 or later. |
 | `haiku` | Haiku 5.5 | `claude-haiku-5-5` | Fastest and cheapest. |
 | `opusplan` | Opus in plan mode, Sonnet otherwise | | |
-| `opus[1m]`, `sonnet[1m]`, `opusplan[1m]` | 1M-token context variants | | May bill to usage credits depending on the plan. |
+| `opus[1m]`, `sonnet[1m]`, `opusplan[1m]` | 1M-token context variants | | No effect on the models above, which have a 1M-token window already. |
 | `default` | Clears the override | | Never use it for a subagent: it resolves to the account default. |
 
-- The aliases above resolve as shown on the Anthropic API; on Bedrock, Foundry and other providers `sonnet` and `haiku` can resolve to older models, so give the full ID there.
+- The aliases above resolve as shown on the Anthropic API; on Bedrock, Foundry and other providers `haiku` resolves to Haiku 4.5, and an alias can resolve to an older model in some regions or under an organization's restrictions, so give the full ID there.
 - Effort levels: `low`, `medium`, `high`, `xhigh`, `max` on all four models (default `medium`).
 - Confirm with `/model` inside Claude Code, or the model configuration page of the Claude Code docs (`https://code.claude.com/docs/en/model-config`).
 
@@ -46,18 +46,18 @@ Every value below is accepted by the engine's model flag as of the date above. T
 
 | ID | Positioning | Context | Effort levels |
 | :--- | :--- | :--- | :--- |
-| `gpt-6.2-sol` | Fast, go-to model for coding and everyday work. The default. | 500k | `low` to `ultra` |
-| `gpt-6.2-astra` | Most capable, for complex coding and professional work. | 272k | `low` to `ultra` |
+| `gpt-6.3-astra` | Most capable. | 272k | `low` to `ultra`, and `persistent` |
+| `gpt-6.2-sol` | Fast, go-to model for coding and everyday work. | 500k | `low` to `ultra` |
+| `gpt-6.2-astra` | Previous generation of Astra. | 272k | `low` to `ultra` |
 | `gpt-6.1-terra` | Efficient; visual understanding and computer use. | 500k | `low` to `ultra` |
 | `gpt-6.1-sol` | Previous generation of Sol. | 500k | `low` to `ultra` |
-| `gpt-6-astra` | Previous generation of Astra. | 272k | `low` to `ultra` |
+| `gpt-6-astra` | Older generation of Astra. | 272k | `low` to `ultra` |
 | `gpt-6-sol` | Legacy. | 272k | `low` to `ultra` |
 | `gpt-6-luna` | Fast and affordable, for easier tasks. | 272k | `low` to `max` |
-| `gpt-5.6-sol` | Legacy. Retires on 2026-12-23 (use `gpt-6.2-sol`). | 272k | `low` to `ultra` |
-| `gpt-5.6-terra` | Legacy. Retires on 2026-12-23 (use `gpt-6.1-terra`). | 272k | `low` to `ultra` |
 | `gpt-5.6-luna` | Legacy. | 272k | `low` to `max` |
 
-- Effort levels in order: `low`, `medium`, `high`, `xhigh`, `max`, `ultra`.
+- Effort levels in order: `low`, `medium`, `high`, `xhigh`, `max`, `ultra`. `persistent` ("keep working on long-running tasks") is a mode of `gpt-6.3-astra` alone and is not used by this skill.
+- `gpt-5.6-sol` and `gpt-5.6-terra`, announced to retire on 2026-12-23, are no longer listed.
 - Confirm with `codex debug models` (JSON; the entries whose `visibility` is `list` are the selectable ones) or `/model` inside Codex.
 
 ### Antigravity CLI (`agy --model <id> --effort <level>`) *(Non-Work Only)*
@@ -66,15 +66,14 @@ The reasoning level is part of the model ID (`<family>-<level>`); pass the same 
 
 | Family | IDs | Positioning |
 | :--- | :--- | :--- |
-| Gemini 4 Neon | `gemini-4-neon-low`, `-medium`, `-high`, `-xhigh` | Demanding coding work. The default for new conversations on paid plans. |
-| Gemini 4 Carbon | `gemini-4-carbon-low`, `-medium`, `-high` | Deepest long-horizon work; costs more per task than Neon. |
-| Gemini 4 Hydrogen | `gemini-4-hydrogen-low`, `-medium`, `-high`, `-xhigh` | Fast everyday execution. The default on free plans. |
-| Orchestrator | `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator` (Carbon), `gemini-pro-orchestrator-argon` | A planner model plus an executor model. Takes no `--effort`. Not used by this skill, which does its own orchestration. |
+| Gemini 4 Neon | `gemini-4-neon-low`, `-medium`, `-high`, `-xhigh` | Demanding coding work. The default for new conversations on paid plans. Not on the Free and Plus plans. |
+| Gemini 4 Carbon | `gemini-4-carbon-low`, `-medium`, `-high` | Deepest long-horizon work; costs more per task than Neon. Not on the Free and Plus plans. |
+| Gemini Helium | `gemini-helium-low`, `-medium`, `-high`, `-xhigh` | Fast, high-efficiency execution: high-frequency coding work and parallel subagent tasks. On every plan; the default on the Free and Plus plans. The ID has no `4`. |
+| Gemini 4 Hydrogen | `gemini-4-hydrogen-low`, `-medium`, `-high`, `-xhigh` | Fast everyday execution. On every plan; agy's fallback when Helium is unavailable. |
+| Orchestrator | `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator` (Carbon) | A planner model plus an executor model. Takes no `--effort`. Not used by this skill, which does its own orchestration. |
 | Claude (through agy) | `claude-opus-5-5-low`, `-medium`, `-high`; `claude-sonnet-5-5-low`, `-medium`, `-high` | Paid plans only. |
-| Gemini 4 Argon | `gemini-4-argon-low`, `-medium`, `-high` | **Leaving on 2026-11-30.** Do not use. |
-| Gemini 3.8 Flash | `gemini-3.8-flash-low`, `-medium`, `-high` | **Leaving on 2026-11-30.** Do not use. |
-| GPT-OSS 120B | `gpt-oss-120b-medium` | **Leaving on 2026-11-30.** Do not use. |
 
+- Gemini 4 Argon, Gemini 3.8 Flash, GPT-OSS 120B and `gemini-pro-orchestrator-argon`, announced to leave on 2026-11-30, are no longer listed by `agy models`.
 - Confirm with `agy models` (one `<id>` and display name per line) or `/model` inside agy. Availability by plan is on `https://antigravity.google/docs/models`.
 
 ---
@@ -103,13 +102,14 @@ Step 0.1 copies the three lines of the chosen engine into `environment.md`, and 
 ### OpenAI Codex CLI (`codex`)
 - `<WORKER_LAUNCH>`: `codex -m gpt-6.2-sol -c model_reasoning_effort="low" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`
   - A plan made only of small, mechanical tasks may use `-m gpt-6-luna` instead.
-- `<REVIEWER_LAUNCH>`: `codex -m gpt-6.2-astra -c model_reasoning_effort="high" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`
+- `<REVIEWER_LAUNCH>`: `codex -m gpt-6.3-astra -c model_reasoning_effort="high" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`
 - `<LEAD_LAUNCH>`: `codex -m gpt-6.2-sol -c model_reasoning_effort="medium" -a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`
 - **Permission Mode**: `-a on-request -c approvals_reviewer="auto_review" -c check_for_update_on_startup=false`. Do not use `--dangerously-bypass-approvals-and-sandbox`: when the controller itself runs in auto mode, the auto mode classifier blocks a launch with that flag as undermining oversight, and no subagent starts. `approvals_reviewer="auto_review"` hands approval requests to Codex's own reviewer; `check_for_update_on_startup=false` keeps Codex's startup update prompt off the screen (its first choice runs `npm install -g`, and a delivered Enter would pick it). Measured on 2026-11-28 with codex-cli 0.171.0.
 
 ### Antigravity CLI (`agy`) *(Non-Work Only)*
-- `<WORKER_LAUNCH>`: `agy --model gemini-4-hydrogen-low --effort low --mode auto`
-  - A task that spans a complex subsystem may use `--model gemini-4-hydrogen-medium --effort medium` instead.
+- `<WORKER_LAUNCH>`: `agy --model gemini-helium-low --effort low --mode auto`
+  - A task that spans a complex subsystem may use `--model gemini-helium-medium --effort medium` instead.
+  - When Helium is unavailable, `--model gemini-4-hydrogen-low --effort low` is the fallback.
 - `<REVIEWER_LAUNCH>`: `agy --model gemini-4-neon-high --effort high --mode auto`
   - `--model gemini-4-carbon-high --effort high` is the deeper and costlier alternative on plans that include Carbon.
 - `<LEAD_LAUNCH>`: `agy --model gemini-4-neon-medium --effort medium --mode auto`
@@ -120,7 +120,7 @@ Step 0.1 copies the three lines of the chosen engine into `environment.md`, and 
 ## 4. Invariants
 
 > [!IMPORTANT]
-> **Mandatory Model Flag Rule**: Subagents must NEVER be spawned without an explicit model flag (`--model <MODEL>`, or `-m <MODEL>` for Codex). Omitting it falls back to the host machine's default model (often the most expensive one, e.g. Opus 5.5), violating cost control invariants.
+> **Mandatory Model Flag Rule**: Subagents must NEVER be spawned without an explicit model flag (`--model <MODEL>`, or `-m <MODEL>` for Codex). Omitting it falls back to the host machine's default model (often the most expensive one, e.g. Opus 5.6), violating cost control invariants.
 
 > [!IMPORTANT]
 > **Pure Messaging Invariant**: Subagents are NEVER given prompt strings or initial instruction flags as CLI arguments (such as positional `<prompt>` or `-i "<prompt>"`). Instead, subagents are launched bare and interactively, awaiting their initial bootstrap instructions delivered exclusively as a message (`noriba-cli sdd open` / `sdd send`, which use `msg send` underneath).
