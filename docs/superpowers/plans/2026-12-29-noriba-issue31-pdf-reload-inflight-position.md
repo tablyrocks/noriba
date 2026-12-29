@@ -224,7 +224,7 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 20 filtered out
 **Files:**
 - Modify: `docs/qa/viewer.toml`
 
-- [ ] **Step 1: Add a row** at the end of `docs/qa/viewer.toml` with the next free `VIEW-` id (`VIEW-086` unless it is taken), in the form of the neighbouring auto rows:
+- [x] **Step 1: Add a row** at the end of `docs/qa/viewer.toml` with the next free `VIEW-` id (`VIEW-086` unless it is taken), in the form of the neighbouring auto rows:
 
 ```toml
 [[item]]
@@ -241,8 +241,8 @@ tests = [
 
   `introduced` is the workspace version with its last number raised by one, provisional until the release picks the version (the unreleased rows of `viewer.toml` say `v1.0.1` too; `messaging.toml` has `v1.1.0` rows; the release settles all of them).
 
-- [ ] **Step 2: Run `cargo xtask qa lint`** and fix what it reports about this row.
-- [ ] **Step 3: Commit** with `docs: add the QA row for the PDF reload position (#31)` and push.
+- [x] **Step 2: Run `cargo xtask qa lint`** and fix what it reports about this row.
+- [x] **Step 3: Commit** with `docs: add the QA row for the PDF reload position (#31)` and push.
 
 ### Task 3: Documents made stale by the fix
 
