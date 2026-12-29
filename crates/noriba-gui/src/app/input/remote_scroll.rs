@@ -11,8 +11,8 @@ impl App {
     ///
     /// If the remote input panel is open, delegates to `send_remote_input_key`.
     /// Otherwise, verifies peer input capability, scroll input support (for
-    /// page/scroll keys) and edit key support (for edit keys), creates a sequence number, and forwards via recorder
-    /// or messaging host.
+    /// page/scroll keys) and edit key support (for edit keys), creates a
+    /// sequence number, and forwards via recorder or messaging host.
     pub(crate) fn send_remote_active_key(&mut self, key: InputKey) -> bool {
         if !self.active_is_remote() {
             return false;

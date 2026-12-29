@@ -134,7 +134,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - The `⌨ Type` button in a remote terminal's header opens a small floating panel: a
   one-line text field (sent with Enter) and the keys ↑ ↓ ← → Enter Esc Tab Ctrl+C `BS` `Del` `Home` `End`, enough to
   answer an agent's prompt or choice list. Replies are sent only from the GUI, never through
-  `noriba-cli`, and only to noriba v0.5.17 or later.
+  `noriba-cli`, and only to noriba v0.5.17 or later (`BS` `Del` `Home` `End`: v1.1.0 or later).
 - **Remote scrollback** (v0.5.35, #174): inspect past output on a remote session using `PageUp` / `PageDown`
   (sends PTY escape sequences for TUI agents like Claude Code), `Shift+PageUp` / `Shift+PageDown` and mouse
   wheel (scrolls the publisher's history buffer directly for stdout agents like Antigravity CLI and standard shells).
