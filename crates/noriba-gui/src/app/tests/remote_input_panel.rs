@@ -505,8 +505,7 @@ fn the_panel_is_hit_above_the_terminal_body() {
     app.render().unwrap();
     let body = app.main_terminal_body_rect().expect("body");
     // Every key button lies over the body and wins against it.
-    // The edit keys (#452) have no button until the layout places sixteen keys.
-    for key in InputKey::ALL.into_iter().filter(|k| !k.is_edit()) {
+    for key in InputKey::ALL {
         let (x, y) = hit_centre(&app, &WidgetId::RemoteInputKey(key));
         assert!(
             x >= body.x && x <= body.right() && y >= body.y && y <= body.bottom(),

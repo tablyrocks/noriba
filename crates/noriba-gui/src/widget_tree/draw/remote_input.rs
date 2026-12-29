@@ -51,6 +51,7 @@ pub(super) fn draw_remote_input_panel(
         layout: l,
         field: &field,
         keys_enabled: view.keys_enabled,
+        edit_keys_enabled: view.keys_enabled,
         send_enabled: view.send_enabled,
         status: view.status.as_ref(),
     }

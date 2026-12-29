@@ -188,6 +188,7 @@ fn draw_sample(
             layout: &layout,
             field: &field,
             keys_enabled: *enabled,
+            edit_keys_enabled: true,
             send_enabled: *enabled && !field.text.is_empty(),
             status: status.as_ref(),
         }
