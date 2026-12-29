@@ -4460,7 +4460,7 @@ tests = [
 
 [[item]]
 id = "MSG-190"
-title = "Remote edit keys on the publisher (#452): Backspace, Delete, Home and End are written to the PTY as 0x7f, ESC[3~, ESC[H and ESC[F, a Backspace clears a Claude Code wait, and they are refused like Enter for a terminal that is not joined, not sharing, of another project or exited"
+title = "Remote edit keys on the publisher (#452): Backspace, Delete, Home and End are written to the PTY as 0x7f, ESC[3~, ESC[H and ESC[F, each of them clears a Claude Code wait, and they are refused like Enter for a terminal that is not joined, not sharing, of another project or exited"
 introduced = "v1.1.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4473,7 +4473,7 @@ tests = [
 
 [[item]]
 id = "MSG-191"
-title = "Remote edit keys on the viewing side (#452): one click on BS, Del, Home or End sends that key once to a 1.1.0 peer; an older peer gets none of the four, from the panel or with it closed, while Down still goes; its panel view disables the four and the status line says why without counting a failed send, giving way to a block or the last result; the keyboard's Backspace, Delete, Home and End edit the reply field and send nothing"
+title = "Remote edit keys on the viewing side (#452): one click on BS, Del, Home or End sends that key once to a 1.1.0 peer; an older peer gets none of the four, from the panel or with it closed, while Down still goes; its panel view disables the four and the status line says why without counting a failed send, giving way to a block or the last result; the keyboard's Backspace, Delete, Home and End edit the reply field and send nothing; the drawn panel greys the four alone and a hovered greyed edit key gets no highlight while a hovered Down does"
 introduced = "v1.1.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4483,6 +4483,7 @@ tests = [
   "noriba-gui[lib]::app::tests::remote_input_edit_keys::with_the_panel_closed_an_older_peer_gets_no_edit_key",
   "noriba-gui[lib]::app::tests::remote_input_edit_keys::the_hint_gives_way_to_a_block_and_to_the_last_result",
   "noriba-gui[lib]::app::tests::remote_input_edit_keys::the_keyboards_own_edit_keys_still_edit_the_field_and_send_nothing",
+  "noriba-gui[lib]::widget_tree::draw::tests::greyed_edit_keys_are_drawn_grey_and_take_no_hover_highlight",
 ]
 
 [[item]]

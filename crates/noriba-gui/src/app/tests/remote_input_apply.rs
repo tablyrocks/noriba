@@ -243,16 +243,26 @@ fn edit_keys_reach_the_pty_as_keys() {
 
 #[test]
 fn an_edit_key_acknowledges_the_wait_like_the_other_app_keys() {
-    let mut f = fx();
-    f.app.set_window_active_for_test(true);
-    f.feed(b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07");
-    f.app.test_run_notification_syncs();
-    assert!(f.app.state().attention.contains_key(&f.tid), "waiting");
-    f.send(InputAction::Key(InputKey::Backspace));
-    assert!(
-        !f.app.state().attention.contains_key(&f.tid),
-        "the edit key answered the wait"
-    );
+    for key in [
+        InputKey::Backspace,
+        InputKey::Delete,
+        InputKey::Home,
+        InputKey::End,
+    ] {
+        let mut f = fx();
+        f.app.set_window_active_for_test(true);
+        f.feed(b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07");
+        f.app.test_run_notification_syncs();
+        assert!(
+            f.app.state().attention.contains_key(&f.tid),
+            "{key:?}: waiting"
+        );
+        f.send(InputAction::Key(key));
+        assert!(
+            !f.app.state().attention.contains_key(&f.tid),
+            "{key:?} answered the wait"
+        );
+    }
 }
 
 #[test]
