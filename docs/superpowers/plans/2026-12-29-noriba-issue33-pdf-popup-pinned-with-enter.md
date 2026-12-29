@@ -175,5 +175,5 @@ tests = [
 **Files:**
 - None expected.
 
-- [ ] **Step 1:** Search `.agents/rules/invariants.md` (§7 Viewer, §9 PDF), `docs/guide/en/viewer.md` / `docs/guide/ja/viewer.md` and `docs/adr/` for a sentence that describes the old behaviour (a popup pinned from the keyboard takes no pointer events, or pinning is tracked from a click only). The author of this plan found none: the guides say that clicking pins a popup so its text can be selected, which is still true, and they are not extended with the Enter key (spec §6). When none is found, say so in the task report and change nothing. Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
-- [ ] **Step 2:** When Step 1 changed nothing, make no commit for this task.
+- [x] **Step 1:** Search `.agents/rules/invariants.md` (§7 Viewer, §9 PDF), `docs/guide/en/viewer.md` / `docs/guide/ja/viewer.md` and `docs/adr/` for a sentence that describes the old behaviour (a popup pinned from the keyboard takes no pointer events, or pinning is tracked from a click only). The author of this plan found none: the guides say that clicking pins a popup so its text can be selected, which is still true, and they are not extended with the Enter key (spec §6). When none is found, say so in the task report and change nothing. Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
+- [x] **Step 2:** When Step 1 changed nothing, make no commit for this task.
