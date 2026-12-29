@@ -452,9 +452,14 @@ mod tests {
 
     #[test]
     fn the_sixteen_keys_do_not_overlap_at_any_width() {
-        for width in [200.0, 360.0, 519.0, 520.0, 744.0, 1600.0] {
-            let viewport = Rect::new(0.0, 0.0, width, 600.0);
-            let l = layout(Rect::new(width - 100.0, 8.0, 84.0, 28.0), viewport);
+        // One viewport narrower than the minimum, then panel widths around the breakpoint.
+        let squeezed = layout(
+            Rect::new(100.0, 8.0, 84.0, 28.0),
+            Rect::new(0.0, 0.0, 200.0, 600.0),
+        );
+        let widths = [360.0, 519.0, 520.0, 744.0, 992.0];
+        for l in std::iter::once(squeezed).chain(widths.map(panel)) {
+            let width = l.frame.width;
             for (i, a) in l.keys.iter().enumerate() {
                 assert!(a.width > 0.0 && a.height > 0.0, "key {i} at {width}");
                 assert!(inside(*a, l.frame), "key {i} outside at {width}");
@@ -535,6 +540,59 @@ mod tests {
                 .collect();
             placed.sort_unstable();
             assert_eq!(placed, (0..16).collect::<Vec<_>>());
+        }
+    }
+
+    struct FakeShadows;
+
+    impl noriba_render::ShadowFactory for FakeShadows {
+        fn create_shadow(
+            &mut self,
+            _spec: &noriba_render::ShadowSpec,
+        ) -> Result<noriba_render::ShadowId, noriba_render::RenderError> {
+            Ok(noriba_render::ShadowId(1))
+        }
+    }
+
+    #[test]
+    fn each_enabled_flag_greys_only_its_own_keys() {
+        use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+
+        let fonts = UiFonts::new(std::rc::Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
+        let shadow = ElevationShadow::new_baked(
+            &mut FakeShadows,
+            crate::tokens::Elevation::Level2,
+            8.0,
+            &palette,
+        )
+        .expect("bake");
+        let l = panel(744.0);
+        let field = TextField::new(l.field, "");
+        for (keys, edit) in [(true, false), (false, true)] {
+            let mut canvas = RecordingCanvas::new(1.0);
+            RemoteInputPopover {
+                layout: &l,
+                field: &field,
+                keys_enabled: keys,
+                edit_keys_enabled: edit,
+                send_enabled: true,
+                status: None,
+            }
+            .draw(&mut canvas, &fonts, &palette, &shadow);
+            for (i, label) in REMOTE_INPUT_KEY_LABELS.iter().enumerate() {
+                let alpha = canvas
+                    .cmds
+                    .iter()
+                    .find_map(|cmd| match cmd {
+                        DrawCmd::Text { text, color, .. } if text == label => Some(color.a),
+                        _ => None,
+                    })
+                    .expect(label);
+                // Backspace, Delete, Home, End: written out, not read from the constant.
+                let enabled = if (12..16).contains(&i) { edit } else { keys };
+                assert_eq!(alpha > 0.9, enabled, "{label}: alpha {alpha}");
+            }
         }
     }
 }
