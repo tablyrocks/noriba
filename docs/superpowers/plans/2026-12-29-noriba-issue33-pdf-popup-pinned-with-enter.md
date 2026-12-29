@@ -151,7 +151,7 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 20 filtered out
 **Files:**
 - Modify: `docs/qa/viewer.toml`
 
-- [ ] **Step 1: Add a row** to `docs/qa/viewer.toml` immediately after the `VIEW-045` item (after its last line and one blank line, before the `[[item]]` of `VIEW-046`), not at the end of the file and not after `VIEW-044`: those places and the ids `VIEW-086` and `VIEW-087` are used by two other open pull requests (#457, #458), and the lint does not require ids in order.
+- [x] **Step 1: Add a row** to `docs/qa/viewer.toml` immediately after the `VIEW-045` item (after its last line and one blank line, before the `[[item]]` of `VIEW-046`), not at the end of the file and not after `VIEW-044`: those places and the ids `VIEW-086` and `VIEW-087` are used by two other open pull requests (#457, #458), and the lint does not require ids in order.
 
 ```toml
 [[item]]
@@ -167,8 +167,8 @@ tests = [
 
   `introduced` is the workspace version with its last number raised by one, provisional until the release picks the version.
 
-- [ ] **Step 2: Run `cargo xtask qa lint`** and fix what it reports about this row.
-- [ ] **Step 3: Commit** with `docs: add the QA row for the PDF popup pinned with Enter (#33)` and push.
+- [x] **Step 2: Run `cargo xtask qa lint`** and fix what it reports about this row.
+- [x] **Step 3: Commit** with `docs: add the QA row for the PDF popup pinned with Enter (#33)` and push.
 
 ### Task 3: Documents made stale by the fix
 
