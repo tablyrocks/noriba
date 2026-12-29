@@ -249,6 +249,6 @@ tests = [
 **Files:**
 - Modify: `.agents/rules/invariants.md`
 
-- [ ] **Step 1:** In `.agents/rules/invariants.md` §9, extend the "Document Switching & Reloading" bullet with one sentence at its end: `A reload that arrives while no document is shown (it replaces a switch's open still in flight) opens at the position that open carried (`pendingPos`), which is dropped when a document is shown, on a `pdf-error` and in `close()`, and kept when that open ended on a version no longer declared (#31).`
-- [ ] **Step 2:** Check `docs/guide/en/viewer.md` and `docs/guide/ja/viewer.md` (the lines on a rewritten PDF keeping its page and zoom): they describe the intended behaviour and need no change; say so in the task report and change nothing there. Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
-- [ ] **Step 3: Commit** with `docs: note the carried position of a PDF reload in the invariants (#31)` and push.
+- [x] **Step 1:** In `.agents/rules/invariants.md` §9, extend the "Document Switching & Reloading" bullet with one sentence at its end: `A reload that arrives while no document is shown (it replaces a switch's open still in flight) opens at the position that open carried (`pendingPos`), which is dropped when a document is shown, on a `pdf-error` and in `close()`, and kept when that open ended on a version no longer declared (#31).`
+- [x] **Step 2:** Check `docs/guide/en/viewer.md` and `docs/guide/ja/viewer.md` (the lines on a rewritten PDF keeping its page and zoom): they describe the intended behaviour and need no change; say so in the task report and change nothing there. Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
+- [x] **Step 3: Commit** with `docs: note the carried position of a PDF reload in the invariants (#31)` and push.
