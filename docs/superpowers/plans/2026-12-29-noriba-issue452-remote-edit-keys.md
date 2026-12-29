@@ -488,16 +488,16 @@
 
 **Files:** none.
 
-- [ ] **Step 1:** On two PCs of one LAN (Windows and macOS when both are at hand; ask 洋一郎さん which hosts to use before touching another one), build this branch and start each with its own profile: `NORIBA_DEV_PROFILE=<absolute folder> cargo run -p noriba-gui`. Give both the same project name and passcode, and join a terminal on PC B with its screen shared (`noriba-cli msg join --role b --auto-enter`).
-- [ ] **Step 2:** On PC A open B's terminal and its reply panel. Expected, one line each:
+- [x] **Step 1:** On two PCs of one LAN (Windows and macOS when both are at hand; ask 洋一郎さん which hosts to use before touching another one), build this branch and start each with its own profile: `NORIBA_DEV_PROFILE=<absolute folder> cargo run -p noriba-gui`. Give both the same project name and passcode, and join a terminal on PC B with its screen shared (`noriba-cli msg join --role b --auto-enter`).
+- [x] **Step 2:** On PC A open B's terminal and its reply panel. Expected, one line each:
   - A wide window: two key rows, laid out as in the spec's section 5.3; no label cut.
   - Narrow the window until the terminal card is under about 840 px: three key rows, Ctrl+C at the bottom left, the panel 36 px taller and still inside the card.
   - On PC B's own keyboard type `echo hello` at the prompt and do not press Enter (the panel's Send always adds an Enter, so the text is typed on B). On PC A click `BS` three times: B shows `echo he`.
   - Click `Home`, then `Del`: the first character goes (`cho he`); click `End`: the cursor is at the end.
   - The keyboard's Backspace with the field focused edits the field only; B's prompt does not change.
   - Each click sends one key; holding the mouse button sends nothing more.
-- [ ] **Step 3:** If an installed v1.0.0 is at hand as PC B: the four buttons are grey, the status line reads `BS / Del / Home / End need v1.1.0+`, and the other twelve keys work. If none is at hand, say so in the PR instead of claiming it.
-- [ ] **Step 4:** Post what was seen (per OS, per item) as a PR comment, then hand over to `noriba-doc-sync` / `noriba-release-gate` (version bump before the tag; the `noriba-messaging` skill text that lists the keys a joined terminal can receive is updated and synced to the dotfiles at release).
+- [x] **Step 3:** If an installed v1.0.0 is at hand as PC B: the four buttons are grey, the status line reads `BS / Del / Home / End need v1.1.0+`, and the other twelve keys work. If none is at hand, say so in the PR instead of claiming it.
+- [x] **Step 4:** Post what was seen (per OS, per item) as a PR comment, then hand over to `noriba-doc-sync` / `noriba-release-gate` (version bump before the tag; the `noriba-messaging` skill text that lists the keys a joined terminal can receive is updated and synced to the dotfiles at release).
 
 ---
 
