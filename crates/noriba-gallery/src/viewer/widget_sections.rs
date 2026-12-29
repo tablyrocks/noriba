@@ -9,7 +9,6 @@ use crate::primitives::{ElevationShadow, IconName, InteractionState, Rect, Text}
 use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::remote_input_section;
-use crate::viewer::remote_key_layout_mockup;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::viewer::{
     browser_section, sidebar_v0516_section, status_marks_section, status_popup_section,
@@ -75,7 +74,6 @@ pub fn calculate_total_height() -> f32 {
     header
         + v0516
         + remote_input_section::MAX_HEIGHT
-        + remote_key_layout_mockup::HEIGHT
         + status_popup_section::HEIGHT
         + status_marks_section::HEIGHT
         + browser_section::HEIGHT
@@ -109,9 +107,6 @@ pub fn draw_widgets_page(
     let glow = &elevation_shadows[2];
     let content_w = canvas_width - CANVAS_PAD_X * 2.0;
     let mut y = top_y + 20.0;
-
-    // ── #452 mockup (temporary) ──
-    y += remote_key_layout_mockup::draw_remote_key_layout_mockup(canvas, fonts, palette, y);
 
     Text::new(
         Rect::new(CANVAS_PAD_X, y, content_w, 40.0),
