@@ -995,6 +995,17 @@ tests_macos = [
 ]
 
 [[item]]
+id = "VIEW-087"
+title = "A TypeError thrown by pdf.js's getDocument call itself, after the fetch of the PDF bytes answered 200 (made here by replacing Promise.withResolvers in the page), is reported as a PDF open error with its text and the old document stays, while a TypeError from the fetch itself is still taken for a stale version and shows no error; in the real WebView2 (#32)"
+introduced = "v1.0.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_pdf_windows]::a_type_error_thrown_by_get_document_is_reported",
+  "noriba-gui[test:viewer_pdf_windows]::a_type_error_from_the_fetch_itself_stays_quiet",
+]
+
+[[item]]
 id = "VIEW-045"
 title = "Document kinds and limits: .md / .markdown / .pdf are accepted case-insensitively and nothing else, Markdown stays at 10 MB while a PDF may be 50 MB, a PDF is loaded as bytes with a digest and pushed again only when it changes, and the status text names the limit of the kind. The generated test PDFs keep a valid xref"
 introduced = "v0.5.8"
