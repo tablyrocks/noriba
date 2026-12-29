@@ -1012,6 +1012,16 @@ tests = [
 ]
 
 [[item]]
+id = "VIEW-088"
+title = "A PDF annotation popup pinned with a keydown Enter on its annotation gets the pinned class and takes pointer events, Escape unpins and hides it and it takes none again, and an Enter with Ctrl, which pdf.js ignores, leaves a hover popup unpinned; with synthetic keydown and pointerenter events on a sticky note's trigger in the real WebView2 (#33)"
+introduced = "v1.0.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_pdf_windows]::a_popup_pinned_with_enter_takes_pointer_events",
+]
+
+[[item]]
 id = "VIEW-046"
 title = "Page-numbered quotes and the PDF page messages: Quote writes <path> p.N / p.N-M for a page selection and keeps :N-M for lines, a copy message without a unit means lines and without a version means none (an optional version decodes), and pdf-position / pdf-info / pdf-error decode"
 introduced = "v0.5.8"
