@@ -79,7 +79,7 @@ const prevZoom = st && reload ? st.zoom : null;
 
 1 件目は `a_reload_that_replaces_a_switch_open_in_flight_keeps_its_position` (ゴール 1)。5 ページの PDF を実際の WebView2 で開き、1 つのスクリプトタスクの中で `window.noriba.setDocument` を 2 回呼ぶ。1 回目はホストが配らない版 (今の版 + 1000) と `position: {page: 4, zoom: 1.5}` (進行中のままになる切り替えの送信)、2 回目は今の版と `position: null` (それを置き換える再読み込み)。ホストに保存された `pdf_view` が (4 ページ目, 倍率 1.5) であること、ページ自身の `--scale-factor` が 1.5 で 4 ページ目にスクロールしていることを確かめる。
 
-2 件目は `a_reload_after_a_switch_open_ended_on_a_stale_version_keeps_its_position` (ゴール 2)。同じ 2 回の `setDocument` を別々のスクリプトに分け、間に 500 ms 待つ (配られない版の fetch が先に断られる)。ホストに保存された `pdf_view` が (4 ページ目, 倍率 1.5) であることを確かめる。500 ms で fetch が返らなかった場合は 1 件目と同じ並びになるだけで、修正前は必ず失敗し、修正後は必ず通る。
+2 件目は `a_reload_after_a_switch_open_ended_on_a_stale_version_keeps_its_position` (ゴール 2)。同じ 2 回の `setDocument` を別々のスクリプトに分け、間で、配られない版の fetch が 404 で返ったことをページの中で確かめてから (`window.fetch` を包んで状態を記録し、`until_eval` で待つ) 再読み込みを送る。ホストに保存された `pdf_view` が (4 ページ目, 倍率 1.5) であることを確かめる。最初の版は固定の 500 ms 待ちだったが、テストのスレッドが止まっている間はホストが fetch に答えられず、狙った順番にならないことを品質レビューが見つけたため、404 を待つ形に直した。
 
 修正前の出力 (Windows):
 

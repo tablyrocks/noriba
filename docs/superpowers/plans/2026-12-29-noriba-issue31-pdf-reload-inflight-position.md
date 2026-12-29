@@ -42,7 +42,7 @@
 - Modify: `crates/noriba-viewer/assets/pdf-view.js`
 - Test: `crates/noriba-gui/tests/viewer_pdf_windows.rs`
 
-- [ ] **Step 1: Write the failing tests.** In `crates/noriba-gui/tests/viewer_pdf_windows.rs`, insert these two tests right before the doc comment that starts with `/// I2 (final review, spec §4.2): with no PDF shown the body says` (the test `the_loading_placeholder_shows_until_a_pdf_opens`), verbatim:
+- [x] **Step 1: Write the failing tests.** In `crates/noriba-gui/tests/viewer_pdf_windows.rs`, insert these two tests right before the doc comment that starts with `/// I2 (final review, spec §4.2): with no PDF shown the body says` (the test `the_loading_placeholder_shows_until_a_pdf_opens`), verbatim:
 
 ```rust
 /// #31: a reload (`position` null) that replaces a switch's open still in
@@ -107,13 +107,13 @@ fn a_reload_after_a_switch_open_ended_on_a_stale_version_keeps_its_position() {
         f.app().state().viewer.get(tid).unwrap().pdf_view.is_some()
     });
     let version = f.app().state().viewer.get(tid).unwrap().version;
+    f.eval("const f0 = window.fetch; window.fetch = async (...a) => { const r = await f0(...a); window.__status = r.status; return r; }; 1");
     f.eval(&format!(
         "window.noriba.setDocument({{kind:'pdf', version:{}, position:{{page:4, pages:5, y_ratio:0, zoom:1.5}}}}); 1",
         version + 1000
     ));
-    // Time for the fetch of the unknown version to be refused.
-    std::thread::sleep(Duration::from_millis(500));
-    f.h.pump_all();
+    // The refused fetch has come back before the reload is pushed.
+    f.until_eval("window.__status", "404");
     f.eval(&format!(
         "window.noriba.setDocument({{kind:'pdf', version:{version}, position:null}}); 1"
     ));
@@ -135,7 +135,7 @@ fn a_reload_after_a_switch_open_ended_on_a_stale_version_keeps_its_position() {
 }
 ```
 
-- [ ] **Step 2: Run them and see them fail.**
+- [x] **Step 2: Run them and see them fail.**
 
 Run: `cargo test -p noriba-gui --test viewer_pdf_windows -- a_reload_`
 
@@ -155,7 +155,7 @@ assertion `left == right` failed: the reload opens where the open that ended on 
 test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 20 filtered out
 ```
 
-- [ ] **Step 3: Implement the fix** in `crates/noriba-viewer/assets/pdf-view.js`. Six edits; the values are pinned by spec §3.
+- [x] **Step 3: Implement the fix** in `crates/noriba-viewer/assets/pdf-view.js`. Six edits; the values are pinned by spec §3.
 
   1. After the line `let pending = null; // the version an open() is loading`, add:
 
@@ -204,7 +204,7 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 20 filtered out
 
   Do not touch the two stale-version exits (`if (!r.ok) { done(); return; }` and `if (e instanceof TypeError && !task) return;`): the carried position stays for the next push there.
 
-- [ ] **Step 4: Run the test and both cross-target checks.**
+- [x] **Step 4: Run the test and both cross-target checks.**
 
   - `cargo test -p noriba-gui --test viewer_pdf_windows` : all 22 tests pass (the two new ones included).
   - `cargo test -p noriba-viewer` (`shell.rs` embeds `pdf-view.js` and has tests over it).
@@ -212,7 +212,7 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 20 filtered out
   - `cargo clippy --workspace --all-targets -- -D warnings`.
   - `cargo fmt --all --check`.
 
-- [ ] **Step 5: Commit, push and create the draft PR.**
+- [x] **Step 5: Commit, push and create the draft PR.**
 
   - Commit both files with the message `fix: a PDF reload that replaces an open in flight keeps its page and zoom (#31)`.
   - `git push origin fix/31-pdf-reload-keeps-inflight-position`
