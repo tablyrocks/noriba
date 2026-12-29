@@ -199,8 +199,16 @@ fn inputs_for_terminals_that_may_not_take_them_are_refused() {
         (uuid(dead), InputOutcome::NotRunning),
     ];
     for (id, expected) in cases {
-        let input = incoming(1, id, InputAction::Key(InputKey::Enter));
-        assert_eq!(f.app.apply_remote_input(f.pid, &input), expected);
+        for key in [
+            InputKey::Enter,
+            InputKey::Backspace,
+            InputKey::Delete,
+            InputKey::Home,
+            InputKey::End,
+        ] {
+            let input = incoming(1, id, InputAction::Key(key));
+            assert_eq!(f.app.apply_remote_input(f.pid, &input), expected);
+        }
         let text = incoming(2, id, InputAction::Text("hi".into()));
         assert_eq!(f.app.apply_remote_input(f.pid, &text), expected);
     }
@@ -221,6 +229,29 @@ fn a_delivered_reply_clears_a_claude_code_wait() {
     assert!(
         !f.app.state().attention.contains_key(&f.tid),
         "the reply answered the wait"
+    );
+}
+
+#[test]
+fn edit_keys_reach_the_pty_as_keys() {
+    let mut f = fx();
+    assert_eq!(f.send(InputAction::Key(InputKey::Backspace)), vec![0x7f]);
+    assert_eq!(f.send(InputAction::Key(InputKey::Delete)), b"\x1b[3~");
+    assert_eq!(f.send(InputAction::Key(InputKey::Home)), b"\x1b[H");
+    assert_eq!(f.send(InputAction::Key(InputKey::End)), b"\x1b[F");
+}
+
+#[test]
+fn an_edit_key_acknowledges_the_wait_like_the_other_app_keys() {
+    let mut f = fx();
+    f.app.set_window_active_for_test(true);
+    f.feed(b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07");
+    f.app.test_run_notification_syncs();
+    assert!(f.app.state().attention.contains_key(&f.tid), "waiting");
+    f.send(InputAction::Key(InputKey::Backspace));
+    assert!(
+        !f.app.state().attention.contains_key(&f.tid),
+        "the edit key answered the wait"
     );
 }
 
