@@ -42,7 +42,7 @@
 - Modify: `crates/noriba-gui/tests/viewer_pdf_windows.rs`
 - Modify: `crates/noriba-viewer/assets/pdf-view.js`
 
-- [ ] **Step 1: Write the failing test.** In `crates/noriba-gui/tests/viewer_pdf_windows.rs`, insert the following block immediately before the doc comment that starts with `/// The host pushes the same version twice right after an open on Windows` (one blank line between the block and that comment). It is one helper and two tests; `TerminalId`, `Duration`, `Fixture` and `wait_pdf` are already in scope in that file.
+- [x] **Step 1: Write the failing test.** In `crates/noriba-gui/tests/viewer_pdf_windows.rs`, insert the following block immediately before the doc comment that starts with `/// The host pushes the same version twice right after an open on Windows` (one blank line between the block and that comment). It is one helper and two tests; `TerminalId`, `Duration`, `Fixture` and `wait_pdf` are already in scope in that file.
 
 ```rust
 /// The viewer status of `tid` when it is an error, polled for up to 5 s.
@@ -123,7 +123,7 @@ fn a_type_error_from_the_fetch_itself_stays_quiet() {
 }
 ```
 
-- [ ] **Step 2: Run it and see it fail.** `cargo test -p noriba-gui --test viewer_pdf_windows -- a_type_error_`. Expected before the fix (recorded on Windows): the guard test passes and the other fails. The filtered-out count is 20 on today's `main`.
+- [x] **Step 2: Run it and see it fail.** `cargo test -p noriba-gui --test viewer_pdf_windows -- a_type_error_`. Expected before the fix (recorded on Windows): the guard test passes and the other fails. The filtered-out count is 20 on today's `main`.
 
 ```
 test a_type_error_from_the_fetch_itself_stays_quiet ... ok
@@ -135,7 +135,7 @@ assertion `left == right` failed: the error from getDocument reaches the host as
 test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 20 filtered out
 ```
 
-- [ ] **Step 3: Implement the fix** in `open()` of `crates/noriba-viewer/assets/pdf-view.js`. Three edits, nothing else:
+- [x] **Step 3: Implement the fix** in `open()` of `crates/noriba-viewer/assets/pdf-view.js`. Three edits, nothing else:
 
   1. After the line `  let task = null, doc = null;` add:
 
@@ -149,13 +149,13 @@ test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 20 filtered out
 
   3. In the catch block, change `if (e instanceof TypeError && !task) return;` to `if (e instanceof TypeError && !fetched) return;` and keep its comment (`// the fetch itself failed (macOS refuse): stale version`) as it is.
 
-- [ ] **Step 4: Run the tests and the checks.** All must pass with no warning:
+- [x] **Step 4: Run the tests and the checks.** All must pass with no warning:
   - `cargo test -p noriba-gui --test viewer_pdf_windows` (all tests; 22 on today's `main`, 24 once #457 is in)
   - `cargo test -p noriba-viewer`
   - `cargo check-win` and `cargo check-mac`
   - `cargo clippy --workspace --all-targets -- -D warnings`
   - `cargo fmt --all --check`
-- [ ] **Step 5: Commit, push and create the draft PR.** Commit message: `fix: report a TypeError thrown by getDocument as a PDF open error (#32)`. Push with `git push -u origin fix/32-pdf-getdocument-typeerror`. Write a body file whose first line is `Closes #32.` followed by two or three sentences on the fix, then `gh pr create --draft --title "Viewer: report a TypeError thrown by getDocument as a PDF open error" --body-file <file>`.
+- [x] **Step 5: Commit, push and create the draft PR.** Commit message: `fix: report a TypeError thrown by getDocument as a PDF open error (#32)`. Push with `git push -u origin fix/32-pdf-getdocument-typeerror`. Write a body file whose first line is `Closes #32.` followed by two or three sentences on the fix, then `gh pr create --draft --title "Viewer: report a TypeError thrown by getDocument as a PDF open error" --body-file <file>`.
 
 ### Task 2: QA manifest
 
