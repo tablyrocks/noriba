@@ -55,7 +55,7 @@
   pub fn supports_edit_keys(app_version: &str) -> bool;
   ```
 
-- [ ] **Step 1: Write failing tests (wire).** In `wire.rs` tests, rename `input_keys_all_twelve_round_trip` to `input_keys_all_sixteen_round_trip` (assert `ALL.len() == 16`) and add:
+- [x] **Step 1: Write failing tests (wire).** In `wire.rs` tests, rename `input_keys_all_twelve_round_trip` to `input_keys_all_sixteen_round_trip` (assert `ALL.len() == 16`) and add:
   ```rust
   #[test]
   fn the_first_twelve_input_keys_keep_their_wire_bytes() {
@@ -82,7 +82,7 @@
       }
   }
   ```
-- [ ] **Step 2: Write failing tests (publisher).** In `remote_input.rs` tests, extend the byte table (the `b(key, app_cursor)` helper) with:
+- [x] **Step 2: Write failing tests (publisher).** In `remote_input.rs` tests, extend the byte table (the `b(key, app_cursor)` helper) with:
   ```rust
   assert_eq!(b(InputKey::Backspace, false), vec![0x7f]);
   assert_eq!(b(InputKey::Delete, false), b"\x1b[3~");
@@ -107,8 +107,8 @@
   }
   ```
   Add the four keys to the `Key` cases of `inputs_for_terminals_that_may_not_take_them_are_refused` (line 170): loop the `Key` send over `[InputKey::Enter, InputKey::Backspace, InputKey::Delete, InputKey::Home, InputKey::End]`.
-- [ ] **Step 3: Run tests to verify failure.** `cargo test -p noriba-messaging mirror::wire` and `cargo test -p noriba-gui --lib remote_input`: both fail to compile (`no variant named Backspace`).
-- [ ] **Step 4: Implement.** In `wire.rs`: append the four variants and the four `ALL` entries; add after `SCROLL_INPUT_MIN_VERSION`:
+- [x] **Step 3: Run tests to verify failure.** `cargo test -p noriba-messaging mirror::wire` and `cargo test -p noriba-gui --lib remote_input`: both fail to compile (`no variant named Backspace`).
+- [x] **Step 4: Implement.** In `wire.rs`: append the four variants and the four `ALL` entries; add after `SCROLL_INPUT_MIN_VERSION`:
   ```rust
   /// First app version whose host accepts the edit keys (Backspace, Delete, Home, End; #452).
   pub const EDIT_KEYS_MIN_VERSION: (u64, u64, u64) = (1, 1, 0);
@@ -127,8 +127,8 @@
   InputKey::End => KeyEvent::special(KeyCode::End),
   ```
   `apply_remote_input` needs no change (the four take the generic `InputAction::Key` arm and are not in `is_scroll_or_page`). Grep `InputKey::ALL.len()\|; 12\]` across `crates/` and fix anything that hard-codes twelve outside the gallery layout (that is Task 2).
-- [ ] **Step 5: Run tests and cross-target checks.** `cargo test -p noriba-messaging`, `cargo test -p noriba-gui --lib remote_input`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 6: Commit, push and create the draft PR.**
+- [x] **Step 5: Run tests and cross-target checks.** `cargo test -p noriba-messaging`, `cargo test -p noriba-gui --lib remote_input`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 6: Commit, push and create the draft PR.**
   Commit: `feat(messaging): add Backspace, Delete, Home and End to the remote input keys behind a version gate (#452)`
   Push: `git push origin feature/issue-452-remote-backspace-delete`
   Draft PR: `gh pr create --draft --title "Remote terminal view: add Backspace, Delete, Home and End to the reply panel and rearrange its keys (#452)" --body-file -` with a body that starts with `Closes #452.`, links the spec and this plan, and lists the Security Review areas.
