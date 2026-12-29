@@ -71,6 +71,14 @@ pub fn reply_blocked(remote: &RemoteHub, panel: &RemoteInputPanel) -> Option<Rep
     }
 }
 
+/// Whether the panel's peer takes Backspace, Delete, Home and End (v1.1.0+).
+pub fn edit_keys_supported(remote: &RemoteHub, panel: &RemoteInputPanel) -> bool {
+    remote
+        .get(panel.tid)
+        .and_then(|t| remote.peer(&t.peer))
+        .is_some_and(|p| noriba_messaging::mirror::supports_edit_keys(&p.app_version))
+}
+
 #[derive(Clone, Debug)]
 pub struct RemoteInputPanel {
     pub tid: TerminalId,

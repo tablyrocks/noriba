@@ -46,6 +46,7 @@ mod project_peers_modal;
 mod rail_drag;
 mod remote_input;
 mod remote_input_apply;
+mod remote_input_edit_keys;
 mod remote_input_panel;
 mod remote_seen;
 mod remote_seen_viewer;

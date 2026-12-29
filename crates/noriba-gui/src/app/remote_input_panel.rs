@@ -11,7 +11,8 @@ use crate::dispatch::RemoteInputAction;
 use crate::messaging::mirror_watch::PeerKey;
 use crate::state::ids::TerminalId;
 use crate::state::remote_input::{
-    REPLY_TIMEOUT, RemoteInputPanel, ReplyBlocked, ReplyFailure, ReplyStatus, reply_blocked,
+    REPLY_TIMEOUT, RemoteInputPanel, ReplyBlocked, ReplyFailure, ReplyStatus, edit_keys_supported,
+    reply_blocked,
 };
 use crate::widget_id::WidgetId;
 
@@ -186,6 +187,17 @@ impl App {
     /// panel shows `NoConnection`. Nothing happens while sending is blocked.
     fn send_remote_input_action(&mut self, action: InputAction) -> bool {
         if self.remote_input_blocked().is_some() {
+            return false;
+        }
+        // An edit key the peer would not decode is never sent (#452).
+        if let InputAction::Key(key) = &action
+            && key.is_edit()
+            && !self
+                .state
+                .remote_input
+                .as_ref()
+                .is_some_and(|p| edit_keys_supported(&self.state.remote, p))
+        {
             return false;
         }
         let Some(tid) = self.state.remote_input.as_ref().map(|p| p.tid) else {

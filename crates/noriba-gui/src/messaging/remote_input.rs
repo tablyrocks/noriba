@@ -1,5 +1,5 @@
 //! Pure helpers for remote input (v0.5.17): cleaning reply text, a per-connection
-//! rate limit and the key events behind the eight key buttons.
+//! rate limit and the key events behind the reply panel's key buttons.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};

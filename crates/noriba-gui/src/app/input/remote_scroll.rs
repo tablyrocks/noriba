@@ -1,6 +1,8 @@
 //! Routing remote keyboard shortcuts and mouse wheel events for remote terminals (#174).
 
-use noriba_messaging::mirror::{InputAction, InputKey, supports_input, supports_scroll_input};
+use noriba_messaging::mirror::{
+    InputAction, InputKey, supports_edit_keys, supports_input, supports_scroll_input,
+};
 
 use crate::app::App;
 
@@ -8,8 +10,8 @@ impl App {
     /// Send an `InputKey` to the active remote terminal.
     ///
     /// If the remote input panel is open, delegates to `send_remote_input_key`.
-    /// Otherwise, verifies peer input capability and scroll input support (for
-    /// page/scroll keys), creates a sequence number, and forwards via recorder
+    /// Otherwise, verifies peer input capability, scroll input support (for
+    /// page/scroll keys) and edit key support (for edit keys), creates a sequence number, and forwards via recorder
     /// or messaging host.
     pub(crate) fn send_remote_active_key(&mut self, key: InputKey) -> bool {
         if !self.active_is_remote() {
@@ -37,6 +39,10 @@ impl App {
             InputKey::PageUp | InputKey::PageDown | InputKey::ScrollUp | InputKey::ScrollDown
         );
         if is_scroll_or_page && !supports_scroll_input(&remote_peer.app_version) {
+            return false;
+        }
+        // An edit key the peer would not decode is never sent (#452).
+        if key.is_edit() && !supports_edit_keys(&remote_peer.app_version) {
             return false;
         }
         self.state.next_reply_seq += 1;
