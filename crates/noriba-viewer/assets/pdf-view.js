@@ -405,11 +405,15 @@ export async function open(opts) {
   }
   if (g !== gen) return;
   let task = null, doc = null;
+  // #32: set once the bytes are here, so a TypeError after that is
+  // `getDocument`'s own and not the fetch's.
+  let fetched = false;
   try {
     const r = await fetch(u('pdf/' + opts.version));
     if (!r.ok) { done(); return; } // a version no longer declared: wait for the next push
     const data = new Uint8Array(await r.arrayBuffer());
     if (g !== gen) return;
+    fetched = true;
     task = lib.getDocument({ data, cMapUrl: u('pdfjs/cmaps/'), cMapPacked: true, standardFontDataUrl: u('pdfjs/standard_fonts/'),
       wasmUrl: u('pdfjs/wasm/'), iccUrl: u('pdfjs/iccs/'), enableScripting: false, isEvalSupported: false });
     doc = await task.promise;
@@ -417,7 +421,7 @@ export async function open(opts) {
     if (task) task.destroy().catch(() => {});
     if (g !== gen) return;
     done();
-    if (e instanceof TypeError && !task) return; // the fetch itself failed (macOS refuse): stale version
+    if (e instanceof TypeError && !fetched) return; // the fetch itself failed (macOS refuse): stale version
     failed();
     post({ kind: 'pdf-error', version: opts.version, error: 'open', message: String(e && e.message || e) });
     return; // on a reload the previous document stays on screen (spec §3.5)
