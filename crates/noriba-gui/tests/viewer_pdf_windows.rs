@@ -181,6 +181,83 @@ fn a_broken_reload_keeps_the_old_pages_and_reports_an_error() {
     assert!(status.starts_with("Could not display"), "{status}");
 }
 
+/// The viewer status of `tid` when it is an error, polled for up to 5 s.
+fn error_status(f: &mut Fixture, tid: TerminalId) -> Option<String> {
+    let read = |f: &mut Fixture| match &f.app().state().viewer.get(tid).unwrap().status {
+        noriba_gui::viewer::state::DocStatus::Error(m) => Some(m.clone()),
+        _ => None,
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while read(f).is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+        f.h.pump_all();
+    }
+    read(f)
+}
+
+/// #32: a `TypeError` thrown by `getDocument` itself (here: pdf.js's
+/// first statement, `Promise.withResolvers()`, as on an engine without it)
+/// is reported as an open error, not taken for the refused fetch of a stale
+/// version and dropped.
+#[test]
+fn a_type_error_thrown_by_get_document_is_reported() {
+    let mut f = Fixture::open_file("r.pdf", &noriba_viewer::test_pdf::simple_text(2));
+    wait_pdf(&mut f, 2);
+    // Record the status of the next fetch of PDF bytes, and make
+    // `getDocument` throw.
+    f.eval("const f0 = window.fetch; window.fetch = async (...a) => { const r = await f0(...a); if (String(a[0]).includes('/pdf/')) window.__status = r.status; return r; }; Promise.withResolvers = () => { throw new TypeError('no withResolvers'); }; 1");
+    std::fs::write(
+        f.dir.path().join("doc").join("r.pdf"),
+        noriba_viewer::test_pdf::simple_text(3),
+    )
+    .unwrap();
+    // The reload's bytes were fetched, so what fails next is `getDocument`.
+    f.until_eval("window.__status", "200");
+    let tid = f.tid;
+    let status = error_status(&mut f, tid);
+    assert_eq!(
+        f.eval("document.querySelectorAll('#pdf-root .page').length"),
+        "2",
+        "the new document did not open and the old one stays"
+    );
+    assert_eq!(
+        status.as_deref(),
+        Some("no withResolvers"),
+        "the error from getDocument reaches the host as the error status"
+    );
+}
+
+/// #32: the other side stays as it was: a `TypeError` from the fetch itself
+/// (how macOS refuses a version no longer declared) is a stale version, and
+/// no error is shown for it.
+#[test]
+fn a_type_error_from_the_fetch_itself_stays_quiet() {
+    let mut f = Fixture::open_file("r.pdf", &noriba_viewer::test_pdf::simple_text(2));
+    wait_pdf(&mut f, 2);
+    f.eval("const f0 = window.fetch; window.fetch = async (...a) => { if (String(a[0]).includes('/pdf/')) { window.__refused = true; throw new TypeError('refused'); } return f0(...a); }; 1");
+    std::fs::write(
+        f.dir.path().join("doc").join("r.pdf"),
+        noriba_viewer::test_pdf::simple_text(3),
+    )
+    .unwrap();
+    f.until_eval("window.__refused", "true");
+    std::thread::sleep(Duration::from_millis(500));
+    f.h.pump_all();
+    let tid = f.tid;
+    assert_eq!(
+        f.eval("document.querySelectorAll('#pdf-root .page').length"),
+        "2",
+        "the old document stays"
+    );
+    assert!(
+        !matches!(
+            f.app().state().viewer.get(tid).unwrap().status,
+            noriba_gui::viewer::state::DocStatus::Error(_)
+        ),
+        "a refused fetch shows no error"
+    );
+}
+
 /// The host pushes the same version twice right after an open on Windows
 /// (spec §3.2): the second push leaves the shown document alone.
 #[test]
