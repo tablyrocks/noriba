@@ -42,7 +42,7 @@
 - Modify: `crates/noriba-gui/tests/viewer_pdf_windows.rs`
 - Modify: `crates/noriba-viewer/assets/pdf-view.js`
 
-- [ ] **Step 1: Write the failing test.** In `crates/noriba-gui/tests/viewer_pdf_windows.rs`, insert the following test immediately before the line `#[test]` that precedes `fn a_saved_change_reloads_the_pdf_at_the_same_page() {` (one blank line between the new test and that `#[test]`). `Fixture` and `wait_pdf` are already in scope in that file.
+- [x] **Step 1: Write the failing test.** In `crates/noriba-gui/tests/viewer_pdf_windows.rs`, insert the following test immediately before the line `#[test]` that precedes `fn a_saved_change_reloads_the_pdf_at_the_same_page() {` (one blank line between the new test and that `#[test]`). `Fixture` and `wait_pdf` are already in scope in that file.
 
 ```rust
 /// #33: a popup pinned from the keyboard (Enter on its annotation, as
@@ -93,7 +93,7 @@ fn a_popup_pinned_with_enter_takes_pointer_events() {
 }
 ```
 
-- [ ] **Step 2: Run it and see it fail.** `cargo test -p noriba-gui --test viewer_pdf_windows -- a_popup_pinned_with_enter`. Expected before the fix (recorded on Windows; the filtered-out count is 20 on today's `main`):
+- [x] **Step 2: Run it and see it fail.** `cargo test -p noriba-gui --test viewer_pdf_windows -- a_popup_pinned_with_enter`. Expected before the fix (recorded on Windows; the filtered-out count is 20 on today's `main`):
 
 ```
 test a_popup_pinned_with_enter_takes_pointer_events ... FAILED
@@ -104,7 +104,7 @@ assertion `left == right` failed: Enter pins the popup and it takes pointer even
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 20 filtered out
 ```
 
-- [ ] **Step 3: Implement the fix** in `watchPopups()` of `crates/noriba-viewer/assets/pdf-view.js`. Two edits, nothing else:
+- [x] **Step 3: Implement the fix** in `watchPopups()` of `crates/noriba-viewer/assets/pdf-view.js`. Two edits, nothing else:
 
   1. Replace the `click` listener at the end of `watchPopups()`
 
@@ -138,13 +138,13 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 20 filtered out
 
   2. In the doc comment above `function watchPopups(s) {`, change the sentence `Tracks` / `pinning: a click on a trigger or a popup toggles pdf.js' pin, after` / `which the popup is visible exactly when it is pinned.` so that it also names the key: `Tracks pinning: a click on a trigger or a popup, or an Enter with no modifier on one, toggles pdf.js' pin, after which the popup is visible exactly when it is pinned.` Keep the `///` prefix, wrap the lines at the width of the neighbouring comment lines, and leave the comment's first sentence as it is.
 
-- [ ] **Step 4: Run the tests and the checks.** All must pass with no warning:
+- [x] **Step 4: Run the tests and the checks.** All must pass with no warning:
   - `cargo test -p noriba-gui --test viewer_pdf_windows` (all tests; 21 with the new one, 20 on today's `main`)
   - `cargo test -p noriba-viewer`
   - `cargo check-win` and `cargo check-mac`
   - `cargo clippy --workspace --all-targets -- -D warnings`
   - `cargo fmt --all --check`
-- [ ] **Step 5: Commit, push and create the draft PR.** Commit message: `fix: let a PDF annotation popup pinned with Enter take pointer events (#33)`. Push with `git push -u origin fix/33-pdf-popup-pinned-with-enter`. Write a body file whose first line is `Closes #33.` followed by two or three sentences on the fix, then `gh pr create --draft --title "Viewer: let a PDF annotation popup pinned with Enter take pointer events" --body-file <file>`.
+- [x] **Step 5: Commit, push and create the draft PR.** Commit message: `fix: let a PDF annotation popup pinned with Enter take pointer events (#33)`. Push with `git push -u origin fix/33-pdf-popup-pinned-with-enter`. Write a body file whose first line is `Closes #33.` followed by two or three sentences on the fix, then `gh pr create --draft --title "Viewer: let a PDF annotation popup pinned with Enter take pointer events" --body-file <file>`.
 
 ### Task 2: QA manifest
 
