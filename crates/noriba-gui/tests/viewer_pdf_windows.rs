@@ -409,6 +409,95 @@ fn each_terminal_opens_its_pdf_at_its_own_page_and_zoom() {
     assert_eq!((v.page, v.zoom), (4, None), "A's saved view is its own");
 }
 
+/// #31: a reload (`position` null) that replaces a switch's open still in
+/// flight opens at the page and zoom that open carried, not at page 1 with
+/// fit-width.
+#[test]
+fn a_reload_that_replaces_a_switch_open_in_flight_keeps_its_position() {
+    let mut f = Fixture::open_file("r.pdf", &noriba_viewer::test_pdf::simple_text(5));
+    wait_pdf(&mut f, 5);
+    let tid = f.tid;
+    f.until("first position", |f| {
+        f.app().state().viewer.get(tid).unwrap().pdf_view.is_some()
+    });
+    let version = f.app().state().viewer.get(tid).unwrap().version;
+    // One script task, so the order is fixed: a switch push whose version
+    // cannot be fetched (it drops the shown document and its open stays in
+    // flight), then the reload of the declared version that replaces it.
+    f.eval(&format!(
+        "window.noriba.setDocument({{kind:'pdf', version:{}, position:{{page:4, pages:5, y_ratio:0, zoom:1.5}}}}); window.noriba.setDocument({{kind:'pdf', version:{version}, position:null}}); 1",
+        version + 1000
+    ));
+    f.until_eval("document.querySelectorAll('#pdf-root .page').length", "5");
+    // The page reports its position 150 ms after it opens: poll for the
+    // report instead of trusting one fixed wait, then compare.
+    let saved = |f: &mut Fixture| {
+        let v = f.app().state().viewer.get(tid).unwrap().pdf_view.unwrap();
+        (v.page, v.zoom)
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while saved(&mut f) != (4, Some(1.5)) && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+        f.h.pump_all();
+    }
+    assert_eq!(
+        saved(&mut f),
+        (4, Some(1.5)),
+        "the reload opens where the replaced open was going to"
+    );
+    assert_eq!(
+        f.eval(
+            "document.querySelector('#pdf-root .pdfViewer').style.getPropertyValue('--scale-factor')"
+        ),
+        "\"1.5\"",
+        "the page itself is at the carried zoom"
+    );
+    assert_eq!(
+        f.eval("(() => { const p = document.querySelector('#pdf-root .page[data-page=\"4\"]'); return p.offsetTop <= scrollY + 1 && scrollY < p.offsetTop + p.offsetHeight; })()"),
+        "true",
+        "the page itself is scrolled to the carried page"
+    );
+}
+
+/// #31: the same when the replaced open has already ended on a version the
+/// host no longer serves (the refused fetch came back before the reload
+/// push): the carried position is still there for the reload.
+#[test]
+fn a_reload_after_a_switch_open_ended_on_a_stale_version_keeps_its_position() {
+    let mut f = Fixture::open_file("r.pdf", &noriba_viewer::test_pdf::simple_text(5));
+    wait_pdf(&mut f, 5);
+    let tid = f.tid;
+    f.until("first position", |f| {
+        f.app().state().viewer.get(tid).unwrap().pdf_view.is_some()
+    });
+    let version = f.app().state().viewer.get(tid).unwrap().version;
+    f.eval("const f0 = window.fetch; window.fetch = async (...a) => { const r = await f0(...a); window.__status = r.status; return r; }; 1");
+    f.eval(&format!(
+        "window.noriba.setDocument({{kind:'pdf', version:{}, position:{{page:4, pages:5, y_ratio:0, zoom:1.5}}}}); 1",
+        version + 1000
+    ));
+    // The refused fetch has come back before the reload is pushed.
+    f.until_eval("window.__status", "404");
+    f.eval(&format!(
+        "window.noriba.setDocument({{kind:'pdf', version:{version}, position:null}}); 1"
+    ));
+    f.until_eval("document.querySelectorAll('#pdf-root .page').length", "5");
+    let saved = |f: &mut Fixture| {
+        let v = f.app().state().viewer.get(tid).unwrap().pdf_view.unwrap();
+        (v.page, v.zoom)
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while saved(&mut f) != (4, Some(1.5)) && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+        f.h.pump_all();
+    }
+    assert_eq!(
+        saved(&mut f),
+        (4, Some(1.5)),
+        "the reload opens where the open that ended on a stale version was going to"
+    );
+}
+
 /// I2 (final review, spec §4.2): with no PDF shown the body says
 /// "Loading…" until the document opens, and keeps saying it for a
 /// version that cannot be fetched (the page waits for the next push).

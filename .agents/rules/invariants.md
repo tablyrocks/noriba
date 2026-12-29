@@ -132,7 +132,7 @@
 - **Content Security Policy (CSP)**: The CSP is exactly `shell::csp` (script / worker / connect = shell origin + `'wasm-unsafe-eval'`; no `blob:`).
 - **Execution Environment & Teardown**: `pdf-view.js` is ES2020 only; every non-PDF `setDocument` tears it down first.
 - **Layer Virtualization**: Only canvases are virtualized; text and annotation layers persist until the zoom or fit changes.
-- **Document Switching & Reloading**: A PDF push with a `position` is another document (switch / restore; `PageSync` never sends `null` there): `pdf-view.js` drops the shown one at once. `null` = a reload, swapped only once it opens.
+- **Document Switching & Reloading**: A PDF push with a `position` is another document (switch / restore; `PageSync` never sends `null` there): `pdf-view.js` drops the shown one at once. `null` = a reload, swapped only once it opens. A reload that arrives while no document is shown (it replaces a switch's open still in flight) opens at the position that open carried (`pendingPos`), which is dropped when a document is shown, on a `pdf-error` and in `close()`, and kept when that open ended on a version no longer declared (#31).
 - **Version Gating**: `PdfPosition` / `PdfInfo` are accepted only for the version the page shows.
 - **Test Harness Seam**: `testPolyfillRaf` (the macOS harness's rAF seam) is inert in production.
 

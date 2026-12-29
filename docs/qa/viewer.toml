@@ -1676,3 +1676,14 @@ steps = """
 3. In the WSL terminal itself (no agent), run `noriba-cli terminal close deadbeef00; echo exit=$?`
 """
 expect = "Step 2 shows an error starting with WSL (UtilBindVsockAnyPort ... socket failed), then the line `noriba-cli: hint: a sandbox may be keeping noriba-cli from reaching noriba. ...` and a non-zero exit; step 3 prints `terminal not found` and exit=1 with no hint line"
+
+[[item]]
+id = "VIEW-086"
+title = "A PDF push with no position (a reload) that reaches the page while a push with a position is still loading and no document is shown opens at the page and zoom that push carried, not at page 1 with fit-width, and the position the page then reports to the host is that one; the same when that first load already ended on a version the host no longer serves; driven through window.noriba.setDocument in the real WebView2, not through a real file change during a terminal switch (#31)"
+introduced = "v1.0.1"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_pdf_windows]::a_reload_that_replaces_a_switch_open_in_flight_keeps_its_position",
+  "noriba-gui[test:viewer_pdf_windows]::a_reload_after_a_switch_open_ended_on_a_stale_version_keeps_its_position",
+]
