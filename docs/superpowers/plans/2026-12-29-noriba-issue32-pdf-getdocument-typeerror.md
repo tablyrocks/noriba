@@ -187,5 +187,5 @@ tests = [
 **Files:**
 - None expected.
 
-- [ ] **Step 1:** Search `.agents/rules/invariants.md` (§9 PDF) and `docs/guide/en/viewer.md` / `docs/guide/ja/viewer.md` for a sentence that describes the old behaviour (a `TypeError` before the loading task exists is a stale version, or an open error that is not shown). The author of this plan found none. When none is found, say so in the task report and change nothing; do not add a new sentence to `invariants.md` (spec §6). Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
-- [ ] **Step 2:** When Step 1 changed nothing, make no commit for this task.
+- [x] **Step 1:** Search `.agents/rules/invariants.md` (§9 PDF) and `docs/guide/en/viewer.md` / `docs/guide/ja/viewer.md` for a sentence that describes the old behaviour (a `TypeError` before the loading task exists is a stale version, or an open error that is not shown). The author of this plan found none. When none is found, say so in the task report and change nothing; do not add a new sentence to `invariants.md` (spec §6). Never touch `docs/history.md`, the version line of `CLAUDE.md`, or any `Cargo.toml` version.
+- [x] **Step 2:** When Step 1 changed nothing, make no commit for this task.
