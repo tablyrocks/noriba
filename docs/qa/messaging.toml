@@ -911,12 +911,12 @@ expect = "After step 2 the ring is gone on A at once and on B (sidebar and tray)
 
 [[item]]
 id = "MSG-047"
-title = "Remote scrollback (#174): PageUp and PageDown keys send escape sequences to the PTY, ScrollUp and ScrollDown scroll the publisher's terminal session without PTY injection, snapshot_of publishes visible past rows with hidden cursor when scrolled and live rows when at live, active remote terminal routes keyboard shortcuts (PgUp/Dn, Shift+PgUp/Dn) and mouse wheel to scroll keys, and remote input panel popover provides 12 buttons in a two-row layout"
+title = "Remote scrollback (#174): PageUp and PageDown keys send escape sequences to the PTY, ScrollUp and ScrollDown scroll the publisher's terminal session without PTY injection, snapshot_of publishes visible past rows with hidden cursor when scrolled and live rows when at live, active remote terminal routes keyboard shortcuts (PgUp/Dn, Shift+PgUp/Dn) and mouse wheel to scroll keys, and the remote input panel's PgUp, PgDn and Scroll buttons send those keys"
 introduced = "v0.5.35"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-messaging[lib]::mirror::wire::tests::input_keys_all_twelve_round_trip",
+  "noriba-messaging[lib]::mirror::wire::tests::input_keys_all_sixteen_round_trip",
   "noriba-messaging[lib]::mirror::wire::tests::supports_scroll_input_compares_numbers_only",
   "noriba-gui[lib]::app::tests::remote_input_apply::page_up_and_down_send_escape_sequences_to_pty",
   "noriba-gui[lib]::app::tests::remote_input_apply::scroll_up_and_down_scroll_session_without_sending_to_pty",
@@ -4444,4 +4444,60 @@ kind = "auto"
 tests = [
   "noriba-gui[bin:noriba-cli]::sdd::state::tests::open_refuses_a_symlink",
   "noriba-gui[bin:noriba-cli]::sdd::state::tests::replace_does_not_follow_a_symlink_planted_at_its_tmp_name",
+]
+
+[[item]]
+id = "MSG-189"
+title = "Remote edit keys on the wire (#452): InputKey has sixteen keys that all round-trip, the first twelve keep their wire bytes, Backspace, Delete, Home and End follow them in that order and are the only edit keys, and supports_edit_keys passes 1.1.0 and later only"
+introduced = "v1.1.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::mirror::wire::tests::input_keys_all_sixteen_round_trip",
+  "noriba-messaging[lib]::mirror::wire::tests::the_first_twelve_input_keys_keep_their_wire_bytes",
+  "noriba-messaging[lib]::mirror::wire::tests::supports_edit_keys_compares_numbers_only",
+]
+
+[[item]]
+id = "MSG-190"
+title = "Remote edit keys on the publisher (#452): Backspace, Delete, Home and End are written to the PTY as 0x7f, ESC[3~, ESC[H and ESC[F, a Backspace clears a Claude Code wait, and they are refused like Enter for a terminal that is not joined, not sharing, of another project or exited"
+introduced = "v1.1.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::remote_input::tests::key_events_encode_to_the_expected_bytes",
+  "noriba-gui[lib]::app::tests::remote_input_apply::edit_keys_reach_the_pty_as_keys",
+  "noriba-gui[lib]::app::tests::remote_input_apply::an_edit_key_acknowledges_the_wait_like_the_other_app_keys",
+  "noriba-gui[lib]::app::tests::remote_input_apply::inputs_for_terminals_that_may_not_take_them_are_refused",
+]
+
+[[item]]
+id = "MSG-191"
+title = "Remote edit keys on the viewing side (#452): one click on BS, Del, Home or End sends that key once to a 1.1.0 peer; an older peer gets none of the four, from the panel or with it closed, while Down still goes; its panel view disables the four and the status line says why without counting a failed send, giving way to a block or the last result; the keyboard's Backspace, Delete, Home and End edit the reply field and send nothing"
+introduced = "v1.1.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_input_edit_keys::clicking_an_edit_key_button_sends_that_key_once",
+  "noriba-gui[lib]::app::tests::remote_input_edit_keys::an_older_peer_gets_no_edit_key_but_still_the_other_keys",
+  "noriba-gui[lib]::app::tests::remote_input_edit_keys::with_the_panel_closed_an_older_peer_gets_no_edit_key",
+  "noriba-gui[lib]::app::tests::remote_input_edit_keys::the_hint_gives_way_to_a_block_and_to_the_last_result",
+  "noriba-gui[lib]::app::tests::remote_input_edit_keys::the_keyboards_own_edit_keys_still_edit_the_field_and_send_nothing",
+]
+
+[[item]]
+id = "MSG-192"
+title = "Reply panel key layout (#452): the sixteen buttons do not overlap, two key rows from a 520 px panel and three below it, the up / down, page, scroll, Home / Left and End / Right pairs share a column, Ctrl+C is at the left of the bottom row, every key is at least as wide as its label measured over DirectWrite from the minimum width up, each key has its label and a hit rect, the edit keys and the other keys grey independently, and the gallery's two-row and three-row samples fit their cards"
+introduced = "v1.1.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::remote_input_panel::tests::the_sixteen_keys_do_not_overlap_at_any_width",
+  "noriba-gallery[lib]::widgets::remote_input_panel::tests::a_panel_of_520_px_has_two_key_rows_and_a_narrower_one_three",
+  "noriba-gallery[lib]::widgets::remote_input_panel::tests::pairs_share_a_column_and_ctrl_c_sits_on_the_bottom_row",
+  "noriba-gallery[lib]::widgets::remote_input_panel::tests::every_label_has_room_from_the_minimum_width_up",
+  "noriba-gallery[lib]::widgets::remote_input_panel::tests::each_table_places_every_key_exactly_once",
+  "noriba-gallery[lib]::widgets::remote_input_panel::tests::each_enabled_flag_greys_only_its_own_keys",
+  "noriba-gui[lib]::app::tests::remote_input_edit_keys::every_key_has_a_label_and_a_hit_rect",
+  "noriba-gallery[lib]::viewer::remote_input_section::tests::the_panel_fits_inside_every_sample_card",
 ]

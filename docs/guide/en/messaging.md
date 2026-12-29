@@ -345,7 +345,9 @@ Your side does not need to join; the project just needs the same name and passco
 The header of a remote terminal has a `⌨ Type` button. It opens a small panel under the button (nothing else is dimmed or blocked):
 
 - **A one-line text field**: type, and press Enter or `Send` to send the text followed by Enter. IME input, paste and the usual editing keys work. Line breaks in pasted text become spaces, and a reply is at most 4096 bytes.
-- **Twelve key buttons in two rows** (v0.5.35): row 1 has ↑ ↓ ← → Enter Esc Tab Ctrl+C for prompts and choice lists; row 2 has `PgUp`, `PgDn`, `Scroll ▲`, `Scroll ▼` for navigating TUI history and scrolling the remote screen buffer.
+- **Sixteen key buttons**: ↑ ↓ ← → `Enter` `Esc` `Tab` `Ctrl+C` for prompts and choice lists; `BS` (Backspace), `Del`, `Home` and `End` to edit what is already on the prompt (v1.1.0); `PgUp`, `PgDn`, `Scroll ▲`, `Scroll ▼` for navigating TUI history and scrolling the remote screen buffer. They sit in two rows, or in three when the panel is narrower than 520 px (a narrow window). One click sends one key; holding the button does not repeat it.
+- `BS`, `Del`, `Home` and `End` need noriba v1.1.0 or later on the other machine. With an older one they are grey, and the panel says `BS / Del / Home / End need v1.1.0+` until there is a reply result or another message to show.
+- The keyboard's own Backspace, Delete, Home and End edit the text field and send nothing to the other machine.
 - `Esc` in the text field, the ✕, the `⌨ Type` button again or a click outside the panel closes it.
 
 Below the buttons the panel shows how the last reply went: `Delivered`, `Not delivered (...)` (with the reason) or `Delivery not confirmed` (no answer within 5 seconds). A reply that was not delivered comes back into an empty field, so it is not lost.
@@ -456,7 +458,7 @@ A debug build started with `NORIBA_DEV_PROFILE` has its own settings. If its loo
 - **If moving a passcode out of `workspace.toml` fails or is put off,** it stays in `workspace.toml` and noriba tries again at the next start. A failed move also shows an OS notification.
 - **The sender in the header is self-declared.** A message is known to come from someone who knows the passcode, but the role, host and ID in its header are not verified.
 - **`--auto-enter` amounts to running whatever arrives.** Anyone who knows the passcode can type into whatever runs in that terminal (a shell or an agent). Use it only on the terminals that need it.
-- **Since v0.5.17, text and keys can be typed into a joined terminal.** Another machine's noriba of the same project (same passcode) can type text plus Enter, arrows, Esc, Tab and Ctrl+C (the `⌨ Type` button in the header) into any joined terminal that shares its screen, whatever `--auto-enter` is set to. It can do this only from that noriba's GUI, never from `noriba-cli`. Join with `--no-screen` to prevent it.
+- **Since v0.5.17, text and keys can be typed into a joined terminal.** Another machine's noriba of the same project (same passcode) can type text plus Enter, arrows, Esc, Tab, Ctrl+C and, since v1.1.0, Backspace, Delete, Home and End (the `⌨ Type` button in the header) into any joined terminal that shares its screen, whatever `--auto-enter` is set to. It can do this only from that noriba's GUI, never from `noriba-cli`. Join with `--no-screen` to prevent it.
 
 ## 11. Troubleshooting
 
