@@ -478,10 +478,10 @@
 - Modify: `docs/adr/0004-gui-sends-replies-to-remote-terminals.md` (one "Later changes" item dated 2026-12-29, linking the spec)
 - Modify: `docs/qa/messaging.toml` (new items through the `noriba-qa-manifest` skill; version `1.1.0`, tentative)
 
-- [ ] **Step 1:** Update the three document groups. English guide first, then the Japanese one with the same content.
-- [ ] **Step 2:** Invoke `noriba-qa-manifest`: register the wire (append-only order, gate), the publisher (bytes, wait acknowledged, refusals unchanged), the viewing side (send once, older peer, hint, keyboard unchanged) and the layout (rows by width, pairs aligned, Ctrl+C on the bottom row, no cut label) with the tests of Tasks 1, 2 and 4 as proof.
-- [ ] **Step 3:** `cargo xtask qa lint` and `cargo xtask qa run --gates lint,build,test,link` (run no WebView test beside it; read the real exit code, not a pipe's).
-- [ ] **Step 4: Commit, push, post the review verdict to the PR.**
+- [x] **Step 1:** Update the three document groups. English guide first, then the Japanese one with the same content.
+- [x] **Step 2:** Invoke `noriba-qa-manifest`: register the wire (append-only order, gate), the publisher (bytes, wait acknowledged, refusals unchanged), the viewing side (send once, older peer, hint, keyboard unchanged) and the layout (rows by width, pairs aligned, Ctrl+C on the bottom row, no cut label) with the tests of Tasks 1, 2 and 4 as proof.
+- [x] **Step 3:** `cargo xtask qa lint` and `cargo xtask qa run --gates lint,build,test,link` (run no WebView test beside it; read the real exit code, not a pipe's).
+- [x] **Step 4: Commit, push, post the review verdict to the PR.**
   Commit: `docs: describe the reply panel's sixteen keys and add their QA items (#452)`
 
 ### Task 6: Look at it in the app (two PCs)
