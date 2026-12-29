@@ -196,6 +196,10 @@ fn remote_input_widgets_map_to_remote_input_actions() {
             WidgetId::RemoteInputKey(InputKey::CtrlC),
             RemoteInputAction::Key(InputKey::CtrlC),
         ),
+        (
+            WidgetId::RemoteInputKey(InputKey::Backspace),
+            RemoteInputAction::Key(InputKey::Backspace),
+        ),
         (WidgetId::RemoteInputSend, RemoteInputAction::Send),
         (WidgetId::RemoteInputClose, RemoteInputAction::Close),
     ];

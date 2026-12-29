@@ -74,7 +74,8 @@ closing the terminal) removes it.
 4. **Joining publishes this terminal's screen** and its waiting
    notification text to the other machines' noriba of the same project. Joining
    also means that noriba can type a reply into this terminal (text plus Enter,
-   arrow keys, Esc, Tab, Ctrl+C), not only watch it. Pass `--no-screen` when
+   arrow keys, Esc, Tab, Ctrl+C and, since v1.1.0, Backspace, Delete, Home and
+   End), not only watch it. Pass `--no-screen` when
    the user wants neither.
 5. **Never pass `--raw`** from an agent terminal: it removes the sender
    header, and it exists for a plain shell that runs delivered commands.

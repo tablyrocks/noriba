@@ -1,5 +1,5 @@
 //! Pure helpers for remote input (v0.5.17): cleaning reply text, a per-connection
-//! rate limit and the key events behind the eight key buttons.
+//! rate limit and the key events behind the reply panel's key buttons.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -146,6 +146,10 @@ pub fn key_event_for(key: InputKey) -> KeyEvent {
             shift: true,
             ..Modifiers::default()
         }),
+        InputKey::Backspace => KeyEvent::special(KeyCode::Backspace),
+        InputKey::Delete => KeyEvent::special(KeyCode::Delete),
+        InputKey::Home => KeyEvent::special(KeyCode::Home),
+        InputKey::End => KeyEvent::special(KeyCode::End),
     }
 }
 
@@ -225,5 +229,9 @@ mod tests {
         assert_eq!(b(InputKey::PageDown, false), b"\x1b[6~");
         assert_eq!(b(InputKey::ScrollUp, false), b"\x1b[5;2~");
         assert_eq!(b(InputKey::ScrollDown, false), b"\x1b[6;2~");
+        assert_eq!(b(InputKey::Backspace, false), vec![0x7f]);
+        assert_eq!(b(InputKey::Delete, false), b"\x1b[3~");
+        assert_eq!(b(InputKey::Home, false), b"\x1b[H");
+        assert_eq!(b(InputKey::End, false), b"\x1b[F");
     }
 }

@@ -386,6 +386,8 @@ pub struct RemoteInputPanelView {
     /// A copy of the panel's field, its rect already the layout's.
     pub field: TextField,
     pub keys_enabled: bool,
+    /// Backspace, Delete, Home and End: off too for a peer that cannot take them.
+    pub edit_keys_enabled: bool,
     pub send_enabled: bool,
     /// Why nothing can be sent, or how the last reply went.
     pub status: Option<StatusLabel>,

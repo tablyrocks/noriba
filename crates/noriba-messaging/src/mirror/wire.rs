@@ -112,13 +112,16 @@ pub const SEEN_MIN_VERSION: (u64, u64, u64) = (0, 5, 31);
 /// First app version whose host accepts scroll input keys (#174).
 pub const SCROLL_INPUT_MIN_VERSION: (u64, u64, u64) = (0, 5, 35);
 
+/// First app version whose host accepts the edit keys (Backspace, Delete, Home, End; #452).
+pub const EDIT_KEYS_MIN_VERSION: (u64, u64, u64) = (1, 1, 0);
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InputAction {
     Text(String),
     Key(InputKey),
 }
 
-/// The reply keys, in button order.
+/// The reply keys in wire order (append only); the panel's layout places the buttons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InputKey {
     Up,
@@ -133,10 +136,14 @@ pub enum InputKey {
     PageDown,
     ScrollUp,
     ScrollDown,
+    Backspace,
+    Delete,
+    Home,
+    End,
 }
 
 impl InputKey {
-    pub const ALL: [InputKey; 12] = [
+    pub const ALL: [InputKey; 16] = [
         InputKey::Up,
         InputKey::Down,
         InputKey::Left,
@@ -149,7 +156,19 @@ impl InputKey {
         InputKey::PageDown,
         InputKey::ScrollUp,
         InputKey::ScrollDown,
+        InputKey::Backspace,
+        InputKey::Delete,
+        InputKey::Home,
+        InputKey::End,
     ];
+
+    /// Backspace, Delete, Home or End: sent only to a peer that passes `supports_edit_keys`.
+    pub const fn is_edit(self) -> bool {
+        matches!(
+            self,
+            InputKey::Backspace | InputKey::Delete | InputKey::Home | InputKey::End
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +198,11 @@ pub fn supports_seen(app_version: &str) -> bool {
 /// True when `app_version` is at least `SCROLL_INPUT_MIN_VERSION`; same rules as `supports_input`.
 pub fn supports_scroll_input(app_version: &str) -> bool {
     version_at_least(app_version, SCROLL_INPUT_MIN_VERSION)
+}
+
+/// True when `app_version` is at least `EDIT_KEYS_MIN_VERSION`; same rules as `supports_input`.
+pub fn supports_edit_keys(app_version: &str) -> bool {
+    version_at_least(app_version, EDIT_KEYS_MIN_VERSION)
 }
 
 fn version_at_least(app_version: &str, min: (u64, u64, u64)) -> bool {
@@ -517,12 +541,46 @@ mod tests {
     }
 
     #[test]
-    fn input_keys_all_twelve_round_trip() {
-        assert_eq!(InputKey::ALL.len(), 12);
+    fn input_keys_all_sixteen_round_trip() {
+        assert_eq!(InputKey::ALL.len(), 16);
         for key in InputKey::ALL {
             let encoded = postcard::to_allocvec(&key).unwrap();
             let decoded: InputKey = postcard::from_bytes(&encoded).unwrap();
             assert_eq!(decoded, key);
+        }
+    }
+
+    #[test]
+    fn the_first_twelve_input_keys_keep_their_wire_bytes() {
+        // Older peers decode these by position: appending must not move them.
+        for (i, key) in InputKey::ALL[..12].iter().enumerate() {
+            assert_eq!(
+                postcard::to_allocvec(key).unwrap(),
+                vec![i as u8],
+                "{key:?}"
+            );
+        }
+        let edit = [
+            InputKey::Backspace,
+            InputKey::Delete,
+            InputKey::Home,
+            InputKey::End,
+        ];
+        assert_eq!(InputKey::ALL[12..], edit);
+        for (i, key) in edit.iter().enumerate() {
+            assert_eq!(postcard::to_allocvec(key).unwrap(), vec![12 + i as u8]);
+            assert!(key.is_edit());
+        }
+        assert!(InputKey::ALL[..12].iter().all(|k| !k.is_edit()));
+    }
+
+    #[test]
+    fn supports_edit_keys_compares_numbers_only() {
+        for yes in ["1.1.0", "1.1.1", "1.2.0", "2.0.0", "1.1.0-rc1"] {
+            assert!(supports_edit_keys(yes), "{yes}");
+        }
+        for no in ["1.0.0", "1.0.9", "0.14.0", "test", "", "1.1"] {
+            assert!(!supports_edit_keys(no), "{no}");
         }
     }
 

@@ -38,7 +38,7 @@ Trusted completely, by design. Such a person can:
 
 - send text to any joined terminal of the project. For a message, whether Enter is pressed is decided by the receiving terminal (`--auto-enter`), never by the sender ([ADR 0023](../adr/0023-messages-arrive-as-keyboard-input.md));
 - read the screen of every joined terminal, except one joined with `--no-screen` (its name, role and status are still listed) ([ADR 0003](../adr/0003-gui-shows-remote-terminals.md));
-- type a one-line reply, which is always followed by Enter, and the keys Enter, arrows, Esc, Tab, Ctrl+C and the page / scroll keys, into any joined terminal that shares its screen. `--auto-enter` does not limit this; `--no-screen` does ([ADR 0004](../adr/0004-gui-sends-replies-to-remote-terminals.md)).
+- type a one-line reply, which is always followed by Enter, and the keys Enter, arrows, Esc, Tab, Ctrl+C, Backspace, Delete, Home, End and the page / scroll keys, into any joined terminal that shares its screen. `--auto-enter` does not limit this; `--no-screen` does ([ADR 0004](../adr/0004-gui-sends-replies-to-remote-terminals.md)).
 
 **Give the passcode only to people and machines you would give a shell on that PC.** A terminal that never joined is not listed, shown or reachable.
 

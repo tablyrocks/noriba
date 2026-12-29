@@ -289,3 +289,92 @@ fn the_tooltip_pushes_no_hit_and_draws_its_text() {
             .any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "New project"))
     );
 }
+
+#[test]
+fn greyed_edit_keys_are_drawn_grey_and_take_no_hover_highlight() {
+    use crate::widget_tree::node::RemoteInputPanelView;
+    use noriba_gallery::primitives::TextField;
+    use noriba_gallery::widgets::{REMOTE_INPUT_KEY_LABELS, RemoteInputPanelLayout};
+    use noriba_messaging::mirror::InputKey;
+    use noriba_render::{Bounds, DrawCmd, FakeFontLoader, Paint, RecordingCanvas};
+    use noriba_render::{RenderError, ShadowFactory, ShadowId, ShadowSpec};
+    use std::rc::Rc;
+    use std::time::Duration;
+    struct DummyShadowFactory;
+    impl ShadowFactory for DummyShadowFactory {
+        fn create_shadow(&mut self, _spec: &ShadowSpec) -> Result<ShadowId, RenderError> {
+            Ok(ShadowId(1))
+        }
+    }
+    let palette = Palette::cool_dark();
+    let shadows = crate::shadows::bake_all(&mut DummyShadowFactory, &palette).expect("shadows");
+    let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+    let window = Rect::new(0.0, 0.0, 1200.0, 800.0);
+    let layout = RemoteInputPanelLayout::new(Rect::new(1100.0, 8.0, 84.0, 28.0), window);
+    let tree = WidgetTree {
+        root_rect: window,
+        nodes: vec![WidgetNode::RemoteInputPanel {
+            view: Box::new(RemoteInputPanelView {
+                layout,
+                field: TextField::new(layout.field, ""),
+                tid: crate::state::ids::TerminalId::new(),
+                keys_enabled: true,
+                edit_keys_enabled: false,
+                send_enabled: false,
+                status: None,
+            }),
+        }],
+    };
+    let started = Instant::now();
+    let later = started + Duration::from_secs(1);
+    let draw = |hovered: Option<InputKey>| {
+        let mut animations = AnimationState::default();
+        if let Some(key) = hovered {
+            animations.start_hover_in(WidgetId::RemoteInputKey(key), started);
+        }
+        let mut canvas = RecordingCanvas::new(1.0);
+        walk_and_draw(
+            &tree,
+            &mut canvas,
+            later,
+            &palette,
+            &fonts,
+            &shadows,
+            &animations,
+            None,
+            &mut HitTestMap::default(),
+            false,
+            None,
+        );
+        canvas.cmds
+    };
+
+    let cmds = draw(None);
+    for (key, label) in InputKey::ALL.into_iter().zip(REMOTE_INPUT_KEY_LABELS) {
+        let alpha = cmds
+            .iter()
+            .find_map(|c| match c {
+                DrawCmd::Text { text, color, .. } if text == label => Some(color.a),
+                _ => None,
+            })
+            .expect(label);
+        assert_eq!(alpha > 0.9, !key.is_edit(), "{label}: alpha {alpha}");
+    }
+
+    let highlighted = |key: InputKey| {
+        let at = InputKey::ALL.iter().position(|k| *k == key).expect("key");
+        let wash = Paint::Solid(palette.surface_subtle.with_alpha(0.7));
+        draw(Some(key)).iter().any(|c| {
+            matches!(c, DrawCmd::FillRoundedRect { bounds, paint, .. }
+                if *bounds == Bounds::from(layout.keys[at]) && *paint == wash)
+        })
+    };
+    assert!(
+        highlighted(InputKey::Down),
+        "an enabled key shows its hover"
+    );
+    assert!(
+        !highlighted(InputKey::Backspace),
+        "a greyed edit key shows no hover"
+    );
+}

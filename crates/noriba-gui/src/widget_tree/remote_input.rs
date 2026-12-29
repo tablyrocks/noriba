@@ -9,7 +9,9 @@ use noriba_gallery::widgets::{
 use noriba_messaging::mirror::MAX_INPUT_TEXT;
 
 use crate::state::app_state::AppState;
-use crate::state::remote_input::{ReplyBlocked, ReplyFailure, ReplyStatus, reply_blocked};
+use crate::state::remote_input::{
+    ReplyBlocked, ReplyFailure, ReplyStatus, edit_keys_supported, reply_blocked,
+};
 use crate::widget_tree::node::{RemoteInputPanelView, WidgetNode};
 
 /// The panel node for the main terminal card at `main_rect`, or `None` while
@@ -27,6 +29,7 @@ pub(super) fn remote_input_panel_node(state: &mut AppState, main_rect: Rect) -> 
         .rect;
     let layout = RemoteInputPanelLayout::new(anchor, main_rect);
     let blocked = reply_blocked(&state.remote, state.remote_input.as_ref()?);
+    let edit_keys = edit_keys_supported(&state.remote, state.remote_input.as_ref()?);
     let panel = state.remote_input.as_mut()?;
     panel.field.rect = layout.field;
     let keys_enabled = blocked.is_none();
@@ -36,16 +39,19 @@ pub(super) fn remote_input_panel_node(state: &mut AppState, main_rect: Rect) -> 
             layout,
             field: panel.field.clone(),
             keys_enabled,
+            edit_keys_enabled: keys_enabled && edit_keys,
             send_enabled: keys_enabled && !panel.field.text.is_empty(),
-            status: status_label(blocked, panel.last_result),
+            status: status_label(blocked, panel.last_result, edit_keys),
         }),
     })
 }
 
-/// The status line: why nothing can be sent, else how the last reply went.
+/// The status line: why nothing can be sent, else how the last reply went,
+/// else (`edit_keys` false) why the edit keys are grey.
 pub fn status_label(
     blocked: Option<ReplyBlocked>,
     last: Option<ReplyStatus>,
+    edit_keys: bool,
 ) -> Option<StatusLabel> {
     let (text, tone) = match (blocked, last) {
         (Some(ReplyBlocked::OldPeer), _) => (
@@ -56,7 +62,11 @@ pub fn status_label(
             "Can't send: the connection is dropping".to_string(),
             StatusTone::Waiting,
         ),
-        (None, None) => return None,
+        (None, None) if edit_keys => return None,
+        (None, None) => (
+            "BS / Del / Home / End need v1.1.0+".to_string(),
+            StatusTone::Waiting,
+        ),
         (None, Some(ReplyStatus::Delivered)) => ("Delivered".to_string(), StatusTone::Success),
         (None, Some(ReplyStatus::Unknown)) => {
             ("Delivery not confirmed".to_string(), StatusTone::Waiting)
@@ -85,7 +95,7 @@ mod tests {
     use super::*;
 
     fn text(blocked: Option<ReplyBlocked>, last: Option<ReplyStatus>) -> Option<String> {
-        status_label(blocked, last).map(|l| l.text())
+        status_label(blocked, last, true).map(|l| l.text())
     }
 
     #[test]
@@ -112,7 +122,12 @@ mod tests {
             Some("Can't send: too long (max 4096 bytes)")
         );
         assert_eq!(
-            status_label(None, Some(ReplyStatus::Failed(ReplyFailure::NotRunning))).map(|l| l.tone),
+            status_label(
+                None,
+                Some(ReplyStatus::Failed(ReplyFailure::NotRunning)),
+                true
+            )
+            .map(|l| l.tone),
             Some(StatusTone::Failed)
         );
     }

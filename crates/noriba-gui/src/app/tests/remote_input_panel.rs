@@ -26,13 +26,13 @@ use crate::window::{MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 
 const REMOTE_ID: [u8; 16] = [9; 16];
 
-fn peer() -> PeerKey {
+pub(super) fn peer() -> PeerKey {
     PeerKey { instance: [7; 16] }
 }
 
 /// A test app with a messaging host, one shared remote terminal (active) of a
 /// 0.5.17 peer, and the sends recorded (accepted) instead of reaching a host.
-fn setup() -> (App, TerminalId, Arc<Mutex<RemoteInbox>>) {
+pub(super) fn setup() -> (App, TerminalId, Arc<Mutex<RemoteInbox>>) {
     let mut app = App::new_test_app().unwrap();
     let pid = app.state().active_project.expect("seeded project");
     app.state_mut()
@@ -56,7 +56,7 @@ fn type_text(app: &mut App, text: &str) {
     app.state_mut().remote_input.as_mut().unwrap().field.text = text.into();
 }
 
-fn panel_open(app: &mut App, tid: TerminalId) {
+pub(super) fn panel_open(app: &mut App, tid: TerminalId) {
     app.open_remote_input(tid);
     assert!(app.state().remote_input.is_some(), "panel did not open");
 }
@@ -387,7 +387,7 @@ fn reply_button_centre(app: &App) -> (f32, f32) {
 }
 
 /// A left click at `(x, y)` DIP through the router, as the platform sends it.
-fn click(app: &mut App, (x, y): (f32, f32)) {
+pub(super) fn click(app: &mut App, (x, y): (f32, f32)) {
     let s = app.present_scale();
     let (px, py) = ((x * s) as i32, (y * s) as i32);
     let mut r = InputRouter::with_scheme(ShortcutScheme::Windows);
@@ -396,7 +396,7 @@ fn click(app: &mut App, (x, y): (f32, f32)) {
 }
 
 /// The centre (DIP) of the hit rect of `id` on the last frame.
-fn hit_centre(app: &App, id: &WidgetId) -> (f32, f32) {
+pub(super) fn hit_centre(app: &App, id: &WidgetId) -> (f32, f32) {
     let (l, t, r, b) = app
         .test_widget_rect_px(id)
         .unwrap_or_else(|| panic!("{id:?} not drawn"));
@@ -405,7 +405,7 @@ fn hit_centre(app: &App, id: &WidgetId) -> (f32, f32) {
 }
 
 /// The panel node of the last frame.
-fn panel_view(app: &App) -> RemoteInputPanelView {
+pub(super) fn panel_view(app: &App) -> RemoteInputPanelView {
     app.last_tree
         .as_ref()
         .and_then(|t| {
@@ -553,7 +553,9 @@ fn the_status_line_says_why_nothing_can_be_sent() {
     app.render().unwrap();
     let view = panel_view(&app);
     assert!(view.keys_enabled && !view.send_enabled, "empty field");
-    assert_eq!(view.status, None);
+    // The seeded 0.5.17 peer takes no edit keys, which the line says (#452).
+    let hint = view.status.map(|s| s.text());
+    assert_eq!(hint.as_deref(), Some("BS / Del / Home / End need v1.1.0+"));
 
     app.state_mut()
         .remote
@@ -587,12 +589,12 @@ const VK_C: u32 = 0x43;
 const VK_V: u32 = 0x56;
 const VK_X: u32 = 0x58;
 
-fn field(app: &App) -> &noriba_gallery::primitives::TextField {
+pub(super) fn field(app: &App) -> &noriba_gallery::primitives::TextField {
     &app.state().remote_input.as_ref().expect("panel open").field
 }
 
 /// A keydown through the router, as the platform sends it.
-fn key(app: &mut App, r: &mut InputRouter, vk: u32, mods: u32) -> KeyRouted {
+pub(super) fn key(app: &mut App, r: &mut InputRouter, vk: u32, mods: u32) -> KeyRouted {
     r.route_key(app, &mut QuietHost, vk, mods, false, 1)
 }
 

@@ -219,6 +219,8 @@ publisher (the machine running the terminal)            viewer (another machine)
   Phase A sync_remote_input  ←── Input (keys / text) ────── ⌨ Type panel (GUI only, never noriba-cli)
      keys → PTY; ScrollUp / Down → Session::scroll_by           PageUp / PageDown / Scroll ▲▼ need
      (no PTY bytes, no wait acknowledged)                       supports_scroll_input (>= 0.5.35)
+                                                                BS / Del / Home / End need
+                                                                supports_edit_keys (>= 1.1.0)
   Phase A sync_remote_seen   ←── Seen { terminal, epoch } ── looking at a remote wait (>= 0.5.31)
 ```
 

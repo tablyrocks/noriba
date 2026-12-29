@@ -51,6 +51,7 @@ pub(super) fn draw_remote_input_panel(
         layout: l,
         field: &field,
         keys_enabled: view.keys_enabled,
+        edit_keys_enabled: view.edit_keys_enabled,
         send_enabled: view.send_enabled,
         status: view.status.as_ref(),
     }
@@ -58,6 +59,7 @@ pub(super) fn draw_remote_input_panel(
 
     for (rect, id) in buttons {
         let enabled = match id {
+            WidgetId::RemoteInputKey(key) if key.is_edit() => view.edit_keys_enabled,
             WidgetId::RemoteInputKey(_) => view.keys_enabled,
             WidgetId::RemoteInputSend => view.send_enabled,
             _ => true,
