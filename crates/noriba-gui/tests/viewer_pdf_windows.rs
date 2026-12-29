@@ -471,13 +471,13 @@ fn a_reload_after_a_switch_open_ended_on_a_stale_version_keeps_its_position() {
         f.app().state().viewer.get(tid).unwrap().pdf_view.is_some()
     });
     let version = f.app().state().viewer.get(tid).unwrap().version;
+    f.eval("const f0 = window.fetch; window.fetch = async (...a) => { const r = await f0(...a); window.__status = r.status; return r; }; 1");
     f.eval(&format!(
         "window.noriba.setDocument({{kind:'pdf', version:{}, position:{{page:4, pages:5, y_ratio:0, zoom:1.5}}}}); 1",
         version + 1000
     ));
-    // Time for the fetch of the unknown version to be refused.
-    std::thread::sleep(Duration::from_millis(500));
-    f.h.pump_all();
+    // The refused fetch has come back before the reload is pushed.
+    f.until_eval("window.__status", "404");
     f.eval(&format!(
         "window.noriba.setDocument({{kind:'pdf', version:{version}, position:null}}); 1"
     ));
