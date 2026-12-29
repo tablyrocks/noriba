@@ -347,6 +347,7 @@ The header of a remote terminal has a `⌨ Type` button. It opens a small panel 
 - **A one-line text field**: type, and press Enter or `Send` to send the text followed by Enter. IME input, paste and the usual editing keys work. Line breaks in pasted text become spaces, and a reply is at most 4096 bytes.
 - **Sixteen key buttons**: ↑ ↓ ← → `Enter` `Esc` `Tab` `Ctrl+C` for prompts and choice lists; `BS` (Backspace), `Del`, `Home` and `End` to edit what is already on the prompt (v1.1.0); `PgUp`, `PgDn`, `Scroll ▲`, `Scroll ▼` for navigating TUI history and scrolling the remote screen buffer. They sit in two rows, or in three when the panel is narrower than 520 px (a narrow window). One click sends one key; holding the button does not repeat it.
 - `BS`, `Del`, `Home` and `End` need noriba v1.1.0 or later on the other machine. With an older one they are grey, and the panel says `BS / Del / Home / End need v1.1.0+` until there is a reply result or another message to show.
+- A key button sends the same key the other machine's own keyboard would, so what it does is up to the program running there. zsh, for one, may have no binding for Home, End or Delete: the key arrives and the screen only flashes. Bind them there (`bindkey '^[[H' beginning-of-line '^[[F' end-of-line '^[[3~' delete-char`) and the buttons work.
 - The keyboard's own Backspace, Delete, Home and End edit the text field and send nothing to the other machine.
 - `Esc` in the text field, the ✕, the `⌨ Type` button again or a click outside the panel closes it.
 
