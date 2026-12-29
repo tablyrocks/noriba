@@ -11,6 +11,9 @@ let posTimer = 0;
 let resizeTimer = 0;
 let gen = 0; // bumped by every open() and by close(): a stale open() gives up
 let pending = null; // the version an open() is loading
+// #31: the page and zoom the document on its way will open at, while none
+// is shown: a reload that replaces that open takes them over.
+let pendingPos = null;
 // v0.5.14: a jump and the find / outline requests that reached the module
 // while open() was loading their version, applied once it shows it.
 let pendingJump = null; // { version, target }
@@ -346,6 +349,7 @@ function dispose() {
 export function close() {
   gen++;
   pending = null;
+  pendingPos = null;
   pendingJump = null;
   pendingReqs = [];
   dispose();
@@ -375,8 +379,11 @@ export async function open(opts) {
   const host = opts.host;
   const reload = !opts.position;
   // Read the position before anything replaces the document (spec §3.5).
-  const keep = st && reload ? currentPosition() : null;
-  const prevZoom = st && reload ? st.zoom : null;
+  // With nothing shown, a reload replaces an open that has not shown its
+  // document yet (a switch drops the shown one first): keep what that open
+  // carried (#31).
+  const keep = reload ? (st ? currentPosition() : pendingPos) : null;
+  const prevZoom = reload ? (st ? st.zoom : pendingPos && pendingPos.zoom) : null;
   // Another document: the shown one (another terminal's) goes now, so its
   // pages can neither stay under this terminal's header nor be quoted as
   // this terminal's file, and an error status is not hidden below them.
@@ -384,13 +391,14 @@ export async function open(opts) {
   if (!st) showLoading(host);
   const g = ++gen;
   pending = opts.version;
+  pendingPos = st ? null : (opts.position || keep);
   // What waited for another version is for a document no longer coming.
   if (pendingJump && pendingJump.version !== opts.version) pendingJump = null;
   pendingReqs = pendingReqs.filter((r) => r.version === opts.version);
   const done = () => { if (g === gen) pending = null; };
   // A failure with nothing shown leaves the body empty, so the host's
   // status line (after #doc) is what the user sees.
-  const failed = () => { if (!st) host.replaceChildren(); };
+  const failed = () => { pendingPos = null; if (!st) host.replaceChildren(); };
   if (!lib) {
     let m = null;
     try { m = await import('./pdfjs/pdf.mjs'); }
@@ -440,6 +448,7 @@ export async function open(opts) {
     return;
   }
   done();
+  pendingPos = null;
   // Opened: now replace the old document (a reload's) or the placeholder.
   dispose();
   const root = document.createElement('div'); root.id = 'pdf-root';
