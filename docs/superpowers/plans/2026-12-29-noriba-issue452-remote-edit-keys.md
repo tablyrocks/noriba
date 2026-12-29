@@ -329,11 +329,11 @@
 **Interfaces:**
 - Consumes: `RemoteInputPanelLayout`, `RemoteInputPopover.edit_keys_enabled` (Task 2).
 
-- [ ] **Step 1: Write the failing test.** In the section's tests, replace `the_panel_fits_inside_every_sample_card` with a loop over every sample's card size that asserts the panel's frame is inside its card and that the samples include one layout with `key_rows == 2` and one with `key_rows == 3`.
-- [ ] **Step 2: Run it to verify failure.** `cargo test -p noriba-gallery remote_input_section`.
-- [ ] **Step 3: Implement.** Give each sample its own card width and height (a sample struct with `note`, `header`, `card_w`, `card_h`, `panel`): keep the four existing states on a wide card (900 x 240, panel 558 px, two rows) and add `5. narrow card: three key rows` (560 x 260, panel 360 px) and `6. peer older than v1.1.0: BS / Del / Home / End disabled` (`edit_keys_enabled: false`, status `BS / Del / Home / End need v1.1.0+`, `StatusTone::Waiting`). `OpenPanel` gains `edit_enabled: bool`. Recompute `MAX_HEIGHT` and the caption (`Remote reply panel — closed | sent | composing | old peer | three rows | no edit keys`). Remove the mockup file and its four references.
-- [ ] **Step 4: Run tests and checks.** `cargo test -p noriba-gallery`, `cargo check-win`, `cargo check-mac`. Render once and read the widgets page: `cargo run -p noriba-gallery -- --snapshot <scratch dir>`; no label may be cut in samples 2-6.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR.**
+- [x] **Step 1: Write the failing test.** In the section's tests, replace `the_panel_fits_inside_every_sample_card` with a loop over every sample's card size that asserts the panel's frame is inside its card and that the samples include one layout with `key_rows == 2` and one with `key_rows == 3`.
+- [x] **Step 2: Run it to verify failure.** `cargo test -p noriba-gallery remote_input_section`.
+- [x] **Step 3: Implement.** Give each sample its own card width and height (a sample struct with `note`, `header`, `card_w`, `card_h`, `panel`): keep the four existing states on a wide card (900 x 240, panel 558 px, two rows) and add `5. narrow card: three key rows` (560 x 260, panel 360 px) and `6. peer older than v1.1.0: BS / Del / Home / End disabled` (`edit_keys_enabled: false`, status `BS / Del / Home / End need v1.1.0+`, `StatusTone::Waiting`). `OpenPanel` gains `edit_enabled: bool`. Recompute `MAX_HEIGHT` and the caption (`Remote reply panel — closed | sent | composing | old peer | three rows | no edit keys`). Remove the mockup file and its four references.
+- [x] **Step 4: Run tests and checks.** `cargo test -p noriba-gallery`, `cargo check-win`, `cargo check-mac`. Render once and read the widgets page: `cargo run -p noriba-gallery -- --snapshot <scratch dir>`; no label may be cut in samples 2-6.
+- [x] **Step 5: Commit, push, post the review verdict to the PR.**
   Commit: `feat(gallery): show the reply panel in two and three key rows and with disabled edit keys, drop the mockup (#452)`
 - [ ] **Step 6: Look gate (human).** Ask 洋一郎さん to run `cargo run -p noriba-gallery` on this branch and look at the remote reply panel samples on the Widgets page. Wait for the answer; do not start Phase 2 before it. Pixel baselines change here: they are blessed on both OSes at Gate 1 (`cargo xtask qa bless`, never `--help`), not in this task.
 
