@@ -295,15 +295,145 @@ fn leaving_messaging_drops_a_message_held_for_input() {
     assert_eq!(g.written(), "a");
 }
 
-#[test]
-fn a_held_message_is_written_when_the_session_clears_osc7501() {
+/// Far past every timeout of the queue.
+const FAR: Duration = Duration::from_secs(3600);
+
+/// One message held behind a typed `a`, then the program ends with `state=clear`.
+fn parked() -> G {
     let mut g = G::new();
     g.type_a();
     g.deliver("hello");
-    assert_eq!(g.written(), "a");
     g.osc("clear");
     g.step();
+    g
+}
+
+#[test]
+fn a_held_message_stays_held_when_the_program_exits_with_clear() {
+    let mut g = parked();
+    assert_eq!(g.written(), "a");
+    g.app.sync_deliveries(Instant::now() + HOLD_TIMEOUT);
+    g.app.sync_deliveries(Instant::now() + FAR);
+    assert_eq!(g.written(), "a");
+    assert_eq!(g.held(), 1);
+}
+
+#[test]
+fn a_held_message_stays_held_when_the_program_exits_through_osc_133_only() {
+    let mut g = G::new();
+    g.type_a();
+    g.deliver("hello");
+    g.feed(b"\x1b]133;D\x07\x1b]133;A\x07");
+    g.step();
+    g.app.sync_deliveries(Instant::now() + FAR);
+    assert_eq!(g.written(), "a");
+    assert_eq!(g.held(), 1);
+}
+
+#[test]
+fn a_message_held_for_an_agent_never_reaches_the_shell_after_exit() {
+    let mut g = G::new();
+    g.feed(b"\x1b[?2004h");
+    for c in "/exit".chars() {
+        g.key(KeyEvent::char(c));
+    }
+    g.deliver("please run\ngit push");
+    g.enter();
+    g.feed(b"\x1b[?2004l\x1b]7501;state=clear\x07\x1b]133;D\x07\x1b]133;A\x07");
+    g.step();
+    g.app.sync_deliveries(Instant::now() + FAR);
+    assert_eq!(g.written(), "/exit\r");
+}
+
+#[test]
+fn deliver_writes_a_parked_message() {
+    let mut g = parked();
+    assert!(g.app.deliver_held_now(g.tid));
     assert_eq!(g.written(), "ahello");
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
+    assert_eq!(g.written(), "ahello\r");
+    assert_eq!(g.held(), 0);
+}
+
+#[test]
+fn a_parked_message_is_written_when_osc7501_starts_again() {
+    let mut g = parked();
+    g.osc("idle");
+    g.step();
+    assert_eq!(g.written(), "ahello");
+}
+
+#[test]
+fn a_message_that_arrives_while_parked_waits_behind_it() {
+    let mut g = parked();
+    g.deliver("world");
+    assert_eq!(g.written(), "a");
+    assert_eq!(g.held(), 2);
+    assert!(g.app.deliver_held_now(g.tid));
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT * 2);
+    assert_eq!(g.written(), "ahello\rworld\r");
+}
+
+#[test]
+fn eight_parked_deliveries_are_not_released() {
+    let mut g = parked();
+    for i in 0..7 {
+        g.deliver(&format!("m{i}"));
+    }
+    assert_eq!(g.written(), "a");
+    assert_eq!(g.held(), 8);
+}
+
+#[test]
+fn a_refused_push_does_not_release_a_parked_queue() {
+    let mut g = G::new();
+    g.type_a();
+    assert_eq!(g.deliver_sized(60 * 1024), Enqueued::Queued);
+    g.osc("clear");
+    g.step();
+    assert_eq!(g.deliver_sized(200 * 1024), Enqueued::Full);
+    assert_eq!(g.written(), "a");
+    assert_eq!(g.held(), 1);
+}
+
+#[test]
+fn leaving_messaging_drops_a_parked_message() {
+    let mut g = parked();
+    let resp = g.app.handle_ipc_request(IpcRequest::MsgLeave {
+        terminal: g.tid.into_uuid().to_string(),
+    });
+    assert!(resp.ok, "{resp:?}");
+    g.step();
+    assert_eq!(g.held(), 0);
+    g.app.sync_deliveries(Instant::now() + FAR);
+    assert_eq!(g.written(), "a");
+}
+
+#[test]
+fn a_pending_enter_is_written_while_parked() {
+    let mut g = G::new();
+    g.deliver("one");
+    g.deliver("two");
+    g.osc("clear");
+    g.step();
+    assert_eq!(g.held(), 1);
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
+    g.app.sync_deliveries(Instant::now() + FAR);
+    assert_eq!(g.written(), "one\r");
+    assert_eq!(g.held(), 1);
+}
+
+#[test]
+fn a_terminal_without_osc7501_is_still_not_held() {
+    let mut g = G::plain();
+    g.type_a();
+    g.deliver("one");
+    g.deliver("two");
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT * 2);
+    assert_eq!(g.written(), "aone\rtwo\r");
+    assert_eq!(g.held(), 0);
 }
 
 #[test]

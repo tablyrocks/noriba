@@ -9,6 +9,10 @@
 //! Enter is always written (a lost precondition drops only deliveries not yet
 //! pasted); only a terminal that is gone drops a pending Enter.
 //!
+//! A queue whose deliveries were held for input when their program went away is
+//! parked (#438): nothing of it is pasted to what reads the terminal next, until
+//! a program that speaks OSC 7501 is there again or a person releases it.
+//!
 //! Pure state machine: no `App`, no PTY, no clock. The caller passes the time
 //! in and performs the writes the returned `Step` asks for.
 
@@ -97,6 +101,10 @@ pub(crate) struct TerminalQueue {
     gate: Option<StartupGate>,
     /// The input hold is off (piled up, or released by hand) until nothing waits.
     hold_released: bool,
+    /// The input hold covered what waits when it was last looked at.
+    input_held: bool,
+    /// Held for a program that is gone: nothing is pasted, with no time limit.
+    parked: bool,
 }
 
 impl TerminalQueue {
@@ -133,8 +141,9 @@ impl TerminalQueue {
         }
         self.queued_bytes += d.text.len();
         self.waiting.push_back(d);
-        if self.waiting.len() >= HOLD_RELEASE_DELIVERIES || self.queued_bytes >= HOLD_RELEASE_BYTES
-        {
+        let piled_up = self.waiting.len() >= HOLD_RELEASE_DELIVERIES
+            || self.queued_bytes >= HOLD_RELEASE_BYTES;
+        if piled_up && !self.parked {
             self.hold_released = true;
         }
         true
@@ -191,6 +200,9 @@ impl TerminalQueue {
                 return Step::Wait(ready_at);
             }
         }
+        if self.parked && !self.waiting.is_empty() {
+            return Step::Idle;
+        }
         if let Some(until) = self.input_hold(now, hold_until) {
             return Step::Wait(until);
         }
@@ -209,18 +221,47 @@ impl TerminalQueue {
         hold_until.filter(|&until| now < until && !self.hold_released && !self.waiting.is_empty())
     }
 
-    /// Stop holding for input until nothing waits. With nothing waiting it does
+    /// Whether the terminal's program speaks OSC 7501 now; call it before the
+    /// steps. Without one, deliveries that were held for input are parked (a
+    /// release by pile-up does not count as a person asking for them).
+    pub(crate) fn follow_program(&mut self, speaks: bool) {
+        if speaks {
+            self.parked = false;
+        } else if self.input_held {
+            self.parked = true;
+            self.hold_released = false;
+        }
+    }
+
+    /// Remember whether input holds what waits; call it after the steps. A
+    /// pending Enter, the startup gate or a release do not change the answer.
+    pub(crate) fn note_input_hold(&mut self, now: Instant, hold_until: Option<Instant>) {
+        self.input_held = !self.waiting.is_empty() && hold_until.is_some_and(|until| now < until);
+    }
+
+    /// Whether the queue is parked.
+    pub(crate) fn is_parked(&self) -> bool {
+        self.parked
+    }
+
+    /// Stop holding for input until nothing waits, a parked queue included. With nothing waiting it does
     /// nothing, so it cannot release a later delivery of a queue that is still alive
     /// (an Enter pending, or the startup gate up).
     pub(crate) fn release_hold(&mut self) {
         if !self.waiting.is_empty() {
             self.hold_released = true;
+            self.input_held = false;
+            self.parked = false;
         }
     }
 
-    /// How many deliveries wait because of `hold_until` at `now`: 0 when none, when
-    /// released, or while a pending Enter or the startup gate is what they wait for.
+    /// How many deliveries wait because of `hold_until` at `now`, or are parked: 0
+    /// when none, when released, or while a pending Enter or the startup gate is
+    /// what they wait for. A parked queue counts whatever else it waits for.
     pub(crate) fn held_len(&self, now: Instant, hold_until: Option<Instant>) -> usize {
+        if self.parked {
+            return self.waiting.len();
+        }
         if self.enter_due.is_some() || self.gate.is_some() {
             return 0;
         }
@@ -270,6 +311,8 @@ impl TerminalQueue {
     fn end_release_if_nothing_waits(&mut self) {
         if self.waiting.is_empty() {
             self.hold_released = false;
+            self.input_held = false;
+            self.parked = false;
         }
     }
 

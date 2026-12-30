@@ -309,3 +309,13 @@ fn the_previews_button_moves_left_of_the_hourglass() {
     let icon = rect(&WidgetId::HeaderHeldIcon(g.tid));
     assert!(previews.2 <= icon.0, "{previews:?} {icon:?}");
 }
+
+#[test]
+fn the_indicator_stays_while_parked() {
+    let mut g = held();
+    g.osc("clear");
+    g.step();
+    assert_eq!(header(&mut g), Some(1));
+    let tid = g.tid;
+    assert_eq!(marks(&mut g, tid).0, Some(BadgeKind::MsgHeld));
+}

@@ -8,7 +8,8 @@
 //! written paste is always written, unless the terminal dies, exits or closes.
 //! While a program that speaks OSC 7501 has unfinished input, pastes wait:
 //! until 3 minutes after the input stops, a pile-up or the `Deliver` button
-//! (#438).
+//! (#438). What is held when that program goes away stays held until one is
+//! there again or `Deliver` is pressed.
 
 use std::time::Instant;
 
@@ -40,8 +41,10 @@ impl App {
         }
         let len = d.text.len();
         let now = Instant::now();
-        // A copy is kept only while a hold can be the reason for a refusal.
-        let retry = (self.held_deliveries(tid, now) > 0).then(|| d.clone());
+        // A copy is kept only while a hold can be the reason for a refusal. A
+        // parked queue is only released by a person.
+        let parked = self.deliveries.get(&tid).is_some_and(|q| q.is_parked());
+        let retry = (!parked && self.held_deliveries(tid, now) > 0).then(|| d.clone());
         let mut queued = self.deliveries.entry(tid).or_default().push(d);
         if !queued && let Some(d) = retry {
             self.deliver_held_now(tid);
@@ -188,6 +191,11 @@ impl App {
                 // Count only: message text never reaches a log.
                 tracing::debug!(terminal = ?tid, dropped, "queued deliveries dropped: precondition lost");
             }
+            queue.follow_program(
+                self.sessions
+                    .get(&tid)
+                    .is_some_and(|s| s.is_osc7501_active()),
+            );
             loop {
                 let alive = self.delivery_target_alive(tid);
                 let bracketed = self
@@ -220,7 +228,9 @@ impl App {
                     Step::Idle => break,
                 }
             }
-            let count = queue.held_len(now, self.delivery_hold_until(tid, now));
+            let hold_until = self.delivery_hold_until(tid, now);
+            queue.note_input_hold(now, hold_until);
+            let count = queue.held_len(now, hold_until);
             if count > 0 {
                 held.insert(tid, count);
             }
