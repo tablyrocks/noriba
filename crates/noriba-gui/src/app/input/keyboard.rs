@@ -136,6 +136,16 @@ impl App {
     /// active terminal: a key for a background one must not touch the caret
     /// the user is looking at.
     pub(in crate::app) fn send_key_to(&mut self, tid: TerminalId, ev: KeyEvent) -> KeySent {
+        self.send_key_with(tid, ev, true)
+    }
+
+    /// `send_key_to` for a key that only moves the program's view (a viewer's
+    /// page keys): it is not recorded as input, so it holds no delivery (#438).
+    pub(in crate::app) fn send_page_key_to(&mut self, tid: TerminalId, ev: KeyEvent) -> KeySent {
+        self.send_key_with(tid, ev, false)
+    }
+
+    fn send_key_with(&mut self, tid: TerminalId, ev: KeyEvent, is_input: bool) -> KeySent {
         if self.state.is_remote(tid) {
             return KeySent::default();
         }
@@ -158,7 +168,11 @@ impl App {
         // viewport back to the live tail (browsing history must never
         // eat what the user is trying to type) and drops the selection.
         let local_change = session.prepare_for_typing();
-        let _ = session.send_input(&bytes, Instant::now());
+        let _ = if is_input {
+            session.send_input(&bytes, Instant::now())
+        } else {
+            session.send(&bytes)
+        };
         self.note_user_input(tid);
         if self.state.active_terminal == Some(tid) {
             self.restart_blink(Instant::now());

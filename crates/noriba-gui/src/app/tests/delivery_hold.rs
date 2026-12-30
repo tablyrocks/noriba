@@ -11,6 +11,7 @@ use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
 use noriba_pty::FakePty;
 use noriba_viewer::protocol::IpcRequest;
 
+use crate::app::deliveries::Enqueued;
 use crate::app::delivery_queue::{Delivery, DeliverySource};
 use crate::app::{App, DeadlineKind};
 use crate::messaging::remote_input::IncomingInput;
@@ -105,6 +106,16 @@ impl G {
             source,
         };
         self.app.enqueue_delivery(self.tid, d);
+    }
+
+    fn deliver_sized(&mut self, len: usize) -> Enqueued {
+        let d = Delivery {
+            text: "x".repeat(len),
+            enter: true,
+            allow_newlines: true,
+            source: DeliverySource::Message,
+        };
+        self.app.enqueue_delivery(self.tid, d)
     }
 
     pub(super) fn deliver(&mut self, text: &str) {
@@ -391,4 +402,85 @@ fn the_hold_is_asked_again_after_every_paste() {
         .expect("armed");
     g.app.sync_deliveries(at);
     assert_eq!(g.written(), "aone");
+}
+
+#[test]
+fn a_large_message_behind_a_small_held_one_is_not_lost() {
+    let mut g = G::new();
+    g.type_a();
+    assert_eq!(g.deliver_sized(60 * 1024), Enqueued::Queued);
+    assert_eq!(g.written(), "a");
+    assert_eq!(g.deliver_sized(200 * 1024), Enqueued::Queued);
+    // The hold is off: the small one is written, the large one follows its Enter.
+    assert_eq!(g.written().len(), 1 + 60 * 1024);
+    assert_eq!(g.held(), 0);
+}
+
+#[test]
+fn a_full_queue_with_nothing_held_still_refuses() {
+    let mut g = G::new();
+    // A gated queue waits for the terminal, not for input.
+    g.app.gate_terminal(g.tid, Instant::now());
+    assert_eq!(g.deliver_sized(60 * 1024), Enqueued::Queued);
+    assert_eq!(g.deliver_sized(200 * 1024), Enqueued::Full);
+    assert_eq!(g.written(), "");
+}
+
+/// A terminal whose program reported `done`: the waiting mark of an OSC 7501
+/// terminal that looking or a reply clears.
+fn waiting_terminal() -> G {
+    let mut g = G::new();
+    g.osc("done");
+    g.app.test_run_notification_syncs();
+    assert!(g.app.state().attention.contains_key(&g.tid), "waiting");
+    g
+}
+
+fn remote(g: &mut G, action: InputAction) -> InputOutcome {
+    let input = IncomingInput {
+        subscriber: 1,
+        host: "viewer".into(),
+        seq: 1,
+        terminal: g.tid.into_uuid().into_bytes(),
+        action,
+        epoch: 0,
+    };
+    g.app.apply_remote_input(g.pid, &input)
+}
+
+#[test]
+fn a_held_reply_does_not_acknowledge_the_wait_until_it_is_written() {
+    let mut g = waiting_terminal();
+    // The person is composing there, so the reply is held.
+    g.app.begin_composition();
+    let outcome = remote(&mut g, InputAction::Text("yes".into()));
+    assert_eq!(outcome, InputOutcome::Delivered);
+    assert_eq!(g.held(), 1);
+    assert!(g.app.state().attention.contains_key(&g.tid), "not written");
+    g.app.end_composition();
+    g.step();
+    assert_eq!(g.written(), "yes");
+    assert!(!g.app.state().attention.contains_key(&g.tid), "written");
+}
+
+#[test]
+fn a_reply_written_at_once_acknowledges_the_wait() {
+    let mut g = waiting_terminal();
+    remote(&mut g, InputAction::Text("yes".into()));
+    assert_eq!(g.written(), "yes");
+    assert!(!g.app.state().attention.contains_key(&g.tid));
+}
+
+#[test]
+fn a_remote_page_key_does_not_hold() {
+    let mut g = G::new();
+    for key in [InputKey::PageUp, InputKey::PageDown] {
+        assert_eq!(
+            remote(&mut g, InputAction::Key(key)),
+            InputOutcome::Delivered
+        );
+    }
+    g.deliver("hello");
+    assert_eq!(g.written(), "\x1b[5~\x1b[6~hello");
+    assert_eq!(g.held(), 0);
 }

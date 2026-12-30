@@ -31,13 +31,23 @@ pub(in crate::app) enum Enqueued {
 }
 
 impl App {
-    /// Queue `d` for `tid` and step the queues at once.
+    /// Queue `d` for `tid` and step the queues at once. A delivery refused while
+    /// others are held for input releases that hold and is tried once more, so
+    /// the hold does not fill the queue against it (#438).
     pub(in crate::app) fn enqueue_delivery(&mut self, tid: TerminalId, d: Delivery) -> Enqueued {
         if !self.delivery_target_alive(tid) {
             return Enqueued::NotRunning;
         }
         let len = d.text.len();
-        if !self.deliveries.entry(tid).or_default().push(d) {
+        let now = Instant::now();
+        // A copy is kept only while a hold can be the reason for a refusal.
+        let retry = (self.held_deliveries(tid, now) > 0).then(|| d.clone());
+        let mut queued = self.deliveries.entry(tid).or_default().push(d);
+        if !queued && let Some(d) = retry {
+            self.deliver_held_now(tid);
+            queued = self.deliveries.entry(tid).or_default().push(d);
+        }
+        if !queued {
             // Length only: message text never reaches a log.
             tracing::warn!(terminal = ?tid, len, "delivery queue full, delivery refused");
             return Enqueued::Full;
@@ -191,6 +201,11 @@ impl App {
                         if self.paste_into(tid, &d.text, d.allow_newlines) {
                             queue.pasted(&d, now);
                             wrote = true;
+                            // The wait a reply answers ends when the reply is written,
+                            // not when it is accepted: it may be held for input first.
+                            if d.source == DeliverySource::RemoteReply {
+                                self.acknowledge_wait(tid);
+                            }
                         } else {
                             queue.paste_failed();
                         }
