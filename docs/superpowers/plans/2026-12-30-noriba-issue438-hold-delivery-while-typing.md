@@ -14,7 +14,7 @@
 1. The precondition re-check before a paste (joined, auto-enter, sharing) still runs for a held delivery; a terminal that left messaging while a delivery was held gets nothing.
 2. The Enter of a written paste is always written (ADR 0023 rule S2); the hold only delays pastes.
 3. Neither the text nor the sender of a message reaches a log or the held indicator; only a count does.
-4. The hold is bounded: `HOLD_TIMEOUT` and the pile-up release. A remote peer that keeps sending keys cannot stop deliveries for good.
+4. What the hold can keep is limited (the pile-up release: 8 deliveries or 128 KiB), and it ends by timeout once input stops (`HOLD_TIMEOUT`). There is no absolute time limit: a remote peer that keeps sending keys can delay fewer than 8 deliveries until it stops or someone presses `Deliver`.
 5. No new IPC op, wire field or key handling.
 6. `sanitize_content` and the bracketed paste handling are unchanged.
 

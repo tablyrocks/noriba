@@ -20,6 +20,8 @@ Only the receiving program knows whether its input line is empty. The spike foun
 - Only a submit that OSC 7501 confirms clears it: `working` within 1 second of an Enter, or an Enter written while the program is working.
 - The wait ends on that confirmation, 3 minutes after the last input, on the header's `Deliver` button, or when 8 deliveries or 128 KiB of text are waiting (half the queue's limits).
 - The Enter of a written paste is never delayed (rule S2 of ADR 0023). Only pastes wait.
+- A delivery refused by the queue's limits while others are held releases the hold and is tried once more.
+- A remote reply ends the terminal's waiting mark when it is written, not when it is accepted. A viewer's page keys are not input.
 - The program is not identified, as in ADR 0023.
 
 ## Alternatives considered
@@ -40,6 +42,7 @@ Only the receiving program knows whether its input line is empty. The spike foun
 - **A false release**: `working` for another reason within 1 second of an Enter clears the hold although text remains.
 - **Not covered**: programs that do not send OSC 7501 behave as before. Keys typed between a paste and its Enter can still mix in. Other PCs see no sign of the wait.
 - **The record starts when OSC 7501 becomes active**: what was typed earlier was usually typed at the shell that started the program. So text typed ahead before the agent's first status report is not protected.
+- **The role is checked on arrival only**: a message held for input is still written after the terminal re-joins under another role.
 - **A release covers only what waits**: the "stop holding" mark of a queue (piled up or `Deliver`) is dropped once nothing waits. A queue can live longer than that (the last paste's Enter is pending), and a later delivery must be held again.
 - **Rules**: `.agents/rules/invariants.md` §13 Input Hold.
 
