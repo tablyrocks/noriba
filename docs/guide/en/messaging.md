@@ -249,6 +249,20 @@ The main header shows the badge with the role, such as `⚡ worker`.
 - When the receiving application has not turned on bracketed paste and Enter will not be pressed, line breaks become spaces and the text arrives on one line (so that it cannot run halfway through).
 - When the receiving terminal has already exited, nothing is pasted. The sender may still see `Message delivered`.
 
+### 5.4 While you are typing (v1.1.0)
+
+A message that arrives while you are typing a prompt would be pasted into the middle of your text. So noriba holds it:
+
+- This applies to terminals whose program reports its status to noriba (OSC 7501: Claude Code, Codex CLI, Antigravity CLI and others that do). A plain shell is not affected: a message is pasted at once, as before.
+- Once you type anything other than Enter, messages wait. They are delivered after you submit your prompt, as their own prompt.
+- While messages wait, the main header shows an hourglass and a `Deliver` button, and the terminal's sidebar row and preview card show the hourglass in place of the ⚡ / ⏸️ badge. Hover the hourglass to see how many wait. `Deliver` pastes them now, after whatever is on your input line.
+- If you stop typing without submitting, the messages are delivered 3 minutes after your last key. An IME composition holds them for as long as it lasts.
+- When many messages pile up (8 messages or 128 KiB), they are delivered without waiting further.
+- If you quit the program while messages wait, they are **not** typed into the shell. They stay held, with the hourglass, until you start a program that reports its status again or press `Deliver` (the tooltip then says that `Deliver` types them into the shell). There is no time limit in this state.
+- The sender sees `Message delivered` as soon as your noriba has accepted the message, also when it is held.
+
+This reduces mixed-up prompts; it does not rule them out. noriba cannot see the program's input line, so it goes by what was typed: text you deleted by hand still counts until the 3 minutes pass, and a dialog answered with a single key (no Enter) holds the next message for 3 minutes. Use `Deliver` when you do not want to wait.
+
 ## 6. Using it with AI agents
 
 ### 6.1 Install the agent skill
@@ -352,6 +366,8 @@ The header of a remote terminal has a `⌨ Type` button. It opens a small panel 
 - `Esc` in the text field, the ✕, the `⌨ Type` button again or a click outside the panel closes it.
 
 Below the buttons the panel shows how the last reply went: `Delivered`, `Not delivered (...)` (with the reason) or `Delivery not confirmed` (no answer within 5 seconds). A reply that was not delivered comes back into an empty field, so it is not lost.
+
+A text reply waits like a message when someone at that PC is in the middle of typing (see [5.4](#54-while-you-are-typing-v110)); the panel still shows `Delivered` once that noriba has accepted it. Keys you pressed yourself in the panel (such as `Esc` or `Ctrl+C` to stop the agent) do not make your own reply wait.
 
 | Panel message | Meaning |
 |---|---|
