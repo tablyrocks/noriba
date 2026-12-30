@@ -37,7 +37,7 @@
 Conditions the spec implies and that are most likely to bite a person; each has its test in the task named.
 
 1. Enter on an empty prompt, with nothing typed since the last submit, must not start a hold (Task 1, `enter_without_input_sets_nothing`).
-2. A terminal that stops being an OSC 7501 session while a delivery is held (`state=clear`, a return to the shell prompt, death) must deliver or drop at once, never wait out the 3 minutes (Task 2 `clearing_osc7501_resets_the_ledger`, Task 4 `a_held_message_is_written_when_the_session_clears_osc7501`).
+2. A terminal that stops being an OSC 7501 session while a delivery is held (`state=clear`, a return to the shell prompt) must not write it to what comes next: the delivery stays held until OSC 7501 is active again or `Deliver`; death drops it (Task 2 `clearing_osc7501_resets_the_ledger`, `a_held_message_stays_held_when_the_program_exits_with_clear`).
 3. An IME composition in another terminal must not hold this terminal (Task 4, `a_composition_in_another_terminal_does_not_hold`).
 4. `msg leave` while a delivery is held drops it and leaves no indicator behind (Task 4 `leaving_messaging_drops_a_message_held_for_input`, Task 6 `the_held_indicator_goes_when_the_queue_is_dropped`).
 5. A click on `Deliver` that arrives after the hold already ended must do nothing (Task 6, `a_stale_deliver_click_is_a_no_op`).
@@ -203,7 +203,7 @@ Conditions the spec implies and that are most likely to bite a person; each has 
   - `a_remote_key_holds_a_reply`: a remote `InputAction::Key` (Tab) then a `DeliverySource::RemoteReply`: held.
   - `a_message_without_enter_holds_the_next_one`: join without auto-enter, deliver two: the first is pasted, the second is held.
   - `leaving_messaging_drops_a_message_held_for_input`: type, deliver, `msg leave`: `held_deliveries == 0` and nothing is ever pasted, also after `HOLD_TIMEOUT`.
-  - `a_held_message_is_written_when_the_session_clears_osc7501`: type, deliver, `state=clear`, `sync_deliveries`: written.
+  - `a_held_message_stays_held_when_the_program_exits_with_clear`: type, deliver, `state=clear`, `sync_deliveries`: not written (changed after the security review, F1).
   - `a_composition_holds_the_active_terminal` and `a_composition_in_another_terminal_does_not_hold`.
   - `deliver_held_now_writes_the_held_message`: returns `true` and the paste is written; a second call returns `false`.
   - `the_eighth_delivery_releases_the_hold`: seven held, the eighth makes the first paste appear.

@@ -20,6 +20,7 @@ Only the receiving program knows whether its input line is empty. The spike foun
 - Only a submit that OSC 7501 confirms clears it: `working` within 1 second of an Enter, or an Enter written while the program is working.
 - The wait ends on that confirmation, 3 minutes after the last input, on the header's `Deliver` button, or when 8 deliveries or 128 KiB of text are waiting (half the queue's limits).
 - The Enter of a written paste is never delayed (rule S2 of ADR 0023). Only pastes wait.
+- What was held for a program that then goes away (OSC 7501 inactive) is parked: it is not written to what reads the terminal next, until a program that sends OSC 7501 is there again or a person presses `Deliver`. Neither the timeout nor the pile-up limit releases it. A dropped delivery would lose the message, and one written without its Enter would be submitted by the next delivery's Enter.
 - A delivery refused by the queue's limits while others are held releases the hold and is tried once more.
 - A remote reply ends the terminal's waiting mark when it is written, not when it is accepted. A viewer's page keys are not input.
 - The program is not identified, as in ADR 0023.
@@ -35,13 +36,14 @@ Only the receiving program knows whether its input line is empty. The spike foun
 
 ## Consequences
 
-- **Good**: the ordinary flow (type, then submit) no longer mixes, and the hold ends within a fraction of a second of the submit. A person sees a count and can deliver at once. The hold ends 3 minutes after the input stops, and what it can hold is limited (8 deliveries or 128 KiB).
+- **Good**: the ordinary flow (type, then submit) no longer mixes, and the hold ends within a fraction of a second of the submit. A person sees a count and can deliver at once. The hold ends 3 minutes after the input stops (unless its program goes away first, see parking), and what it can hold is limited (8 deliveries or 128 KiB).
 - **No absolute time limit**: each input, a remote key included, starts the 3 minutes again, and an IME composition holds for as long as it lasts. A remote peer that keeps sending keys can therefore delay fewer than 8 deliveries until it stops, the pile-up limit is reached or someone presses `Deliver`.
 - **A mitigation**: text still on the line when the wait times out, piles up or is released by hand is mixed with the message.
 - **Too long a wait**: after the text is erased by hand, or when `working` comes later than 1 second, the hold lasts until the next confirmed submit or the 3 minutes.
 - **A false release**: `working` for another reason within 1 second of an Enter clears the hold although text remains.
 - **Not covered**: programs that do not send OSC 7501 behave as before. Keys typed between a paste and its Enter can still mix in. Other PCs see no sign of the wait.
 - **The record starts when OSC 7501 becomes active**: what was typed earlier was usually typed at the shell that started the program. So text typed ahead before the agent's first status report is not protected.
+- **A parked delivery waits without a time limit**: it can fill the queue, and later deliveries are then refused. It is lost when noriba quits.
 - **The role is checked on arrival only**: a message held for input is still written after the terminal re-joins under another role.
 - **A release covers only what waits**: the "stop holding" mark of a queue (piled up or `Deliver`) is dropped once nothing waits. A queue can live longer than that (the last paste's Enter is pending), and a later delivery must be held again.
 - **Rules**: `.agents/rules/invariants.md` §13 Input Hold.
