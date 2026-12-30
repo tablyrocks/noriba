@@ -1,0 +1,365 @@
+//! #438: in a terminal that speaks OSC 7501, deliveries wait while a person has
+//! unfinished input there. No test sleeps for the hold: the times are passed to
+//! `sync_deliveries`. The input itself is stamped with the real clock.
+
+use crate::state::project::ProjectPasscode;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use noriba_input::{KeyCode, KeyEvent, Modifiers};
+use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
+use noriba_pty::FakePty;
+use noriba_viewer::protocol::IpcRequest;
+
+use crate::app::delivery_queue::{Delivery, DeliverySource};
+use crate::app::{App, DeadlineKind};
+use crate::messaging::remote_input::IncomingInput;
+use crate::session::HOLD_TIMEOUT;
+use crate::state::ids::{ProjectId, TerminalId};
+use crate::window::MouseButton as GuiMouseButton;
+
+/// Past the Enter of every text these tests deliver.
+const ENTER_WAIT: Duration = Duration::from_secs(1);
+
+type Fake = Arc<Mutex<FakePty>>;
+
+struct G {
+    app: App,
+    pid: ProjectId,
+    tid: TerminalId,
+    fake: Fake,
+}
+
+impl G {
+    /// An active terminal joined with auto-enter that has not spoken OSC 7501.
+    fn plain() -> Self {
+        let mut app = App::new_test_app().unwrap();
+        let pid = app.state().active_project.expect("seeded project");
+        app.state_mut()
+            .projects
+            .iter_mut()
+            .find(|p| p.id == pid)
+            .unwrap()
+            .passcode = ProjectPasscode::set_in_store("hold-test-passcode");
+        let (tid, fake) = app.test_seed_fake_session();
+        let mut g = Self {
+            app,
+            pid,
+            tid,
+            fake,
+        };
+        g.join(true);
+        g
+    }
+
+    /// The same terminal after its program reported `idle`.
+    fn new() -> Self {
+        let mut g = Self::plain();
+        g.osc("idle");
+        g
+    }
+
+    fn join(&mut self, auto_enter: bool) {
+        let resp = self.app.handle_ipc_request(IpcRequest::MsgJoin {
+            terminal: self.tid.into_uuid().to_string(),
+            role: "dev".into(),
+            desc: None,
+            auto_enter,
+            raw: true,
+            share_screen: true,
+        });
+        assert!(resp.ok, "{resp:?}");
+    }
+
+    fn feed(&mut self, bytes: &[u8]) {
+        self.fake.lock().unwrap().push_incoming(bytes);
+        self.app.test_pump_all_sessions();
+        self.app.sync_shell_integration_events();
+    }
+
+    fn osc(&mut self, state: &str) {
+        self.feed(format!("\x1b]7501;state={state}\x07").as_bytes());
+    }
+
+    fn key(&mut self, ev: KeyEvent) {
+        assert!(self.app.send_key_to(self.tid, ev).sent);
+    }
+
+    fn type_a(&mut self) {
+        self.key(KeyEvent::char('a'));
+    }
+
+    fn enter(&mut self) {
+        self.key(KeyEvent::special(KeyCode::Enter));
+    }
+
+    fn written(&self) -> String {
+        String::from_utf8(self.fake.lock().unwrap().outgoing().to_vec()).unwrap()
+    }
+
+    fn deliver_as(&mut self, text: &str, source: DeliverySource, enter: bool) {
+        let d = Delivery {
+            text: text.into(),
+            enter,
+            allow_newlines: true,
+            source,
+        };
+        self.app.enqueue_delivery(self.tid, d);
+    }
+
+    fn deliver(&mut self, text: &str) {
+        self.deliver_as(text, DeliverySource::Message, true);
+    }
+
+    fn held(&self) -> usize {
+        self.app.held_deliveries(self.tid, Instant::now())
+    }
+
+    fn step(&mut self) {
+        self.app.sync_deliveries(Instant::now());
+    }
+}
+
+#[test]
+fn typing_holds_a_message_until_a_confirmed_submit() {
+    let mut g = G::new();
+    g.type_a();
+    g.deliver("hello");
+    assert_eq!(g.written(), "a");
+    assert_eq!(g.held(), 1);
+    g.enter();
+    g.step();
+    assert_eq!(g.written(), "a\r", "an Enter alone confirms nothing");
+    g.osc("working");
+    g.step();
+    assert_eq!(g.written(), "a\rhello");
+    assert_eq!(g.held(), 0);
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
+    assert_eq!(g.written(), "a\rhello\r");
+}
+
+#[test]
+fn a_working_event_alone_leads_to_the_paste() {
+    let mut g = G::new();
+    g.type_a();
+    g.deliver("hello");
+    g.enter();
+    assert_eq!(g.written(), "a\r");
+    g.fake
+        .lock()
+        .unwrap()
+        .push_incoming(b"\x1b]7501;state=working\x07");
+    // One frame, as the PTY wake asks for: the event is applied before the queues step.
+    g.app.render().unwrap();
+    assert_eq!(g.written(), "a\rhello");
+}
+
+#[test]
+fn a_terminal_without_osc7501_is_not_held() {
+    let mut g = G::plain();
+    g.type_a();
+    g.deliver("hello");
+    assert_eq!(g.written(), "ahello");
+    assert_eq!(g.held(), 0);
+}
+
+#[test]
+fn the_hold_ends_after_three_minutes() {
+    let mut g = G::new();
+    let before = Instant::now();
+    g.type_a();
+    let after = Instant::now();
+    g.deliver("hello");
+    let at = g
+        .app
+        .frame_deadlines
+        .deadline_of(DeadlineKind::Delivery)
+        .expect("armed");
+    assert!(at >= before + HOLD_TIMEOUT && at <= after + HOLD_TIMEOUT);
+    g.app.sync_deliveries(at - Duration::from_millis(1));
+    assert_eq!(g.written(), "a");
+    g.app.sync_deliveries(at);
+    assert_eq!(g.written(), "ahello");
+}
+
+#[test]
+fn ctrl_c_does_not_end_the_hold() {
+    let mut g = G::new();
+    g.type_a();
+    g.key(KeyEvent::char('c').with_modifiers(Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    }));
+    g.deliver("hello");
+    assert_eq!(g.written(), "a\x03");
+    assert_eq!(g.held(), 1);
+}
+
+#[test]
+fn enter_on_an_empty_prompt_does_not_hold() {
+    let mut g = G::new();
+    g.enter();
+    g.deliver("hello");
+    assert_eq!(g.written(), "\rhello");
+}
+
+#[test]
+fn a_remote_key_holds_a_reply() {
+    let mut g = G::new();
+    let input = IncomingInput {
+        subscriber: 1,
+        host: "viewer".into(),
+        seq: 1,
+        terminal: g.tid.into_uuid().into_bytes(),
+        action: InputAction::Key(InputKey::Tab),
+        epoch: 0,
+    };
+    assert_eq!(
+        g.app.apply_remote_input(g.pid, &input),
+        InputOutcome::Delivered
+    );
+    g.deliver_as("reply", DeliverySource::RemoteReply, true);
+    assert_eq!(g.written(), "\t");
+    assert_eq!(g.held(), 1);
+}
+
+#[test]
+fn a_message_without_enter_holds_the_next_one() {
+    let mut g = G::new();
+    g.join(false);
+    g.deliver_as("one", DeliverySource::Message, false);
+    g.deliver_as("two", DeliverySource::Message, false);
+    assert_eq!(g.written(), "one");
+    assert_eq!(g.held(), 1);
+}
+
+#[test]
+fn a_delivery_with_enter_does_not_hold_the_next_one_after_its_submit() {
+    let mut g = G::new();
+    g.deliver("one");
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
+    assert_eq!(g.written(), "one\r");
+    g.osc("working");
+    g.deliver("two");
+    assert_eq!(g.written(), "one\rtwo");
+}
+
+#[test]
+fn a_mouse_report_does_not_hold() {
+    let mut g = G::new();
+    g.feed(b"\x1b[?1000h\x1b[?1006h");
+    g.app.handle_mouse_click(GuiMouseButton::Left, 10, 10, 0);
+    let report = g.written();
+    assert!(!report.is_empty(), "the click reached the program");
+    g.deliver("hello");
+    assert_eq!(g.written(), format!("{report}hello"));
+}
+
+#[test]
+fn leaving_messaging_drops_a_message_held_for_input() {
+    let mut g = G::new();
+    g.type_a();
+    g.deliver("hello");
+    assert_eq!(g.held(), 1);
+    let resp = g.app.handle_ipc_request(IpcRequest::MsgLeave {
+        terminal: g.tid.into_uuid().to_string(),
+    });
+    assert!(resp.ok, "{resp:?}");
+    g.step();
+    assert_eq!(g.held(), 0);
+    g.app.sync_deliveries(Instant::now() + HOLD_TIMEOUT * 2);
+    assert_eq!(g.written(), "a");
+}
+
+#[test]
+fn a_held_message_is_written_when_the_session_clears_osc7501() {
+    let mut g = G::new();
+    g.type_a();
+    g.deliver("hello");
+    assert_eq!(g.written(), "a");
+    g.osc("clear");
+    g.step();
+    assert_eq!(g.written(), "ahello");
+}
+
+#[test]
+fn a_composition_holds_the_active_terminal() {
+    let mut g = G::new();
+    g.app.begin_composition();
+    g.deliver("hello");
+    assert_eq!(g.written(), "");
+    assert_eq!(g.held(), 1);
+    g.app.end_composition();
+    g.step();
+    assert_eq!(g.written(), "hello");
+}
+
+#[test]
+fn a_composition_in_another_terminal_does_not_hold() {
+    let mut g = G::new();
+    let (other, _other_fake) = g.app.test_seed_fake_session();
+    assert_eq!(g.app.state().active_terminal, Some(other));
+    g.app.begin_composition();
+    assert!(g.app.composition().is_some());
+    g.deliver("hello");
+    assert_eq!(g.written(), "hello");
+}
+
+#[test]
+fn a_composition_without_osc7501_does_not_hold() {
+    let mut g = G::plain();
+    g.app.begin_composition();
+    g.deliver("hello");
+    assert_eq!(g.written(), "hello");
+}
+
+#[test]
+fn a_committed_composition_is_input() {
+    let mut g = G::new();
+    g.app.begin_composition();
+    g.app.commit_composition("あ".into());
+    g.deliver("hello");
+    assert_eq!(g.written(), "あ");
+    assert_eq!(g.held(), 1);
+}
+
+#[test]
+fn a_persons_paste_is_input() {
+    let mut g = G::new();
+    g.app.send_as_paste("draft");
+    g.deliver("hello");
+    assert_eq!(g.written(), "draft");
+    assert_eq!(g.held(), 1);
+}
+
+#[test]
+fn deliver_held_now_writes_the_held_message() {
+    let mut g = G::new();
+    g.type_a();
+    g.deliver("hello");
+    assert!(g.app.deliver_held_now(g.tid));
+    assert_eq!(g.written(), "ahello");
+    assert!(!g.app.deliver_held_now(g.tid));
+}
+
+#[test]
+fn held_deliveries_counts_two() {
+    let mut g = G::new();
+    g.type_a();
+    g.deliver("one");
+    g.deliver("two");
+    assert_eq!(g.held(), 2);
+}
+
+#[test]
+fn the_eighth_delivery_releases_the_hold() {
+    let mut g = G::new();
+    g.type_a();
+    for i in 0..7 {
+        g.deliver(&format!("m{i}"));
+    }
+    assert_eq!(g.written(), "a");
+    assert_eq!(g.held(), 7);
+    g.deliver("m7");
+    assert_eq!(g.written(), "am0");
+}

@@ -158,7 +158,7 @@ impl App {
         // viewport back to the live tail (browsing history must never
         // eat what the user is trying to type) and drops the selection.
         let local_change = session.prepare_for_typing();
-        let _ = session.send(&bytes);
+        let _ = session.send_input(&bytes, Instant::now());
         self.note_user_input(tid);
         if self.state.active_terminal == Some(tid) {
             self.restart_blink(Instant::now());
@@ -386,7 +386,7 @@ impl App {
     }
 
     /// Commit the composition string as if the user had typed it — the
-    /// UTF-8 bytes go through the same `session.send` path that a
+    /// UTF-8 bytes go through the same `session.send_input` path that a
     /// WM_CHAR would use. Also clears composition state so the renderer
     /// stops drawing the overlay.
     pub fn commit_composition(&mut self, text: String) {
@@ -407,7 +407,7 @@ impl App {
             return;
         };
         session.prepare_for_typing();
-        let _ = session.send(text.as_bytes());
+        let _ = session.send_input(text.as_bytes(), Instant::now());
         if let Some(tid) = self.state.active_terminal {
             self.note_user_input(tid);
         }

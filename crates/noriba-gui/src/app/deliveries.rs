@@ -6,14 +6,17 @@
 //! needs it joined and sharing its screen; `sync_deliveries` re-checks that
 //! before every step and drops only deliveries not yet pasted. The Enter of a
 //! written paste is always written, unless the terminal dies, exits or closes.
+//! While the terminal has unfinished input no delivery is pasted (#438).
 
 use std::time::Instant;
 
 use super::App;
 use super::DeadlineKind;
 use super::delivery_queue::{Delivery, DeliverySource, Step, TerminalQueue};
+use crate::session::HOLD_TIMEOUT;
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalStatus;
+use crate::widget_id::WidgetId;
 
 /// What `enqueue_delivery` did with a delivery.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -91,8 +94,58 @@ impl App {
         let Some(session) = self.sessions.get_mut(&tid) else {
             return false;
         };
-        let _ = session.send(b"\r");
+        let _ = session.send_input(b"\r", Instant::now());
         self.note_user_input(tid);
+        true
+    }
+
+    /// Until when `tid`'s deliveries wait for unfinished input at `now` (#438).
+    /// `None` unless the program speaks OSC 7501. A composition in the terminal
+    /// is input not yet written, so it holds for as long as it lasts.
+    pub(in crate::app) fn delivery_hold_until(
+        &self,
+        tid: TerminalId,
+        now: Instant,
+    ) -> Option<Instant> {
+        let session = self.sessions.get(&tid)?;
+        if !session.is_osc7501_active() {
+            return None;
+        }
+        // A modal or the reply panel composes in its own text field.
+        let composing = self.composition.is_some()
+            && self.state.active_terminal == Some(tid)
+            && self.state.modal_stack.is_empty()
+            && self.state.focused_widget != WidgetId::RemoteInputField;
+        if composing {
+            Some(now + HOLD_TIMEOUT)
+        } else {
+            session.input_hold_until()
+        }
+    }
+
+    /// How many deliveries of `tid` wait for unfinished input.
+    pub(crate) fn held_deliveries(&self, tid: TerminalId, now: Instant) -> usize {
+        let hold_until = self.delivery_hold_until(tid, now);
+        self.deliveries
+            .get(&tid)
+            .map_or(0, |q| q.held_len(now, hold_until))
+    }
+
+    /// The `Deliver` button: stop holding `tid`'s queue and step it. `false` when
+    /// nothing was held.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the header's Deliver button calls it (#438)")
+    )]
+    pub(crate) fn deliver_held_now(&mut self, tid: TerminalId) -> bool {
+        let now = Instant::now();
+        if self.held_deliveries(tid, now) == 0 {
+            return false;
+        }
+        if let Some(q) = self.deliveries.get_mut(&tid) {
+            q.release_hold();
+        }
+        self.sync_deliveries(now);
         true
     }
 
@@ -132,7 +185,9 @@ impl App {
                     .sessions
                     .get(&tid)
                     .is_some_and(|s| s.bracketed_paste_active());
-                match queue.step(now, alive, bracketed, None) {
+                // Asked every step: a paste just written is unfinished input itself.
+                let hold_until = self.delivery_hold_until(tid, now);
+                match queue.step(now, alive, bracketed, hold_until) {
                     Step::Paste(d) => {
                         if self.paste_into(tid, &d.text, d.allow_newlines) {
                             queue.pasted(&d, now);

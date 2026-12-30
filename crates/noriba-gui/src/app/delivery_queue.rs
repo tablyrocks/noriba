@@ -157,6 +157,7 @@ impl TerminalQueue {
             self.queued_bytes = 0;
             self.enter_due = None;
             self.gate = None;
+            self.end_release_if_nothing_waits();
             return Step::Idle;
         }
         if let Some(at) = self.enter_due {
@@ -211,10 +212,6 @@ impl TerminalQueue {
     /// Stop holding for input until nothing waits. With nothing waiting it does
     /// nothing, so it cannot release a later delivery of a queue that is still alive
     /// (an Enter pending, or the startup gate up).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the Deliver path calls it (#438)")
-    )]
     pub(crate) fn release_hold(&mut self) {
         if !self.waiting.is_empty() {
             self.hold_released = true;
@@ -223,10 +220,6 @@ impl TerminalQueue {
 
     /// How many deliveries wait because of `hold_until` at `now`: 0 when none, when
     /// released, or while a pending Enter or the startup gate is what they wait for.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the held indicator reads it (#438)")
-    )]
     pub(crate) fn held_len(&self, now: Instant, hold_until: Option<Instant>) -> usize {
         if self.enter_due.is_some() || self.gate.is_some() {
             return 0;

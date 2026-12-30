@@ -602,7 +602,7 @@ impl App {
             return;
         };
         session.prepare_for_typing();
-        let _ = session.send(bytes);
+        let _ = session.send_input(bytes, std::time::Instant::now());
         self.note_user_input(tid);
     }
 

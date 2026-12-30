@@ -480,6 +480,7 @@ fn eight_deliveries_release_the_hold() {
     for i in 0..HOLD_RELEASE_DELIVERIES - 1 {
         assert!(q.push(msg(&format!("m{i}"), false)));
         assert_eq!(held_step(&mut q, t0, far), Step::Wait(far), "push {i}");
+        assert_eq!(q.held_len(t0, Some(far)), i + 1);
     }
     assert!(q.push(msg("m7", false)));
     assert_eq!(q.held_len(t0, Some(far)), 0);
@@ -514,7 +515,7 @@ fn a_text_of_128_kib_releases_the_hold() {
     let t0 = Instant::now();
     let far = t0 + secs(600.0);
     let mut q = TerminalQueue::default();
-    let half = "x".repeat(HOLD_RELEASE_BYTES / 2);
+    let half = "x".repeat(64 * 1024);
     assert!(q.push(msg(&half, false)));
     assert_eq!(held_step(&mut q, t0, far), Step::Wait(far));
     assert!(q.push(msg(&half, false)));
@@ -565,6 +566,18 @@ fn release_hold_on_an_empty_queue_does_not_release_a_later_hold() {
     gated.release_hold();
     assert!(gated.push(msg("three", false)));
     assert_eq!(held_step(&mut gated, t0 + secs(2.0), far), Step::Wait(far));
+}
+
+#[test]
+fn a_dead_terminal_ends_the_release() {
+    let t0 = Instant::now();
+    let far = t0 + secs(600.0);
+    let mut q = TerminalQueue::default();
+    assert!(q.push(msg("one", false)));
+    q.release_hold();
+    assert_eq!(q.step(t0, false, true, Some(far)), Step::Idle);
+    assert!(q.push(msg("two", false)));
+    assert_eq!(held_step(&mut q, t0, far), Step::Wait(far));
 }
 
 #[test]

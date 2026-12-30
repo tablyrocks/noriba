@@ -24,6 +24,7 @@
 use crate::attention::{Attention, AttentionChange, AttentionTracker, Observation};
 use crate::state::session_status::{CommandRecord, RunBy, SessionStatus};
 use generation::ContentGeneration;
+pub(crate) use input_ledger::HOLD_TIMEOUT;
 use input_ledger::InputLedger;
 use noriba_pty::{ProcessExitStatus, Pty, PtyError};
 use noriba_terminal::{
