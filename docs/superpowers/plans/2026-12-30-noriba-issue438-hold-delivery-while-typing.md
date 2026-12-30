@@ -248,7 +248,7 @@ Conditions the spec implies and that are most likely to bite a person; each has 
 - The pill uses the same `PillButton` size and variant as `dead_reconnect_button`. Nothing but the icon and the pill is drawn; no text beside them.
 - With `held == None`, or `Some(0)`, the header geometry is exactly what it is today.
 
-- [ ] **Step 1: Write the failing tests** in `main_terminal_held.rs`
+- [x] **Step 1: Write the failing tests** in `main_terminal_held.rs`
   - `no_held_deliveries_leave_the_header_as_it_is`: `deliver_button()` and `held_icon_rect()` are `None`; `status_label_rect` equals the one without `with_held`. The same for `Some(0)`.
   - `the_deliver_pill_sits_left_of_the_close_button_and_the_icon_left_of_the_pill`: no overlap; both inside `header_rect()`.
   - `the_status_label_stops_before_the_held_icon`.
@@ -256,10 +256,10 @@ Conditions the spec implies and that are most likely to bite a person; each has 
   - `held_is_ignored_for_reply_recover_and_none`: with those header actions `deliver_button()` is `None`.
   - `held_tooltip_counts`: the two strings above.
   - In `status_badges.rs`: `the_held_mark_is_the_hourglass`.
-- [ ] **Step 2: Run `cargo test -p noriba-gallery` and see them fail**
-- [ ] **Step 3: Implement, then add the showcase samples** (a header with 1 held delivery, a header with none, a sidebar row and a preview card with `MsgHeld`)
-- [ ] **Step 4: Run `cargo test -p noriba-gallery` (`no_emoji_in_status_paths` included), `cargo run -p noriba-gallery` to look at the samples in the light and dark themes, and both cross-target checks.** If pixel baselines of the gallery change, list the changed samples in the PR comment; do not bless.
-- [ ] **Step 5: Commit, push, post the review verdict with a screenshot of the samples**
+- [x] **Step 2: Run `cargo test -p noriba-gallery` and see them fail**
+- [x] **Step 3: Implement, then add the showcase samples** (a header with 1 held delivery, a header with none, a sidebar row and a preview card with `MsgHeld`)
+- [x] **Step 4: Run `cargo test -p noriba-gallery` (`no_emoji_in_status_paths` included), `cargo run -p noriba-gallery` to look at the samples in the light and dark themes, and both cross-target checks.** If pixel baselines of the gallery change, list the changed samples in the PR comment; do not bless.
+- [x] **Step 5: Commit, push, post the review verdict with a screenshot of the samples**
   Commit: `feat(gallery): add the held-delivery hourglass, mark and Deliver pill (#438)`
 
 ### Task 6: GUI wiring
