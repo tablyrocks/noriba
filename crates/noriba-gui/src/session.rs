@@ -293,10 +293,35 @@ impl Session {
     /// `send`, and the bytes are recorded as input of a person (or of a
     /// delivery) at `now`.
     pub fn send_input(&mut self, bytes: &[u8], now: Instant) -> Result<(), PtyError> {
-        let working = matches!(self.osc7501_state, Some(ProgramState::Working));
+        let working = self.is_program_working();
         self.send(bytes)?;
         self.ledger.note_written(bytes, now, working);
         Ok(())
+    }
+
+    /// `send_input` for a key of the remote viewer `viewer`.
+    pub fn send_viewer_input(
+        &mut self,
+        bytes: &[u8],
+        now: Instant,
+        viewer: u64,
+    ) -> Result<(), PtyError> {
+        let working = self.is_program_working();
+        self.send(bytes)?;
+        self.ledger.note_viewer_written(bytes, now, working, viewer);
+        Ok(())
+    }
+
+    /// Stop holding for input that is nothing but `viewer`'s own keys: a text
+    /// reply of that viewer is about to be delivered (#438).
+    pub fn forget_viewer_input(&mut self, viewer: u64) {
+        if self.ledger.is_only_from(viewer) {
+            self.ledger.reset();
+        }
+    }
+
+    fn is_program_working(&self) -> bool {
+        matches!(self.osc7501_state, Some(ProgramState::Working))
     }
 
     /// Until when deliveries wait for unfinished input: `None` unless

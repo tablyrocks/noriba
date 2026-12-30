@@ -227,24 +227,83 @@ fn the_command_that_started_the_agent_does_not_hold() {
     assert_eq!(g.held(), 0);
 }
 
+/// A key of the viewer `subscriber`.
+fn key_from(g: &mut G, subscriber: u64, key: InputKey) {
+    let outcome = remote_from(g, subscriber, InputAction::Key(key));
+    assert_eq!(outcome, InputOutcome::Delivered);
+}
+
+/// A text reply of the viewer `subscriber`.
+fn reply_from(g: &mut G, subscriber: u64, text: &str) {
+    let outcome = remote_from(g, subscriber, InputAction::Text(text.into()));
+    assert_eq!(outcome, InputOutcome::Delivered);
+}
+
 #[test]
-fn a_remote_key_holds_a_reply() {
+fn a_viewers_own_key_does_not_hold_that_viewers_reply() {
     let mut g = G::new();
-    let input = IncomingInput {
-        subscriber: 1,
-        host: "viewer".into(),
-        seq: 1,
-        terminal: g.tid.into_uuid().into_bytes(),
-        action: InputAction::Key(InputKey::Tab),
-        epoch: 0,
-    };
-    assert_eq!(
-        g.app.apply_remote_input(g.pid, &input),
-        InputOutcome::Delivered
-    );
-    g.deliver_as("reply", DeliverySource::RemoteReply, true);
-    assert_eq!(g.written(), "\t");
+    key_from(&mut g, 1, InputKey::Escape);
+    reply_from(&mut g, 1, "reply");
+    assert_eq!(g.written(), "\x1breply");
+    assert_eq!(g.held(), 0);
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
+    assert_eq!(g.written(), "\x1breply\r");
+}
+
+#[test]
+fn a_message_held_behind_a_viewers_key_goes_first() {
+    let mut g = G::new();
+    key_from(&mut g, 1, InputKey::Escape);
+    g.deliver("hello");
     assert_eq!(g.held(), 1);
+    reply_from(&mut g, 1, "reply");
+    assert_eq!(g.written(), "\x1bhello");
+    // The reply follows the message's confirmed submit, as any second delivery.
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
+    g.osc("working");
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT);
+    g.app.sync_deliveries(Instant::now() + ENTER_WAIT * 2);
+    assert_eq!(g.written(), "\x1bhello\rreply\r");
+}
+
+#[test]
+fn another_viewers_key_still_holds_a_reply() {
+    let mut g = G::new();
+    key_from(&mut g, 1, InputKey::Escape);
+    reply_from(&mut g, 2, "reply");
+    assert_eq!(g.written(), "\x1b");
+    assert_eq!(g.held(), 1);
+}
+
+#[test]
+fn local_input_still_holds_a_viewers_reply() {
+    let mut g = G::new();
+    g.type_a();
+    key_from(&mut g, 1, InputKey::Escape);
+    reply_from(&mut g, 1, "reply");
+    assert_eq!(g.written(), "a\x1b");
+    assert_eq!(g.held(), 1);
+}
+
+#[test]
+fn a_viewers_key_still_holds_a_message() {
+    let mut g = G::new();
+    key_from(&mut g, 1, InputKey::Escape);
+    g.deliver("hello");
+    assert_eq!(g.written(), "\x1b");
+    assert_eq!(g.held(), 1);
+    g.app.sync_deliveries(Instant::now() + HOLD_TIMEOUT);
+    assert_eq!(g.written(), "\x1bhello");
+}
+
+#[test]
+fn a_parked_queue_is_not_released_by_a_viewers_reply() {
+    let mut g = parked();
+    key_from(&mut g, 1, InputKey::Escape);
+    reply_from(&mut g, 1, "reply");
+    g.app.sync_deliveries(Instant::now() + FAR);
+    assert_eq!(g.written(), "a\x1b");
+    assert_eq!(g.held(), 2);
 }
 
 #[test]
@@ -567,8 +626,12 @@ fn waiting_terminal() -> G {
 }
 
 fn remote(g: &mut G, action: InputAction) -> InputOutcome {
+    remote_from(g, 1, action)
+}
+
+fn remote_from(g: &mut G, subscriber: u64, action: InputAction) -> InputOutcome {
     let input = IncomingInput {
-        subscriber: 1,
+        subscriber,
         host: "viewer".into(),
         seq: 1,
         terminal: g.tid.into_uuid().into_bytes(),

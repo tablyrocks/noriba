@@ -19,17 +19,43 @@ pub(crate) struct InputLedger {
     /// An Enter written while `present`; a `working` that follows within
     /// `SUBMIT_WINDOW` clears `present`.
     enter_at: Option<Instant>,
+    /// The remote viewer whose keys are all the input since the line was last
+    /// known empty; `None` when anything else wrote some of it.
+    only_viewer: Option<u64>,
 }
 
 impl InputLedger {
     /// Bytes of input were written to the PTY at `now`; `working` is whether
     /// OSC 7501 says the program works.
     pub(crate) fn note_written(&mut self, bytes: &[u8], now: Instant, working: bool) {
+        self.note(bytes, now, working, None);
+    }
+
+    /// `note_written` for a key of the remote viewer `viewer`.
+    pub(crate) fn note_viewer_written(
+        &mut self,
+        bytes: &[u8],
+        now: Instant,
+        working: bool,
+        viewer: u64,
+    ) {
+        self.note(bytes, now, working, Some(viewer));
+    }
+
+    /// Whether the input that may be present is all keys of `viewer`.
+    pub(crate) fn is_only_from(&self, viewer: u64) -> bool {
+        self.present && self.only_viewer == Some(viewer)
+    }
+
+    fn note(&mut self, bytes: &[u8], now: Instant, working: bool, viewer: Option<u64>) {
         if bytes.is_empty() {
             return;
         }
         // Only a bare CR submits; a line feed or a paste adds to the line.
         if bytes != b"\r" {
+            if !self.present || self.only_viewer != viewer {
+                self.only_viewer = viewer.filter(|_| !self.present);
+            }
             self.present = true;
             self.last_input_at = Some(now);
             self.enter_at = None;
@@ -240,6 +266,58 @@ mod tests {
         ledger.note_written(b"\r", second, false);
         ledger.note_working(second + ms(110));
         assert_eq!(ledger.hold_until(), None);
+    }
+
+    #[test]
+    fn a_viewers_keys_alone_are_that_viewers_input() {
+        let t0 = Instant::now();
+        let mut ledger = InputLedger::default();
+        assert!(!ledger.is_only_from(1));
+        ledger.note_viewer_written(b"\x1b", t0, false, 1);
+        ledger.note_viewer_written(b"\t", t0, false, 1);
+        // An Enter adds nothing to the line, whoever writes it.
+        ledger.note_written(b"\r", t0, false);
+        assert!(ledger.is_only_from(1));
+        assert!(!ledger.is_only_from(2));
+    }
+
+    #[test]
+    fn a_local_write_makes_the_input_mixed_until_the_line_is_empty() {
+        let t0 = Instant::now();
+        let mut ledger = InputLedger::default();
+        ledger.note_viewer_written(b"\x1b", t0, false, 1);
+        ledger.note_written(b"a", t0, false);
+        ledger.note_viewer_written(b"\x1b", t0, false, 1);
+        assert!(!ledger.is_only_from(1));
+        // Local input first is just as mixed.
+        let mut ledger = typed(t0);
+        ledger.note_viewer_written(b"\x1b", t0, false, 1);
+        assert!(!ledger.is_only_from(1));
+        // A confirmed submit forgets the authors.
+        ledger.note_written(b"\r", t0, true);
+        assert!(!ledger.is_only_from(1));
+        ledger.note_viewer_written(b"\x1b", t0, false, 1);
+        assert!(ledger.is_only_from(1));
+    }
+
+    #[test]
+    fn another_viewers_key_makes_the_input_mixed() {
+        let t0 = Instant::now();
+        let mut ledger = InputLedger::default();
+        ledger.note_viewer_written(b"\x1b", t0, false, 1);
+        ledger.note_viewer_written(b"\x1b", t0, false, 2);
+        ledger.note_viewer_written(b"\x1b", t0, false, 1);
+        assert!(!ledger.is_only_from(1));
+        assert!(!ledger.is_only_from(2));
+    }
+
+    #[test]
+    fn reset_forgets_the_viewer() {
+        let t0 = Instant::now();
+        let mut ledger = InputLedger::default();
+        ledger.note_viewer_written(b"\x1b", t0, false, 1);
+        ledger.reset();
+        assert!(!ledger.is_only_from(1));
     }
 
     #[test]

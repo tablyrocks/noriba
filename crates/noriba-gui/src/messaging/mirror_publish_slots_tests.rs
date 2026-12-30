@@ -467,3 +467,11 @@ fn two_new_instances_reserving_at_the_edge_of_the_cap_get_one_slot_between_them(
         assert!(b.is_none(), "the 33rd instance was let in beside it");
     }
 }
+
+#[test]
+fn subscriber_ids_are_not_reused_by_a_later_host() {
+    let registry = EpochRegistry::default();
+    let (first, _c1) = reserve(&publishers(), &registry, 1).expect("a slot");
+    let (second, _c2) = reserve(&publishers(), &registry, 1).expect("a slot");
+    assert_ne!(first.id, second.id);
+}

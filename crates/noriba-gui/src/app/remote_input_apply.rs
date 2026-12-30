@@ -93,7 +93,7 @@ impl App {
                 let sent = if matches!(key, InputKey::PageUp | InputKey::PageDown) {
                     self.send_page_key_to(tid, key_event_for(*key))
                 } else {
-                    self.send_key_to(tid, key_event_for(*key))
+                    self.send_viewer_key_to(tid, key_event_for(*key), input.subscriber)
                 };
                 let outcome = if sent.sent {
                     InputOutcome::Delivered
@@ -109,6 +109,12 @@ impl App {
                 let outcome = match clean_reply_text(text) {
                     None => InputOutcome::Refused,
                     Some(clean) => {
+                        // The panel sends text only as a reply, so nothing this viewer
+                        // typed with its keys waits to be submitted: they do not hold
+                        // this reply or what queued behind them (#438).
+                        if let Some(session) = self.sessions.get_mut(&tid) {
+                            session.forget_viewer_input(input.subscriber);
+                        }
                         // Enter goes after the closing bracket, never inside it,
                         // and as its own write `enter_delay` later (#288).
                         let delivery = Delivery {
