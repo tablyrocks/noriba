@@ -20,7 +20,8 @@
 - 対象: Claude Code 2.1.358、Codex CLI 0.180.0、Antigravity CLI (`agy`) 1.6.5。
 - 作業フォルダー: 空の一時フォルダー。`NORIBA_IPC` と `NORIBA_TERMINAL_ID` は空にして、子が実行中の noriba に触れないようにした。`AGY_CLI_OSC7501=on` は noriba と同じく渡した。
 - 文字は 1 文字ずつ 40 ms 間隔で書いた (人の入力の再現)。貼り付けは 1 つの bracketed paste。
-- 各 CLI につき 1 回ずつの実行で、繰り返しはしていない。macOS では測っていない。
+- 各 CLI につき 1 回ずつの実行で、繰り返しはしていない。
+- macOS でも同じ probe と同じスクリプトで測った (3.7)。macOS 27.0.1 (26A434)、arm64、Claude Code 2.1.358、Codex CLI 0.180.0、`agy` 1.6.4 (実験中に自分で 1.6.5 に上がった)。3.1 から 3.5 の表は Windows の値。
 
 | 実験 | 送ったもの |
 |---|---|
@@ -92,6 +93,26 @@ Enter だけを「入力なしに戻す」きっかけにすると、Codex CLI �
 - 待たせる仕組みは `TerminalQueue::step` の起動待ち (`StartupGate`) と同じ形で足せる。`step` は `bracketed` を引数で受け取っているので、同じように「入力あり」を渡せる。起こすのは既存の `DeadlineKind::Delivery`。
 - キューの上限 (16 件、256 KiB) を超えた配信は断られてログに残るだけで、送り手には伝わらない。待たせる時間が延びると、ここに当たりやすくなる。
 
+### 3.7 macOS の結果
+
+入力欄を空にする操作 (3.2)、Enter の振る舞い (3.3 の `/hel` と空の入力)、カーソル (3.5)、不具合の再現 (3.1) は、3 つの CLI とも Windows と同じだった。違ったのは次の点。
+
+| | Windows | macOS |
+|---|---|---|
+| 送信の Enter から `working` まで: Claude Code | 26 ms | 25 ms |
+| 同: Codex CLI | 52 ms | 15 ms |
+| 同: `agy` | 110 ms | 37 ms |
+| Codex CLI の LF | 改行にならない | 改行になる |
+| Codex CLI の応答中の Enter | そのまま送られた (`ok` の後に `done`) | キューに入った (`Messages to be submitted after next tool call`) |
+| `agy` の応答中の Enter の後の `working` | +913 ms | +291 ms |
+
+- Codex CLI は macOS で、起動のたびに入力欄の上へ案内 (「Your 2026 Codex Recap」) を出した。このとき Enter は案内の項目を選ぶ。送信にならない Enter の例がもう 1 つある。
+- Codex CLI で `/hel` が残った後、カーソルは 2 桁目にあった (両 OS とも)。文字が残ったままカーソルが空のときの位置にある例は、Ctrl+A のほかにもある。
+- `agy` の信頼の確認は、起動の約 4.8 秒後に出た。
+- 信頼の確認の画面では、Claude Code と `agy` が OSC 7501 の `blocked` (`permission`、`agy` は先に `auth`) を出す。
+
+4.1 の決まりは macOS でもそのまま成り立つ。`working` までの時間は macOS のほうが短い。
+
 ## 4. Architecture Recommendation
 
 ### 4.1 判定
@@ -131,7 +152,6 @@ Enter だけを「入力なしに戻す」きっかけにすると、Codex CLI �
 
 ### 4.5 測っていないこと
 
-- macOS。
-- OSC 7501 の `working` までの時間のばらつき (各 CLI 1 回の値)。
+- OSC 7501 の `working` までの時間のばらつき (各 OS、各 CLI 1 回の値)。
 - 権限の確認や質問のダイアログが出ている間の入力 (#172 の範囲)。
 - IME の変換中に貼り付けが届いたときの実際の混ざり方。
