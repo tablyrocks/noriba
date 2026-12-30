@@ -662,7 +662,7 @@ tests = [
 
 [[item]]
 id = "MSG-034"
-title = "A publisher applies a remote reply only to its own joined, screen-sharing, live, wanted terminal: keys follow the terminal's cursor-key mode, text is cleaned to one line and pasted with Enter (also on a manual join), and a delivered reply clears the wait; each subscriber connection is limited to 20 inputs per second; the subscriber's claimed host name is cleaned and a queued input's Debug output never shows the reply text"
+title = "A publisher applies a remote reply only to its own joined, screen-sharing, live, wanted terminal: keys follow the terminal's cursor-key mode, text is cleaned to one line and pasted with Enter (also on a manual join), and a delivered key clears the wait (a text reply clears it when its paste is written, MSG-197); each subscriber connection is limited to 20 inputs per second; the subscriber's claimed host name is cleaned and a queued input's Debug output never shows the reply text"
 introduced = "v0.5.17"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4502,3 +4502,210 @@ tests = [
   "noriba-gui[lib]::app::tests::remote_input_edit_keys::every_key_has_a_label_and_a_hit_rect",
   "noriba-gallery[lib]::viewer::remote_input_section::tests::the_panel_fits_inside_every_sample_card",
 ]
+
+[[item]]
+id = "MSG-193"
+title = "Input ledger (#438): a write other than a bare CR (Ctrl+C, Ctrl+U, Backspace, Esc, a line feed, a paste, a CR inside other bytes) sets unfinished input and each one moves the hold time to 3 minutes after it, an Enter with no input sets nothing, an Enter followed by OSC 7501 working within 1 s (the limit included) or an Enter while working clears it, working alone, working after the window and a state other than working do not, input after the Enter cancels the pending submit; a session holds only while OSC 7501 is active, forgets input typed before OSC 7501 starts, resets on clear and on a reconnect, and records neither a plain send nor a failed write"
+introduced = "v1.1.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::session::input_ledger::tests::other_input_sets_present",
+  "noriba-gui[lib]::session::input_ledger::tests::enter_without_input_sets_nothing",
+  "noriba-gui[lib]::session::input_ledger::tests::a_later_input_moves_the_hold",
+  "noriba-gui[lib]::session::input_ledger::tests::enter_then_working_within_the_window_clears",
+  "noriba-gui[lib]::session::input_ledger::tests::working_exactly_at_the_window_clears",
+  "noriba-gui[lib]::session::input_ledger::tests::working_after_the_window_does_not_clear",
+  "noriba-gui[lib]::session::input_ledger::tests::working_without_an_enter_does_not_clear",
+  "noriba-gui[lib]::session::input_ledger::tests::input_after_the_enter_cancels_the_pending_submit",
+  "noriba-gui[lib]::session::input_ledger::tests::enter_while_working_clears",
+  "noriba-gui[lib]::session::input_ledger::tests::ctrl_c_ctrl_u_backspace_and_esc_only_set",
+  "noriba-gui[lib]::session::input_ledger::tests::a_line_feed_is_other_input",
+  "noriba-gui[lib]::session::input_ledger::tests::a_paste_is_other_input",
+  "noriba-gui[lib]::session::input_ledger::tests::a_cr_inside_other_bytes_is_other_input",
+  "noriba-gui[lib]::session::input_ledger::tests::reset_clears_everything",
+  "noriba-gui[lib]::session::tests::input_holds_only_when_osc7501_is_active",
+  "noriba-gui[lib]::session::tests::input_typed_before_osc7501_starts_is_forgotten",
+  "noriba-gui[lib]::session::tests::input_typed_after_osc7501_starts_holds",
+  "noriba-gui[lib]::session::tests::a_confirmed_submit_ends_the_hold",
+  "noriba-gui[lib]::session::tests::enter_while_working_ends_the_hold",
+  "noriba-gui[lib]::session::tests::clearing_osc7501_resets_the_ledger",
+  "noriba-gui[lib]::session::tests::a_reconnect_resets_the_ledger",
+  "noriba-gui[lib]::session::tests::plain_send_is_not_input",
+  "noriba-gui[lib]::session::tests::a_failed_write_records_nothing",
+  "noriba-gui[lib]::session::tests::a_state_other_than_working_keeps_the_hold",
+]
+
+[[item]]
+id = "MSG-194"
+title = "Delivery queue input hold (#438): a delivery waits for the hold time and is pasted once it has passed, the startup gate comes before the hold and a pending Enter is written during it, the eighth queued delivery or 128 KiB of queued text releases the hold and a refused push does not, a released queue still writes the Enter of every paste, release_hold pastes everything queued and does nothing later when the queue was empty, and a release ends once nothing waits, so a delivery pushed after the drain is held again"
+introduced = "v1.1.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::delivery_queue::tests::a_delivery_waits_for_the_input_hold",
+  "noriba-gui[lib]::app::delivery_queue::tests::the_hold_ends_at_its_time",
+  "noriba-gui[lib]::app::delivery_queue::tests::held_len_is_zero_once_the_hold_time_passed",
+  "noriba-gui[lib]::app::delivery_queue::tests::no_hold_time_pastes_at_once",
+  "noriba-gui[lib]::app::delivery_queue::tests::a_pending_enter_is_written_during_a_hold",
+  "noriba-gui[lib]::app::delivery_queue::tests::the_startup_gate_comes_before_the_input_hold",
+  "noriba-gui[lib]::app::delivery_queue::tests::eight_deliveries_release_the_hold",
+  "noriba-gui[lib]::app::delivery_queue::tests::a_text_of_128_kib_releases_the_hold",
+  "noriba-gui[lib]::app::delivery_queue::tests::a_refused_push_does_not_release_the_hold",
+  "noriba-gui[lib]::app::delivery_queue::tests::a_released_queue_still_writes_the_enter_of_every_paste",
+  "noriba-gui[lib]::app::delivery_queue::tests::release_hold_pastes_everything_queued",
+  "noriba-gui[lib]::app::delivery_queue::tests::release_hold_on_an_empty_queue_does_not_release_a_later_hold",
+  "noriba-gui[lib]::app::delivery_queue::tests::a_delivery_pushed_after_the_released_queue_drained_is_held_again",
+  "noriba-gui[lib]::app::delivery_queue::tests::dropping_everything_that_waits_ends_the_release",
+  "noriba-gui[lib]::app::delivery_queue::tests::a_dead_terminal_ends_the_release",
+]
+
+[[item]]
+id = "MSG-195"
+title = "A message waits for unfinished input (#438): in a terminal with OSC 7501 active, typing holds a delivered message until a confirmed submit, Ctrl+C does not end the hold, the hold ends 3 minutes after the last input, a committed IME composition and a person's paste are input, an active composition holds only the active terminal, a delivery pasted without Enter holds the next one and one with a confirmed Enter does not, the eighth delivery releases the hold and a message too large to queue behind a held one is queued after the hold is released; a terminal without OSC 7501, an Enter on an empty prompt, the command that started the agent and a mouse report hold nothing, and leaving messaging drops a held message"
+introduced = "v1.1.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::delivery_hold::typing_holds_a_message_until_a_confirmed_submit",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_working_event_alone_leads_to_the_paste",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_terminal_without_osc7501_is_not_held",
+  "noriba-gui[lib]::app::tests::delivery_hold::the_hold_ends_after_three_minutes",
+  "noriba-gui[lib]::app::tests::delivery_hold::ctrl_c_does_not_end_the_hold",
+  "noriba-gui[lib]::app::tests::delivery_hold::enter_on_an_empty_prompt_does_not_hold",
+  "noriba-gui[lib]::app::tests::delivery_hold::the_command_that_started_the_agent_does_not_hold",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_message_without_enter_holds_the_next_one",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_delivery_with_enter_does_not_hold_the_next_one_after_its_submit",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_mouse_report_does_not_hold",
+  "noriba-gui[lib]::app::tests::delivery_hold::leaving_messaging_drops_a_message_held_for_input",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_composition_holds_the_active_terminal",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_composition_in_another_terminal_does_not_hold",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_composition_without_osc7501_does_not_hold",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_committed_composition_is_input",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_persons_paste_is_input",
+  "noriba-gui[lib]::app::tests::delivery_hold::the_eighth_delivery_releases_the_hold",
+  "noriba-gui[lib]::app::tests::delivery_hold::the_hold_is_asked_again_after_every_paste",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_large_message_behind_a_small_held_one_is_not_lost",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_full_queue_with_nothing_held_still_refuses",
+]
+
+[[item]]
+id = "MSG-196"
+title = "A held message stays parked after its program exits (#438): when OSC 7501 ends through state=clear or through a shell prompt alone, a message held for input is not written, also after 3 minutes, and a message held behind a typed exit command never reaches the shell; while parked a later message waits behind it, eight deliveries do not release it, a refused push does not release it and the Enter of a paste already written is still written; Deliver writes it, OSC 7501 starting again writes it, leaving messaging drops it, what still waits when the program exits after Deliver is parked, and a terminal that never had OSC 7501 is not held"
+introduced = "v1.1.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::delivery_hold::a_held_message_stays_held_when_the_program_exits_with_clear",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_held_message_stays_held_when_the_program_exits_through_osc_133_only",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_message_held_for_an_agent_never_reaches_the_shell_after_exit",
+  "noriba-gui[lib]::app::tests::delivery_hold::deliver_writes_a_parked_message",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_parked_message_is_written_when_osc7501_starts_again",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_message_that_arrives_while_parked_waits_behind_it",
+  "noriba-gui[lib]::app::tests::delivery_hold::eight_parked_deliveries_are_not_released",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_refused_push_does_not_release_a_parked_queue",
+  "noriba-gui[lib]::app::tests::delivery_hold::leaving_messaging_drops_a_parked_message",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_pending_enter_is_written_while_parked",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_terminal_without_osc7501_is_still_not_held",
+  "noriba-gui[lib]::app::delivery_queue::tests::the_rest_is_parked_when_the_program_exits_after_deliver",
+]
+
+[[item]]
+id = "MSG-197"
+title = "Remote replies and the input hold (#438): a viewer's own key does not hold that viewer's text reply, and a message held behind that key is written before the reply; another viewer's key, local input before the key, an active IME composition and a parked queue still hold the reply, and a viewer's key still holds a message; a remote PageUp / PageDown holds nothing; a held reply acknowledges the wait only when it is written and one written at once acknowledges it then; subscriber ids are not reused by a later host"
+introduced = "v1.1.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::delivery_hold::a_viewers_own_key_does_not_hold_that_viewers_reply",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_message_held_behind_a_viewers_key_goes_first",
+  "noriba-gui[lib]::app::tests::delivery_hold::another_viewers_key_still_holds_a_reply",
+  "noriba-gui[lib]::app::tests::delivery_hold::local_input_still_holds_a_viewers_reply",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_viewers_reply_is_held_during_a_composition",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_viewers_key_still_holds_a_message",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_parked_queue_is_not_released_by_a_viewers_reply",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_remote_page_key_does_not_hold",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_held_reply_does_not_acknowledge_the_wait_until_it_is_written",
+  "noriba-gui[lib]::app::tests::delivery_hold::a_reply_written_at_once_acknowledges_the_wait",
+  "noriba-gui[lib]::session::input_ledger::tests::a_viewers_keys_alone_are_that_viewers_input",
+  "noriba-gui[lib]::session::input_ledger::tests::a_local_write_makes_the_input_mixed_until_the_line_is_empty",
+  "noriba-gui[lib]::session::input_ledger::tests::another_viewers_key_makes_the_input_mixed",
+  "noriba-gui[lib]::session::input_ledger::tests::reset_forgets_the_viewer",
+  "noriba-gui[lib]::messaging::mirror_publish::slots_tests::subscriber_ids_are_not_reused_by_a_later_host",
+]
+
+[[item]]
+id = "MSG-198"
+title = "Held-message indicator in the main header (#438): while a message is held the header shows the hourglass and the Deliver pill left of the close button with no count, the status label stops before the hourglass, nothing overlaps in a narrow header, and the previews button moves left of the hourglass; a click on Deliver writes the held message, a stale click and a press on the hourglass do nothing; the tooltip gives only the count, follows it on a new hover, reads \"held for a program that has ended; Deliver types ...\" while parked, and is absent once nothing is held; the indicator goes at the timeout and when the queue is dropped, stays while parked, a change of the count asks for a frame and a hold that begins or ends without a write asks for a full frame"
+introduced = "v1.1.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::main_terminal_held::tests::no_held_deliveries_leave_the_header_as_it_is",
+  "noriba-gallery[lib]::widgets::main_terminal_held::tests::some_zero_is_treated_as_none",
+  "noriba-gallery[lib]::widgets::main_terminal_held::tests::the_deliver_pill_sits_left_of_the_close_button_and_the_icon_left_of_the_pill",
+  "noriba-gallery[lib]::widgets::main_terminal_held::tests::the_status_label_stops_before_the_held_icon",
+  "noriba-gallery[lib]::widgets::main_terminal_held::tests::a_narrow_header_keeps_everything_apart_and_inside",
+  "noriba-gallery[lib]::widgets::main_terminal_held::tests::a_shrunk_label_and_a_short_name_stay_apart",
+  "noriba-gallery[lib]::widgets::main_terminal_held::tests::a_click_on_the_pill_hits_deliver",
+  "noriba-gallery[lib]::widgets::main_terminal_held::tests::the_header_draws_the_hourglass_and_the_pill_without_a_count",
+  "noriba-gallery[lib]::widgets::main_terminal_held::tests::held_tooltip_counts",
+  "noriba-gallery[lib]::widgets::main_terminal_held::tests::parked_tooltip_counts",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::a_held_message_shows_the_indicator_in_the_header",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::clicking_deliver_writes_the_held_message",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::a_stale_deliver_click_is_a_no_op",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::a_press_on_the_held_icon_does_nothing",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::the_held_indicator_goes_when_the_queue_is_dropped",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::the_indicator_goes_at_the_timeout",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::the_indicator_stays_while_parked",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::the_tooltip_names_only_the_count",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::the_tooltip_says_so_while_parked",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::the_tooltip_follows_the_count",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::no_tooltip_once_nothing_is_held",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::a_change_of_the_held_count_asks_for_a_frame",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::a_hold_that_begins_or_ends_without_a_write_asks_for_a_full_frame",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::the_previews_button_moves_left_of_the_hourglass",
+]
+
+[[item]]
+id = "MSG-199"
+title = "Held messages with real agent CLIs (#438): with Claude Code, Codex and agy, a message sent while a person types waits and arrives as its own prompt after the submit, Deliver and the 3-minute timeout deliver it, a message held when the agent quits stays in the shell until Deliver, and a reply from another PC's panel after Esc arrives at once"
+introduced = "v1.1.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/session_input_ledger.rs",
+  "crates/noriba-gui/src/app/deliveries.rs",
+  "crates/noriba-gui/src/app/delivery_queue.rs",
+  "crates/noriba-gui/src/app/remote_input_apply.rs",
+  "crates/noriba-gallery/src/widgets/main_terminal_held.rs",
+]
+steps = """
+Run a debug build with its own profile: NORIBA_DEV_PROFILE=<absolute folder> cargo run -p noriba-gui. Give the project a passcode. Terminal A runs an agent CLI (repeat with Claude Code, Codex and agy) and is joined with: noriba-cli msg join --role a --auto-enter. Terminal B is a shell in the same project.
+1. In A type 'half' (no Enter). From B: noriba-cli msg send --role a "say ok".
+2. Hover the hourglass in A's header.
+3. Finish the line in A and press Enter.
+4. Type 'x' in A, send from B, click Deliver.
+5. Type 'x' in A, delete it with Backspace, send from B, wait 3 minutes.
+6. With an empty prompt in A, send from B.
+7. Type 'half' in A, switch to B, send from B, look at A's sidebar row.
+8. macOS: start an IME composition in A (do not commit), send from B.
+9. In a plain shell terminal joined with --auto-enter, type 'ls' (no Enter), send from B.
+10. With A idle, type the CLI's exit command (no Enter), send from B, press Enter. Wait 3 minutes, then hover the hourglass (move the pointer away and back first) and click Deliver.
+11. Start from an A whose last local input was submitted. From another PC's reply panel on A: press Esc, then send a text.
+"""
+expect = """
+1. B prints 'Message delivered to 1 terminal(s)'. Nothing is pasted in A. A's header shows the hourglass and Deliver; A's sidebar row shows the hourglass in place of the bolt.
+2. The tooltip reads '1 message waiting for your input'.
+3. The typed line is submitted alone and the indicator goes; the message then arrives as its own prompt.
+4. The message is pasted at once after 'x' and the indicator goes.
+5. The message waits and is pasted 3 minutes after the last key.
+6. The message is pasted at once with no indicator.
+7. A's row shows the hourglass while B is in front; B's header shows nothing.
+8. The message waits until the composition is committed and submitted.
+9. The message is pasted at once.
+10. The agent quits; the message is not written to the shell, also after 3 minutes, and the indicator stays. The tooltip reads '1 message held for a program that has ended; Deliver types it here'. Deliver types the message into the shell.
+11. The reply arrives at once.
+"""

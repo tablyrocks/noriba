@@ -173,3 +173,17 @@ tests = [
   "noriba-gui[lib]::app::tests::exit_label::the_exit_label_fades_at_its_deadline_in_an_unfocused_window_with_no_output",
   "noriba-gui[lib]::app::tests::exit_label::a_faded_exit_label_arms_no_deadline",
 ]
+
+[[item]]
+id = "MARKS-012"
+title = "Held-message mark (#438): the mark for a terminal with held messages is the monochrome hourglass glyph, the sidebar row and the preview card of a terminal with a held message show it, a background terminal shows only the mark, and a remote terminal's row never shows it"
+introduced = "v1.1.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::status_badges::tests::the_held_mark_is_the_hourglass",
+  "noriba-gallery[lib]::widgets::status_badges::tests::every_mark_is_a_monochrome_glyph",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::the_sidebar_row_and_the_preview_card_show_the_held_mark",
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::a_background_terminal_shows_only_the_mark",
+  "noriba-gui[lib]::app::tests::remote_tree::a_remote_terminal_row_never_shows_the_held_mark",
+]
