@@ -24,6 +24,7 @@
 use crate::attention::{Attention, AttentionChange, AttentionTracker, Observation};
 use crate::state::session_status::{CommandRecord, RunBy, SessionStatus};
 use generation::ContentGeneration;
+use input_ledger::InputLedger;
 use noriba_pty::{ProcessExitStatus, Pty, PtyError};
 use noriba_terminal::{
     CursorStyle, FedChange, ProgramState, ProgramStatusEvent, Row, SelectionMode, Terminal,
@@ -104,6 +105,8 @@ pub struct Session {
     pub output_tail: Option<Arc<Mutex<VecDeque<String>>>>,
     /// v0.5.10: what a preview card shows may have changed.
     generation: ContentGeneration,
+    /// #438: whether unfinished input may sit on the program's input line.
+    ledger: InputLedger,
 }
 
 impl Session {
@@ -143,6 +146,7 @@ impl Session {
             output_tail: None,
             notification_text: None,
             generation: ContentGeneration::default(),
+            ledger: InputLedger::default(),
         }
     }
 
@@ -283,6 +287,24 @@ impl Session {
     /// Encode-ready bytes → PTY.
     pub fn send(&mut self, bytes: &[u8]) -> Result<(), PtyError> {
         self.pty.write(bytes)
+    }
+
+    /// `send`, and the bytes are recorded as input of a person (or of a
+    /// delivery) at `now`.
+    pub fn send_input(&mut self, bytes: &[u8], now: Instant) -> Result<(), PtyError> {
+        let working = matches!(self.osc7501_state, Some(ProgramState::Working));
+        self.send(bytes)?;
+        self.ledger.note_written(bytes, now, working);
+        Ok(())
+    }
+
+    /// Until when deliveries wait for unfinished input: `None` unless
+    /// OSC 7501 is active.
+    pub fn input_hold_until(&self) -> Option<Instant> {
+        if !self.osc7501_active {
+            return None;
+        }
+        self.ledger.hold_until()
     }
 
     /// Drain any response bytes the terminal has queued for the host
@@ -549,8 +571,10 @@ impl Session {
                 self.osc7501_active = false;
                 self.osc7501_state = None;
                 self.osc7501_working_start = None;
+                self.ledger.reset();
             }
             ProgramState::Working => {
+                self.ledger.note_working(Instant::now());
                 self.osc7501_active = true;
                 self.osc7501_seen_in_command = true;
                 self.osc7501_state = Some(ProgramState::Working);
@@ -574,6 +598,7 @@ impl Session {
         self.osc7501_state = None;
         self.osc7501_working_start = None;
         self.osc7501_seen_in_command = false;
+        self.ledger.reset();
         self.recompute_status();
     }
 

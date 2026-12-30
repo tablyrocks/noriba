@@ -5,23 +5,11 @@ use std::time::{Duration, Instant};
 
 /// How soon after an Enter OSC 7501 `working` must arrive to confirm that the
 /// input was submitted.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into Session in the next commit (#438)")
-)]
 pub(crate) const SUBMIT_WINDOW: Duration = Duration::from_secs(1);
 
 /// How long after the last input a delivery stops waiting for a submit.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into Session in the next commit (#438)")
-)]
 pub(crate) const HOLD_TIMEOUT: Duration = Duration::from_secs(180);
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into Session in the next commit (#438)")
-)]
 #[derive(Debug, Default)]
 pub(crate) struct InputLedger {
     /// Text may sit on the program's input line.
@@ -33,10 +21,6 @@ pub(crate) struct InputLedger {
     enter_at: Option<Instant>,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wired into Session in the next commit (#438)")
-)]
 impl InputLedger {
     /// Bytes of input were written to the PTY at `now`; `working` is whether
     /// OSC 7501 says the program works.
@@ -235,6 +219,34 @@ mod tests {
         assert_eq!(ledger.hold_until(), Some(t0 + HOLD_TIMEOUT));
         // The Enter from before the reset is forgotten too.
         ledger.note_working(t0);
+        assert_eq!(ledger.hold_until(), Some(t0 + HOLD_TIMEOUT));
+    }
+
+    #[test]
+    fn a_cr_inside_other_bytes_is_other_input() {
+        let t0 = Instant::now();
+        for bytes in [&b"\x1b\r"[..], b"a\r", b"\x1b[200~a\rb\x1b[201~"] {
+            let mut ledger = InputLedger::default();
+            ledger.note_written(bytes, t0, false);
+            assert_eq!(ledger.hold_until(), Some(t0 + HOLD_TIMEOUT), "{bytes:?}");
+        }
+    }
+
+    #[test]
+    fn a_second_enter_restarts_the_window() {
+        let t0 = Instant::now();
+        let second = t0 + Duration::from_secs(5);
+        let mut ledger = entered(t0);
+        ledger.note_written(b"\r", second, false);
+        ledger.note_working(second + ms(110));
+        assert_eq!(ledger.hold_until(), None);
+    }
+
+    #[test]
+    fn an_unconfirmed_enter_keeps_the_hold_time() {
+        let t0 = Instant::now();
+        let mut ledger = typed(t0);
+        ledger.note_written(b"\r", t0 + Duration::from_secs(10), false);
         assert_eq!(ledger.hold_until(), Some(t0 + HOLD_TIMEOUT));
     }
 }

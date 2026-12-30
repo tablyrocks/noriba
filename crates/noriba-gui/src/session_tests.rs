@@ -609,3 +609,93 @@ fn a_session_answers_xtversion_with_the_noriba_release_version() {
     let expected = format!("\x1bP>|noriba {}\x1b\\", env!("CARGO_PKG_VERSION"));
     assert_eq!(session.drain_terminal_out(), expected.into_bytes());
 }
+
+// ---------- delivery hold (#438) ----------
+
+fn feed_7501(s: &mut Session, fake: &Arc<Mutex<FakePty>>, state: &str) {
+    let seq = format!("\x1b]7501;state={state}\x07");
+    fake.lock().unwrap().push_incoming(seq.as_bytes());
+    s.pump();
+    s.sync_program_status();
+}
+
+#[test]
+fn input_holds_only_when_osc7501_is_active() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    let t0 = Instant::now();
+    s.send_input(b"a", t0).unwrap();
+    assert_eq!(fake.lock().unwrap().outgoing(), b"a");
+    assert_eq!(s.input_hold_until(), None);
+    // The input was recorded before the program spoke OSC 7501.
+    feed_7501(&mut s, &fake, "idle");
+    assert_eq!(s.input_hold_until(), Some(t0 + input_ledger::HOLD_TIMEOUT));
+}
+
+#[test]
+fn a_confirmed_submit_ends_the_hold() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    feed_7501(&mut s, &fake, "idle");
+    s.send_input(b"a", Instant::now()).unwrap();
+    s.send_input(b"\r", Instant::now()).unwrap();
+    assert!(s.input_hold_until().is_some(), "not confirmed yet");
+    feed_7501(&mut s, &fake, "working");
+    assert_eq!(s.input_hold_until(), None);
+}
+
+#[test]
+fn enter_while_working_ends_the_hold() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    feed_7501(&mut s, &fake, "working");
+    s.send_input(b"a", Instant::now()).unwrap();
+    assert!(s.input_hold_until().is_some());
+    s.send_input(b"\r", Instant::now()).unwrap();
+    assert_eq!(s.input_hold_until(), None);
+}
+
+/// One way a session stops being an OSC 7501 session.
+type Clear = fn(&mut Session, &Arc<Mutex<FakePty>>);
+
+#[test]
+fn clearing_osc7501_resets_the_ledger() {
+    let clears: [Clear; 3] = [
+        |s, fake| feed_7501(s, fake, "clear"),
+        |s, _| s.clear_osc7501(),
+        |s, _| s.settle_dead(),
+    ];
+    for (i, clear) in clears.iter().enumerate() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        feed_7501(&mut s, &fake, "idle");
+        s.send_input(b"a", Instant::now()).unwrap();
+        clear(&mut s, &fake);
+        feed_7501(&mut s, &fake, "idle");
+        assert_eq!(s.input_hold_until(), None, "way {i}");
+    }
+}
+
+#[test]
+fn a_reconnect_resets_the_ledger() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    feed_7501(&mut s, &fake, "idle");
+    s.send_input(b"a", Instant::now()).unwrap();
+    let next = Arc::new(Mutex::new(FakePty::new()));
+    s.reconnect(fake_pty_box(next.clone()));
+    feed_7501(&mut s, &next, "idle");
+    assert_eq!(s.input_hold_until(), None);
+}
+
+#[test]
+fn plain_send_is_not_input() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    feed_7501(&mut s, &fake, "idle");
+    s.send(b"a").unwrap();
+    assert_eq!(s.input_hold_until(), None);
+}
+
+#[test]
+fn a_failed_write_records_nothing() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    feed_7501(&mut s, &fake, "idle");
+    fake.lock().unwrap().kill();
+    assert!(s.send_input(b"a", Instant::now()).is_err());
+    assert_eq!(s.input_hold_until(), None);
+}
