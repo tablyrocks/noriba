@@ -119,16 +119,16 @@ Conditions the spec implies and that are most likely to bite a person; each has 
 - `apply_program_status_event`: `Working` calls `ledger.note_working(Instant::now())`; `Clear` calls `ledger.reset()`. `clear_osc7501` (and so `settle_dead`) calls `ledger.reset()`.
 - `send_input` passes `working = osc7501_state == Some(ProgramState::Working)` as it is before the write.
 
-- [ ] **Step 1: Write the failing tests** in `session_tests.rs`, with the file's existing `FakePty` session helper
+- [x] **Step 1: Write the failing tests** in `session_tests.rs`, with the file's existing `FakePty` session helper
   - `input_holds_only_when_osc7501_is_active`: `send_input(b"a", t0)` gives `input_hold_until() == None`; after an `idle` event it is `Some(t0 + HOLD_TIMEOUT)`.
   - `a_confirmed_submit_ends_the_hold`: `idle`, `a`, `\r`, then a `working` event: `None`.
   - `enter_while_working_ends_the_hold`: `working`, `a`, `\r`: `None`.
   - `clearing_osc7501_resets_the_ledger`: `idle`, `a`, then `state=clear`, then `idle` again: `None`. The same through `clear_osc7501()` and `settle_dead()`.
   - `plain_send_is_not_input`: `idle`, `send(b"a")`: `None` (mouse reports and replies stay out).
-- [ ] **Step 2: Run `cargo test -p noriba-gui session_tests` and see them fail**
-- [ ] **Step 3: Add the `ledger: InputLedger` field and the two methods; wire the three hooks**
-- [ ] **Step 4: Run the tests and both cross-target checks**
-- [ ] **Step 5: Commit, push, post the review verdict as a PR comment**
+- [x] **Step 2: Run `cargo test -p noriba-gui session_tests` and see them fail**
+- [x] **Step 3: Add the `ledger: InputLedger` field and the two methods; wire the three hooks**
+- [x] **Step 4: Run the tests and both cross-target checks**
+- [x] **Step 5: Commit, push, post the review verdict as a PR comment**
   Commit: `feat(session): record input in the ledger and expose the delivery hold time (#438)`
 
 ### Task 3: The queue holds until told otherwise
