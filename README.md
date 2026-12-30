@@ -171,8 +171,10 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 - App shortcuts use `Ctrl+Shift` on Windows and `Cmd` on macOS, so `Alt` / `Option` and
   bare `Ctrl` keys belong to the shell (readline `Alt+B` / `Alt+F`, `Ctrl+R`, …).
 - **Mouse-only copy / paste**: selecting copies, right click pastes (both can be turned off).
-  Mouse-tracking apps (vim `mouse=a`, tmux `mouse on`) get the right click; `Shift`+right
-  click pastes locally.
+  Mouse-tracking apps (vim `mouse=a`, tmux `mouse on`, agent TUIs such as Codex) get the
+  mouse, so a plain drag there does not select text. Hold `Shift` to use the mouse for
+  noriba instead: `Shift`+drag selects (and copies), `Shift`+right click pastes, and
+  `Shift`+wheel scrolls the scrollback.
 - Drag and drop files from Explorer / Finder to paste their quoted paths (optional WSL
   path translation); Enter is never sent automatically.
 - **Clickable paths and URLs** (v0.5.19): `Ctrl`+click (`Cmd`+click on macOS) a file path (with an optional `:line`) or
