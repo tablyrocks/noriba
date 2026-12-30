@@ -222,8 +222,9 @@ impl TerminalQueue {
     }
 
     /// Whether the terminal's program speaks OSC 7501 now; call it before the
-    /// steps. Without one, deliveries that were held for input are parked (a
-    /// release by pile-up does not count as a person asking for them).
+    /// steps. Without one, deliveries that were held for input are parked. So is
+    /// what still waits when the program exits during a drain, whether the
+    /// release came from a pile-up or from `release_hold`.
     pub(crate) fn follow_program(&mut self, speaks: bool) {
         if speaks {
             self.parked = false;

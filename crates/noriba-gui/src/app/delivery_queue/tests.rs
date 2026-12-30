@@ -618,6 +618,30 @@ fn a_failed_paste_keeps_the_release_only_while_something_still_waits() {
 }
 
 #[test]
+fn the_rest_is_parked_when_the_program_exits_after_deliver() {
+    let t0 = Instant::now();
+    let far = t0 + secs(600.0);
+    let mut q = TerminalQueue::default();
+    assert!(q.push(msg("one", true)));
+    assert!(q.push(msg("two", true)));
+    q.follow_program(true);
+    q.note_input_hold(t0, Some(far));
+    q.release_hold();
+    let Step::Paste(d) = held_step(&mut q, t0, far) else {
+        panic!("the first paste");
+    };
+    assert_eq!(d.text, "one");
+    q.pasted(&d, t0);
+    q.note_input_hold(t0, Some(far));
+    // The program exits before the queue is drained.
+    q.follow_program(false);
+    assert!(q.is_parked());
+    assert_eq!(q.step(t0 + AFTER_ENTER, true, true, None), Step::Enter);
+    assert_eq!(q.step(t0 + AFTER_ENTER, true, true, None), Step::Idle);
+    assert_eq!(q.held_len(t0 + AFTER_ENTER, None), 1);
+}
+
+#[test]
 fn dropping_everything_that_waits_ends_the_release() {
     let t0 = Instant::now();
     let far = t0 + secs(600.0);

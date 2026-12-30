@@ -6,6 +6,8 @@
 
 **Architecture:** A pure `InputLedger` inside `Session` records whether text may sit on the program's input line: any input other than Enter sets it, and only a submit that OSC 7501 confirms clears it. `sync_deliveries` turns the ledger (and an active IME composition) into a `hold_until` instant and passes it to `TerminalQueue::step`, next to the existing `bracketed` argument; the queue itself only learns "hold until" and "hold released". The header (an hourglass icon and a `Deliver` pill) and the sidebar mark (`BadgeKind::MsgHeld`) read the held count from `App`.
 
+Changed during implementation (a released hold ends once nothing waits; the parked state): see spec section 9.
+
 **Tech Stack:** Rust 1.98.1; crates `noriba-gui` (session, delivery queue, input, widget tree, dispatch), `noriba-gallery` (icon, badge, header widget, showcase); Canvas drawing shared by Direct2D and Metal; `FakePty` for App tests.
 
 **Spec:** [`docs/superpowers/specs/2026-12-30-noriba-issue438-hold-delivery-while-typing-design.md`](../specs/2026-12-30-noriba-issue438-hold-delivery-while-typing-design.md). Evidence: [`docs/superpowers/spikes/2026-12-30-issue-438-typing-hold-spike.md`](../spikes/2026-12-30-issue-438-typing-hold-spike.md).
@@ -154,6 +156,7 @@ Conditions the spec implies and that are most likely to bite a person; each has 
   ```
 - Order inside `step`: not alive, pending Enter, startup gate, **input hold**, next paste. The input hold returns `Step::Wait(hold_until)` when a delivery waits, `hold_until` is in the future and the hold is not released.
 - `push` sets the released flag when, after the push, `waiting.len() >= HOLD_RELEASE_DELIVERIES` or `queued_bytes >= HOLD_RELEASE_BYTES`. The flag lives in the queue, so it is gone when the idle queue is dropped.
+- Changed during implementation (a released hold ends once nothing waits; the parked state): see spec section 9.
 
 - [x] **Step 1: Update the existing `step` calls to pass `None`, then write the failing tests** (`t0`, a delivery `d(text, enter)`)
   - `a_delivery_waits_for_the_input_hold`: push, `step(t0, true, true, Some(t0 + 60 s))` is `Step::Wait(t0 + 60 s)`; `held_len` is 1.
@@ -318,11 +321,14 @@ Run a debug build beside the installed noriba: `NORIBA_DEV_PROFILE=<absolute fol
 | 4 | Type `x` in A, send from B, click `Deliver` | The message is pasted at once (after `x`, as spec 5.8 says) and the indicator goes |
 | 5 | Type `x` in A, delete it with Backspace, send from B, wait | The message waits; it is pasted 3 minutes after the last key |
 | 6 | With an empty prompt in A, send from B | Pasted at once, no indicator |
-| 7 | Switch to B, type `y` in A through no means (leave A untouched), send to A | Pasted at once |
+| 7 | Type `y` in B and leave A untouched, then send to A | Pasted at once |
 | 8 | Type `half` in A, switch to B, send from B | A's row shows the hourglass while B is in front; B's header shows nothing |
 | 9 | macOS: start an IME composition in A (do not commit), send from B | The message waits until the composition is committed and submitted |
 | 10 | In a plain shell terminal joined with `--auto-enter`, type `ls` (no Enter), send from B | Pasted at once (no OSC 7501: unchanged behaviour) |
 | 11 | Quit each CLI (idle and working) with a message held | Idle, no `working`: the message stays held with the indicator in the shell, and `Deliver` types it. Working: see the limit of spec 5.8 (pasted as the agent quits); note what is seen |
 | 12 | Check that `agy` sends `state=clear` when it quits: hold a message, quit `agy` | The message stays parked in the shell; nothing is written after 3 minutes |
+| 13 | Answer a permission dialog in A with one key (no Enter), then send from B | As the limit of spec 5.8 says: the message waits until 3 minutes after that key; note what is seen |
+| 14 | From another PC's reply panel on A: press Esc, then send a text | As the limit of spec 5.8 says: the panel reports it delivered, A holds it for up to 3 minutes after the Esc; note what is seen |
+| 15 | Hold a message in A; with the tooltip showing over the hourglass, quit the agent; then move the pointer away and back | The message stays parked; after the pointer comes back the tooltip reads `1 message held for a program that has ended; Deliver types it here`. Note what the tooltip showed before that |
 
 Repeat rows 1 to 4 with Codex CLI and Antigravity CLI where they are installed. Write what was seen on each OS in a PR comment.
