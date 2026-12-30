@@ -198,6 +198,7 @@ pub fn build_widget_tree_at(
                         PreviewsButton::Show
                     }
                 }),
+            held: None,
         });
         if let (Some(&splitter), Some(&card), Some(tid)) = (
             slots.get(&LayoutSlot::ViewerSplitter),

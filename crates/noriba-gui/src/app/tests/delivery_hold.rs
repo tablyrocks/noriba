@@ -19,20 +19,20 @@ use crate::state::ids::{ProjectId, TerminalId};
 use crate::window::MouseButton as GuiMouseButton;
 
 /// Past the Enter of every text these tests deliver.
-const ENTER_WAIT: Duration = Duration::from_secs(1);
+pub(super) const ENTER_WAIT: Duration = Duration::from_secs(1);
 
 type Fake = Arc<Mutex<FakePty>>;
 
-struct G {
-    app: App,
-    pid: ProjectId,
-    tid: TerminalId,
-    fake: Fake,
+pub(super) struct G {
+    pub(super) app: App,
+    pub(super) pid: ProjectId,
+    pub(super) tid: TerminalId,
+    pub(super) fake: Fake,
 }
 
 impl G {
     /// An active terminal joined with auto-enter that has not spoken OSC 7501.
-    fn plain() -> Self {
+    pub(super) fn plain() -> Self {
         let mut app = App::new_test_app().unwrap();
         let pid = app.state().active_project.expect("seeded project");
         app.state_mut()
@@ -53,13 +53,13 @@ impl G {
     }
 
     /// The same terminal after its program reported `idle`.
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let mut g = Self::plain();
         g.osc("idle");
         g
     }
 
-    fn join(&mut self, auto_enter: bool) {
+    pub(super) fn join(&mut self, auto_enter: bool) {
         let resp = self.app.handle_ipc_request(IpcRequest::MsgJoin {
             terminal: self.tid.into_uuid().to_string(),
             role: "dev".into(),
@@ -71,33 +71,33 @@ impl G {
         assert!(resp.ok, "{resp:?}");
     }
 
-    fn feed(&mut self, bytes: &[u8]) {
+    pub(super) fn feed(&mut self, bytes: &[u8]) {
         self.fake.lock().unwrap().push_incoming(bytes);
         self.app.test_pump_all_sessions();
         self.app.sync_shell_integration_events();
     }
 
-    fn osc(&mut self, state: &str) {
+    pub(super) fn osc(&mut self, state: &str) {
         self.feed(format!("\x1b]7501;state={state}\x07").as_bytes());
     }
 
-    fn key(&mut self, ev: KeyEvent) {
+    pub(super) fn key(&mut self, ev: KeyEvent) {
         assert!(self.app.send_key_to(self.tid, ev).sent);
     }
 
-    fn type_a(&mut self) {
+    pub(super) fn type_a(&mut self) {
         self.key(KeyEvent::char('a'));
     }
 
-    fn enter(&mut self) {
+    pub(super) fn enter(&mut self) {
         self.key(KeyEvent::special(KeyCode::Enter));
     }
 
-    fn written(&self) -> String {
+    pub(super) fn written(&self) -> String {
         String::from_utf8(self.fake.lock().unwrap().outgoing().to_vec()).unwrap()
     }
 
-    fn deliver_as(&mut self, text: &str, source: DeliverySource, enter: bool) {
+    pub(super) fn deliver_as(&mut self, text: &str, source: DeliverySource, enter: bool) {
         let d = Delivery {
             text: text.into(),
             enter,
@@ -107,15 +107,15 @@ impl G {
         self.app.enqueue_delivery(self.tid, d);
     }
 
-    fn deliver(&mut self, text: &str) {
+    pub(super) fn deliver(&mut self, text: &str) {
         self.deliver_as(text, DeliverySource::Message, true);
     }
 
-    fn held(&self) -> usize {
+    pub(super) fn held(&self) -> usize {
         self.app.held_deliveries(self.tid, Instant::now())
     }
 
-    fn step(&mut self) {
+    pub(super) fn step(&mut self) {
         self.app.sync_deliveries(Instant::now());
     }
 }
@@ -375,4 +375,20 @@ fn the_eighth_delivery_releases_the_hold() {
     assert_eq!(g.held(), 7);
     g.deliver("m7");
     assert_eq!(g.written(), "am0");
+}
+
+#[test]
+fn the_hold_is_asked_again_after_every_paste() {
+    let mut g = G::new();
+    g.join(false);
+    g.type_a();
+    g.deliver_as("one", DeliverySource::Message, false);
+    g.deliver_as("two", DeliverySource::Message, false);
+    let at = g
+        .app
+        .frame_deadlines
+        .deadline_of(DeadlineKind::Delivery)
+        .expect("armed");
+    g.app.sync_deliveries(at);
+    assert_eq!(g.written(), "aone");
 }

@@ -6,7 +6,8 @@
 //! needs it joined and sharing its screen; `sync_deliveries` re-checks that
 //! before every step and drops only deliveries not yet pasted. The Enter of a
 //! written paste is always written, unless the terminal dies, exits or closes.
-//! While the terminal has unfinished input no delivery is pasted (#438).
+//! While a program that speaks OSC 7501 has unfinished input, pastes wait, for
+//! a bounded time (#438).
 
 use std::time::Instant;
 
@@ -16,7 +17,6 @@ use super::delivery_queue::{Delivery, DeliverySource, Step, TerminalQueue};
 use crate::session::HOLD_TIMEOUT;
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalStatus;
-use crate::widget_id::WidgetId;
 
 /// What `enqueue_delivery` did with a delivery.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -115,7 +115,7 @@ impl App {
         let composing = self.composition.is_some()
             && self.state.active_terminal == Some(tid)
             && self.state.modal_stack.is_empty()
-            && self.state.focused_widget != WidgetId::RemoteInputField;
+            && !self.remote_input_has_focus();
         if composing {
             Some(now + HOLD_TIMEOUT)
         } else {
@@ -133,10 +133,6 @@ impl App {
 
     /// The `Deliver` button: stop holding `tid`'s queue and step it. `false` when
     /// nothing was held.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the header's Deliver button calls it (#438)")
-    )]
     pub(crate) fn deliver_held_now(&mut self, tid: TerminalId) -> bool {
         let now = Instant::now();
         if self.held_deliveries(tid, now) == 0 {
@@ -155,6 +151,7 @@ impl App {
         let ids: Vec<TerminalId> = self.deliveries.keys().copied().collect();
         let mut earliest: Option<Instant> = None;
         let mut wrote = false;
+        let mut held = std::collections::HashMap::new();
         for tid in ids {
             let Some(mut queue) = self.deliveries.remove(&tid) else {
                 continue;
@@ -206,6 +203,10 @@ impl App {
                     Step::Idle => break,
                 }
             }
+            let count = queue.held_len(now, self.delivery_hold_until(tid, now));
+            if count > 0 {
+                held.insert(tid, count);
+            }
             if !queue.is_idle() {
                 self.deliveries.insert(tid, queue);
             }
@@ -224,6 +225,14 @@ impl App {
         }
         if wrote {
             self.mark_dirty();
+        }
+        // A hold can begin or end without a byte written: the indicator still needs a frame.
+        let held_changed = held != self.held_counts;
+        if held_changed {
+            self.held_counts = held;
+            self.frame_policy.note_external_change();
+        }
+        if wrote || held_changed {
             self.invalidate();
         }
     }

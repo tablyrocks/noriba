@@ -1,11 +1,12 @@
 //! #438: the header's held-delivery element, an hourglass and a `Deliver` pill left of the
 //! close button. Kept apart from `main_terminal_container` for the file size limit.
 
-use crate::primitives::{Icon, IconName, Rect};
+use crate::primitives::Rect;
 use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::{
-    BADGE_SIZE_PX, HeaderAction, MainTerminalContainer, PillButton, PillButtonVariant,
+    BADGE_SIZE_PX, BadgeKind, HeaderAction, MainTerminalContainer, PillButton, PillButtonVariant,
+    draw_mark,
 };
 use noriba_render::Canvas;
 
@@ -49,8 +50,7 @@ impl MainTerminalContainer {
     /// Draws the hourglass and the pill, if any.
     pub(crate) fn draw_held(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
         if let (Some(icon), Some(button)) = (self.held_icon_rect(), self.deliver_button()) {
-            Icon::new(icon, IconName::Hourglass, icon.width, palette.terminal_fg)
-                .draw(canvas, fonts);
+            draw_mark(canvas, fonts, icon, BadgeKind::MsgHeld, palette.terminal_fg);
             button.draw(canvas, fonts, palette);
         }
     }
@@ -161,6 +161,34 @@ mod tests {
             wide.deliver_button().expect("pill").rect.width
         );
         assert_eq!(c.close_button().rect.width, wide.close_button().rect.width);
+    }
+
+    #[test]
+    fn a_shrunk_label_and_a_short_name_stay_apart() {
+        let m = FixedAdvance::new(10.0);
+        let short = |width| {
+            MainTerminalContainer::new(Rect::new(0.0, 0.0, width, 500.0), "sh")
+                .with_status_label(Some(StatusLabel::plain(
+                    "x".repeat(200),
+                    StatusTone::Running,
+                )))
+                .with_held(Some(1))
+        };
+        let c = short(480.0);
+        let label = c.status_label_rect(&m).expect("label");
+        let wider = short(900.0).status_label_rect(&m).expect("label");
+        assert!(label.width > 0.0 && label.width < wider.width, "{label:?}");
+        assert!(c.name_pill_rect(&m).right() <= label.x + 0.01);
+        assert!(label.right() <= c.held_icon_rect().expect("icon").x);
+    }
+
+    #[test]
+    fn the_pill_looks_like_the_reconnect_pill() {
+        let c = held(900.0);
+        assert_eq!(
+            c.deliver_button().expect("pill").variant,
+            c.dead_reconnect_button().variant
+        );
     }
 
     #[test]

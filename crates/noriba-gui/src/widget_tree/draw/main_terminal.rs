@@ -21,6 +21,7 @@ pub(super) fn draw_main_terminal_container(
     header_action: HeaderAction,
     reply_open: bool,
     previews_button: Option<PreviewsButton>,
+    held: Option<usize>,
 ) {
     let container = MainTerminalContainer::new(rect, session_name.unwrap_or(""))
         .with_status_label(status_label)
@@ -33,7 +34,8 @@ pub(super) fn draw_main_terminal_container(
         .with_header_action(header_action)
         .with_reply_open(reply_open)
         .with_previews_button(previews_button)
-        .with_previews_label(previews_label(previews_button));
+        .with_previews_label(previews_label(previews_button))
+        .with_held(held);
 
     hits.push(container.body_rect(), 0.0, WidgetId::MainTerminal);
     let close = container.close_button().rect;
@@ -64,6 +66,17 @@ pub(super) fn draw_main_terminal_container(
             );
         }
         _ => {}
+    }
+    // #438: `None` unless deliveries are held. The hourglass is a hit without an action.
+    let deliver = container.deliver_button().map(|b| b.rect);
+    if let (Some(r), Some(icon), Some(tid)) = (deliver, container.held_icon_rect(), active_terminal)
+    {
+        hits.push(
+            r,
+            Radius::Full.px(r.height),
+            WidgetId::HeaderDeliverButton(tid),
+        );
+        hits.push(icon, 0.0, WidgetId::HeaderHeldIcon(tid));
     }
     let previews = container.previews_button().map(|b| b.rect);
     if let Some(r) = previews {
@@ -131,6 +144,15 @@ pub(super) fn draw_main_terminal_container(
             }
         }
         _ => {}
+    }
+    if let (Some(r), Some(tid)) = (deliver, active_terminal) {
+        draw_hover_overlay(
+            canvas,
+            palette,
+            r,
+            Radius::Full,
+            animations.hover_value(WidgetId::HeaderDeliverButton(tid), now),
+        );
     }
     if let Some(r) = previews {
         draw_hover_overlay(

@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
+use super::App;
 use crate::attention::Attention;
 use crate::messaging::{TerminalMessagingInfo, header_status_label, remote_status_label};
 use crate::session::Session;
@@ -15,7 +16,7 @@ use crate::state::remote::{RemoteHub, RemotePeer};
 use crate::state::run_kind::run_kind;
 use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 use crate::widget_tree::{WidgetNode, WidgetTree};
-use noriba_gallery::widgets::WaitKind;
+use noriba_gallery::widgets::{BadgeKind, WaitKind};
 use noriba_messaging::mirror::WireStatus;
 
 /// #177: a row or card appeals whenever it has a waiting status or an agent is running.
@@ -197,6 +198,45 @@ pub(super) fn apply_session_badges(
                 });
             }
             _ => {}
+        }
+    }
+}
+
+impl App {
+    /// #438: while deliveries of a local terminal wait for the person's input,
+    /// its sidebar row and preview card carry `MsgHeld`, and the header of the
+    /// active one gets the count. Runs after `apply_session_badges`, which does
+    /// not see the delivery queues. Only a count leaves the queue.
+    pub(super) fn mark_held_deliveries(&self, tree: &mut WidgetTree) {
+        let now = Instant::now();
+        let held = |tid| self.held_deliveries(tid, now);
+        for node in &mut tree.nodes {
+            match node {
+                WidgetNode::Sidebar {
+                    current, elsewhere, ..
+                } => {
+                    for row in current.iter_mut().chain(elsewhere.iter_mut()) {
+                        if held(row.tid) > 0 {
+                            row.messaging_badge = Some(BadgeKind::MsgHeld);
+                        }
+                    }
+                }
+                WidgetNode::PreviewCarousel { cards, .. } => {
+                    for card in cards {
+                        if held(card.tid) > 0 {
+                            card.messaging_badge = Some(BadgeKind::MsgHeld);
+                        }
+                    }
+                }
+                WidgetNode::MainTerminalContainer {
+                    active_terminal,
+                    held: header,
+                    ..
+                } => {
+                    *header = active_terminal.map(held).filter(|&n| n > 0);
+                }
+                _ => {}
+            }
         }
     }
 }

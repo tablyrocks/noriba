@@ -338,6 +338,9 @@ pub enum WidgetNode {
         reply_open: bool,
         /// #139: the previews button (Hide / Show arrow), `None` below two terminals.
         previews_button: Option<PreviewsButton>,
+        /// #438: how many deliveries wait for the person's input; filled
+        /// after the build (see `App::mark_held_deliveries`).
+        held: Option<usize>,
     },
     /// Shown in place of the entire RightSide when the active project has
     /// no terminals (spec §4.1).

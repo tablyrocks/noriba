@@ -267,6 +267,7 @@ pub fn walk_and_draw(
                 header_action,
                 reply_open,
                 previews_button,
+                held,
             } => {
                 let target = if modal_active {
                     &mut background_hits
@@ -290,6 +291,7 @@ pub fn walk_and_draw(
                     *header_action,
                     *reply_open,
                     *previews_button,
+                    *held,
                 )
             }
             WidgetNode::Empty { rect } => draw_empty_state(canvas, palette, *rect),

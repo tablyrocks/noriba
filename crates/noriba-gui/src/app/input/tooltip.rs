@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use noriba_gallery::widgets::{ProjectRail, TooltipSide};
+use noriba_gallery::widgets::{ProjectRail, TooltipSide, held_tooltip};
 
 use crate::shortcut::ShortcutScheme;
 use crate::state::tooltip::TooltipTarget;
@@ -69,6 +69,11 @@ impl App {
                     })?;
                 (previews_label(button).to_string(), TooltipSide::Below)
             }
+            // #438: the count only, never a sender or a text.
+            WidgetId::HeaderDeliverButton(tid) | WidgetId::HeaderHeldIcon(tid) => (
+                held_tooltip(self.held_deliveries(*tid, Instant::now())),
+                TooltipSide::Below,
+            ),
             // #298: the full label only; a row's target (a path or a URL) is
             // never shown (invariants §18 "No Leaks").
             WidgetId::SidebarListRow(rev, index) => {
