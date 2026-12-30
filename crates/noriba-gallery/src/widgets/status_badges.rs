@@ -16,6 +16,8 @@ pub enum BadgeKind {
     ViewerOpened,
     MsgAutoEnter,
     MsgManual,
+    /// #438: deliveries wait for the person's input; replaces the messaging mark.
+    MsgHeld,
     /// #87: the OS of the host a remote terminal runs on.
     RemoteMac,
     RemoteWindows,
@@ -209,6 +211,7 @@ impl BadgeKind {
         match self {
             BadgeKind::MsgAutoEnter => symbol(IconName::Bolt),
             BadgeKind::MsgManual => symbol(IconName::Pause),
+            BadgeKind::MsgHeld => symbol(IconName::Hourglass),
             BadgeKind::Dead => symbol(IconName::PowerOff),
             BadgeKind::Bell => symbol(IconName::Bell),
             BadgeKind::ViewerOpened => symbol(IconName::Description),
@@ -541,6 +544,7 @@ mod tests {
         for k in [
             MsgAutoEnter,
             MsgManual,
+            MsgHeld,
             Dead,
             Bell,
             ViewerOpened,
@@ -559,6 +563,14 @@ mod tests {
         assert_eq!(RemoteMac.mark_glyph(), ('\u{F179}', GlyphFont::Brands));
         assert_eq!(RemoteWindows.mark_glyph(), ('\u{F17A}', GlyphFont::Brands));
         assert_eq!(RemoteLinux.mark_glyph(), ('\u{F17C}', GlyphFont::Brands));
+    }
+
+    #[test]
+    fn the_held_mark_is_the_hourglass() {
+        assert_eq!(
+            BadgeKind::MsgHeld.mark_glyph(),
+            ('\u{ea5b}', GlyphFont::Symbols)
+        );
     }
 
     #[test]

@@ -39,9 +39,10 @@ const DOTS: [StatusDot; 7] = [
     StatusDot::Process,
 ];
 
-const MARKS: [BadgeKind; 10] = [
+const MARKS: [BadgeKind; 11] = [
     BadgeKind::MsgAutoEnter,
     BadgeKind::MsgManual,
+    BadgeKind::MsgHeld,
     BadgeKind::Dead,
     BadgeKind::Bell,
     BadgeKind::ViewerOpened,
@@ -111,7 +112,9 @@ fn all_badges() -> Vec<TerminalBadges> {
             ..Default::default()
         };
         match m {
-            BadgeKind::MsgAutoEnter | BadgeKind::MsgManual => b.messaging_badge = Some(m),
+            BadgeKind::MsgAutoEnter | BadgeKind::MsgManual | BadgeKind::MsgHeld => {
+                b.messaging_badge = Some(m)
+            }
             _ => b.remote = Some(m),
         }
         v.push(b);
@@ -244,6 +247,11 @@ fn header_labels_draw_no_emoji_for_every_state() {
                 .draw_above_body(&mut c, &fonts, &palette);
             assert_no_emoji("main header", &c);
         }
+        let mut c = RecordingCanvas::new(1.0);
+        MainTerminalContainer::new(Rect::new(0.0, 0.0, 400.0, 90.0), "claude")
+            .with_held(Some(3))
+            .draw_above_body(&mut c, &fonts, &palette);
+        assert_no_emoji("held header", &c);
     }
 }
 
