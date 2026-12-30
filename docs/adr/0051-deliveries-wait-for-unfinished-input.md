@@ -33,7 +33,8 @@ Only the receiving program knows whether its input line is empty. The spike foun
 
 ## Consequences
 
-- **Good**: the ordinary flow (type, then submit) no longer mixes, and the hold ends within a fraction of a second of the submit. A person sees a count and can deliver at once. The wait is bounded, so a remote peer that keeps typing cannot stop delivery for good.
+- **Good**: the ordinary flow (type, then submit) no longer mixes, and the hold ends within a fraction of a second of the submit. A person sees a count and can deliver at once. The hold ends 3 minutes after the input stops, and what it can hold is limited (8 deliveries or 128 KiB).
+- **No absolute time limit**: each input, a remote key included, starts the 3 minutes again, and an IME composition holds for as long as it lasts. A remote peer that keeps sending keys can therefore delay fewer than 8 deliveries until it stops, the pile-up limit is reached or someone presses `Deliver`.
 - **A mitigation**: text still on the line when the wait times out, piles up or is released by hand is mixed with the message.
 - **Too long a wait**: after the text is erased by hand, or when `working` comes later than 1 second, the hold lasts until the next confirmed submit or the 3 minutes.
 - **A false release**: `working` for another reason within 1 second of an Enter clears the hold although text remains.
