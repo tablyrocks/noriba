@@ -6,8 +6,9 @@
 //! needs it joined and sharing its screen; `sync_deliveries` re-checks that
 //! before every step and drops only deliveries not yet pasted. The Enter of a
 //! written paste is always written, unless the terminal dies, exits or closes.
-//! While a program that speaks OSC 7501 has unfinished input, pastes wait, for
-//! a bounded time (#438).
+//! While a program that speaks OSC 7501 has unfinished input, pastes wait:
+//! until 3 minutes after the input stops, a pile-up or the `Deliver` button
+//! (#438).
 
 use std::time::Instant;
 
