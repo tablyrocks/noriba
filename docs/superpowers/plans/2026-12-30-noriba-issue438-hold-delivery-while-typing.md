@@ -203,7 +203,7 @@ Conditions the spec implies and that are most likely to bite a person; each has 
   - `the_hold_ends_after_three_minutes`: `sync_deliveries(t + HOLD_TIMEOUT)` writes the paste; one millisecond earlier it does not. The `Delivery` deadline is armed for that time.
   - `ctrl_c_does_not_end_the_hold`: type `a`, Ctrl+C, deliver: held.
   - `enter_on_an_empty_prompt_does_not_hold`: `idle`, Enter, deliver: written at once.
-  - `a_remote_key_holds_a_reply`: a remote `InputAction::Key` (Tab) then a `DeliverySource::RemoteReply`: held.
+  - `a_remote_key_holds_a_reply`: a remote `InputAction::Key` (Tab) then a `DeliverySource::RemoteReply`: held. (Replaced on 2026-12-30: a viewer's own keys no longer hold that viewer's reply, see spec section 9.)
   - `a_message_without_enter_holds_the_next_one`: join without auto-enter, deliver two: the first is pasted, the second is held.
   - `leaving_messaging_drops_a_message_held_for_input`: type, deliver, `msg leave`: `held_deliveries == 0` and nothing is ever pasted, also after `HOLD_TIMEOUT`.
   - `a_held_message_stays_held_when_the_program_exits_with_clear`: type, deliver, `state=clear`, `sync_deliveries`: not written (changed after the security review, F1).
@@ -328,7 +328,7 @@ Run a debug build beside the installed noriba: `NORIBA_DEV_PROFILE=<absolute fol
 | 11 | Quit each CLI (idle and working) with a message held | Idle, no `working`: the message stays held with the indicator in the shell, and `Deliver` types it. Working: see the limit of spec 5.8 (pasted as the agent quits); note what is seen |
 | 12 | Check that `agy` sends `state=clear` when it quits: hold a message, quit `agy` | The message stays parked in the shell; nothing is written after 3 minutes |
 | 13 | Answer a permission dialog in A with one key (no Enter), then send from B | As the limit of spec 5.8 says: the message waits until 3 minutes after that key; note what is seen |
-| 14 | From another PC's reply panel on A: press Esc, then send a text | The reply arrives at once (spec 5.1); note whether the CLI put text back on the input line after Esc (limit of spec 5.8) |
+| 14 | Start from a terminal whose last local input was submitted. From another PC's reply panel on A: press Esc, then send a text | The reply arrives at once (spec 5.1); note whether the CLI put text back on the input line after Esc (limit of spec 5.8) |
 | 15 | Hold a message in A; with the tooltip showing over the hourglass, quit the agent; then move the pointer away and back | The message stays parked; after the pointer comes back the tooltip reads `1 message held for a program that has ended; Deliver types it here`. Note what the tooltip showed before that |
 
 Repeat rows 1 to 4 with Codex CLI and Antigravity CLI where they are installed. Write what was seen on each OS in a PR comment.

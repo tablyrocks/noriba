@@ -286,6 +286,16 @@ fn local_input_still_holds_a_viewers_reply() {
 }
 
 #[test]
+fn a_viewers_reply_is_held_during_a_composition() {
+    let mut g = G::new();
+    key_from(&mut g, 1, InputKey::Escape);
+    g.app.begin_composition();
+    reply_from(&mut g, 1, "reply");
+    assert_eq!(g.written(), "\x1b");
+    assert_eq!(g.held(), 1);
+}
+
+#[test]
 fn a_viewers_key_still_holds_a_message() {
     let mut g = G::new();
     key_from(&mut g, 1, InputKey::Escape);

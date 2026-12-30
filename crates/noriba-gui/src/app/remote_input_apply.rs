@@ -110,8 +110,9 @@ impl App {
                     None => InputOutcome::Refused,
                     Some(clean) => {
                         // The panel sends text only as a reply, so nothing this viewer
-                        // typed with its keys waits to be submitted: they do not hold
-                        // this reply or what queued behind them (#438).
+                        // typed with its keys is taken to wait: they do not hold this
+                        // reply or what queued behind them (#438). Up, Tab or an
+                        // interrupt can still bring text back (spec 5.8).
                         if let Some(session) = self.sessions.get_mut(&tid) {
                             session.forget_viewer_input(input.subscriber);
                         }
