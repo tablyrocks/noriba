@@ -95,8 +95,7 @@ pub(crate) struct TerminalQueue {
     /// closing drops it.
     enter_due: Option<Instant>,
     gate: Option<StartupGate>,
-    /// The input hold is off for this queue (piled up, or released by hand). It
-    /// goes away with the queue, which the caller drops once it is idle.
+    /// The input hold is off (piled up, or released by hand) until nothing waits.
     hold_released: bool,
 }
 
@@ -197,6 +196,7 @@ impl TerminalQueue {
         match self.waiting.pop_front() {
             Some(d) => {
                 self.queued_bytes -= d.text.len();
+                self.end_release_if_nothing_waits();
                 Step::Paste(d)
             }
             None => Step::Idle,
@@ -208,9 +208,9 @@ impl TerminalQueue {
         hold_until.filter(|&until| now < until && !self.hold_released && !self.waiting.is_empty())
     }
 
-    /// Stop holding what is queued for input. With nothing waiting it does nothing,
-    /// so it cannot release a later delivery of a queue that is still alive (an
-    /// Enter pending, or the startup gate up).
+    /// Stop holding for input until nothing waits. With nothing waiting it does
+    /// nothing, so it cannot release a later delivery of a queue that is still alive
+    /// (an Enter pending, or the startup gate up).
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "the Deliver path calls it (#438)")
@@ -269,7 +269,15 @@ impl TerminalQueue {
         self.waiting
             .retain(|d| !(d.source == source && (d.enter || !only_entering)));
         self.queued_bytes = self.waiting.iter().map(|d| d.text.len()).sum();
+        self.end_release_if_nothing_waits();
         before - self.waiting.len()
+    }
+
+    /// A release covers what waits: once that is gone, the next delivery is held again.
+    fn end_release_if_nothing_waits(&mut self) {
+        if self.waiting.is_empty() {
+            self.hold_released = false;
+        }
     }
 
     /// Test-only: how many deliveries wait to be pasted.

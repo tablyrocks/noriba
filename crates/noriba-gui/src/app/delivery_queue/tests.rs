@@ -573,3 +573,48 @@ fn an_empty_queue_never_waits_for_the_hold() {
     let mut q = TerminalQueue::default();
     assert_eq!(held_step(&mut q, t0, t0 + secs(600.0)), Step::Idle);
 }
+
+#[test]
+fn a_delivery_pushed_after_the_released_queue_drained_is_held_again() {
+    let t0 = Instant::now();
+    let far = t0 + secs(600.0);
+    let mut q = TerminalQueue::default();
+    assert!(q.push(msg("one", true)));
+    q.release_hold();
+    take(&mut q, t0);
+    // Nothing waits any more, though the Enter is still pending.
+    assert!(q.push(msg("two", false)));
+    assert_eq!(held_step(&mut q, t0 + AFTER_ENTER, far), Step::Enter);
+    assert_eq!(held_step(&mut q, t0 + AFTER_ENTER, far), Step::Wait(far));
+}
+
+#[test]
+fn a_failed_paste_keeps_the_release_only_while_something_still_waits() {
+    let t0 = Instant::now();
+    let far = t0 + secs(600.0);
+    let mut q = TerminalQueue::default();
+    assert!(q.push(msg("lost", true)));
+    assert!(q.push(msg("next", true)));
+    q.release_hold();
+    assert_eq!(text_of(held_step(&mut q, t0, far)), "lost");
+    q.paste_failed();
+    assert_eq!(text_of(held_step(&mut q, t0, far)), "next");
+    q.paste_failed();
+    assert!(q.push(msg("later", false)));
+    assert_eq!(held_step(&mut q, t0, far), Step::Wait(far));
+}
+
+#[test]
+fn dropping_everything_that_waits_ends_the_release() {
+    let t0 = Instant::now();
+    let far = t0 + secs(600.0);
+    let mut q = TerminalQueue::default();
+    assert!(q.push(msg("one", true)));
+    assert!(q.push(delivery("reply", true, DeliverySource::RemoteReply)));
+    q.release_hold();
+    take(&mut q, t0);
+    assert_eq!(q.drop_source(DeliverySource::RemoteReply), 1);
+    assert!(q.push(msg("two", false)));
+    assert_eq!(held_step(&mut q, t0 + AFTER_ENTER, far), Step::Enter);
+    assert_eq!(held_step(&mut q, t0 + AFTER_ENTER, far), Step::Wait(far));
+}
