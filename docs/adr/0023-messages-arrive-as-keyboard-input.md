@@ -43,6 +43,7 @@ Later, the receiving agents spread beyond Claude Code. On 2026-11-28 we found th
 - **Later changes**:
   - #310 (`docs/history.md` v0.12.0): the Enter delay became "300 ms plus 2 ms per character, 30 s at most". Codex CLI on Windows takes in a paste at about 0.8 ms per character, so with long bodies the Enter became a newline. We will not go back to a fixed time (invariants §13 Delivery Queue).
   - #42 ([`2026-12-02-noriba-issue42-msg-sanitizer-hidden-format-chars-design.md`](../superpowers/specs/2026-12-02-noriba-issue42-msg-sanitizer-hidden-format-chars-design.md) §3): `sanitize_content` also drops bidi control characters and zero-width characters, using the list in `noriba_viewer::link::is_hidden_format_char`.
+  - #438 ([ADR 0051](0051-deliveries-wait-for-unfinished-input.md)): the remaining limit "a delivery does not wait for a person who is typing" changes for terminals that send OSC 7501, where pastes now wait for a bounded time.
 - **Remaining limits**: delivery is not held while the target is working or asking a question (#172, open issue in discussion memo §4.1). Characters a person types while the Enter is pending can get mixed in. Remote key input (`InputAction::Key`) does not go through the queue, so it can arrive before a pending Enter (#288 §2 non-goals). The reply of `msg send` only means "the receiver's noriba accepted it".
 - **Rules**: `.agents/rules/invariants.md` §13 Message Routing & Injection, Delivery Queue, Sender Header Formatting, §3 Delivery Deadline, §17 Startup Gate.
 

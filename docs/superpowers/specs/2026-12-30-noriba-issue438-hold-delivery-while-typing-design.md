@@ -77,7 +77,7 @@ Yoichiro が軽減の方向を選んだ (2026-12-30)。
 
 ### 5.1 入力の台帳 (`InputLedger`)
 
-新しいファイル `crates/noriba-gui/src/session/input_ledger.rs` (または `session.rs` の隣。行数の決まりに合わせて plan で決める) に、時刻を引数で受け取る純粋な型を置く。`Session` が 1 つ持つ。
+新しいファイル `crates/noriba-gui/src/session_input_ledger.rs` (`session.rs` の隣) に、時刻を引数で受け取る純粋な型を置く。`Session` が 1 つ持つ。
 
 ```rust
 pub(crate) struct InputLedger {
@@ -99,11 +99,12 @@ pub(crate) struct InputLedger {
 | Enter を書いた、`present` が true、それ以外の状態 | `enter_at = now` |
 | OSC 7501 の `working` が来た、`enter_at` から `SUBMIT_WINDOW` 以内 | `present = false`、`enter_at = None` |
 | OSC 7501 の `working` が来た、それ以外 | 何もしない |
-| OSC 7501 の対象でなくなった (`state=clear`、シェルのプロンプトに戻った、端末が終了した) | 初期状態に戻す |
+| OSC 7501 の対象でなくなった (`state=clear`、シェルのプロンプトに戻った、端末が終了した、再接続した) | 初期状態に戻す |
+| OSC 7501 の対象になった (それまで false の状態で、`clear` 以外のイベントが来た) | 初期状態に戻す |
 
 - `SUBMIT_WINDOW` は 1 秒。実測の最大は 110 ms (spike 3.4)。窓を設けるのは、送信にならない Enter (`agy` の補完、Codex CLI の案内の選択) の後に、別の理由で `working` になった場合を誤って解除しないため。
 - Ctrl+C、Ctrl+U、Backspace、Esc は「Enter 以外の入力」で、`present` を立てるだけ。下ろさない (spike 3.2)。
-- 台帳は `Session::osc7501_active` が false の間も記録を続ける。待たせるかどうかの判断のときにだけ `osc7501_active` を見る (5.3)。
+- 台帳は `Session::osc7501_active` が false の間も記録を続ける。待たせるかどうかの判断のときにだけ `osc7501_active` を見る (5.3)。ただし、OSC 7501 の対象になった時点で記録は捨てる。プログラムが名乗る前に打たれた文字は、ふつうはそのプログラムを起動したシェルに打たれたものだからである。
 
 ### 5.2 入力を記録する場所
 
@@ -113,10 +114,11 @@ pub(crate) struct InputLedger {
 |---|---|
 | `app/input/keyboard.rs` のキーの送信 (`send_key_to` の経路。リモートの返信パネルからのキーもここを通る) | 修飾なしの Enter は「Enter」、それ以外は「Enter 以外」 |
 | `app/input/keyboard.rs` の `commit_composition` (IME の確定) | Enter 以外 |
-| `app/input/dnd.rs` の `paste_into` (人の貼り付け、ドロップ、配信の貼り付け) | Enter 以外 |
+| `app/input/dnd.rs` の `paste_into` (人の貼り付け、ドロップ、サイドバーの一覧の行の挿入ボタン、配信の貼り付け) | Enter 以外 |
 | `app/deliveries.rs` の `write_enter` (配信の Enter) | Enter |
 
 - マウスの操作 (`app/input/mouse.rs`) は記録しない。マウス追跡中のアプリへのクリックは入力欄に文字を入れない。
+- フォーカスの通知 (focus report) と端末からの応答 (DSR などへの返事) も記録しない。人の入力ではない。
 - リモートのスクロール (`InputKey::ScrollUp` / `ScrollDown`) は PTY に書かないので記録しない。
 - 配信の貼り付けも「Enter 以外」として記録する。Enter 付きの配信は、その Enter と `working` で解除される。Enter なしの配信 (auto-enter なしの参加、`--no-enter`) は入力欄に文字を残すので、次の配信は待つ。#291 (Enter なしの文が次の配信で一緒に送信される) の軽減にもなる。
 
@@ -133,7 +135,7 @@ pub(crate) fn step(&mut self, now: Instant, alive: bool, bracketed: bool, hold_u
 | 条件 | `hold_until` |
 |---|---|
 | `osc7501_active` が false | `None` (待たない) |
-| その端末で IME の変換中 | `now + HOLD_TIMEOUT` |
+| その端末で IME の変換中 (アクティブな端末で、モーダルがなく、返信欄にフォーカスがない) | `now + HOLD_TIMEOUT` |
 | 台帳の `present` が true | `last_input_at + HOLD_TIMEOUT` |
 | それ以外 | `None` |
 
@@ -153,20 +155,22 @@ pub(crate) fn step(&mut self, now: Instant, alive: bool, bracketed: bool, hold_u
 
 - `HOLD_RELEASE_DELIVERIES` = 8 件、`HOLD_RELEASE_BYTES` = 128 KiB。
 - `push` の後にどちらかに達していたら、キューに「入力待ちをやめた」印 (`hold_released`) を立てる。
-- 印はキューが空になるまで残る。キューは空になると消えるので、印も一緒に消える。
+- 印は、待っている配信がなくなる (最後の 1 件を貼る、または捨てる) まで残る。最後に貼った配信の Enter を待つ間はキューが残るので、印はキューより先に消えることがある。そのあとに届いた配信は、また待つ。
 - 手動の「届ける」も同じ印を立てる。
 - 上限そのもの (16 件、256 KiB) と、あふれた配信を断る動きは変えない。
 
 ### 5.5 表示と操作
 
-待っている件数は `App` がフレームごとに求める (キューがあり、入力待ちで止まっているときの `queued_len()`)。
+待っている件数は `App` がフレームごとに求める (キューがあり、入力待ちで止まっているときの `held_len()`)。件数が変わったときは、何も書き込んでいなくても再描画を頼む。
 
 **ヘッダー (その端末を表示しているとき)**
 
 - 閉じるボタンの左に、アイコン 1 つとボタン 1 つを出す。文字はボタンのラベルだけにする。
 - アイコン: 砂時計 (`IconName` に足す。Material Symbols の `hourglass_top`)。
 - ボタン: `Deliver` のピル。終了した端末の `Reconnect` / `Close` (#213) と同じ見た目の部品を使う。
-- ツールチップ (#238 の仕組み): アイコンとボタンに `N message(s) waiting for your input`。本文と送り主は出さない。
+- 砂時計も `status_badges::draw_mark` を通して描く。
+- ツールチップ (#238 の仕組み): アイコンとボタンに `N message(s) waiting for your input`。本文と送り主は出さない。件数が 0 のときは出さない。
+- 待ちがある間、プレビューのボタンは砂時計の左に移る。
 - ボタンを押すと、その端末のキューに `hold_released` を立てて `sync_deliveries` を呼ぶ。
 - `MainTerminalContainer` に `held: Option<usize>` を足す。`None` のときヘッダーの配置は今と変わらない。
 - リモートの端末、終了した端末のヘッダーには出さない。
@@ -196,6 +200,7 @@ pub(crate) fn step(&mut self, now: Instant, alive: bool, bracketed: bool, hold_u
 
 - 打った文字を手で消した後は、時間切れか次の送信まで「入力あり」のままになる。その間に届いたメッセージは最大 3 分待つ。
 - 時間切れ、たまりすぎ、手動の「届ける」で届けた時点で文字が残っていれば混ざる。
+- エージェントが最初の状態を知らせる前に先打ちした文字は守られない (OSC 7501 の対象になった時点で記録を捨てる。5.1)。
 - Enter の後 1 秒以内に、送信とは別の理由で `working` が来ると、文字が残っていても解除される。
 - `working` が 1 秒より遅れると、送信しても「入力あり」のままになり、時間切れまで待つ。
 - OSC 7501 を出していない端末では何も変わらない。
@@ -205,7 +210,7 @@ pub(crate) fn step(&mut self, now: Instant, alive: bool, bracketed: bool, hold_u
 ### 6.1 単体テスト
 
 - `InputLedger`: 5.1 の表の各行。spike の場面を名前にしたテスト (Ctrl+C では下りない、空の入力の Enter では立たない、補完の Enter の後に遅れて来た `working` では下りない、作業中の Enter で下りる)。
-- `TerminalQueue::step`: 入力待ちの間は貼らない、期限で貼る、保留中の Enter は入力待ちでも書く、起動待ちが先、8 件または 128 KiB で解除、`hold_released` はキューが空になるまで続く。
+- `TerminalQueue::step`: 入力待ちの間は貼らない、期限で貼る、保留中の Enter は入力待ちでも書く、起動待ちが先、8 件または 128 KiB で解除、`hold_released` は待っている配信がなくなるまで続く。
 
 ### 6.2 App のテスト (`FakePty`、`app/tests/delivery_gate.rs` と同じ形)
 
@@ -241,3 +246,9 @@ pub(crate) fn step(&mut self, now: Instant, alive: bool, bracketed: bool, hold_u
 
 - [x] Yoichiro のレビューと承認 (2026-12-30)
 - [ ] セキュリティの基準 (4) の確認は、実装後のレビューで行う
+
+## 9. 実装中に変えた点 (2026-12-30)
+
+- OSC 7501 の対象になった時点で台帳を捨てる。起動前にシェルへ打った文字で待たないようにするためで、代わりに最初の状態の前の先打ちは守らない (5.1、5.8)。
+- 「待たない」印は、キューが消えるまでではなく、待っている配信がなくなるまで残す。Enter 待ちで残ったキューに次の配信が届いても、待たせるためである (5.4)。
+- 表と表示の説明を実装に合わせた: 一覧の行の挿入ボタン、記録しない書き込み、砂時計の描き方、件数 0 の扱い、ボタンの位置、再描画 (5.2、5.5)。

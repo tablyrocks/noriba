@@ -1,0 +1,50 @@
+# ADR 0051: A delivery waits while a program that sends OSC 7501 may have unfinished input (a mitigation, not a guarantee)
+
+**Status:** Accepted
+**Date:** 2026-12-30
+**Deciders:** Yoichiro
+**Consulted:** Claude Code
+**Supersedes:** —
+
+## Context
+
+A message is pasted into the receiving terminal ([ADR 0023](0023-messages-arrive-as-keyboard-input.md)), also while a person is typing there. The half-typed text and the message end up on one input line, and with `--auto-enter` both are submitted as one input. The spike [`2026-12-30-issue-438-typing-hold-spike.md`](../superpowers/spikes/2026-12-30-issue-438-typing-hold-spike.md) reproduced this with Claude Code, Codex CLI and Antigravity CLI (`agy`) on Windows and macOS (§3.1, §3.7).
+
+Only the receiving program knows whether its input line is empty. The spike found no single sign of it: Ctrl+C leaves the text in `agy`, an Enter may complete a command instead of submitting, and the cursor can sit at the empty position with text on the line (§3.2, §3.3, §3.5). All three CLIs send OSC 7501 `working` 15-110 ms after a submitting Enter (§3.4, §3.7).
+
+## Decision
+
+**A delivery waits while a program that sends OSC 7501 may have unfinished input.** Design: [`2026-12-30-noriba-issue438-hold-delivery-while-typing-design.md`](../superpowers/specs/2026-12-30-noriba-issue438-hold-delivery-while-typing-design.md) §5.
+
+- Any input other than a bare CR sets "input present" (typed keys, IME commit, paste, drop, a delivery's own paste). An active IME composition counts too.
+- Only a submit that OSC 7501 confirms clears it: `working` within 1 second of an Enter, or an Enter written while the program is working.
+- The wait ends on that confirmation, 3 minutes after the last input, on the header's `Deliver` button, or when 8 deliveries or 128 KiB of text are waiting (half the queue's limits).
+- The Enter of a written paste is never delayed (rule S2 of ADR 0023). Only pastes wait.
+- The program is not identified, as in ADR 0023.
+
+## Alternatives considered
+
+- **An inbox that agents pull from**: it would rule out mixing, but the way to wake a waiting agent without typing differs per CLI, and an agent in a sandbox cannot reach the IPC (#440). The scope is too large (spec §3.1 B).
+- **Reading the screen or the cursor**: neither proves that the input is empty, and it would break when a CLI changes its screen (spec §3.1 C, spike §3.5).
+- **Clearing on Enter alone**: in Codex CLI and `agy` an Enter can leave the text in place (spike §3.3).
+- **Clearing on Ctrl+C**: `agy` keeps the text (spike §3.2).
+- **A second gate inside `TerminalQueue`**: a queue exists only while there are deliveries, so every terminal would need an empty one (spec §3.2 option 2).
+- **A separate place to park held deliveries**: the limits and the drops on exit or `msg leave` would exist twice (spec §3.2 option 3).
+
+## Consequences
+
+- **Good**: the ordinary flow (type, then submit) no longer mixes, and the hold ends within a fraction of a second of the submit. A person sees a count and can deliver at once. The wait is bounded, so a remote peer that keeps typing cannot stop delivery for good.
+- **A mitigation**: text still on the line when the wait times out, piles up or is released by hand is mixed with the message.
+- **Too long a wait**: after the text is erased by hand, or when `working` comes later than 1 second, the hold lasts until the next confirmed submit or the 3 minutes.
+- **A false release**: `working` for another reason within 1 second of an Enter clears the hold although text remains.
+- **Not covered**: programs that do not send OSC 7501 behave as before. Keys typed between a paste and its Enter can still mix in. Other PCs see no sign of the wait.
+- **The record starts when OSC 7501 becomes active**: what was typed earlier was usually typed at the shell that started the program. So text typed ahead before the agent's first status report is not protected.
+- **A release covers only what waits**: the "stop holding" mark of a queue (piled up or `Deliver`) is dropped once nothing waits. A queue can live longer than that (the last paste's Enter is pending), and a later delivery must be held again.
+- **Rules**: `.agents/rules/invariants.md` §13 Input Hold.
+
+## References
+
+- Design spec [`2026-12-30-noriba-issue438-hold-delivery-while-typing-design.md`](../superpowers/specs/2026-12-30-noriba-issue438-hold-delivery-while-typing-design.md) (§3, §5, §7)
+- Spike [`2026-12-30-issue-438-typing-hold-spike.md`](../superpowers/spikes/2026-12-30-issue-438-typing-hold-spike.md) (§3, §4)
+- [ADR 0023](0023-messages-arrive-as-keyboard-input.md) (delivery as keyboard input, the per-terminal queue)
+- [ADR 0027](0027-osc7501-single-source-of-agent-status.md) (OSC 7501 as the source of agent status)

@@ -46,3 +46,7 @@ OSC 7501 was defined in October 2026, and `agy` 1.4.0+ and Claude Code 2.1.295+ 
 - Design spec [`2026-11-04-noriba-issue114-agy-osc7501-env-design.md`](../superpowers/specs/2026-11-04-noriba-issue114-agy-osc7501-env-design.md) (§1, §2, D1-D4)
 - [ADR 0012](0012-bundle-modern-conpty-host.md) (bundled ConPTY host)
 - `docs/history.md` v0.5.21 (#112), v0.5.23 (#124), v0.5.25 (#129), v0.5.32 (#158), v0.5.35 (#114)
+
+## Later changes
+
+- 2026-12-30 (#438): Codex CLI 0.180.0 sends OSC 7501 ([spike](../superpowers/spikes/2026-12-30-issue-438-typing-hold-spike.md) §3.4), so the statement above that Codex CLI does not send it is out of date.
