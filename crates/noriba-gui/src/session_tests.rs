@@ -613,7 +613,30 @@ fn input_holds_only_when_osc7501_is_active() {
     s.send_input(b"a", t0).unwrap();
     assert_eq!(fake.lock().unwrap().outgoing(), b"a");
     assert_eq!(s.input_hold_until(), None);
-    // The input was recorded before the program spoke OSC 7501.
+    feed_7501(&mut s, &fake, "idle");
+    assert_eq!(s.input_hold_until(), None);
+    s.send_input(b"b", t0).unwrap();
+    assert_eq!(s.input_hold_until(), Some(t0 + input_ledger::HOLD_TIMEOUT));
+}
+
+#[test]
+fn input_typed_before_osc7501_starts_is_forgotten() {
+    for state in ["idle", "working", "blocked", "done", "error"] {
+        let (mut s, fake) = session_with_fake(80, 24);
+        s.send_input(b"claude", Instant::now()).unwrap();
+        s.send_input(b"\r", Instant::now()).unwrap();
+        feed_7501(&mut s, &fake, state);
+        assert_eq!(s.input_hold_until(), None, "{state}");
+    }
+}
+
+#[test]
+fn input_typed_after_osc7501_starts_holds() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    feed_7501(&mut s, &fake, "idle");
+    let t0 = Instant::now();
+    s.send_input(b"a", t0).unwrap();
+    // A later report of an already active program forgets nothing.
     feed_7501(&mut s, &fake, "idle");
     assert_eq!(s.input_hold_until(), Some(t0 + input_ledger::HOLD_TIMEOUT));
 }

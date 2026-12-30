@@ -567,6 +567,12 @@ impl Session {
 
     /// Apply a ProgramStatusEvent to update OSC 7501 tracking and effective status.
     pub fn apply_program_status_event(&mut self, event: &ProgramStatusEvent) {
+        // What was typed before the program announced itself went to another one
+        // (the shell line that started it). Before the match, so that a first
+        // `working` finds nothing to clear (#438).
+        if !self.osc7501_active && !matches!(event.state, ProgramState::Clear) {
+            self.ledger.reset();
+        }
         match event.state {
             ProgramState::Clear => {
                 self.osc7501_active = false;

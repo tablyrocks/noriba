@@ -204,6 +204,19 @@ fn enter_on_an_empty_prompt_does_not_hold() {
 }
 
 #[test]
+fn the_command_that_started_the_agent_does_not_hold() {
+    let mut g = G::plain();
+    for c in "claude".chars() {
+        g.key(KeyEvent::char(c));
+    }
+    g.enter();
+    g.osc("idle");
+    g.deliver("hello");
+    assert_eq!(g.written(), "claude\rhello");
+    assert_eq!(g.held(), 0);
+}
+
+#[test]
 fn a_remote_key_holds_a_reply() {
     let mut g = G::new();
     let input = IncomingInput {
