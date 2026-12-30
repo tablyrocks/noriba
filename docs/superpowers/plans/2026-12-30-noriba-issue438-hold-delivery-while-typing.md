@@ -155,7 +155,7 @@ Conditions the spec implies and that are most likely to bite a person; each has 
 - Order inside `step`: not alive, pending Enter, startup gate, **input hold**, next paste. The input hold returns `Step::Wait(hold_until)` when a delivery waits, `hold_until` is in the future and the hold is not released.
 - `push` sets the released flag when, after the push, `waiting.len() >= HOLD_RELEASE_DELIVERIES` or `queued_bytes >= HOLD_RELEASE_BYTES`. The flag lives in the queue, so it is gone when the idle queue is dropped.
 
-- [ ] **Step 1: Update the existing `step` calls to pass `None`, then write the failing tests** (`t0`, a delivery `d(text, enter)`)
+- [x] **Step 1: Update the existing `step` calls to pass `None`, then write the failing tests** (`t0`, a delivery `d(text, enter)`)
   - `a_delivery_waits_for_the_input_hold`: push, `step(t0, true, true, Some(t0 + 60 s))` is `Step::Wait(t0 + 60 s)`; `held_len` is 1.
   - `the_hold_ends_at_its_time`: `step(t0 + 60 s, true, true, Some(t0 + 60 s))` is `Step::Paste`.
   - `no_hold_time_pastes_at_once`: `step(.., None)` is `Step::Paste`.
@@ -165,10 +165,10 @@ Conditions the spec implies and that are most likely to bite a person; each has 
   - `128_kib_release_the_hold`: two deliveries of 64 KiB.
   - `release_hold_pastes_everything_queued`: push two, `release_hold()`, both paste; a queue built anew holds again.
   - `an_empty_queue_never_waits_for_the_hold`: `step(.., Some(far))` on an empty queue is `Step::Idle`.
-- [ ] **Step 2: Run `cargo test -p noriba-gui delivery_queue` and see them fail**
-- [ ] **Step 3: Implement the argument, the flag and the two methods**
-- [ ] **Step 4: Run the tests and both cross-target checks**
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 2: Run `cargo test -p noriba-gui delivery_queue` and see them fail**
+- [x] **Step 3: Implement the argument, the flag and the two methods**
+- [x] **Step 4: Run the tests and both cross-target checks**
+- [x] **Step 5: Commit, push, post the review verdict**
   Commit: `feat(msg): let a terminal queue hold its pastes until a given time (#438)`
 
 ### Task 4: Input sites, `sync_deliveries` and the manual release
