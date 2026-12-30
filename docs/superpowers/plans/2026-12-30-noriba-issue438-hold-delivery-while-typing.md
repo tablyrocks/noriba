@@ -73,7 +73,7 @@ Conditions the spec implies and that are most likely to bite a person; each has 
   }
   ```
 
-- [ ] **Step 1: Write the failing tests** (one per row of spec 5.1; `t0` is any `Instant`, `ms(n)` a `Duration`)
+- [x] **Step 1: Write the failing tests** (one per row of spec 5.1; `t0` is any `Instant`, `ms(n)` a `Duration`)
 
   | Test | Sequence | Assertion |
   |---|---|---|
@@ -91,10 +91,10 @@ Conditions the spec implies and that are most likely to bite a person; each has 
   | `a_paste_is_other_input` | `note_written(b"\x1b[200~hi\x1b[201~", t0, false)` | `Some(..)` |
   | `reset_clears_everything` | `a`, `\r`, `reset()`, `note_working` | `None`, and a later `a` holds again |
 
-- [ ] **Step 2: Run `cargo test -p noriba-gui session_input_ledger` and see it fail to compile**
-- [ ] **Step 3: Implement `InputLedger`** with the three fields of spec 5.1. An empty `bytes` changes nothing.
-- [ ] **Step 4: Run the tests, `cargo check-win` and `cargo check-mac`**
-- [ ] **Step 5: Commit, push and open the draft PR**
+- [x] **Step 2: Run `cargo test -p noriba-gui session_input_ledger` and see it fail to compile**
+- [x] **Step 3: Implement `InputLedger`** with the three fields of spec 5.1. An empty `bytes` changes nothing.
+- [x] **Step 4: Run the tests, `cargo check-win` and `cargo check-mac`**
+- [x] **Step 5: Commit, push and open the draft PR**
   Commit: `feat(session): add the input ledger that tells unfinished input from a confirmed submit (#438)`
   Push: `git push -u origin feature/issue-438-hold-delivery-while-typing`
   PR: `gh pr create --draft --title "msg: hold an incoming message while a person is typing in the terminal (#438)" --body "Closes #438. ..."` (body: the goal, the spec and spike links, the limits of spec 5.8, `Security Review: Required`).
