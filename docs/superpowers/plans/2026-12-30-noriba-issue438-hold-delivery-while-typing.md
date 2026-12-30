@@ -277,7 +277,7 @@ Conditions the spec implies and that are most likely to bite a person; each has 
 - `WidgetAction::DeliverHeld(tid)` calls `deliver_held_now(tid)` and invalidates; it returns no follow-up action.
 - A frame must be requested when the held count changes without input (a message arrives while held: `enqueue_delivery` already marks dirty on `Queued`; check that the indicator appears in that frame).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `a_held_message_shows_the_indicator_in_the_header`: after typing and a delivery, the built tree's `MainTerminalContainer` has `held == Some(1)` and the hit map has `HeaderDeliverButton(tid)`.
   - `the_sidebar_row_and_the_preview_card_show_the_held_mark`: `messaging_badge == Some(BadgeKind::MsgHeld)`; back to `MsgAutoEnter` after the submit.
   - `clicking_deliver_writes_the_held_message`: dispatching `WidgetAction::DeliverHeld(tid)` writes the paste and the next tree has `held == None`.
@@ -286,10 +286,10 @@ Conditions the spec implies and that are most likely to bite a person; each has 
   - `a_background_terminal_shows_only_the_mark`: a held terminal that is not the active one has the row mark, and the active terminal's header has no indicator.
   - `the_tooltip_names_only_the_count`: the tooltip text of both ids is `held_tooltip(1)`.
   - `a_remote_terminal_row_never_shows_the_held_mark`.
-- [ ] **Step 2: Run `cargo test -p noriba-gui delivery_hold_ui badges` and see them fail**
-- [ ] **Step 3: Implement the ids, the action, the tree field, the badge override and the tooltip**
-- [ ] **Step 4: Run `cargo test --workspace` and both cross-target checks**
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 2: Run `cargo test -p noriba-gui delivery_hold_ui badges` and see them fail**
+- [x] **Step 3: Implement the ids, the action, the tree field, the badge override and the tooltip**
+- [x] **Step 4: Run `cargo test --workspace` and both cross-target checks**
+- [x] **Step 5: Commit, push, post the review verdict**
   Commit: `feat(gui): show held deliveries in the header and the sidebar and deliver them on request (#438)`
 
 ### Task 7: ADRs and invariants
