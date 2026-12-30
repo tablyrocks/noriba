@@ -42,6 +42,9 @@ const COMMAND_HISTORY_CAPACITY: usize = 100;
 #[path = "session_generation.rs"]
 mod generation;
 
+#[path = "session_input_ledger.rs"]
+mod input_ledger;
+
 /// Cap on `Session::output_tail` (v0.4.8: crash diagnostics opt-in raw
 /// output tail, `settings.crash_diagnostics.include_pty_output`).
 const OUTPUT_TAIL_CAPACITY: usize = 50;
