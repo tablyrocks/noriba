@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use noriba_gallery::widgets::{ProjectRail, TooltipSide, held_tooltip};
+use noriba_gallery::widgets::{ProjectRail, TooltipSide, held_tooltip, parked_tooltip};
 
 use crate::shortcut::ShortcutScheme;
 use crate::state::tooltip::TooltipTarget;
@@ -76,7 +76,12 @@ impl App {
                 if count == 0 {
                     return None;
                 }
-                (held_tooltip(count), TooltipSide::Below)
+                let text = if self.held_deliveries_parked(*tid) {
+                    parked_tooltip(count)
+                } else {
+                    held_tooltip(count)
+                };
+                (text, TooltipSide::Below)
             }
             // #298: the full label only; a row's target (a path or a URL) is
             // never shown (invariants §18 "No Leaks").

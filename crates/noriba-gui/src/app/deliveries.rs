@@ -145,6 +145,11 @@ impl App {
             .map_or(0, |q| q.held_len(now, hold_until))
     }
 
+    /// Whether `tid`'s held deliveries are parked: their program is gone.
+    pub(crate) fn held_deliveries_parked(&self, tid: TerminalId) -> bool {
+        self.deliveries.get(&tid).is_some_and(|q| q.is_parked())
+    }
+
     /// The `Deliver` button: stop holding `tid`'s queue and step it. `false` when
     /// nothing was held.
     pub(crate) fn deliver_held_now(&mut self, tid: TerminalId) -> bool {

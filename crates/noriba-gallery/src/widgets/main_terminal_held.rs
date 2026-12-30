@@ -16,6 +16,17 @@ pub fn held_tooltip(count: usize) -> String {
     format!("{count} {noun} waiting for your input")
 }
 
+/// The same while the deliveries are parked: their program is gone, so `Deliver`
+/// types them to whatever reads the terminal now.
+pub fn parked_tooltip(count: usize) -> String {
+    let (noun, pronoun) = if count == 1 {
+        ("message", "it")
+    } else {
+        ("messages", "them")
+    };
+    format!("{count} {noun} held for a program that has ended; Deliver types {pronoun} here")
+}
+
 impl MainTerminalContainer {
     pub const DELIVER_LABEL: &str = "Deliver";
 
@@ -250,5 +261,17 @@ mod tests {
     fn held_tooltip_counts() {
         assert_eq!(held_tooltip(1), "1 message waiting for your input");
         assert_eq!(held_tooltip(3), "3 messages waiting for your input");
+    }
+
+    #[test]
+    fn parked_tooltip_counts() {
+        assert_eq!(
+            parked_tooltip(1),
+            "1 message held for a program that has ended; Deliver types it here"
+        );
+        assert_eq!(
+            parked_tooltip(3),
+            "3 messages held for a program that has ended; Deliver types them here"
+        );
     }
 }

@@ -49,7 +49,7 @@ pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
 pub use main_terminal_container::{
     HeaderAction, MainTerminalContainer, MainTerminalContainerHit, PreviewsButton,
 };
-pub use main_terminal_held::held_tooltip;
+pub use main_terminal_held::{held_tooltip, parked_tooltip};
 pub use modal_frame::ModalFrame;
 pub use pill_button::{PillButton, PillButtonVariant};
 pub use preview_card::{PreviewCard, PreviewCardHit, StatusTone};

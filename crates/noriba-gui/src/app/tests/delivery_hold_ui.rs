@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use noriba_gallery::widgets::{BadgeKind, TooltipSide, held_tooltip};
+use noriba_gallery::widgets::{BadgeKind, TooltipSide, held_tooltip, parked_tooltip};
 use noriba_viewer::protocol::IpcRequest;
 
 use super::delivery_hold::{ENTER_WAIT, G};
@@ -236,6 +236,32 @@ fn the_tooltip_names_only_the_count() {
     ] {
         assert_eq!(tooltip(&mut g, &mut router, &id), want, "{id:?}");
     }
+}
+
+#[test]
+fn the_tooltip_says_so_while_parked() {
+    let mut g = held();
+    let mut router = frame(&mut g);
+    let ids = [
+        WidgetId::HeaderDeliverButton(g.tid),
+        WidgetId::HeaderHeldIcon(g.tid),
+    ];
+    let waiting = Some((held_tooltip(1), TooltipSide::Below));
+    assert_eq!(tooltip(&mut g, &mut router, &ids[0]), waiting);
+    g.osc("clear");
+    g.step();
+    for id in &ids {
+        // A tooltip already up keeps its text: the pointer leaves and comes back.
+        router.on_mouse_move(&mut g.app, &mut Rec, 0, 0, 0, 0);
+        let mut router = frame(&mut g);
+        let parked = Some((parked_tooltip(1), TooltipSide::Below));
+        assert_eq!(tooltip(&mut g, &mut router, id), parked, "{id:?}");
+    }
+    router.on_mouse_move(&mut g.app, &mut Rec, 0, 0, 0, 0);
+    let mut router = frame(&mut g);
+    leave(&mut g);
+    g.step();
+    assert_eq!(tooltip(&mut g, &mut router, &ids[0]), None);
 }
 
 #[test]

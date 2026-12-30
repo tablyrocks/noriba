@@ -79,7 +79,7 @@ pub(crate) enum Step {
     Enter,
     /// Nothing to write before this time.
     Wait(Instant),
-    /// Nothing queued.
+    /// Nothing to do and no time to wait for: nothing queued, or the queue is parked.
     Idle,
 }
 
