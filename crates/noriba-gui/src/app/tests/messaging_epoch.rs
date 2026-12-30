@@ -485,7 +485,7 @@ fn a_cutover_drops_undelivered_messages_and_replies_keeps_the_enter_of_a_pasted_
     // One paste already written, whose Enter is still due.
     assert!(q.push(delivery(DeliverySource::Message)));
     let now = Instant::now();
-    let crate::app::delivery_queue::Step::Paste(pasted) = q.step(now, true, true) else {
+    let crate::app::delivery_queue::Step::Paste(pasted) = q.step(now, true, true, None) else {
         panic!("the first delivery is pasted");
     };
     q.pasted(&pasted, now);

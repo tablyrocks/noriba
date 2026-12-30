@@ -132,7 +132,7 @@ impl App {
                     .sessions
                     .get(&tid)
                     .is_some_and(|s| s.bracketed_paste_active());
-                match queue.step(now, alive, bracketed) {
+                match queue.step(now, alive, bracketed, None) {
                     Step::Paste(d) => {
                         if self.paste_into(tid, &d.text, d.allow_newlines) {
                             queue.pasted(&d, now);

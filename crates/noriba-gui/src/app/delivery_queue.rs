@@ -34,6 +34,11 @@ pub(crate) const GATE_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const MAX_QUEUED_DELIVERIES: usize = 16;
 /// Most text bytes one terminal's queue holds.
 pub(crate) const MAX_QUEUED_BYTES: usize = 256 * 1024;
+/// A queue with this many deliveries waiting stops holding them for unfinished input
+/// (#438): half the limit, so deliveries that arrive while it drains still fit.
+pub(crate) const HOLD_RELEASE_DELIVERIES: usize = 8;
+/// The same for the queued text bytes.
+pub(crate) const HOLD_RELEASE_BYTES: usize = 128 * 1024;
 
 /// How long after the paste of `text` its Enter is written:
 /// `ENTER_DELAY` plus `ENTER_DELAY_PER_CHAR` per character, `ENTER_DELAY_MAX` at most.
@@ -90,6 +95,9 @@ pub(crate) struct TerminalQueue {
     /// closing drops it.
     enter_due: Option<Instant>,
     gate: Option<StartupGate>,
+    /// The input hold is off for this queue (piled up, or released by hand). It
+    /// goes away with the queue, which the caller drops once it is idle.
+    hold_released: bool,
 }
 
 impl TerminalQueue {
@@ -126,13 +134,25 @@ impl TerminalQueue {
         }
         self.queued_bytes += d.text.len();
         self.waiting.push_back(d);
+        if self.waiting.len() >= HOLD_RELEASE_DELIVERIES || self.queued_bytes >= HOLD_RELEASE_BYTES
+        {
+            self.hold_released = true;
+        }
         true
     }
 
     /// The next action at `now`. `alive == false` empties the queue and returns `Idle`.
     /// `bracketed` is whether the terminal has bracketed paste on; while the startup
     /// gate is up nothing is pasted until it is on and the output has been quiet.
-    pub(crate) fn step(&mut self, now: Instant, alive: bool, bracketed: bool) -> Step {
+    /// `hold_until` is until when the terminal has unfinished input (#438): no
+    /// paste before that time, unless the hold is released. It never delays an Enter.
+    pub(crate) fn step(
+        &mut self,
+        now: Instant,
+        alive: bool,
+        bracketed: bool,
+        hold_until: Option<Instant>,
+    ) -> Step {
         if !alive {
             self.waiting.clear();
             self.queued_bytes = 0;
@@ -171,6 +191,9 @@ impl TerminalQueue {
                 return Step::Wait(ready_at);
             }
         }
+        if let Some(until) = self.input_hold(now, hold_until) {
+            return Step::Wait(until);
+        }
         match self.waiting.pop_front() {
             Some(d) => {
                 self.queued_bytes -= d.text.len();
@@ -178,6 +201,38 @@ impl TerminalQueue {
             }
             None => Step::Idle,
         }
+    }
+
+    /// The time the input hold keeps the next paste until, when it is in force at `now`.
+    fn input_hold(&self, now: Instant, hold_until: Option<Instant>) -> Option<Instant> {
+        hold_until.filter(|&until| now < until && !self.hold_released && !self.waiting.is_empty())
+    }
+
+    /// Stop holding what is queued for input. With nothing waiting it does nothing,
+    /// so it cannot release a later delivery of a queue that is still alive (an
+    /// Enter pending, or the startup gate up).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the Deliver path calls it (#438)")
+    )]
+    pub(crate) fn release_hold(&mut self) {
+        if !self.waiting.is_empty() {
+            self.hold_released = true;
+        }
+    }
+
+    /// How many deliveries wait because of `hold_until` at `now`: 0 when none, when
+    /// released, or while a pending Enter or the startup gate is what they wait for.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the held indicator reads it (#438)")
+    )]
+    pub(crate) fn held_len(&self, now: Instant, hold_until: Option<Instant>) -> usize {
+        if self.enter_due.is_some() || self.gate.is_some() {
+            return 0;
+        }
+        self.input_hold(now, hold_until)
+            .map_or(0, |_| self.waiting.len())
     }
 
     /// The paste returned by `step` was written at `now`; its Enter, if it has one, is due `enter_delay` of its text later.
