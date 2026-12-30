@@ -44,6 +44,8 @@ Only the receiving program knows whether its input line is empty. The spike foun
 - **Not covered**: programs that do not send OSC 7501 behave as before. Keys typed between a paste and its Enter can still mix in. Other PCs see no sign of the wait.
 - **The record starts when OSC 7501 becomes active**: what was typed earlier was usually typed at the shell that started the program. So text typed ahead before the agent's first status report is not protected.
 - **A parked delivery waits without a time limit**: it can fill the queue, and later deliveries are then refused. It is lost when noriba quits.
+- **An exit can go unseen or come too late**: the Enter that submits an agent's exit command can release the hold just before the agent exits, and a program that ends without `state=clear` or OSC 133 marks leaves the hold running, so the held message is written to the shell 3 minutes after the last input.
+- **Deliver on a parked queue types into what is there now**: the tooltip says that the program has ended.
 - **The role is checked on arrival only**: a message held for input is still written after the terminal re-joins under another role.
 - **A release covers only what waits**: the "stop holding" mark of a queue (piled up or `Deliver`) is dropped once nothing waits. A queue can live longer than that (the last paste's Enter is pending), and a later delivery must be held again.
 - **Rules**: `.agents/rules/invariants.md` §13 Input Hold.

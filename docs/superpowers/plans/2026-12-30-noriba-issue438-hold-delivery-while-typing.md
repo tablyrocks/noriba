@@ -14,7 +14,7 @@
 1. The precondition re-check before a paste (joined, auto-enter, sharing) still runs for a held delivery; a terminal that left messaging while a delivery was held gets nothing.
 2. The Enter of a written paste is always written (ADR 0023 rule S2); the hold only delays pastes.
 3. Neither the text nor the sender of a message reaches a log or the held indicator; only a count does.
-4. What the hold can keep is limited (the pile-up release: 8 deliveries or 128 KiB), and it ends by timeout once input stops (`HOLD_TIMEOUT`). There is no absolute time limit: a remote peer that keeps sending keys can delay fewer than 8 deliveries until it stops or someone presses `Deliver`.
+4. What the hold can keep is limited (the pile-up release: 8 deliveries or 128 KiB), and it ends by timeout once input stops (`HOLD_TIMEOUT`). There is no absolute time limit: a remote peer that keeps sending keys can delay fewer than 8 deliveries until it stops or someone presses `Deliver`. The 8 / 128 KiB release and the timeout hold only while the program is there: a parked queue keeps up to 16 deliveries / 256 KiB and has no timeout.
 5. No new IPC op, wire field or key handling.
 6. `sanitize_content` and the bracketed paste handling are unchanged.
 
@@ -322,5 +322,7 @@ Run a debug build beside the installed noriba: `NORIBA_DEV_PROFILE=<absolute fol
 | 8 | Type `half` in A, switch to B, send from B | A's row shows the hourglass while B is in front; B's header shows nothing |
 | 9 | macOS: start an IME composition in A (do not commit), send from B | The message waits until the composition is committed and submitted |
 | 10 | In a plain shell terminal joined with `--auto-enter`, type `ls` (no Enter), send from B | Pasted at once (no OSC 7501: unchanged behaviour) |
+| 11 | Quit each CLI (idle and working) with a message held | Idle, no `working`: the message stays held with the indicator in the shell, and `Deliver` types it. Working: see the limit of spec 5.8 (pasted as the agent quits); note what is seen |
+| 12 | Check that `agy` sends `state=clear` when it quits: hold a message, quit `agy` | The message stays parked in the shell; nothing is written after 3 minutes |
 
 Repeat rows 1 to 4 with Codex CLI and Antigravity CLI where they are installed. Write what was seen on each OS in a PR comment.
