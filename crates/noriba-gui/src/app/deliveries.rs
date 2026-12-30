@@ -6,12 +6,17 @@
 //! needs it joined and sharing its screen; `sync_deliveries` re-checks that
 //! before every step and drops only deliveries not yet pasted. The Enter of a
 //! written paste is always written, unless the terminal dies, exits or closes.
+//! While a program that speaks OSC 7501 has unfinished input, pastes wait:
+//! until 3 minutes after the input stops, a pile-up or the `Deliver` button
+//! (#438). What is held when that program goes away stays held until one is
+//! there again or `Deliver` is pressed.
 
 use std::time::Instant;
 
 use super::App;
 use super::DeadlineKind;
 use super::delivery_queue::{Delivery, DeliverySource, Step, TerminalQueue};
+use crate::session::HOLD_TIMEOUT;
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalStatus;
 
@@ -27,13 +32,25 @@ pub(in crate::app) enum Enqueued {
 }
 
 impl App {
-    /// Queue `d` for `tid` and step the queues at once.
+    /// Queue `d` for `tid` and step the queues at once. A delivery refused while
+    /// others are held for input releases that hold and is tried once more, so
+    /// the hold does not fill the queue against it (#438).
     pub(in crate::app) fn enqueue_delivery(&mut self, tid: TerminalId, d: Delivery) -> Enqueued {
         if !self.delivery_target_alive(tid) {
             return Enqueued::NotRunning;
         }
         let len = d.text.len();
-        if !self.deliveries.entry(tid).or_default().push(d) {
+        let now = Instant::now();
+        // A copy is kept only while a hold can be the reason for a refusal. A
+        // parked queue is only released by a person.
+        let parked = self.deliveries.get(&tid).is_some_and(|q| q.is_parked());
+        let retry = (!parked && self.held_deliveries(tid, now) > 0).then(|| d.clone());
+        let mut queued = self.deliveries.entry(tid).or_default().push(d);
+        if !queued && let Some(d) = retry {
+            self.deliver_held_now(tid);
+            queued = self.deliveries.entry(tid).or_default().push(d);
+        }
+        if !queued {
             // Length only: message text never reaches a log.
             tracing::warn!(terminal = ?tid, len, "delivery queue full, delivery refused");
             return Enqueued::Full;
@@ -91,17 +108,70 @@ impl App {
         let Some(session) = self.sessions.get_mut(&tid) else {
             return false;
         };
-        let _ = session.send(b"\r");
+        let _ = session.send_input(b"\r", Instant::now());
         self.note_user_input(tid);
         true
     }
 
+    /// Until when `tid`'s deliveries wait for unfinished input at `now` (#438).
+    /// `None` unless the program speaks OSC 7501. A composition in the terminal
+    /// is input not yet written, so it holds for as long as it lasts.
+    pub(in crate::app) fn delivery_hold_until(
+        &self,
+        tid: TerminalId,
+        now: Instant,
+    ) -> Option<Instant> {
+        let session = self.sessions.get(&tid)?;
+        if !session.is_osc7501_active() {
+            return None;
+        }
+        // A modal or the reply panel composes in its own text field.
+        let composing = self.composition.is_some()
+            && self.state.active_terminal == Some(tid)
+            && self.state.modal_stack.is_empty()
+            && !self.remote_input_has_focus();
+        if composing {
+            Some(now + HOLD_TIMEOUT)
+        } else {
+            session.input_hold_until()
+        }
+    }
+
+    /// How many deliveries of `tid` wait for unfinished input.
+    pub(crate) fn held_deliveries(&self, tid: TerminalId, now: Instant) -> usize {
+        let hold_until = self.delivery_hold_until(tid, now);
+        self.deliveries
+            .get(&tid)
+            .map_or(0, |q| q.held_len(now, hold_until))
+    }
+
+    /// Whether `tid`'s held deliveries are parked: their program is gone.
+    pub(crate) fn held_deliveries_parked(&self, tid: TerminalId) -> bool {
+        self.deliveries.get(&tid).is_some_and(|q| q.is_parked())
+    }
+
+    /// The `Deliver` button: stop holding `tid`'s queue and step it. `false` when
+    /// nothing was held.
+    pub(crate) fn deliver_held_now(&mut self, tid: TerminalId) -> bool {
+        let now = Instant::now();
+        if self.held_deliveries(tid, now) == 0 {
+            return false;
+        }
+        if let Some(q) = self.deliveries.get_mut(&tid) {
+            q.release_hold();
+        }
+        self.sync_deliveries(now);
+        true
+    }
+
     /// Phase A: write every delivery step that is due at `now` and arm
-    /// `DeadlineKind::Delivery` for the earliest one still ahead.
+    /// `DeadlineKind::Delivery` for the earliest one still ahead. Also records
+    /// the held counts and asks for a full frame when they change (#438).
     pub(crate) fn sync_deliveries(&mut self, now: Instant) {
         let ids: Vec<TerminalId> = self.deliveries.keys().copied().collect();
         let mut earliest: Option<Instant> = None;
         let mut wrote = false;
+        let mut held = std::collections::HashMap::new();
         for tid in ids {
             let Some(mut queue) = self.deliveries.remove(&tid) else {
                 continue;
@@ -126,17 +196,29 @@ impl App {
                 // Count only: message text never reaches a log.
                 tracing::debug!(terminal = ?tid, dropped, "queued deliveries dropped: precondition lost");
             }
+            queue.follow_program(
+                self.sessions
+                    .get(&tid)
+                    .is_some_and(|s| s.is_osc7501_active()),
+            );
             loop {
                 let alive = self.delivery_target_alive(tid);
                 let bracketed = self
                     .sessions
                     .get(&tid)
                     .is_some_and(|s| s.bracketed_paste_active());
-                match queue.step(now, alive, bracketed) {
+                // Asked every step: a paste just written is unfinished input itself.
+                let hold_until = self.delivery_hold_until(tid, now);
+                match queue.step(now, alive, bracketed, hold_until) {
                     Step::Paste(d) => {
                         if self.paste_into(tid, &d.text, d.allow_newlines) {
                             queue.pasted(&d, now);
                             wrote = true;
+                            // The wait a reply answers ends when the reply is written,
+                            // not when it is accepted: it may be held for input first.
+                            if d.source == DeliverySource::RemoteReply {
+                                self.acknowledge_wait(tid);
+                            }
                         } else {
                             queue.paste_failed();
                         }
@@ -150,6 +232,12 @@ impl App {
                     }
                     Step::Idle => break,
                 }
+            }
+            let hold_until = self.delivery_hold_until(tid, now);
+            queue.note_input_hold(now, hold_until);
+            let count = queue.held_len(now, hold_until);
+            if count > 0 {
+                held.insert(tid, count);
             }
             if !queue.is_idle() {
                 self.deliveries.insert(tid, queue);
@@ -169,6 +257,14 @@ impl App {
         }
         if wrote {
             self.mark_dirty();
+        }
+        // A hold can begin or end without a byte written: the indicator still needs a frame.
+        let held_changed = held != self.held_counts;
+        if held_changed {
+            self.held_counts = held;
+            self.frame_policy.note_external_change();
+        }
+        if wrote || held_changed {
             self.invalidate();
         }
     }

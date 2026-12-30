@@ -98,6 +98,10 @@ pub enum WidgetId {
     HeaderReconnectButton(TerminalId),
     /// #213: the `Close` pill in a dead terminal's header.
     HeaderCloseTerminalButton(TerminalId),
+    /// #438: the header's `Deliver` pill while deliveries are held.
+    HeaderDeliverButton(TerminalId),
+    /// #438: the hourglass beside it (tooltip only, no action).
+    HeaderHeldIcon(TerminalId),
     /// v0.5.17: the `⌨ Type` button in a shared remote terminal's header.
     RemoteInputButton(TerminalId),
     /// v0.5.17: the reply panel's background (absorbs clicks between parts).

@@ -24,6 +24,8 @@
 use crate::attention::{Attention, AttentionChange, AttentionTracker, Observation};
 use crate::state::session_status::{CommandRecord, RunBy, SessionStatus};
 use generation::ContentGeneration;
+pub(crate) use input_ledger::HOLD_TIMEOUT;
+use input_ledger::InputLedger;
 use noriba_pty::{ProcessExitStatus, Pty, PtyError};
 use noriba_terminal::{
     CursorStyle, FedChange, ProgramState, ProgramStatusEvent, Row, SelectionMode, Terminal,
@@ -41,6 +43,9 @@ const COMMAND_HISTORY_CAPACITY: usize = 100;
 // `terminal` / `generation` fields.
 #[path = "session_generation.rs"]
 mod generation;
+
+#[path = "session_input_ledger.rs"]
+mod input_ledger;
 
 /// Cap on `Session::output_tail` (v0.4.8: crash diagnostics opt-in raw
 /// output tail, `settings.crash_diagnostics.include_pty_output`).
@@ -101,6 +106,8 @@ pub struct Session {
     pub output_tail: Option<Arc<Mutex<VecDeque<String>>>>,
     /// v0.5.10: what a preview card shows may have changed.
     generation: ContentGeneration,
+    /// #438: whether unfinished input may sit on the program's input line.
+    ledger: InputLedger,
 }
 
 impl Session {
@@ -140,6 +147,7 @@ impl Session {
             output_tail: None,
             notification_text: None,
             generation: ContentGeneration::default(),
+            ledger: InputLedger::default(),
         }
     }
 
@@ -280,6 +288,49 @@ impl Session {
     /// Encode-ready bytes → PTY.
     pub fn send(&mut self, bytes: &[u8]) -> Result<(), PtyError> {
         self.pty.write(bytes)
+    }
+
+    /// `send`, and the bytes are recorded as input of a person (or of a
+    /// delivery) at `now`.
+    pub fn send_input(&mut self, bytes: &[u8], now: Instant) -> Result<(), PtyError> {
+        let working = self.is_program_working();
+        self.send(bytes)?;
+        self.ledger.note_written(bytes, now, working);
+        Ok(())
+    }
+
+    /// `send_input` for a key of the remote viewer `viewer`.
+    pub fn send_viewer_input(
+        &mut self,
+        bytes: &[u8],
+        now: Instant,
+        viewer: u64,
+    ) -> Result<(), PtyError> {
+        let working = self.is_program_working();
+        self.send(bytes)?;
+        self.ledger.note_viewer_written(bytes, now, working, viewer);
+        Ok(())
+    }
+
+    /// Stop holding for input that is nothing but `viewer`'s own keys: a text
+    /// reply of that viewer is about to be delivered (#438).
+    pub fn forget_viewer_input(&mut self, viewer: u64) {
+        if self.ledger.is_only_from(viewer) {
+            self.ledger.reset();
+        }
+    }
+
+    fn is_program_working(&self) -> bool {
+        matches!(self.osc7501_state, Some(ProgramState::Working))
+    }
+
+    /// Until when deliveries wait for unfinished input: `None` unless
+    /// OSC 7501 is active.
+    pub fn input_hold_until(&self) -> Option<Instant> {
+        if !self.osc7501_active {
+            return None;
+        }
+        self.ledger.hold_until()
     }
 
     /// Drain any response bytes the terminal has queued for the host
@@ -541,13 +592,21 @@ impl Session {
 
     /// Apply a ProgramStatusEvent to update OSC 7501 tracking and effective status.
     pub fn apply_program_status_event(&mut self, event: &ProgramStatusEvent) {
+        // What was typed before the program announced itself usually went to another
+        // one (the shell line that started it). Before the match, so that a first
+        // `working` finds nothing to clear (#438).
+        if !self.osc7501_active && !matches!(event.state, ProgramState::Clear) {
+            self.ledger.reset();
+        }
         match event.state {
             ProgramState::Clear => {
                 self.osc7501_active = false;
                 self.osc7501_state = None;
                 self.osc7501_working_start = None;
+                self.ledger.reset();
             }
             ProgramState::Working => {
+                self.ledger.note_working(Instant::now());
                 self.osc7501_active = true;
                 self.osc7501_seen_in_command = true;
                 self.osc7501_state = Some(ProgramState::Working);
@@ -571,6 +630,7 @@ impl Session {
         self.osc7501_state = None;
         self.osc7501_working_start = None;
         self.osc7501_seen_in_command = false;
+        self.ledger.reset();
         self.recompute_status();
     }
 

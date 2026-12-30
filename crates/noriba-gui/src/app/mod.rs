@@ -298,6 +298,8 @@ pub struct App {
     /// #288: deliveries waiting to be pasted, and Enters waiting to be written, per terminal.
     deliveries:
         std::collections::HashMap<crate::state::ids::TerminalId, delivery_queue::TerminalQueue>,
+    /// #438: the held counts as of the last `sync_deliveries`; a change asks for a frame.
+    held_counts: std::collections::HashMap<crate::state::ids::TerminalId, usize>,
     /// #87: what the mirror publisher last sent (see `mirror_publish`).
     mirror_last_state: std::collections::HashMap<
         crate::state::ids::TerminalId,

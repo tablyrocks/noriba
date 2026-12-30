@@ -213,7 +213,6 @@ pub(crate) struct MirrorPublishers {
     /// #155: `Seen` frames waiting for the UI thread, in arrival order.
     seens: Mutex<Vec<IncomingSeen>>,
     inner: Mutex<Table>,
-    next_id: AtomicU64,
     /// Subscriber writer threads running (the cleanup of a dropped host waits for them to flush the farewell).
     writers: AtomicUsize,
     /// Test seam: runs inside `commit`, under the table lock, once the reservation is known to be current.
@@ -232,6 +231,10 @@ pub(crate) struct MirrorPublishers {
     sharing: Mutex<HashSet<TerminalUuid>>,
 }
 
+/// Subscriber ids are unique in the process, not per host: a terminal's input ledger outlives a host rebuild and
+/// must not take a later viewer for an earlier one (#438).
+static NEXT_SUBSCRIBER_ID: AtomicU64 = AtomicU64::new(0);
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -243,7 +246,6 @@ impl MirrorPublishers {
             inputs: Mutex::default(),
             seens: Mutex::default(),
             inner: Mutex::default(),
-            next_id: AtomicU64::default(),
             writers: AtomicUsize::new(0),
             #[cfg(test)]
             commit_hook: Mutex::default(),
@@ -407,7 +409,7 @@ impl MirrorPublishers {
     /// `MAX_PENDING_MIRROR`. Nothing here touches a committed subscriber: a connection that has not said `Hello`
     /// never evicts one.
     fn reserve(self: &Arc<Self>, instance: [u8; 16], shared: &Arc<Shared>) -> Option<Reservation> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let id = NEXT_SUBSCRIBER_ID.fetch_add(1, Ordering::Relaxed);
         let older = {
             let mut table = lock(&self.inner);
             if table.closed {

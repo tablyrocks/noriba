@@ -9,6 +9,10 @@
 //! Enter is always written (a lost precondition drops only deliveries not yet
 //! pasted); only a terminal that is gone drops a pending Enter.
 //!
+//! A queue whose deliveries were held for input when their program went away is
+//! parked (#438): nothing of it is pasted to what reads the terminal next, until
+//! a program that speaks OSC 7501 is there again or a person releases it.
+//!
 //! Pure state machine: no `App`, no PTY, no clock. The caller passes the time
 //! in and performs the writes the returned `Step` asks for.
 
@@ -34,6 +38,11 @@ pub(crate) const GATE_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const MAX_QUEUED_DELIVERIES: usize = 16;
 /// Most text bytes one terminal's queue holds.
 pub(crate) const MAX_QUEUED_BYTES: usize = 256 * 1024;
+/// A queue with this many deliveries waiting stops holding them for unfinished input
+/// (#438): half the limit, so deliveries that arrive while it drains still fit.
+pub(crate) const HOLD_RELEASE_DELIVERIES: usize = 8;
+/// The same for the queued text bytes.
+pub(crate) const HOLD_RELEASE_BYTES: usize = 128 * 1024;
 
 /// How long after the paste of `text` its Enter is written:
 /// `ENTER_DELAY` plus `ENTER_DELAY_PER_CHAR` per character, `ENTER_DELAY_MAX` at most.
@@ -70,7 +79,7 @@ pub(crate) enum Step {
     Enter,
     /// Nothing to write before this time.
     Wait(Instant),
-    /// Nothing queued.
+    /// Nothing to do and no time to wait for: nothing queued, or the queue is parked.
     Idle,
 }
 
@@ -90,6 +99,12 @@ pub(crate) struct TerminalQueue {
     /// closing drops it.
     enter_due: Option<Instant>,
     gate: Option<StartupGate>,
+    /// The input hold is off (piled up, or released by hand) until nothing waits.
+    hold_released: bool,
+    /// The input hold covered what waits when it was last looked at.
+    input_held: bool,
+    /// Held for a program that is gone: nothing is pasted, with no time limit.
+    parked: bool,
 }
 
 impl TerminalQueue {
@@ -126,18 +141,32 @@ impl TerminalQueue {
         }
         self.queued_bytes += d.text.len();
         self.waiting.push_back(d);
+        let piled_up = self.waiting.len() >= HOLD_RELEASE_DELIVERIES
+            || self.queued_bytes >= HOLD_RELEASE_BYTES;
+        if piled_up && !self.parked {
+            self.hold_released = true;
+        }
         true
     }
 
     /// The next action at `now`. `alive == false` empties the queue and returns `Idle`.
     /// `bracketed` is whether the terminal has bracketed paste on; while the startup
     /// gate is up nothing is pasted until it is on and the output has been quiet.
-    pub(crate) fn step(&mut self, now: Instant, alive: bool, bracketed: bool) -> Step {
+    /// `hold_until` is until when the terminal has unfinished input (#438): no
+    /// paste before that time, unless the hold is released. It never delays an Enter.
+    pub(crate) fn step(
+        &mut self,
+        now: Instant,
+        alive: bool,
+        bracketed: bool,
+        hold_until: Option<Instant>,
+    ) -> Step {
         if !alive {
             self.waiting.clear();
             self.queued_bytes = 0;
             self.enter_due = None;
             self.gate = None;
+            self.end_release_if_nothing_waits();
             return Step::Idle;
         }
         if let Some(at) = self.enter_due {
@@ -171,13 +200,74 @@ impl TerminalQueue {
                 return Step::Wait(ready_at);
             }
         }
+        if self.parked && !self.waiting.is_empty() {
+            return Step::Idle;
+        }
+        if let Some(until) = self.input_hold(now, hold_until) {
+            return Step::Wait(until);
+        }
         match self.waiting.pop_front() {
             Some(d) => {
                 self.queued_bytes -= d.text.len();
+                self.end_release_if_nothing_waits();
                 Step::Paste(d)
             }
             None => Step::Idle,
         }
+    }
+
+    /// The time the input hold keeps the next paste until, when it is in force at `now`.
+    fn input_hold(&self, now: Instant, hold_until: Option<Instant>) -> Option<Instant> {
+        hold_until.filter(|&until| now < until && !self.hold_released && !self.waiting.is_empty())
+    }
+
+    /// Whether the terminal's program speaks OSC 7501 now; call it before the
+    /// steps. Without one, deliveries that were held for input are parked. So is
+    /// what still waits when the program exits during a drain, whether the
+    /// release came from a pile-up or from `release_hold`.
+    pub(crate) fn follow_program(&mut self, speaks: bool) {
+        if speaks {
+            self.parked = false;
+        } else if self.input_held {
+            self.parked = true;
+            self.hold_released = false;
+        }
+    }
+
+    /// Remember whether input holds what waits; call it after the steps. A
+    /// pending Enter, the startup gate or a release do not change the answer.
+    pub(crate) fn note_input_hold(&mut self, now: Instant, hold_until: Option<Instant>) {
+        self.input_held = !self.waiting.is_empty() && hold_until.is_some_and(|until| now < until);
+    }
+
+    /// Whether the queue is parked.
+    pub(crate) fn is_parked(&self) -> bool {
+        self.parked
+    }
+
+    /// Stop holding for input until nothing waits, a parked queue included. With nothing waiting it does
+    /// nothing, so it cannot release a later delivery of a queue that is still alive
+    /// (an Enter pending, or the startup gate up).
+    pub(crate) fn release_hold(&mut self) {
+        if !self.waiting.is_empty() {
+            self.hold_released = true;
+            self.input_held = false;
+            self.parked = false;
+        }
+    }
+
+    /// How many deliveries wait because of `hold_until` at `now`, or are parked: 0
+    /// when none, when released, or while a pending Enter or the startup gate is
+    /// what they wait for. A parked queue counts whatever else it waits for.
+    pub(crate) fn held_len(&self, now: Instant, hold_until: Option<Instant>) -> usize {
+        if self.parked {
+            return self.waiting.len();
+        }
+        if self.enter_due.is_some() || self.gate.is_some() {
+            return 0;
+        }
+        self.input_hold(now, hold_until)
+            .map_or(0, |_| self.waiting.len())
     }
 
     /// The paste returned by `step` was written at `now`; its Enter, if it has one, is due `enter_delay` of its text later.
@@ -214,7 +304,17 @@ impl TerminalQueue {
         self.waiting
             .retain(|d| !(d.source == source && (d.enter || !only_entering)));
         self.queued_bytes = self.waiting.iter().map(|d| d.text.len()).sum();
+        self.end_release_if_nothing_waits();
         before - self.waiting.len()
+    }
+
+    /// A release covers what waits: once that is gone, the next delivery is held again.
+    fn end_release_if_nothing_waits(&mut self) {
+        if self.waiting.is_empty() {
+            self.hold_released = false;
+            self.input_held = false;
+            self.parked = false;
+        }
     }
 
     /// Test-only: how many deliveries wait to be pasted.

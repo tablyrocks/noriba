@@ -173,6 +173,12 @@ a terminal opened by `terminal open` with a command holds deliveries
 until bracketed paste is on and it has been quiet for 1 s (30 s at most), and
 `DeadlineKind::Delivery` wakes Phase A for the next step, on a hidden window too.
 
+Input hold (#438, ADR 0051): `Session` keeps an `InputLedger` (`session_input_ledger.rs`), fed by
+`send_input`; while OSC 7501 is active and input may be unfinished, `sync_deliveries` passes a
+hold time to `TerminalQueue::step` and pastes wait (3 minutes after the last input, a pile-up of
+8 deliveries / 128 KiB, or the header's `Deliver`). Deliveries held when the program exits are
+parked until OSC 7501 is active again or `Deliver`. A viewer's own keys do not hold its reply.
+
 Joins survive a restart (v0.5.35, #65): a join is mirrored on `TerminalSpec.messaging`
 (`PersistedMessagingJoin` in `workspace.toml`), and `install_messaging_host` re-joins every saved
 terminal when the project's host is built at boot / restore (or carries the old host's joins over

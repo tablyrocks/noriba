@@ -139,7 +139,7 @@ impl App {
         if bracketed {
             buf.extend_from_slice(b"\x1b[201~");
         }
-        let _ = session.send(&buf);
+        let _ = session.send_input(&buf, std::time::Instant::now());
         self.note_user_input(tid);
         true
     }

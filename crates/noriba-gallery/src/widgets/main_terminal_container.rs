@@ -19,6 +19,8 @@ use noriba_render::Canvas;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MainTerminalContainerHit {
     Close,
+    /// #438: the `Deliver` pill of a header with held deliveries.
+    Deliver,
     /// v0.5.17: the `⌨ Type` button of a remote terminal that takes replies.
     Reply,
     /// #213: the `Reconnect` pill of a dead terminal's header.
@@ -72,6 +74,8 @@ pub struct MainTerminalContainer {
     previews_label: Option<String>,
     /// #272: spin phase of a working agent's header dot; `None` = a still arc.
     spin: Option<MotionPhase>,
+    /// #438: how many deliveries wait for the person's input.
+    held: Option<usize>,
 }
 
 impl MainTerminalContainer {
@@ -124,6 +128,7 @@ impl MainTerminalContainer {
             previews_state: InteractionState::Idle,
             previews_label: None,
             spin: None,
+            held: None,
         }
     }
 
@@ -131,6 +136,17 @@ impl MainTerminalContainer {
     pub fn with_spin(mut self, spin: Option<MotionPhase>) -> Self {
         self.spin = spin;
         self
+    }
+
+    /// #438: `Some(n)`: `n` deliveries wait for the person's input. Drawn only with
+    /// `HeaderAction::Close`.
+    pub fn with_held(mut self, held: Option<usize>) -> Self {
+        self.held = held;
+        self
+    }
+
+    pub fn held(&self) -> Option<usize> {
+        self.held
     }
 
     /// #139: shows the previews button (`None` leaves the header as it was).
@@ -354,7 +370,9 @@ impl MainTerminalContainer {
         match self.header_action {
             HeaderAction::Reply => self.reply_button().rect.x,
             HeaderAction::Recover => self.dead_reconnect_button().rect.x,
-            HeaderAction::None | HeaderAction::Close => self.close_button().rect.x,
+            HeaderAction::None | HeaderAction::Close => self
+                .held_icon_rect()
+                .map_or_else(|| self.close_button().rect.x, |icon| icon.x),
         }
     }
 
@@ -373,6 +391,11 @@ impl MainTerminalContainer {
                 let close = self.close_button().rect;
                 if hit_test_rounded_rect(&close, Radius::Full.px(close.height), point) {
                     return Some(MainTerminalContainerHit::Close);
+                }
+                if let Some(pill) = self.deliver_button().map(|b| b.rect)
+                    && hit_test_rounded_rect(&pill, Radius::Full.px(pill.height), point)
+                {
+                    return Some(MainTerminalContainerHit::Deliver);
                 }
             }
             HeaderAction::Reply => {
@@ -488,10 +511,12 @@ impl MainTerminalContainer {
         }
 
         match self.header_action {
-            HeaderAction::Close => self
-                .close_button()
-                .with_tint(palette.terminal_fg)
-                .draw(canvas, fonts, palette),
+            HeaderAction::Close => {
+                self.close_button()
+                    .with_tint(palette.terminal_fg)
+                    .draw(canvas, fonts, palette);
+                self.draw_held(canvas, fonts, palette);
+            }
             HeaderAction::Reply => self.reply_button().draw(canvas, fonts, palette),
             HeaderAction::Recover => {
                 self.dead_reconnect_button().draw(canvas, fonts, palette);

@@ -383,6 +383,7 @@ impl App {
             device_retry: None,
             seen_device_generation: 0,
             deliveries: Default::default(),
+            held_counts: Default::default(),
             mirror_last_state: Default::default(),
             mirror_last_screen: Default::default(),
             mirror_wait_epochs: Default::default(),

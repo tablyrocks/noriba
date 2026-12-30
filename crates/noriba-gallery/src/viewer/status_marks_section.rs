@@ -1,6 +1,6 @@
 //! The #158 unified status marks on the Widgets page: every status dot on both surfaces it sits
-//! on, every monochrome glyph mark, a row and a card caught at the top of the bounce, and a working
-//! agent's row caught mid-spin (#272).
+//! on, every monochrome glyph mark, a row and a card caught at the top of the bounce, a working
+//! agent's row caught mid-spin (#272) and a row and a card holding deliveries (#438).
 //! Kept apart from `widget_sections` to keep that file under the size limit.
 
 use crate::primitives::{ElevationShadow, InteractionState, Rect, Text};
@@ -18,14 +18,22 @@ const STRIP_H: f32 = 36.0;
 const STRIP_GAP: f32 = 8.0;
 const CELL_W: f32 = 150.0;
 const ROW_W: f32 = 320.0;
+/// The distance from one mark to the next in the marks strip.
+const MARK_CELL_W: f32 = 100.0;
+/// Space between the motion samples and the held-delivery samples (#438).
+const HELD_GAP: f32 = 16.0;
 /// The bounce phase of the squashed apex of the hop (the keyframe at 0.42 of the 650 ms hop).
 const APEX: MotionPhase = MotionPhase(0.114);
 /// The spin phase a working agent is frozen at in the showcase (an eighth of a turn).
 const SPIN: MotionPhase = MotionPhase(0.125);
 
 /// The height of the section (the page height is hand-maintained from it).
-pub const HEIGHT: f32 =
-    CAPTION_HEIGHT + (STRIP_H + STRIP_GAP) * 3.0 + PreviewCard::HEIGHT_PX + 16.0 + SECTION_GAP;
+pub const HEIGHT: f32 = CAPTION_HEIGHT
+    + (STRIP_H + STRIP_GAP) * 3.0
+    + PreviewCard::HEIGHT_PX * 2.0
+    + HELD_GAP
+    + 16.0
+    + SECTION_GAP;
 
 const DOTS: [(StatusDot, &str); 7] = [
     (StatusDot::Waiting, "Waiting"),
@@ -37,9 +45,10 @@ const DOTS: [(StatusDot, &str); 7] = [
     (StatusDot::Process, "Process"),
 ];
 
-const MARKS: [(BadgeKind, &str); 10] = [
+const MARKS: [(BadgeKind, &str); 11] = [
     (BadgeKind::MsgAutoEnter, "msg auto"),
     (BadgeKind::MsgManual, "msg paste"),
+    (BadgeKind::MsgHeld, "msg held"),
     (BadgeKind::Dead, "exited"),
     (BadgeKind::Bell, "bell"),
     (BadgeKind::ViewerOpened, "viewer"),
@@ -66,7 +75,7 @@ pub fn draw_status_marks_section(
         fonts,
         palette,
         y,
-        "Status marks (#158) - dots on a panel / on the terminal header, glyph marks, bounce apex, working spinner",
+        "Status marks (#158) - dots on a panel / on the terminal header, glyph marks, bounce apex, working spinner, held delivery (#438)",
     );
     y += CAPTION_HEIGHT;
 
@@ -102,7 +111,7 @@ pub fn draw_status_marks_section(
         palette.surface.with_alpha(1.0),
     );
     for (i, (kind, name)) in MARKS.iter().enumerate() {
-        let x = CANVAS_PAD_X + 12.0 + i as f32 * 110.0;
+        let x = CANVAS_PAD_X + 12.0 + i as f32 * MARK_CELL_W;
         let slot = Rect::new(
             x,
             y + (STRIP_H - BADGE_SIZE_PX) / 2.0,
@@ -173,6 +182,30 @@ pub fn draw_status_marks_section(
         spin: Some(SPIN),
     }))
     .draw(canvas, fonts, palette);
+
+    // #438: a row and a card whose messaging mark is the hourglass.
+    y += PreviewCard::HEIGHT_PX + HELD_GAP;
+    let held = TerminalBadges {
+        messaging_badge: Some(BadgeKind::MsgHeld),
+        ..TerminalBadges::default()
+    };
+    TerminalListItem::new(
+        Rect::new(CANVAS_PAD_X, y, ROW_W, TerminalListItem::HEIGHT_PX),
+        "claude",
+    )
+    .with_badges(held)
+    .draw(canvas, fonts, palette);
+    PreviewCard::new(
+        Rect::new(
+            CANVAS_PAD_X + ROW_W + 24.0,
+            y,
+            240.0,
+            PreviewCard::HEIGHT_PX,
+        ),
+        "claude",
+    )
+    .with_badges(held)
+    .draw(canvas, fonts, palette, shadow);
 
     HEIGHT
 }

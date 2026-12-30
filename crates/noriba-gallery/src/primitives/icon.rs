@@ -71,6 +71,8 @@ pub enum IconName {
     Language,
     /// triangle with an exclamation mark: a project has a PC that does not connect (#375).
     Warning,
+    /// hourglass: deliveries wait for the person's input (#438).
+    Hourglass,
 }
 
 impl IconName {
@@ -110,6 +112,7 @@ impl IconName {
             Self::OpenInNew => '\u{e89e}',
             Self::Language => '\u{e894}',
             Self::Warning => '\u{e002}',
+            Self::Hourglass => '\u{ea5b}',
         }
     }
 }

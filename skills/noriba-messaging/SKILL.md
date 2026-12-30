@@ -154,6 +154,13 @@ message it answers.
   message (about 2.3 seconds for 1,000 characters, 30 seconds at most). An agent
   TUI such as Codex takes an Enter that comes with the paste, or before it has
   taken the paste in, as a newline.
+- "Delivered" means the receiving noriba accepted the message, not that it has
+  been pasted. When a person is typing in a destination terminal whose program
+  reports its status (Claude Code, Codex CLI, Antigravity CLI), the paste waits
+  until they submit, or until 3 minutes after their last key. If that program
+  exits while the message waits, the message stays held with no time limit
+  until a person presses `Deliver` there or such a program starts again. So an
+  answer can come late; do not resend because a reply is slow.
 - A terminal opened by `noriba-cli terminal open` with a command holds a
   delivered message until its program reads input (bracketed paste is on and
   the terminal has printed nothing for 1 second, 30 seconds at most), so a

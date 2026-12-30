@@ -450,6 +450,7 @@ impl App {
             &self.state.remote,
         );
         self.mark_peer_attention(&mut tree);
+        self.mark_held_deliveries(&mut tree);
         tree
     }
 
@@ -491,6 +492,7 @@ impl App {
             &self.state.remote,
         );
         self.mark_peer_attention(&mut tree);
+        self.mark_held_deliveries(&mut tree);
         self.resize_all_project_sessions_to_layout(&tree);
         self.plan_preview_cards(&tree, now);
 
@@ -602,7 +604,7 @@ impl App {
             return;
         };
         session.prepare_for_typing();
-        let _ = session.send(bytes);
+        let _ = session.send_input(bytes, std::time::Instant::now());
         self.note_user_input(tid);
     }
 

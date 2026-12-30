@@ -98,6 +98,8 @@ pub enum WidgetAction {
     TerminalClose(TerminalId),
     /// #139: the header's previews button — hide or show the carousel.
     TogglePreviews,
+    /// #438: write the deliveries held for this terminal now.
+    DeliverHeld(TerminalId),
     /// The topmost modal's scrim was clicked — closes it as a
     /// cancellation when `Modal::scrim_close_ok` allows it (Task 16).
     ModalScrimClick,
@@ -219,7 +221,10 @@ pub fn widget_id_to_action(
     ctx: &ClickCtx,
 ) -> Option<WidgetAction> {
     match widget {
-        WidgetId::Sidebar | WidgetId::ProjectHeader | WidgetId::PreviewCarousel => None,
+        WidgetId::Sidebar
+        | WidgetId::ProjectHeader
+        | WidgetId::PreviewCarousel
+        | WidgetId::HeaderHeldIcon(_) => None,
         WidgetId::RemoteInputButton(tid) => {
             Some(WidgetAction::RemoteInput(RemoteInputAction::Toggle(tid)))
         }
@@ -297,6 +302,7 @@ pub fn widget_id_to_action(
         WidgetId::MainTerminalPreviews => Some(WidgetAction::TogglePreviews),
         WidgetId::HeaderReconnectButton(tid) => Some(WidgetAction::TerminalReconnect(tid)),
         WidgetId::HeaderCloseTerminalButton(tid) => Some(WidgetAction::TerminalClose(tid)),
+        WidgetId::HeaderDeliverButton(tid) => Some(WidgetAction::DeliverHeld(tid)),
         WidgetId::ModalScrim => Some(WidgetAction::ModalScrimClick),
         WidgetId::ModalFrame => Some(WidgetAction::ModalFrameClick),
         WidgetId::ModalPrimaryButton | WidgetId::TerminalSettingsSave => {

@@ -126,6 +126,7 @@ fn make_test_tree(
                 header_action: HeaderAction::Close,
                 reply_open: false,
                 previews_button: None,
+                held: None,
             },
         ],
     }

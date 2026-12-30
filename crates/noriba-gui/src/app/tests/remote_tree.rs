@@ -234,3 +234,28 @@ fn an_active_remote_terminal_names_the_header_and_marks_an_old_peer_read_only() 
     assert!(label.text().contains("read-only"), "{}", label.text());
     assert!(label.text().contains("penkichi-2860"), "{}", label.text());
 }
+
+/// #438: deliveries only queue for local terminals; a remote row and card carry no held mark.
+#[test]
+fn a_remote_terminal_row_never_shows_the_held_mark() {
+    let (mut app, pid, inbox) = fixture();
+    app.test_seed_fake_session_inactive();
+    feed(&mut app, &inbox, vec![state([1; 16], "claude", None)]);
+    let rid = remote_id(&app, pid);
+    let delivery = crate::app::delivery_queue::Delivery {
+        text: "hello".into(),
+        enter: true,
+        allow_newlines: true,
+        source: crate::app::delivery_queue::DeliverySource::Message,
+    };
+    assert_eq!(
+        app.enqueue_delivery(rid, delivery),
+        crate::app::deliveries::Enqueued::NotRunning
+    );
+
+    let tree = app.test_build_widget_tree();
+    let row = rows(&tree).iter().find(|r| r.tid == rid).expect("row");
+    assert_eq!(row.messaging_badge, None);
+    let card = cards(&tree).iter().find(|c| c.tid == rid).expect("card");
+    assert_eq!(card.messaging_badge, None);
+}

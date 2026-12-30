@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use noriba_gallery::widgets::{ProjectRail, TooltipSide};
+use noriba_gallery::widgets::{ProjectRail, TooltipSide, held_tooltip, parked_tooltip};
 
 use crate::shortcut::ShortcutScheme;
 use crate::state::tooltip::TooltipTarget;
@@ -68,6 +68,20 @@ impl App {
                         _ => None,
                     })?;
                 (previews_label(button).to_string(), TooltipSide::Below)
+            }
+            // #438: the count only, never a sender or a text.
+            // A hit rect may outlive the hold until the next frame: then there is no tooltip.
+            WidgetId::HeaderDeliverButton(tid) | WidgetId::HeaderHeldIcon(tid) => {
+                let count = self.held_deliveries(*tid, Instant::now());
+                if count == 0 {
+                    return None;
+                }
+                let text = if self.held_deliveries_parked(*tid) {
+                    parked_tooltip(count)
+                } else {
+                    held_tooltip(count)
+                };
+                (text, TooltipSide::Below)
             }
             // #298: the full label only; a row's target (a path or a URL) is
             // never shown (invariants §18 "No Leaks").

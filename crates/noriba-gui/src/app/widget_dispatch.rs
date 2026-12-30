@@ -317,6 +317,13 @@ impl App {
                 self.toggle_previews();
                 None
             }
+            // #438: a stale click (nothing held any more) does nothing.
+            WidgetAction::DeliverHeld(tid) => {
+                if self.deliver_held_now(tid) {
+                    self.invalidate();
+                }
+                None
+            }
             WidgetAction::ToggleSidebar => {
                 self.toggle_sidebar();
                 None

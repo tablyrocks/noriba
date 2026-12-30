@@ -65,6 +65,7 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + MAIN_TERMINAL_SAMPLE_H + SECTION_GAP       // MainTerminalContainer (baseline)
         + CAPTION_HEIGHT + OSC7501_MAIN_H * 2.0 + OSC7501_MAIN_GAP + SECTION_GAP // MainTerminalContainer (OSC 7501 #112)
         + CAPTION_HEIGHT + OSC7501_MAIN_H + SECTION_GAP // MainTerminalContainer (dead header #213)
+        + CAPTION_HEIGHT + OSC7501_MAIN_H + SECTION_GAP // MainTerminalContainer (held delivery #438)
         + CAPTION_HEIGHT + SCALED_SAMPLE_H + SECTION_GAP              // ScaledTerminalRenderer
         + CAPTION_HEIGHT + 160.0 + SECTION_GAP                        // Splitter
         + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer
@@ -625,6 +626,27 @@ pub fn draw_widgets_page(
         StatusTone::Failed,
     )))
     .draw(canvas, fonts, palette, glow);
+    y += OSC7501_MAIN_H + SECTION_GAP;
+
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "MainTerminalContainer — 1 held delivery: hourglass and [ Deliver ] / none held (#438)",
+    );
+    y += CAPTION_HEIGHT;
+    for (col, held) in [Some(1), None].into_iter().enumerate() {
+        let x = CANVAS_PAD_X + col as f32 * (card_w + OSC7501_MAIN_GAP);
+        MainTerminalContainer::new(Rect::new(x, y, card_w, OSC7501_MAIN_H), "claude")
+            .with_status_label(Some(StatusLabel::with_dot(
+                StatusDot::AgentIdle,
+                "Ready",
+                StatusTone::Running,
+            )))
+            .with_held(held)
+            .draw(canvas, fonts, palette, glow);
+    }
     y += OSC7501_MAIN_H + SECTION_GAP;
 
     // ── ScaledTerminalRenderer (widget #9) ──

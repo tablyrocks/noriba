@@ -501,23 +501,10 @@ mod v0_4_6_tests {
         }
     }
 
-    fn push_7501(
-        s: &mut Session,
-        fake: &std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>,
-        state: &[u8],
-    ) {
-        let mut seq = b"\x1b]7501;state=".to_vec();
-        seq.extend_from_slice(state);
-        seq.push(0x07);
-        fake.lock().unwrap().push_incoming(&seq);
-        s.pump();
-        s.sync_program_status();
-    }
-
     #[test]
     fn osc7501_working_is_running_by_agent() {
         let (mut s, fake) = session_with_fake(80, 24);
-        push_7501(&mut s, &fake, b"working");
+        feed_7501(&mut s, &fake, "working");
         assert!(matches!(
             s.status(),
             SessionStatus::Running {
@@ -544,7 +531,7 @@ mod v0_4_6_tests {
     fn osc7501_working_inside_a_shell_command_is_agent() {
         let (mut s, fake) = session_with_fake(80, 24);
         s.set_status(running_by_process());
-        push_7501(&mut s, &fake, b"working");
+        feed_7501(&mut s, &fake, "working");
         assert!(matches!(
             s.status(),
             SessionStatus::Running {
@@ -559,7 +546,7 @@ mod v0_4_6_tests {
     fn osc7501_idle_inside_a_shell_command_is_idle_not_process() {
         let (mut s, fake) = session_with_fake(80, 24);
         s.set_status(running_by_process());
-        push_7501(&mut s, &fake, b"idle");
+        feed_7501(&mut s, &fake, "idle");
         assert!(matches!(s.status(), SessionStatus::Idle));
         assert!(s.is_osc7501_idle());
     }
@@ -568,7 +555,7 @@ mod v0_4_6_tests {
     fn osc7501_done_acknowledged_becomes_agent_idle() {
         let (mut s, fake) = session_with_fake(80, 24);
         s.set_status(running_by_process());
-        push_7501(&mut s, &fake, b"done");
+        feed_7501(&mut s, &fake, "done");
         s.observe_attention(0, false, Instant::now());
         // While waiting for attention, not yet idle
         assert!(!s.is_osc7501_idle());
@@ -585,7 +572,7 @@ mod v0_4_6_tests {
     fn osc7501_blocked_input_becomes_agent_idle() {
         let (mut s, fake) = session_with_fake(80, 24);
         s.set_status(running_by_process());
-        push_7501(&mut s, &fake, b"blocked:kind=question");
+        feed_7501(&mut s, &fake, "blocked:kind=question");
         s.observe_attention(0, false, Instant::now());
         assert!(!s.is_osc7501_idle());
         assert_eq!(s.osc7501_state(), Some(&ProgramState::Blocked));
@@ -608,4 +595,129 @@ fn a_session_answers_xtversion_with_the_noriba_release_version() {
     session.pump();
     let expected = format!("\x1bP>|noriba {}\x1b\\", env!("CARGO_PKG_VERSION"));
     assert_eq!(session.drain_terminal_out(), expected.into_bytes());
+}
+
+// ---------- delivery hold (#438) ----------
+
+fn feed_7501(s: &mut Session, fake: &Arc<Mutex<FakePty>>, state: &str) {
+    let seq = format!("\x1b]7501;state={state}\x07");
+    fake.lock().unwrap().push_incoming(seq.as_bytes());
+    s.pump();
+    s.sync_program_status();
+}
+
+#[test]
+fn input_holds_only_when_osc7501_is_active() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    let t0 = Instant::now();
+    s.send_input(b"a", t0).unwrap();
+    assert_eq!(fake.lock().unwrap().outgoing(), b"a");
+    assert_eq!(s.input_hold_until(), None);
+    feed_7501(&mut s, &fake, "idle");
+    assert_eq!(s.input_hold_until(), None);
+    s.send_input(b"b", t0).unwrap();
+    assert_eq!(s.input_hold_until(), Some(t0 + input_ledger::HOLD_TIMEOUT));
+}
+
+#[test]
+fn input_typed_before_osc7501_starts_is_forgotten() {
+    for state in ["idle", "working", "blocked", "done", "error"] {
+        let (mut s, fake) = session_with_fake(80, 24);
+        s.send_input(b"claude", Instant::now()).unwrap();
+        s.send_input(b"\r", Instant::now()).unwrap();
+        feed_7501(&mut s, &fake, state);
+        assert_eq!(s.input_hold_until(), None, "{state}");
+    }
+}
+
+#[test]
+fn input_typed_after_osc7501_starts_holds() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    feed_7501(&mut s, &fake, "idle");
+    let t0 = Instant::now();
+    s.send_input(b"a", t0).unwrap();
+    // A later report of an already active program forgets nothing.
+    feed_7501(&mut s, &fake, "idle");
+    assert_eq!(s.input_hold_until(), Some(t0 + input_ledger::HOLD_TIMEOUT));
+}
+
+#[test]
+fn a_confirmed_submit_ends_the_hold() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    feed_7501(&mut s, &fake, "idle");
+    s.send_input(b"a", Instant::now()).unwrap();
+    s.send_input(b"\r", Instant::now()).unwrap();
+    assert!(s.input_hold_until().is_some(), "not confirmed yet");
+    feed_7501(&mut s, &fake, "working");
+    assert_eq!(s.input_hold_until(), None);
+}
+
+#[test]
+fn enter_while_working_ends_the_hold() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    feed_7501(&mut s, &fake, "working");
+    s.send_input(b"a", Instant::now()).unwrap();
+    assert!(s.input_hold_until().is_some());
+    s.send_input(b"\r", Instant::now()).unwrap();
+    assert_eq!(s.input_hold_until(), None);
+}
+
+/// One way a session stops being an OSC 7501 session.
+type Clear = fn(&mut Session, &Arc<Mutex<FakePty>>);
+
+#[test]
+fn clearing_osc7501_resets_the_ledger() {
+    let clears: [Clear; 3] = [
+        |s, fake| feed_7501(s, fake, "clear"),
+        |s, _| s.clear_osc7501(),
+        |s, _| s.settle_dead(),
+    ];
+    for (i, clear) in clears.iter().enumerate() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        feed_7501(&mut s, &fake, "idle");
+        s.send_input(b"a", Instant::now()).unwrap();
+        clear(&mut s, &fake);
+        feed_7501(&mut s, &fake, "idle");
+        assert_eq!(s.input_hold_until(), None, "way {i}");
+    }
+}
+
+#[test]
+fn a_reconnect_resets_the_ledger() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    feed_7501(&mut s, &fake, "idle");
+    s.send_input(b"a", Instant::now()).unwrap();
+    let next = Arc::new(Mutex::new(FakePty::new()));
+    s.reconnect(fake_pty_box(next.clone()));
+    feed_7501(&mut s, &next, "idle");
+    assert_eq!(s.input_hold_until(), None);
+}
+
+#[test]
+fn plain_send_is_not_input() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    feed_7501(&mut s, &fake, "idle");
+    s.send(b"a").unwrap();
+    assert_eq!(s.input_hold_until(), None);
+}
+
+#[test]
+fn a_failed_write_records_nothing() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    feed_7501(&mut s, &fake, "idle");
+    fake.lock().unwrap().kill();
+    assert!(s.send_input(b"a", Instant::now()).is_err());
+    assert_eq!(s.input_hold_until(), None);
+}
+
+#[test]
+fn a_state_other_than_working_keeps_the_hold() {
+    for state in ["idle", "blocked", "done", "error"] {
+        let (mut s, fake) = session_with_fake(80, 24);
+        feed_7501(&mut s, &fake, "idle");
+        s.send_input(b"a", Instant::now()).unwrap();
+        s.send_input(b"\r", Instant::now()).unwrap();
+        feed_7501(&mut s, &fake, state);
+        assert!(s.input_hold_until().is_some(), "{state}");
+    }
 }

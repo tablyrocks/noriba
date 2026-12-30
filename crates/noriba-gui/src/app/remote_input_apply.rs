@@ -2,8 +2,10 @@
 //! machine are checked, injected into the named terminal's PTY, and answered.
 //!
 //! The host's join table is the authority on which terminals may take a
-//! reply. The wait the reply answers is acknowledged here, because
-//! `note_user_input` leaves a title-driven wait (Claude Code's star) alone.
+//! reply. The wait the reply answers is acknowledged, because
+//! `note_user_input` leaves a title-driven wait (Claude Code's star) alone:
+//! here for a key, and for a text when its paste is written
+//! (`sync_deliveries`), which the input hold may delay (#438).
 
 use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
 
@@ -86,7 +88,13 @@ impl App {
                 ("scroll", 1, outcome)
             }
             InputAction::Key(key) => {
-                let sent = self.send_key_to(tid, key_event_for(*key));
+                // A viewer paging through a transcript types nothing: it must not
+                // hold the terminal's deliveries (#438).
+                let sent = if matches!(key, InputKey::PageUp | InputKey::PageDown) {
+                    self.send_page_key_to(tid, key_event_for(*key))
+                } else {
+                    self.send_viewer_key_to(tid, key_event_for(*key), input.subscriber)
+                };
                 let outcome = if sent.sent {
                     InputOutcome::Delivered
                 } else {
@@ -101,6 +109,13 @@ impl App {
                 let outcome = match clean_reply_text(text) {
                     None => InputOutcome::Refused,
                     Some(clean) => {
+                        // The panel sends text only as a reply, so nothing this viewer
+                        // typed with its keys is taken to wait: they do not hold this
+                        // reply or what queued behind them (#438). Up, Tab or an
+                        // interrupt can still bring text back (spec 5.8).
+                        if let Some(session) = self.sessions.get_mut(&tid) {
+                            session.forget_viewer_input(input.subscriber);
+                        }
                         // Enter goes after the closing bracket, never inside it,
                         // and as its own write `enter_delay` later (#288).
                         let delivery = Delivery {
@@ -127,13 +142,15 @@ impl App {
                 ("text", text.len(), outcome)
             }
         };
-        let is_scroll_or_page = matches!(
+        // A text is acknowledged when it is written, not here.
+        let answers_now = matches!(
             &input.action,
-            InputAction::Key(
+            InputAction::Key(key) if !matches!(
+                key,
                 InputKey::PageUp | InputKey::PageDown | InputKey::ScrollUp | InputKey::ScrollDown
             )
         );
-        if outcome == InputOutcome::Delivered && !is_scroll_or_page {
+        if outcome == InputOutcome::Delivered && answers_now {
             self.acknowledge_wait(tid);
         }
         // Length only: the reply text never reaches a log.

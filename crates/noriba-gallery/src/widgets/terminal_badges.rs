@@ -28,7 +28,8 @@ pub struct TerminalBadges {
     pub dead: bool,
     /// A viewer was opened in this (inactive) terminal and not yet seen.
     pub viewer_unseen: bool,
-    /// v0.5.4: LAN messaging status mark (bolt for auto-enter, pause for manual).
+    /// v0.5.4: LAN messaging status mark (bolt for auto-enter, pause for manual);
+    /// #438: the hourglass while deliveries are held for the person's input.
     pub messaging_badge: Option<BadgeKind>,
     /// #87: the OS mark of a remote terminal (`BadgeKind::Remote*`).
     pub remote: Option<BadgeKind>,

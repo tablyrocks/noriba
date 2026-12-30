@@ -112,7 +112,7 @@ pub struct TerminalRow {
     pub attention: Option<WaitKind>,
     /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
     pub has_unseen_viewer: bool,
-    /// v0.5.4: LAN messaging status badge.
+    /// v0.5.4: LAN messaging status badge; `MsgHeld` while deliveries are held (#438).
     pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
     /// #87: `Some` for a terminal of another noriba process.
     pub remote: Option<RemoteMark>,
@@ -152,7 +152,7 @@ pub struct PreviewCardLayout {
     pub attention: Option<WaitKind>,
     /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
     pub has_unseen_viewer: bool,
-    /// v0.5.4: LAN messaging status badge.
+    /// v0.5.4: LAN messaging status badge; `MsgHeld` while deliveries are held (#438).
     pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
     /// #87: `Some` for a terminal of another noriba process.
     pub remote: Option<RemoteMark>,
@@ -338,6 +338,9 @@ pub enum WidgetNode {
         reply_open: bool,
         /// #139: the previews button (Hide / Show arrow), `None` below two terminals.
         previews_button: Option<PreviewsButton>,
+        /// #438: how many deliveries wait for the person's input; filled
+        /// after the build (see `App::mark_held_deliveries`).
+        held: Option<usize>,
     },
     /// Shown in place of the entire RightSide when the active project has
     /// no terminals (spec §4.1).

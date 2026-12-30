@@ -34,6 +34,17 @@ pub struct KeySent {
 /// The most keys one Win32 message's repeat count sends (v0.5.10).
 pub const MAX_KEY_REPEAT: u16 = 64;
 
+/// Who a key sent to a terminal counts as, for the delivery hold (#438).
+#[derive(Clone, Copy)]
+enum KeyInput {
+    /// A person at this PC.
+    Local,
+    /// The remote viewer with this subscriber id.
+    Viewer(u64),
+    /// Only moves the program's view: not recorded as input.
+    ViewOnly,
+}
+
 impl App {
     /// Record a raw VK code into the crash-diagnostics action history
     /// ring (v0.4.8). Called once per `WM_KEYDOWN`/`WM_SYSKEYDOWN` from
@@ -136,6 +147,27 @@ impl App {
     /// active terminal: a key for a background one must not touch the caret
     /// the user is looking at.
     pub(in crate::app) fn send_key_to(&mut self, tid: TerminalId, ev: KeyEvent) -> KeySent {
+        self.send_key_with(tid, ev, KeyInput::Local)
+    }
+
+    /// `send_key_to` for a key of the remote viewer `viewer`, remembered so
+    /// that it does not hold that viewer's own reply (#438).
+    pub(in crate::app) fn send_viewer_key_to(
+        &mut self,
+        tid: TerminalId,
+        ev: KeyEvent,
+        viewer: u64,
+    ) -> KeySent {
+        self.send_key_with(tid, ev, KeyInput::Viewer(viewer))
+    }
+
+    /// `send_key_to` for a key that only moves the program's view (a viewer's
+    /// page keys): it is not recorded as input, so it holds no delivery (#438).
+    pub(in crate::app) fn send_page_key_to(&mut self, tid: TerminalId, ev: KeyEvent) -> KeySent {
+        self.send_key_with(tid, ev, KeyInput::ViewOnly)
+    }
+
+    fn send_key_with(&mut self, tid: TerminalId, ev: KeyEvent, input: KeyInput) -> KeySent {
         if self.state.is_remote(tid) {
             return KeySent::default();
         }
@@ -158,7 +190,11 @@ impl App {
         // viewport back to the live tail (browsing history must never
         // eat what the user is trying to type) and drops the selection.
         let local_change = session.prepare_for_typing();
-        let _ = session.send(&bytes);
+        let _ = match input {
+            KeyInput::Local => session.send_input(&bytes, Instant::now()),
+            KeyInput::Viewer(viewer) => session.send_viewer_input(&bytes, Instant::now(), viewer),
+            KeyInput::ViewOnly => session.send(&bytes),
+        };
         self.note_user_input(tid);
         if self.state.active_terminal == Some(tid) {
             self.restart_blink(Instant::now());
@@ -386,7 +422,7 @@ impl App {
     }
 
     /// Commit the composition string as if the user had typed it — the
-    /// UTF-8 bytes go through the same `session.send` path that a
+    /// UTF-8 bytes go through the same `session.send_input` path that a
     /// WM_CHAR would use. Also clears composition state so the renderer
     /// stops drawing the overlay.
     pub fn commit_composition(&mut self, text: String) {
@@ -407,7 +443,7 @@ impl App {
             return;
         };
         session.prepare_for_typing();
-        let _ = session.send(text.as_bytes());
+        let _ = session.send_input(text.as_bytes(), Instant::now());
         if let Some(tid) = self.state.active_terminal {
             self.note_user_input(tid);
         }
