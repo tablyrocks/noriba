@@ -70,10 +70,14 @@ impl App {
                 (previews_label(button).to_string(), TooltipSide::Below)
             }
             // #438: the count only, never a sender or a text.
-            WidgetId::HeaderDeliverButton(tid) | WidgetId::HeaderHeldIcon(tid) => (
-                held_tooltip(self.held_deliveries(*tid, Instant::now())),
-                TooltipSide::Below,
-            ),
+            // A hit rect may outlive the hold until the next frame: then there is no tooltip.
+            WidgetId::HeaderDeliverButton(tid) | WidgetId::HeaderHeldIcon(tid) => {
+                let count = self.held_deliveries(*tid, Instant::now());
+                if count == 0 {
+                    return None;
+                }
+                (held_tooltip(count), TooltipSide::Below)
+            }
             // #298: the full label only; a row's target (a path or a URL) is
             // never shown (invariants §18 "No Leaks").
             WidgetId::SidebarListRow(rev, index) => {

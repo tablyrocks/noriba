@@ -263,3 +263,49 @@ fn a_change_of_the_held_count_asks_for_a_frame() {
     g.step();
     assert_eq!(g.app.window().test_invalidation_counts().0, after);
 }
+
+#[test]
+fn no_tooltip_once_nothing_is_held() {
+    let mut g = held();
+    let mut router = frame(&mut g);
+    // The hold ends without a new frame, so the hit rects are stale.
+    g.enter();
+    g.osc("working");
+    g.step();
+    assert_eq!(g.held(), 0);
+    for id in [
+        WidgetId::HeaderDeliverButton(g.tid),
+        WidgetId::HeaderHeldIcon(g.tid),
+    ] {
+        assert_eq!(tooltip(&mut g, &mut router, &id), None, "{id:?}");
+    }
+}
+
+#[test]
+fn a_hold_that_begins_or_ends_without_a_write_asks_for_a_full_frame() {
+    let mut g = G::new();
+    g.type_a();
+    g.app.frame_policy.frame_presented(false, false);
+    assert!(!g.app.test_frame_policy_must_be_full());
+    g.deliver("hello");
+    assert!(g.app.test_frame_policy_must_be_full(), "the hold began");
+    g.app.frame_policy.frame_presented(false, false);
+    leave(&mut g);
+    g.step();
+    assert!(g.app.test_frame_policy_must_be_full(), "the hold ended");
+    assert_eq!(g.written(), "a");
+}
+
+#[test]
+fn the_previews_button_moves_left_of_the_hourglass() {
+    let mut g = G::new();
+    // Two terminals, so the previews button exists; the first stays active.
+    g.app.test_seed_fake_session_inactive();
+    g.type_a();
+    g.deliver("hello");
+    frame(&mut g);
+    let rect = |id: &WidgetId| g.app.test_widget_rect_px(id).expect("laid out");
+    let previews = rect(&WidgetId::MainTerminalPreviews);
+    let icon = rect(&WidgetId::HeaderHeldIcon(g.tid));
+    assert!(previews.2 <= icon.0, "{previews:?} {icon:?}");
+}

@@ -146,7 +146,8 @@ impl App {
     }
 
     /// Phase A: write every delivery step that is due at `now` and arm
-    /// `DeadlineKind::Delivery` for the earliest one still ahead.
+    /// `DeadlineKind::Delivery` for the earliest one still ahead. Also records
+    /// the held counts and asks for a full frame when they change (#438).
     pub(crate) fn sync_deliveries(&mut self, now: Instant) {
         let ids: Vec<TerminalId> = self.deliveries.keys().copied().collect();
         let mut earliest: Option<Instant> = None;

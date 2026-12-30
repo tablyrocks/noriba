@@ -1,6 +1,6 @@
 //! The #158 unified status marks on the Widgets page: every status dot on both surfaces it sits
-//! on, every monochrome glyph mark, a row and a card caught at the top of the bounce, and a working
-//! agent's row caught mid-spin (#272), and a row and a card holding deliveries (#438).
+//! on, every monochrome glyph mark, a row and a card caught at the top of the bounce, a working
+//! agent's row caught mid-spin (#272) and a row and a card holding deliveries (#438).
 //! Kept apart from `widget_sections` to keep that file under the size limit.
 
 use crate::primitives::{ElevationShadow, InteractionState, Rect, Text};

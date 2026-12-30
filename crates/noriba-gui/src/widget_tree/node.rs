@@ -112,7 +112,7 @@ pub struct TerminalRow {
     pub attention: Option<WaitKind>,
     /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
     pub has_unseen_viewer: bool,
-    /// v0.5.4: LAN messaging status badge.
+    /// v0.5.4: LAN messaging status badge; `MsgHeld` while deliveries are held (#438).
     pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
     /// #87: `Some` for a terminal of another noriba process.
     pub remote: Option<RemoteMark>,
@@ -152,7 +152,7 @@ pub struct PreviewCardLayout {
     pub attention: Option<WaitKind>,
     /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
     pub has_unseen_viewer: bool,
-    /// v0.5.4: LAN messaging status badge.
+    /// v0.5.4: LAN messaging status badge; `MsgHeld` while deliveries are held (#438).
     pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
     /// #87: `Some` for a terminal of another noriba process.
     pub remote: Option<RemoteMark>,
