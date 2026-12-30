@@ -194,7 +194,7 @@ Conditions the spec implies and that are most likely to bite a person; each has 
 - The mouse path (`app/input/mouse.rs`) keeps plain `send`.
 - A wake-up for the hold's end uses the existing `DeadlineKind::Delivery` arming at the end of `sync_deliveries`; nothing new is armed.
 
-- [ ] **Step 1: Write the failing tests** in `delivery_hold.rs`, with a harness like `G` of `delivery_gate.rs` (a GUI-spawned terminal joined with auto-enter; `osc(tid, b"\x1b]7501;state=idle\x07")` pushes to the `FakePty` and pumps; `key(tid, ev)` calls `send_key_to`)
+- [x] **Step 1: Write the failing tests** in `delivery_hold.rs`, with a harness like `G` of `delivery_gate.rs` (a GUI-spawned terminal joined with auto-enter; `osc(tid, b"\x1b]7501;state=idle\x07")` pushes to the `FakePty` and pumps; `key(tid, ev)` calls `send_key_to`)
   - `typing_holds_a_message_until_a_confirmed_submit`: `idle`, type `a`, deliver `hello`: nothing with `hello` is written and `held_deliveries == 1`. Then Enter and `state=working`, `sync_deliveries`: the paste is written, then its Enter after `ENTER_WAIT`; `held_deliveries == 0`.
   - `a_terminal_without_osc7501_is_not_held`: type `a`, deliver: written at once.
   - `the_hold_ends_after_three_minutes`: `sync_deliveries(t + HOLD_TIMEOUT)` writes the paste; one millisecond earlier it does not. The `Delivery` deadline is armed for that time.
@@ -208,10 +208,10 @@ Conditions the spec implies and that are most likely to bite a person; each has 
   - `deliver_held_now_writes_the_held_message`: returns `true` and the paste is written; a second call returns `false`.
   - `the_eighth_delivery_releases_the_hold`: seven held, the eighth makes the first paste appear.
   - `a_delivered_text_is_not_logged_or_counted_by_name`: `held_deliveries` is the only read access; assert that no `tracing` field added in this task carries text (review item, criterion 3).
-- [ ] **Step 2: Run `cargo test -p noriba-gui delivery_hold` and see them fail**
-- [ ] **Step 3: Switch the four write sites to `send_input`, compute the hold in `sync_deliveries`, add the three `App` methods**
-- [ ] **Step 4: Run `cargo test -p noriba-gui` (the whole crate: `delivery_gate`, `messaging_inject` and `remote_input_apply` must stay green) and both cross-target checks**
-- [ ] **Step 5: Commit, push, post the review verdict**
+- [x] **Step 2: Run `cargo test -p noriba-gui delivery_hold` and see them fail**
+- [x] **Step 3: Switch the four write sites to `send_input`, compute the hold in `sync_deliveries`, add the three `App` methods**
+- [x] **Step 4: Run `cargo test -p noriba-gui` (the whole crate: `delivery_gate`, `messaging_inject` and `remote_input_apply` must stay green) and both cross-target checks**
+- [x] **Step 5: Commit, push, post the review verdict**
   Commit: `feat(msg): hold deliveries while the terminal has unfinished input (#438)`
 
 ---
