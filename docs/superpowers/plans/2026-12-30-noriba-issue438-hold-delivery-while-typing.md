@@ -299,9 +299,9 @@ Conditions the spec implies and that are most likely to bite a person; each has 
 - Modify: `docs/adr/README.md` (index), `docs/adr/0023-messages-arrive-as-keyboard-input.md` and `docs/adr/0027-osc7501-single-source-of-agent-status.md` (one "Later changes" line each, as spec 7 says)
 - Modify: `.agents/rules/invariants.md` §13 (Delivery Queue: the input hold, its four ends, "Enter means `\r`", "the mouse path is not input", the 8 / 128 KiB release, "only a count is shown")
 
-- [ ] **Step 1: Write the ADR and the two notes; update the invariants**
-- [ ] **Step 2: `cargo xtask qa lint`** (the rule files and manifests still parse)
-- [ ] **Step 3: Commit, push, post a PR comment that lists the documents**
+- [x] **Step 1: Write the ADR and the two notes; update the invariants**
+- [x] **Step 2: `cargo xtask qa lint`** (the rule files and manifests still parse)
+- [x] **Step 3: Commit, push, post a PR comment that lists the documents**
   Commit: `docs: record the input hold of deliveries in ADR 0051 and the invariants (#438)`
 
 The guides, the `noriba-messaging` skill text and the QA manifest items of spec 5.7 and 6.4 are written in the `noriba-doc-sync` and `noriba-qa-manifest` phases that follow this plan.
