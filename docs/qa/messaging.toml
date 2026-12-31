@@ -4636,7 +4636,7 @@ tests = [
 
 [[item]]
 id = "MSG-198"
-title = "Held-message indicator in the main header (#438): while a message is held the header shows the hourglass and the Deliver pill left of the close button with no count, the status label stops before the hourglass, nothing overlaps in a narrow header, and the previews button moves left of the hourglass; a click on Deliver writes the held message, a stale click and a press on the hourglass do nothing; the tooltip gives only the count, follows it on a new hover, reads \"held for a program that has ended; Deliver types ...\" while parked, and is absent once nothing is held; the indicator goes at the timeout and when the queue is dropped, stays while parked, a change of the count asks for a frame and a hold that begins or ends without a write asks for a full frame"
+title = "Held-message indicator in the main header (#438): while a message is held the header shows the hourglass and the Deliver pill left of the close button with no count, the status label stops before the hourglass, nothing overlaps in a narrow header, and the previews button moves left of the hourglass; a click on Deliver writes the held message, a stale click and a press on the hourglass do nothing; the tooltip gives only the count, follows it on a new hover, reads \"held for a program that has ended; Deliver types ...\" while parked, and is absent once nothing is held; the indicator goes at the timeout and when the queue is dropped, stays while parked, and a hold that begins or ends without a write asks for a full frame"
 introduced = "v1.1.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4662,9 +4662,18 @@ tests = [
   "noriba-gui[lib]::app::tests::delivery_hold_ui::the_tooltip_says_so_while_parked",
   "noriba-gui[lib]::app::tests::delivery_hold_ui::the_tooltip_follows_the_count",
   "noriba-gui[lib]::app::tests::delivery_hold_ui::no_tooltip_once_nothing_is_held",
-  "noriba-gui[lib]::app::tests::delivery_hold_ui::a_change_of_the_held_count_asks_for_a_frame",
   "noriba-gui[lib]::app::tests::delivery_hold_ui::a_hold_that_begins_or_ends_without_a_write_asks_for_a_full_frame",
   "noriba-gui[lib]::app::tests::delivery_hold_ui::the_previews_button_moves_left_of_the_hourglass",
+]
+
+[[item]]
+id = "MSG-200"
+title = "Held-message indicator (#438): a change of the held count alone, with nothing written to the terminal, asks for a frame"
+introduced = "v1.1.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::delivery_hold_ui::a_change_of_the_held_count_asks_for_a_frame",
 ]
 
 [[item]]

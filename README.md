@@ -125,6 +125,11 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   row, the preview card and the main header. See [Terminal messaging](#terminal-messaging).
 - **Persistent joins** (v0.5.35, #65): joined terminals and their roles are saved in `workspace.toml`
   and automatically restored when noriba launches or restores a project.
+- **Messages wait while you type** (v1.1.0, #438): in a terminal whose program reports its status (OSC 7501:
+  Claude Code, Codex CLI, Antigravity CLI), a message that arrives while you have unfinished input is held until
+  you submit, until 3 minutes after your last key, or until you press `Deliver` in the header; an hourglass marks
+  the terminal meanwhile. It makes mixed-up input less likely and does not rule it out. See
+  [While you are typing](docs/guide/en/messaging.md#54-while-you-are-typing-v110).
 
 ### Remote terminals (v0.5.15, typing since v0.5.17)
 - Terminals that another machine's noriba joined to the same project (same passcode) appear
