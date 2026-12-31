@@ -1,6 +1,6 @@
 # ADR 0027: In a session that has sent OSC 7501 (Program Status Protocol) once, agent status is decided by it alone (no more guessing from the title / bell)
 
-**Status:** Accepted
+**Status:** Accepted (later changes noted below, 2026-12-30)
 **Date:** 2026-10-24
 **Recorded:** 2026-12-06 (recorded after the fact in Issue #349)
 **Deciders:** Yoichiro

@@ -117,13 +117,13 @@ For non-trivial or architectural changes:
 - **English Convention**: All code comments, Git commit messages (strictly single-line), and GitHub PR descriptions must be in English.
 
 ### Step 3: QA Manifest Updates
-Every user-visible or architectural feature is tracked in a manifest under [`docs/qa/`](docs/qa/) (e.g., `gui.toml`, `viewer.toml`, `terminal.toml`):
-- **Rule of Proof**: For every item with `verification = "auto"`, every single claim in the item's title must be directly and thoroughly validated by the test referenced in `proof`. If automated tests only cover a subset of the functionality, split the item or classify the untested portion as `manual`.
-- **Validation**: Always run `cargo xtask qa lint` to verify manifest syntax, valid categories, and proof references.
+Every user-visible or architectural feature is tracked in a manifest under [`docs/qa/`](docs/qa/) (e.g., `viewer.toml`, `messaging.toml`, `terminal-vt.toml`):
+- **Rule of Proof**: For every item with `kind = "auto"`, every single claim in the item's title must be directly and thoroughly validated by the tests referenced in `tests` (and `tests_macos`). If automated tests only cover a subset of the functionality, split the item or classify the untested portion as `manual`.
+- **Validation**: Always run `cargo xtask qa lint` to verify manifest syntax, required fields, and test references.
 
 ### Step 4: Dual-Gate Verification
 Before any release or branch merge:
-- **Gate 1 (Automated Test Matrix)**: All automated tests (~6,800 tests across pure Rust and platform-specific targets) must pass cleanly with 0 failures on both Windows and macOS (`cargo xtask qa run`).
+- **Gate 1 (Automated Test Matrix)**: All automated tests (~7,000 tests across pure Rust and platform-specific targets) must pass cleanly with 0 failures on both Windows and macOS (`cargo xtask qa run`).
 - **Gate 2 (Whole-Branch Review)**: Perform a holistic code review covering architectural invariants, memory safety, UI responsiveness, and document the verdict under [`docs/superpowers/reviews/`](docs/superpowers/reviews/).
 - **Release History**: Record version milestones, features, fixes, and decisions in [`docs/history.md`](docs/history.md).
 

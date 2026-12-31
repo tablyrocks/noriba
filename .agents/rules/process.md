@@ -63,10 +63,10 @@ Before altering or adding to core architecture, read `docs/adr/README.md` and th
   - Antigravity CLI reads `.agents/skills/` directly and needs no link.
   - After a pull that adds or moves a skill, run `cargo xtask sync-skills` again: until then Claude Code and Codex CLI do not see it. `.claude/skills/` and `.codex/skills/` hold links only and are not tracked.
 - **End-User Terminal Skills**:
-  - User-facing terminal capabilities live in `skills/` (`noriba-guided-tour`, `noriba-messaging`, `noriba-subagent-driven-development`, `noriba-terminal`, `noriba-viewer`).
+  - User-facing terminal capabilities live in `skills/` (`noriba-guided-tour`, `noriba-list`, `noriba-messaging`, `noriba-subagent-driven-development`, `noriba-terminal`, `noriba-viewer`).
   - `noriba-guided-tour`: present material in the viewer one small stop at a time, explain each stop in the chat and wait for the user after each (only inside noriba; uses `noriba-cli view open|goto|find|outline|status`).
   - `noriba-subagent-driven-development` (in `skills/`, not `.agents/skills/`): Terminal tab orchestration (`noriba-cli terminal open --background` / `close`), direct `<TID>` P2P messaging (`noriba-cli msg send "$TID"`), immediate reviewer/worker teardown, 60s active disk-driven watchdog with 5-minute timeout escalation, early draft PR creation, task review PR commenting, and conditional Security Reviewer tab execution. With `--unattended <answers-file>` it runs with no human present: every human gate resolves from the answers file or a fixed rule of `references/unattended-mode.md`, or aborts, and the run ends by writing `outcome.md` (`Status: COMPLETE` or `Status: ABORTED - <reason>`); it never merges. The skill is project-agnostic (it is installed as a user-level skill and used in other repositories): it learns a project's verification commands, conventions and security focus from that project's `CLAUDE.md` / `AGENTS.md` / rules into a Project Profile, so noriba-specific requirements belong in `CLAUDE.md`, `AGENTS.md` and `.agents/rules/` (see "Contributor & AI Agent Workflow Conventions" below), never in the skill.
-  - Any CLI command change (`noriba-cli view`, `msg`, `terminal`) must update every skill in `skills/` that uses it in the same release (`view`: `noriba-viewer` and `noriba-guided-tour`).
+  - Any CLI command change (`noriba-cli view`, `msg`, `terminal`, `list`, `sdd`) must update every skill in `skills/` that uses it in the same release (`view`: `noriba-viewer` and `noriba-guided-tour`).
 
 ### 6. Unattended Bug Fixes (#302, #304, #309)
 The skill `.agents/skills/noriba-bugfix-autopilot/SKILL.md` fixes one Issue from selection to a pull request with no human in the loop. It is the only exception to the approval waits above, and it is narrow:
@@ -178,7 +178,7 @@ A release branch is complete and ready to merge into `main` **only** when both G
 1. **Automated Suite Execution**:
    - The full run has 13 gates; `licenses` (after `lint`) runs `cargo deny check licenses` and checks that `THIRD-PARTY-NOTICES.md` is fresh. It needs the two tools listed in [`cross-platform.md`](cross-platform.md) and fails without them.
    - `secrets` (after `licenses`) scans the history of every local ref with gitleaks and `.gitleaks.toml`, after checking that the scanner finds a made-up token (ADR 0049). It fails on a `.gitleaksignore` file in the repository root and ignores `gitleaks:allow` comments. It needs gitleaks ([`cross-platform.md`](cross-platform.md)) and fails without it. Ask the maintainer before adding an entry to `.gitleaks.toml`.
-   - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~7,000 tests, 0 failures; v1.0.0: 7,215 on Windows, 6,989 on macOS), one OS at a time: the messaging tests of two hosts on one LAN can disturb each other.
+   - `cargo xtask qa run --record <ver>` must exit with status `0` on **both** Windows and macOS (~7,000 tests, 0 failures; the counts of each release are in `docs/history.md`), one OS at a time: the messaging tests of two hosts on one LAN can disturb each other.
    - Test results are recorded into `docs/qa/results/<ver>-windows.json` and `docs/qa/results/<ver>-macos.json`.
 2. **Manifest Status Merge & Verification**:
    - Run `cargo xtask qa merge <ver>` to merge OS test records.

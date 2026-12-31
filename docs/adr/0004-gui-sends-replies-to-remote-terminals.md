@@ -1,6 +1,6 @@
 # ADR 0004: The GUI sends replies to terminals on other machines (widening v0.5.15's "read-only", but from the GUI only)
 
-**Status:** Accepted (later changes noted below, 2026-12-06)
+**Status:** Accepted (later changes noted below, 2026-12-06 / 2026-12-29)
 **Date:** 2026-10-22
 **Deciders:** Yoichiro
 **Consulted:** Claude Code (brainstorming, code research, fact check / builder check subagents)
@@ -42,4 +42,5 @@ Where the entry point for sending replies is built changes safety. If it is buil
 
 ## Later changes (added 2026-12-29, Issue #452)
 
-- **Backspace, Delete, Home and End (added 2026-12-29, v1.1.0, #452)**: the panel's logical keys grow from twelve to sixteen, appended to `InputKey`; `MIRROR_VERSION` is unchanged. The four are sent only to a peer whose `app_version` is 1.1.0 or later (the tentative number of the release this lands in), and only from the GUI, as in D5 / D6. Like the arrows and Enter, a delivered one acknowledges a wait ([`2026-12-29-noriba-issue452-remote-edit-keys-design.md`](../superpowers/specs/2026-12-29-noriba-issue452-remote-edit-keys-design.md)).
+- **Backspace, Delete, Home and End (added 2026-12-29, v1.1.0, #452)**: the panel's logical keys grow from twelve to sixteen, appended to `InputKey`; `MIRROR_VERSION` is unchanged. The four are sent only to a peer whose `app_version` is 1.1.0 or later, and only from the GUI, as in D5 / D6. Like the arrows and Enter, a delivered one acknowledges a wait ([`2026-12-29-noriba-issue452-remote-edit-keys-design.md`](../superpowers/specs/2026-12-29-noriba-issue452-remote-edit-keys-design.md)).
+- **A text reply can wait for unfinished input (added 2026-12-30, v1.1.0, #438)**: reply text is held like any other delivery while the destination terminal has unfinished input, a viewer's own keys do not hold that viewer's reply, and the wait is acknowledged when the paste is written, not when the reply is accepted ([ADR 0051](0051-deliveries-wait-for-unfinished-input.md)).

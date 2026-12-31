@@ -997,7 +997,7 @@ tests_macos = [
 [[item]]
 id = "VIEW-087"
 title = "A TypeError thrown by pdf.js's getDocument call itself, after the fetch of the PDF bytes answered 200 (made here by replacing Promise.withResolvers in the page), is reported as a PDF open error with its text and the old document stays, while a TypeError from the fetch itself is still taken for a stale version and shows no error; in the real WebView2 (#32)"
-introduced = "v1.0.1"
+introduced = "v1.1.0"
 os = ["windows"]
 kind = "auto"
 tests = [
@@ -1025,7 +1025,7 @@ tests = [
 [[item]]
 id = "VIEW-088"
 title = "A PDF annotation popup pinned with a keydown Enter on its annotation gets the pinned class and takes pointer events, Escape unpins and hides it and it takes none again, and an Enter with Ctrl, which pdf.js ignores, leaves a hover popup unpinned; with synthetic keydown and pointerenter events on a sticky note's trigger in the real WebView2 (#33)"
-introduced = "v1.0.1"
+introduced = "v1.1.0"
 os = ["windows"]
 kind = "auto"
 tests = [
@@ -1599,7 +1599,7 @@ expect = "The text is drawn in a Helvetica-like sans serif, with no missing glyp
 [[item]]
 id = "VIEW-079"
 title = "WSL noriba-cli script on a terminal stdin (#442): the script tests stdin, redirects it from /dev/null, sets NORIBA_CLI_STDIN_TTY=1 and adds it to WSLENV, and leaves a `-` argument alone (script text, checked on both OSes); on macOS a real sh on a PTY runs the written script: the exe reads an empty stdin, sees the flag and WSLENV, and its exit code comes back; with a `-` argument the exe keeps the terminal and no flag; a piped stdin reaches the exe untouched with no flag"
-introduced = "v1.0.1"
+introduced = "v1.1.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1615,7 +1615,7 @@ tests_macos = [
 [[item]]
 id = "VIEW-080"
 title = "noriba-cli started with NORIBA_CLI_STDIN_TTY=1 and an empty stdin (what the WSL script gives it on a terminal, #442) treats stdin as a terminal: msg send with no message and list set with no `-` exit 2 with their terminal messages and send nothing, and a message given as an argument is sent"
-introduced = "v1.0.1"
+introduced = "v1.1.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1627,7 +1627,7 @@ tests = [
 [[item]]
 id = "VIEW-081"
 title = "A real WSL distribution: noriba-cli run by Antigravity CLI with no sandbox returns with its output and exit code (#442)"
-introduced = "v1.0.1"
+introduced = "v1.1.0"
 os = ["windows"]
 kind = "manual"
 reason = "external-app"
@@ -1645,7 +1645,7 @@ expect = "Both commands return within a few seconds: step 2 prints the status li
 [[item]]
 id = "VIEW-082"
 title = "noriba-cli that gets a permission error before its request was written (macOS os error 1, Windows os error 5: what an agent's sandbox answers) prints the `cannot communicate with noriba` line, then the one-line sandbox hint that says \"may\" and ends with the address of docs/guide/en/sandbox.md, and exits 1, for msg send and for every other command (#444)"
-introduced = "v1.0.1"
+introduced = "v1.1.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1657,7 +1657,7 @@ tests = [
 [[item]]
 id = "VIEW-083"
 title = "noriba-cli prints no sandbox hint for a failure that is not a permission error (no endpoint, a refused connection, a timeout) or for a permission error after the request was written (#444)"
-introduced = "v1.0.1"
+introduced = "v1.1.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1667,7 +1667,7 @@ tests = [
 [[item]]
 id = "VIEW-084"
 title = "WSL noriba-cli script and the sandbox hint (#444): the script does not exec the exe, keeps its exit code, probes `\"$exe\" --version` only after a non-zero exit and prints the same hint line as the exe only when the probe fails (script text, checked on both OSes); on macOS a real sh runs the written script with a stand-in exe: one that never starts gets the hint and keeps exit 7, one that starts and fails gets no hint, one that succeeds is not probed"
-introduced = "v1.0.1"
+introduced = "v1.1.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
@@ -1683,7 +1683,7 @@ tests_macos = [
 [[item]]
 id = "VIEW-085"
 title = "A real WSL distribution: noriba-cli run inside an agent's sandbox shows WSL's error followed by the sandbox hint, and with no sandbox it shows no hint (#444)"
-introduced = "v1.0.1"
+introduced = "v1.1.0"
 os = ["windows"]
 kind = "manual"
 reason = "external-app"
@@ -1701,7 +1701,7 @@ expect = "Step 2 shows an error starting with WSL (UtilBindVsockAnyPort ... sock
 [[item]]
 id = "VIEW-086"
 title = "A PDF push with no position (a reload) that reaches the page while a push with a position is still loading and no document is shown opens at the page and zoom that push carried, not at page 1 with fit-width, and the position the page then reports to the host is that one; the same when that first load already ended on a version the host no longer serves; driven through window.noriba.setDocument in the real WebView2, not through a real file change during a terminal switch (#31)"
-introduced = "v1.0.1"
+introduced = "v1.1.0"
 os = ["windows"]
 kind = "auto"
 tests = [
