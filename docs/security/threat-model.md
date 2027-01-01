@@ -5,7 +5,7 @@ This page says what an attacker can and cannot do against noriba, mainly against
 ## What is protected
 
 - **Input to your terminals.** A delivered message enters the receiving terminal as a paste, the same as keyboard input ([ADR 0023](../adr/0023-messages-arrive-as-keyboard-input.md)). Whoever can send a message to a terminal can type commands into it.
-- **The screens of your terminals**, which the remote terminal view shows on other PCs ([ADR 0003](../adr/0003-gui-shows-remote-terminals.md)).
+- **The screens of your terminals**, which the remote terminal view shows on other PCs ([ADR 0003](../adr/0003-gui-shows-remote-terminals.md)), and their sidebar lists ([ADR 0052](../adr/0052-mirror-sidebar-lists-view-only.md)).
 - **The project passcode**, the only secret of messaging.
 
 ## Trust boundary
@@ -38,6 +38,7 @@ Trusted completely, by design. Such a person can:
 
 - send text to any joined terminal of the project. For a message, whether Enter is pressed is decided by the receiving terminal (`--auto-enter`), never by the sender ([ADR 0023](../adr/0023-messages-arrive-as-keyboard-input.md));
 - read the screen of every joined terminal, except one joined with `--no-screen` (its name, role and status are still listed) ([ADR 0003](../adr/0003-gui-shows-remote-terminals.md));
+- read the sidebar list title and row text of every terminal that shares its screen (since v1.2.0), also text that never appeared on the screen. Text written in a row (a path, a URL, an issue title) is therefore visible. What a row opens and what its button types are not sent as such. `--no-screen` keeps the list on this PC ([ADR 0052](../adr/0052-mirror-sidebar-lists-view-only.md));
 - type a one-line reply, which is always followed by Enter, and the keys Enter, arrows, Esc, Tab, Ctrl+C, Backspace, Delete, Home, End and the page / scroll keys, into any joined terminal that shares its screen. `--auto-enter` does not limit this; `--no-screen` does ([ADR 0004](../adr/0004-gui-sends-replies-to-remote-terminals.md)).
 
 **Give the passcode only to people and machines you would give a shell on that PC.** A terminal that never joined is not listed, shown or reachable.

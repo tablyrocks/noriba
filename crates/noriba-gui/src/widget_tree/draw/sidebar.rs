@@ -15,7 +15,8 @@ use noriba_gallery::widgets::{BOUNCE_PERIOD, MotionPhase, RailMotion, RowMotion,
 /// (`SidebarListInsert`) clipped to the pane's rows view plus the close button
 /// (`SidebarListClose`), with buttons pushed after rows so they win on overlap.
 /// A display-only list (#318) registers no insert hit: its button rectangle is
-/// zero-width, so the `intersect` drops it.
+/// zero-width, so the `intersect` drops it. A pane that is not closable (a
+/// remote terminal's list, #474) registers no close hit for the same reason.
 /// A tile or row scrolled fully out of view gets no target. Hovers use the
 /// same shapes and stay inside the same clips, so they never leave the card (#17).
 #[allow(clippy::too_many_arguments)]
@@ -284,6 +285,7 @@ pub(crate) fn gallery_sidebar_from_node(
             noriba_gallery::widgets::SidebarListPane::unplaced(l.heading.clone(), l.rows.clone())
                 .with_openable(&l.openable)
                 .with_display_only(l.display_only)
+                .with_closable(l.closable)
                 .with_scroll_y(l.scroll_y)
                 .with_insert_enabled(l.insert_enabled),
         ),
@@ -445,6 +447,7 @@ mod tests {
                 scroll_y: 0.0,
                 insert_enabled,
                 display_only: false,
+                closable: true,
             }),
         }
     }

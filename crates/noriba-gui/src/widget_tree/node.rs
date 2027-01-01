@@ -250,6 +250,8 @@ pub struct SidebarListNode {
     pub insert_enabled: bool,
     /// #318: no insert button, every row in the normal color.
     pub display_only: bool,
+    /// `false` for a remote terminal's list, which has no close button (#474).
+    pub closable: bool,
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`
@@ -279,7 +281,7 @@ pub enum WidgetNode {
         /// #239: the reorder drag to draw, set by `App` after the build;
         /// `None` otherwise.
         drag: Option<noriba_gallery::widgets::RailDragView>,
-        /// #298: `None` while collapsed, without an active local terminal, or
+        /// #298: `None` while collapsed, without an active terminal, or
         /// when that terminal has no list.
         list: Option<SidebarListNode>,
     },

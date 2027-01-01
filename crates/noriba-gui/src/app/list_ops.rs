@@ -77,12 +77,19 @@ impl App {
         self.set_browser_focused(false);
     }
 
-    /// Remove the active terminal's list (the pane's close button).
+    /// Remove the active terminal's list (the pane's close button). #474: a
+    /// remote list is left alone; only the mirror replaces or removes it.
     pub(in crate::app) fn close_list(&mut self, rev: u64) {
         let Some(tid) = self.state.active_terminal else {
             return;
         };
-        if self.state.lists.get(tid).is_some_and(|l| l.rev == rev) && self.state.lists.clear(tid) {
+        if self
+            .state
+            .lists
+            .get(tid)
+            .is_some_and(|l| l.rev == rev && !l.remote)
+            && self.state.lists.clear(tid)
+        {
             self.list_changed();
         }
     }

@@ -342,7 +342,7 @@ fn active_terminal_name(state: &AppState) -> Option<String> {
 ///
 /// `home` is what `display_cwd_path` abbreviates to `~` (`App` passes its
 /// cached `noriba_dirs::home_dir()`; tests pass a fixed path).
-/// When expanded and the active local terminal has a list, also builds its
+/// When expanded and the active terminal has a list, also builds its
 /// `SidebarListNode` and clamps its `scroll_y` back into `state.lists`.
 fn build_sidebar_node(
     state: &mut AppState,
@@ -404,27 +404,33 @@ fn build_sidebar_node(
     let elsewhere_heading =
         (!elsewhere.is_empty()).then(|| heading_text("ELSEWHERE", elsewhere.len()));
 
-    // #298: the active terminal's list, shown under the panel. A remote
-    // terminal is never in `find_terminal`, so it never has one.
+    // #298: the active terminal's list, shown under the panel. #474: a remote
+    // terminal is not in `find_terminal`; its mirrored list is view-only.
     let (list_meta, list_pane) = (!collapsed)
         .then_some(state.active_terminal)
         .flatten()
         .and_then(|tid| {
-            let spec = state.find_terminal(tid)?;
+            let local = state.find_terminal(tid);
+            if local.is_none() && state.remote.get(tid).is_none() {
+                return None;
+            }
+            let closable = local.is_some();
             let list = state.lists.get(tid)?;
             if list.rows.is_empty() {
                 return None;
             }
-            let alive = spec.status == TerminalStatus::Alive;
+            let insert_enabled = local.is_some_and(|spec| spec.status == TerminalStatus::Alive);
             let labels: Vec<String> = list.rows.iter().map(|r| r.label.clone()).collect();
             let openable: Vec<bool> = list.rows.iter().map(|r| r.open.is_some()).collect();
             let heading = heading_text(list.title.as_deref().unwrap_or("LIST"), labels.len());
             let pane = GallerySidebarListPane::unplaced(heading, labels)
                 .with_openable(&openable)
                 .with_display_only(list.display_only)
+                .with_closable(closable)
                 .with_scroll_y(list.scroll_y)
-                .with_insert_enabled(alive);
-            Some((Some((tid, list.rev, alive, list.display_only)), Some(pane)))
+                .with_insert_enabled(insert_enabled);
+            let meta = (tid, list.rev, insert_enabled, list.display_only);
+            Some((Some(meta), Some(pane)))
         })
         .unwrap_or((None, None));
 
@@ -498,7 +504,7 @@ fn build_sidebar_node(
         .collect();
 
     let list = match (list_meta, sidebar.list) {
-        (Some((tid, rev, alive, display_only)), Some(pane)) => {
+        (Some((tid, rev, insert_enabled, display_only)), Some(pane)) => {
             state.lists.set_scroll_y(tid, pane.scroll_y);
             Some(SidebarListNode {
                 tid,
@@ -507,8 +513,9 @@ fn build_sidebar_node(
                 openable: pane.rows.iter().map(|r| r.openable).collect(),
                 rows: pane.rows.into_iter().map(|r| r.label).collect(),
                 scroll_y: pane.scroll_y,
-                insert_enabled: alive,
+                insert_enabled,
                 display_only,
+                closable: pane.closable,
             })
         }
         _ => None,

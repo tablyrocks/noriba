@@ -1,7 +1,8 @@
 //! The sidebar's list pane (#298): one terminal's list under a heading, in
 //! the lower part of the panel slot, with its own vertical scroll. Each row
 //! is a label (wrapped to at most three lines, elided in the middle) and an
-//! insert button; the heading carries a close button.
+//! insert button; the heading carries a close button unless the pane is not
+//! closable (#474).
 //!
 //! The pane draws no card; the enclosing `Sidebar` does. It is the single
 //! source of truth for the geometry of its heading, rows and buttons.
@@ -145,6 +146,8 @@ pub struct SidebarListPane {
     /// #318: no insert button, labels wrapped over the full row width and
     /// every row drawn in the normal token.
     pub display_only: bool,
+    /// `false`: no close button (a remote terminal's list, #474).
+    pub closable: bool,
 }
 
 impl SidebarListPane {
@@ -183,6 +186,7 @@ impl SidebarListPane {
             scroll_y: 0.0,
             insert_enabled: true,
             display_only: false,
+            closable: true,
         }
     }
 
@@ -244,6 +248,13 @@ impl SidebarListPane {
         self
     }
 
+    /// `false`: no close button (a remote terminal's list, #474); the heading
+    /// text takes its width.
+    pub fn with_closable(mut self, on: bool) -> Self {
+        self.closable = on;
+        self
+    }
+
     pub fn row_height(lines: usize) -> f32 {
         let n = lines.clamp(1, MAX_LABEL_LINES) as f32;
         Self::BUTTON_PX.max(2.0 * Self::ROW_PAD_Y + n * Self::LABEL_STYLE.line_height_px())
@@ -300,9 +311,15 @@ impl SidebarListPane {
         )
     }
 
+    /// Zero-width at the heading's right edge, so it never hits, when the
+    /// pane is not closable.
     pub fn close_rect(&self) -> Rect {
         let h = self.heading_rect();
-        let w = Self::BUTTON_PX.min(h.width);
+        let w = if self.closable {
+            Self::BUTTON_PX.min(h.width)
+        } else {
+            0.0
+        };
         Rect::new(h.right() - w, h.y, w, Self::BUTTON_PX)
     }
 
@@ -357,7 +374,7 @@ impl SidebarListPane {
         })
     }
 
-    /// The close button, then each visible row's button before its body.
+    /// The close button (if any), then each visible row's button before its body.
     /// The heading text, gaps and anything outside the pane miss.
     pub fn hit_test(&self, point: (f32, f32)) -> Option<SidebarListHit> {
         if !contains(self.rect, point) {
@@ -386,7 +403,7 @@ impl SidebarListPane {
         None
     }
 
-    /// Divider, heading, close button, then the rows clipped to
+    /// Divider, heading, close button (if any), then the rows clipped to
     /// `rows_view`. Draws no card and no hover (the caller overlays it).
     pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
         if !self.rect.width.is_finite()
@@ -412,13 +429,14 @@ impl SidebarListPane {
         .draw(canvas);
 
         let h = self.heading_rect();
+        let close = self.close_rect();
         let style = TextStyle::LabelSm;
         let lh = style.line_height_px();
         Text::new(
             Rect::new(
                 h.x,
                 h.y + (h.height - lh) / 2.0,
-                (h.width - Self::BUTTON_PX).max(0.0),
+                (h.width - close.width).max(0.0),
                 lh,
             ),
             self.heading.clone(),
@@ -428,7 +446,6 @@ impl SidebarListPane {
         .with_truncate(TruncateMode::End)
         .draw(canvas, fonts);
 
-        let close = self.close_rect();
         if close.width > 0.0 {
             IconButton::new(close, IconName::Close)
                 .with_size(IconButtonSize::Sm)

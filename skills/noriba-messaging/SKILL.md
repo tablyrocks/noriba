@@ -71,12 +71,15 @@ closing the terminal) removes it.
    agents can hand work to each other without a person pressing Enter.
    Mention in the confirmation that auto-enter is on.
 3. `--desc "<text>"` is optional; it only shows in `msg status` today.
-4. **Joining publishes this terminal's screen** and its waiting
-   notification text to the other machines' noriba of the same project. Joining
+4. **Joining publishes this terminal's screen**, its sidebar list (title and
+   row text, `noriba-cli list set`, noriba v1.2.0 or later) and its waiting
+   notification text to the other machines' noriba of the same project. Text
+   written in a list row (a path, a URL, an issue title) is visible there, even
+   if it never appeared on the screen. Joining
    also means that noriba can type a reply into this terminal (text plus Enter,
    arrow keys, Esc, Tab, Ctrl+C and, since v1.1.0, Backspace, Delete, Home and
    End), not only watch it. Pass `--no-screen` when
-   the user wants neither.
+   the user wants none of this.
 5. **Never pass `--raw`** from an agent terminal: it removes the sender
    header, and it exists for a plain shell that runs delivered commands.
 

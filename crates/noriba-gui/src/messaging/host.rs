@@ -119,7 +119,7 @@ pub struct MessagingHost {
     incoming_queue: Arc<IncomingQueue>,
     /// Random per host; a mirror peer announcing it is ourselves.
     instance: [u8; 16],
-    publishers: Arc<MirrorPublishers>,
+    pub(super) publishers: Arc<MirrorPublishers>,
     mirror_gate: Arc<MirrorGate>,
     /// The project's guard, admission and authenticated directory (they outlive this host) and the registry of
     /// this host's credential epoch.

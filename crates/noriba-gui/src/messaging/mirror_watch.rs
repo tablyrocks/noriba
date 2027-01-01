@@ -9,7 +9,7 @@
 //! read blocked on the socket is woken by shutting the socket down, which a credential-epoch cutover does too).
 //! An mDNS Goodbye changes nothing about a live session (spec 5.4).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::net::{SocketAddrV4, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -28,6 +28,7 @@ use noriba_pty::WakeFn;
 use noriba_terminal::Row;
 
 use super::host_parts::HostParts;
+use super::mirror_lists::RemoteList;
 use super::mirror_outbox::{Conn, Outbox, QueuedInput};
 use super::watch_targets::{LocalPc, WatchTargets};
 
@@ -125,13 +126,16 @@ pub struct ScreenUpdate {
     pub generation: u64,
 }
 
-/// What the watcher hands the UI thread. `screens` keeps only the newest
+/// What the watcher hands the UI thread. `screens` and `lists` keep only the newest
 /// update of each terminal; a `Terminals` event replaces an older undrained
 /// one of the same peer (it is the whole list).
 #[derive(Default, Debug)]
 pub struct RemoteInbox {
     pub events: Vec<InboxEvent>,
     pub screens: HashMap<(PeerKey, TerminalUuid), ScreenUpdate>,
+    /// The newest list of each terminal since the last drain; `None`: it has none (or sent one that failed the
+    /// checks).
+    pub lists: HashMap<(PeerKey, TerminalUuid), Option<RemoteList>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -175,14 +179,31 @@ impl Shared {
         (self.wake)();
     }
 
+    fn put_list(&self, peer: &PeerKey, terminal: TerminalUuid, list: Option<RemoteList>) {
+        lock(&self.inbox)
+            .lists
+            .insert((peer.clone(), terminal), list);
+        (self.wake)();
+    }
+
+    /// Drops `peer`'s pending lists of terminals it no longer names, so one peer never has more than
+    /// `MAX_TERMINALS_PER_PEER` of them between two drains.
+    fn retain_lists(&self, peer: &PeerKey, known: &HashSet<TerminalUuid>) {
+        lock(&self.inbox)
+            .lists
+            .retain(|(p, t), _| p != peer || known.contains(t));
+    }
+
     fn heard(&self, peer: &PeerKey) {
         lock(&self.last_heard).insert(peer.clone(), Instant::now());
     }
 
+    /// Drops the pending screens and lists of `peer`, or of its one terminal `only`.
     fn drop_screens(&self, peer: &PeerKey, only: Option<TerminalUuid>) {
-        lock(&self.inbox)
-            .screens
-            .retain(|(p, t), _| !(p == peer && only.is_none_or(|o| o == *t)));
+        let dropped = |(p, t): &(PeerKey, TerminalUuid)| p == peer && only.is_none_or(|o| o == *t);
+        let mut inbox = lock(&self.inbox);
+        inbox.screens.retain(|key, _| !dropped(key));
+        inbox.lists.retain(|key, _| !dropped(key));
     }
 }
 
@@ -641,6 +662,10 @@ mod dial_tests;
 #[cfg(test)]
 #[path = "mirror_watch_fake.rs"]
 mod fake;
+#[cfg(test)]
+#[path = "mirror_watch_lists_tests.rs"]
+mod lists_tests;
+
 #[cfg(test)]
 #[path = "mirror_watch_session_tests.rs"]
 mod session_tests;

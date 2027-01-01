@@ -68,10 +68,15 @@ fn connect(app: &App) -> TestMirrorClient {
 
 /// A subscriber that announces 0.5.25, so it is sent `TerminalsV2` (past the list sent on registration).
 pub(super) fn connect_v2(app: &App) -> TestMirrorClient {
+    connect_version(app, "0.5.25")
+}
+
+/// A subscriber that announces `version`, which must be one that is sent `TerminalsV2`.
+pub(super) fn connect_version(app: &App, version: &str) -> TestMirrorClient {
     let host = app.messaging_hosts().values().next().expect("a host");
     let key = MasterKey::derive(host.project_name(), PASS);
     let mut c =
-        TestMirrorClient::connect_with_version(host.listener_port(), &key, [7; 16], "0.5.25");
+        TestMirrorClient::connect_with_version(host.listener_port(), &key, [7; 16], version);
     skip_registration_list(&mut c);
     c
 }

@@ -136,6 +136,9 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   in the local sidebar, PreviewCarousel and main area next to your own, with the host's OS
   icon. Their screens follow live, and their waits raise the waiting dot and a local OS
   notification; a lost machine shows a disconnected icon and is removed within about 2.5 minutes.
+- A selected remote terminal shows its sidebar list (v1.2.0), view-only. Anyone with the project passcode who can reach that
+  PC can read the list title and row text of a terminal that shares its screen, so a path, URL or issue title written in a
+  row is visible. `--no-screen` keeps the list on its PC. Both PCs need v1.2.0 or later.
 - The `⌨ Type` button in a remote terminal's header opens a small floating panel: a
   one-line text field (sent with Enter) and the keys ↑ ↓ ← → Enter Esc Tab Ctrl+C `BS` `Del` `Home` `End`, enough to
   answer an agent's prompt or choice list. Replies are sent only from the GUI, never through
@@ -150,7 +153,7 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   while a permission, question or sign-in wait stays until it is answered. Needs noriba v0.5.31
   or later on the other machine.
 - Otherwise a remote terminal is read-only (except for the Type panel and remote scrollback). A terminal joined with `--no-screen` is listed
-  with its state only: no screen, no notification text and no replies.
+  with its state only: no screen, no sidebar list, no notification text and no replies.
 
 ### AI agents and notifications
 - **Program Status Protocol (OSC 7501)** (v0.5.21): zero-config real-time detection of AI agent execution state (Antigravity CLI `agy`, Claude Code `claude`, etc.). noriba auto-replies to capability probes, injects `AGY_CLI_OSC7501=on` by default (v0.5.35, #114), and tracks execution state with detailed reasons (permission prompt, question prompt, auth sign-in, turn complete, error) shown as status dots and header labels across the sidebar, preview cards and the main header, and in OS notifications.
@@ -372,8 +375,8 @@ noriba-cli msg leave
   line names the sender's role (`-` when the sender has not joined).
 - A plain shell that runs delivered commands with `--auto-enter` should join with `--raw`,
   which pastes the text without the sender line.
-- Joining also lets another machine's noriba of the same project show this terminal's screen and, since v0.5.17, type
-  text and keys into it (text plus Enter, arrow keys, Esc, Tab, Ctrl+C and, since v1.1.0, Backspace, Delete, Home, End) from its GUI; join with `--no-screen` to avoid both.
+- Joining also lets another machine's noriba of the same project show this terminal's screen and, since v1.2.0, its sidebar list (title and row text) and, since v0.5.17, type
+  text and keys into it (text plus Enter, arrow keys, Esc, Tab, Ctrl+C and, since v1.1.0, Backspace, Delete, Home, End) from its GUI; join with `--no-screen` to avoid all of this.
 - noriba listens on IPv4 only. On a LAN, mDNS (multicast) must pass between the machines; across Tailscale, list every PC's
   MagicDNS name or `100.x` address in Settings > Network on each PC (same lookup port everywhere). See
   [Using noriba over Tailscale](docs/guide/en/messaging.md#9-using-noriba-over-tailscale).
@@ -431,6 +434,8 @@ noriba-cli list clear                                       # remove the list
   and the scroll is kept when another display-only list replaces it.
 - The list belongs to one terminal, holds at most 200 rows and is not saved across restarts.
   Without input, `list set` gives up after 5 seconds; `-` waits for stdin to end.
+- While the terminal shares its screen through [messaging](#terminal-messaging), a PC that selects it as a remote terminal sees the
+  list's title and row text too (v1.2.0). A PC that shows it only in its preview row is sent the text as well, without displaying it. Join with `--no-screen` to keep the list on this PC.
 - Full guide: [`docs/guide/en/list.md`](docs/guide/en/list.md)
   (日本語: [`docs/guide/ja/list.md`](docs/guide/ja/list.md)).
 

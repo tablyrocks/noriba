@@ -1,5 +1,8 @@
 //! #298: each terminal's sidebar list, as `noriba-cli list set` filled it.
-//! Runtime only: never saved, never sent to another machine.
+//! Runtime only: never saved. #474: a sharing terminal's title and row labels
+//! are sent to a peer that watches it; a row's target (`open`) and inserted
+//! text (`insert`) are never sent. A list received that way is held here too,
+//! marked `remote`.
 
 use std::collections::HashMap;
 
@@ -19,6 +22,8 @@ pub struct TerminalList {
     /// #318: the list only shows (no insert, scroll kept across display-only
     /// replacements).
     pub display_only: bool,
+    /// #474: mirrored from another PC: view-only, and only the mirror replaces or removes it.
+    pub remote: bool,
 }
 
 #[derive(Debug, Default)]
@@ -62,8 +67,31 @@ impl ListHub {
                 scroll_y,
                 rev,
                 display_only,
+                remote: false,
             },
         );
+        rev
+    }
+
+    /// A remote terminal's list: display-only rows with no target and no inserted text. The scroll is kept when a remote list was already shown.
+    pub fn replace_remote(
+        &mut self,
+        tid: TerminalId,
+        title: Option<String>,
+        labels: Vec<String>,
+    ) -> u64 {
+        let rows = labels
+            .into_iter()
+            .map(|label| ListRow {
+                label,
+                insert: String::new(),
+                open: None,
+            })
+            .collect();
+        let rev = self.replace(tid, title, rows, true);
+        if let Some(list) = self.per_terminal.get_mut(&tid) {
+            list.remote = true;
+        }
         rev
     }
 
@@ -178,5 +206,50 @@ mod tests {
         assert!(hub.get(a).is_none());
         assert_eq!(hub.get(b).unwrap().rows, vec![row("b")]);
         hub.set_scroll_y(a, 10.0); // a missing terminal: nothing happens
+    }
+
+    #[test]
+    fn replace_remote_marks_the_list_and_keeps_the_scroll_across_updates() {
+        let mut hub = ListHub::default();
+        let t = TerminalId::new();
+        let first = hub.replace_remote(t, Some("A".into()), vec!["a".into(), "b".into()]);
+        hub.set_scroll_y(t, 40.0);
+        let second = hub.replace_remote(t, None, vec!["c".into()]);
+        assert!(second > first);
+        let list = hub.get(t).unwrap();
+        assert!(list.remote && list.display_only);
+        assert_eq!(list.scroll_y, 40.0);
+        assert_eq!(list.rev, second);
+        assert_eq!(list.title, None);
+        assert_eq!(
+            list.rows,
+            vec![ListRow {
+                label: "c".into(),
+                insert: String::new(),
+                open: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_remote_list_after_a_clear_starts_at_the_top() {
+        let mut hub = ListHub::default();
+        let t = TerminalId::new();
+        hub.replace_remote(t, None, vec!["a".into()]);
+        hub.set_scroll_y(t, 40.0);
+        assert!(hub.clear(t));
+        hub.replace_remote(t, None, vec!["a".into()]);
+        assert_eq!(hub.get(t).unwrap().scroll_y, 0.0);
+    }
+
+    #[test]
+    fn set_and_replace_are_not_remote() {
+        let mut hub = ListHub::default();
+        let t = TerminalId::new();
+        hub.set(t, None, vec![row("a")]);
+        assert!(!hub.get(t).unwrap().remote);
+        hub.replace_remote(t, None, vec!["a".into()]);
+        hub.replace(t, None, vec![row("a")], true);
+        assert!(!hub.get(t).unwrap().remote);
     }
 }

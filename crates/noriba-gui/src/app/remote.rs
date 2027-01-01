@@ -77,12 +77,13 @@ impl App {
             let Some(host) = self.messaging.get(&pid) else {
                 continue;
             };
-            let (events, screens) = {
+            let (events, screens, lists) = {
                 let inbox = host.remote_inbox();
                 let mut inbox = inbox.lock().unwrap_or_else(|e| e.into_inner());
                 (
                     std::mem::take(&mut inbox.events),
                     std::mem::take(&mut inbox.screens),
+                    std::mem::take(&mut inbox.lists),
                 )
             };
             for event in events {
@@ -101,6 +102,9 @@ impl App {
                     changed = true;
                     fed.note(of_active);
                 }
+            }
+            if self.apply_remote_lists(pid, lists) {
+                fed.note(true);
             }
             self.refresh_last_heard(pid);
         }
@@ -133,7 +137,9 @@ impl App {
     /// project's remote terminals (the carousel shows that project) and the
     /// active terminal when it is remote. A hidden carousel (#139) wants no
     /// rows, only the active terminal. Every peer of the active project is
-    /// named, with an empty list when none of its terminals is wanted.
+    /// named, with an empty list when none of its terminals is wanted. #474: a
+    /// terminal that does not share its screen is never wanted, so `Wants`
+    /// changes, and is sent again, once it starts to.
     pub(crate) fn remote_wants(&self) -> HashMap<PeerKey, Vec<TerminalUuid>> {
         let mut wants: HashMap<PeerKey, Vec<TerminalUuid>> = HashMap::new();
         let hub = &self.state.remote;
@@ -142,12 +148,17 @@ impl App {
                 wants.entry(peer.clone()).or_default();
             }
             if self.state.previews_shown(pid) {
-                for t in hub.of_project(pid) {
+                for t in hub.of_project(pid).filter(|t| t.shares_screen) {
                     wants.entry(t.peer.clone()).or_default().push(t.remote_id);
                 }
             }
         }
-        if let Some(t) = self.state.active_terminal.and_then(|tid| hub.get(tid)) {
+        if let Some(t) = self
+            .state
+            .active_terminal
+            .and_then(|tid| hub.get(tid))
+            .filter(|t| t.shares_screen)
+        {
             wants.entry(t.peer.clone()).or_default().push(t.remote_id);
         }
         for list in wants.values_mut() {
@@ -379,6 +390,15 @@ impl App {
                     last_frame: now,
                     link: info.link,
                 });
+            }
+            // #474: a terminal that stops sharing takes its list with it.
+            let stopped_sharing =
+                !s.shares_screen && self.state.remote.get(tid).is_some_and(|t| t.shares_screen);
+            if stopped_sharing {
+                self.state.lists.forget(tid);
+                if self.state.active_terminal == Some(tid) {
+                    self.list_changed();
+                }
             }
             let Some(t) = self.state.remote.get_mut(tid) else {
                 continue;

@@ -95,6 +95,7 @@ fn the_active_terminals_list_becomes_the_pane_node() {
             scroll_y: 0.0,
             insert_enabled: true,
             display_only: false,
+            closable: true,
         })
     );
 }
@@ -538,4 +539,70 @@ fn a_normal_list_still_has_insert_hits() {
                 .is_some()
         );
     }
+}
+
+/// #474: a test app whose active terminal is a remote one.
+fn remote_app() -> (crate::app::App, TerminalId) {
+    let mut app = crate::app::App::new_test_app().unwrap();
+    let pid = app.state().active_project.expect("seeded project");
+    let tid = app.test_seed_remote_terminal(pid, 80, 24, b"$ ");
+    (app, tid)
+}
+
+#[test]
+fn a_remote_terminal_with_a_list_gets_a_pane_without_a_close_button() {
+    let (mut app, tid) = remote_app();
+    let rev = app.state_mut().lists.replace_remote(
+        tid,
+        Some("Tasks".into()),
+        vec!["a".into(), "b".into()],
+    );
+    let tree = build(app.state_mut(), Instant::now());
+    assert_eq!(
+        list_node(&tree),
+        &SidebarListNode {
+            tid,
+            rev,
+            heading: "TASKS \u{00b7} 2".to_string(),
+            rows: vec!["a".to_string(), "b".to_string()],
+            openable: vec![false, false],
+            scroll_y: 0.0,
+            insert_enabled: false,
+            display_only: true,
+            closable: false,
+        }
+    );
+}
+
+#[test]
+fn a_remote_terminal_without_a_list_has_no_pane() {
+    let (mut app, _) = remote_app();
+    let tree = build(app.state_mut(), Instant::now());
+    let WidgetNode::Sidebar { list, .. } = sidebar_node(&tree) else {
+        unreachable!()
+    };
+    assert!(list.is_none());
+}
+
+#[test]
+fn a_local_list_is_still_closable() {
+    let (mut state, ids) = state();
+    state.lists.set(ids[1], None, vec![file_row("a.md")]);
+    let tree = build(&mut state, Instant::now());
+    assert!(list_node(&tree).closable);
+    let sidebar = gallery_sidebar_from_node(sidebar_node(&tree), None, None).expect("sidebar");
+    assert!(sidebar.list.expect("pane").close_rect().width > 0.0);
+}
+
+#[test]
+fn the_drawn_pane_matches_the_node() {
+    let (mut app, tid) = remote_app();
+    app.state_mut()
+        .lists
+        .replace_remote(tid, None, vec!["a".into()]);
+    let tree = build(app.state_mut(), Instant::now());
+    let sidebar = gallery_sidebar_from_node(sidebar_node(&tree), None, None).expect("sidebar");
+    let pane = sidebar.list.expect("pane");
+    assert!(pane.display_only && !pane.closable && !pane.insert_enabled);
+    assert_eq!(pane.close_rect().width, 0.0);
 }
