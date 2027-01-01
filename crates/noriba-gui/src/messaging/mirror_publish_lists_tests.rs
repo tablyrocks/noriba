@@ -194,6 +194,10 @@ fn listed_host(share: bool) -> (MessagingHost, TerminalId, TerminalUuid) {
 }
 
 fn publish_name(host: &MessagingHost, id: TerminalUuid, name: &str) {
+    publish_state(host, id, name, true);
+}
+
+fn publish_state(host: &MessagingHost, id: TerminalUuid, name: &str, shares_screen: bool) {
     let state = TerminalState {
         id,
         name: name.into(),
@@ -202,7 +206,7 @@ fn publish_name(host: &MessagingHost, id: TerminalUuid, name: &str) {
         lines: 2,
         status: WireStatus::Idle,
         waiting: None,
-        shares_screen: true,
+        shares_screen,
     };
     host.publish_terminals(vec![state], Vec::new());
 }
@@ -506,4 +510,42 @@ fn a_list_removed_while_not_sharing_arrives_as_none_once_sharing_is_back() {
     assert_eq!(lists(&settle(&host, &mut c, id)), []);
     host.publishers.set_sharing(id, true);
     assert_eq!(next_list(&mut c), (id, None));
+}
+
+/// Returns once the writer has had a whole turn since the call: it answers the second `Input` in a later batch than
+/// the first, and writes the lists that are due between two batches. Returns every frame read on the way.
+fn writer_turn(c: &mut TestMirrorClient) -> Vec<MirrorFrame> {
+    let mut frames = Vec::new();
+    for seq in [901, 902] {
+        c.send(&MirrorFrame::Input {
+            seq,
+            terminal: [0xEE; 16],
+            action: InputAction::Text("x".into()),
+        });
+        frames.extend(frames_to(
+            c,
+            |f| matches!(f, MirrorFrame::InputResult { seq: s, .. } if *s == seq),
+        ));
+    }
+    frames
+}
+
+/// The viewer drops a list of a terminal it knows as not sharing, so the list must not overtake the terminal list
+/// that says it shares. The viewer still wants the terminal here: the host takes a `Wants` only while it shares.
+#[test]
+fn the_list_of_a_terminal_that_starts_sharing_follows_the_terminal_list_that_says_so() {
+    let (host, tid, id) = listed_host(true);
+    let mut c = viewer(&host, "1.2.0");
+    want(&mut c, Some(tid));
+    assert_eq!(next_list(&mut c), (id, None));
+    host.publishers.set_sharing(id, false);
+    publish_state(&host, id, "unshared", false);
+    frames_to(&mut c, |f| names(f).is_some_and(|n| n == ["unshared"]));
+    host.publishers.set_sharing(id, true);
+    host.publish_list(id, Some((1, list("a"))));
+    assert_eq!(lists(&writer_turn(&mut c)), []);
+    publish_state(&host, id, "shared", true);
+    let before = frames_to(&mut c, |f| names(f).is_some_and(|n| n == ["shared"]));
+    assert_eq!(lists(&before), []);
+    assert_eq!(next_list(&mut c), (id, Some(list("a"))));
 }

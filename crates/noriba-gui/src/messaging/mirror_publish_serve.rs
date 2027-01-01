@@ -510,8 +510,12 @@ fn write_loop(
     // Before the commit: only a committed subscriber is marked, and this decides whether it is.
     shared.lists_ok.store(info.lists, Ordering::Release);
     let (version, all, kinds) = publishers.list_copy();
-    // #474: the terminals the peer was last told of; a `List` is only sent for one of these.
-    let mut listed: HashSet<TerminalUuid> = all.iter().map(|s| s.id).collect();
+    // #474: the terminals the peer was last told share their screen; a `List` is only sent for one of these.
+    let mut listed: HashSet<TerminalUuid> = all
+        .iter()
+        .filter(|s| s.shares_screen)
+        .map(|s| s.id)
+        .collect();
     if !send(stream, &list_frame(all, kinds, info.wait_kinds)) {
         return;
     }
@@ -574,7 +578,11 @@ fn write_loop(
                     None
                 }
                 PublishCmd::Terminals { all, kinds } => {
-                    listed = all.iter().map(|s| s.id).collect();
+                    listed = all
+                        .iter()
+                        .filter(|s| s.shares_screen)
+                        .map(|s| s.id)
+                        .collect();
                     let wait_kinds = shared.wait_kinds.load(Ordering::Acquire);
                     Some(list_frame(all, kinds, wait_kinds))
                 }

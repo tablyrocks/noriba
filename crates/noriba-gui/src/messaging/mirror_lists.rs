@@ -11,7 +11,8 @@ use noriba_viewer::list::{MAX_LABEL_CHARS, MAX_ROWS, MAX_TITLE_CHARS, check_text
 pub(crate) enum ListTurn {
     /// Not wanted: forget the mark (a later `Wants` marks it again).
     Forget,
-    /// Not sharing yet, or not in the list this subscriber was last sent: keep the mark, send nothing now.
+    /// Not sharing yet, or not named as sharing by the terminal list this subscriber was last sent: keep the mark,
+    /// send nothing now.
     Later,
     Send,
 }
