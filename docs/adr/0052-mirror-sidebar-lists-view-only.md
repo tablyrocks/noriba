@@ -20,6 +20,7 @@ A list is filled through a pipe, so its text need not be on the screen. Sending 
 - **When**: only while the terminal is joined and shares its screen. `--no-screen` keeps the list on its PC. The publisher checks this itself.
 - **To whom**: a subscriber whose `Hello.app_version` is 1.2.0 or later that wants the terminal. `MIRROR_VERSION` stays 1 and `List` is appended as the last variant ([ADR 0025](0025-protocols-grow-additively.md)).
 - **The viewing side** checks every list itself (the caps of `list set`, no control or hidden format character) and takes it whole or not at all, only for a terminal the peer listed and that shares its screen. It shows it view-only: scrolling and the tooltip with a row's full text. There is no close button, no insert button, and a click does nothing.
+- **Order**: a `List` is written only after the terminal list that names its terminal as sharing, because the viewing side drops a list of a terminal it does not know as sharing. For the same reason a terminal's list is owed again when a terminal list stops naming it as sharing, and when the terminal is gone. (Spec §5.2 says "named in the last list"; the code is stricter.)
 
 ## Alternatives considered
 
@@ -32,7 +33,7 @@ A list is filled through a pipe, so its text need not be on the screen. Sending 
 - **More can be read**: anyone who holds the project passcode and can reach the PC can read the list title and row text of a terminal that shares its screen. Terminals that already joined are covered after the update.
 - **Both PCs need 1.2.0 or later.** With an older one no list appears, and no message says why.
 - **Only lists of the selected terminal are shown.** Nothing can be done to the list from the viewing PC, and `noriba-cli` cannot read another PC's list.
-- **Rules**: `.agents/rules/invariants.md` §13 List Mirroring and §19.
+- **Rules**: `.agents/rules/invariants.md` §13 (List Frame, List Publishing, List Viewing) and §19.
 
 ## References
 
