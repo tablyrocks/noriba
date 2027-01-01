@@ -62,7 +62,7 @@ noriba-cli terminal close "$TID"
 - `--desc <TEXT>`: Optional human-readable description for the messaging role.
 - `--auto-enter`: Submit delivered messages as prompts. It is always on when `--role` is given (there is no way to turn it off on `terminal open`; run `noriba-cli msg join` inside the new terminal for a join without it) and means nothing without `--role`.
 - `--raw`: With `--role`, paste delivered messages as raw text without the `[noriba msg from ...]` header. Never use it for an agent terminal.
-- `--no-screen`: Needs `--role` (a usage error without it). Keeps this terminal's screen private: it is not published to remote viewers on the messaging bus, and `terminal peek` refuses it.
+- `--no-screen`: Needs `--role` (a usage error without it). Keeps this terminal's screen and sidebar list private: they are not published to remote viewers on the messaging bus, and `terminal peek` refuses it.
 - `-- <command> [args...]`: The command and arguments to execute upon launch. Noriba safely quotes arguments (preserving spaces, hyphens, and quotes) and remains agnostic to what binary or AI model is run.
 
 A project holds at most 32 terminals.

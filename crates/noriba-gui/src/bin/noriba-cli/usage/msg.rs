@@ -41,7 +41,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 name: "--no-screen",
                 aliases: &[],
                 value: None,
-                help: "keep this terminal's screen private (state only)",
+                help: "keep this terminal's screen private and its sidebar\nlist on this PC (state only)",
             },
         ],
         notes: &[
@@ -53,7 +53,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
         usage_notes: &[
             "--raw pastes the text as is (for a plain shell that runs",
             "delivered commands); --no-screen keeps this terminal's",
-            "screen private (state only).",
+            "screen private and its sidebar list on this PC (state only).",
         ],
         examples: &["noriba-cli msg join --role mac --auto-enter"],
         exit: EXIT,
