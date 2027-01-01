@@ -194,7 +194,7 @@
   - On host shutdown (`shutdown` raised) the writer does not flush lists: it only drains the farewell.
   - A peer whose `Hello` fails `supports_list` is never sent a `List` (its `dirty` stays empty because `mark_list` refuses).
 
-- [ ] **Step 1: Write failing tests.** Unit: the eight input combinations of `list_turn`. End to end (the client announces `"1.2.0"` through `connect_with_version`; plain `connect` announces `"test"`, which fails `supports_list`; each test waits with `wait_for`, never sleeps):
+- [x] **Step 1: Write failing tests.** Unit: the eight input combinations of `list_turn`. End to end (the client announces `"1.2.0"` through `connect_with_version`; plain `connect` announces `"test"`, which fails `supports_list`; each test waits with `wait_for`, never sleeps):
   - `a_terminal_listed_at_connect_gets_its_list` (the terminal and its list exist before the client connects).
 
   - `a_wanted_terminal_gets_its_list_and_a_later_replacement`.
@@ -206,10 +206,10 @@
   - `many_updates_while_the_reader_is_paused_keep_the_connection_and_end_with_the_last_list` (`pause_reading(true)`, 500 `publish_list` calls, resume: `!is_closed()` and the last `List` received has the last labels). Assert through a test seam that `lists_queued` never let more than one `Lists` sit in the queue (for example count `try_send(PublishCmd::Lists)` successes minus takes in a `#[cfg(test)]` counter on `Shared`).
   - `leaving_and_joining_again_sends_the_list_after_the_terminal_list` (`publish_gone`, then `set_sharing(true)` + `publish_list` + `publish_terminals`: the `List` frame comes after the `Terminals*` frame that names the id).
   - `sharing_again_after_no_screen_sends_the_list_again`, and `a_list_removed_while_not_sharing_arrives_as_none_once_sharing_is_back`.
-- [ ] **Step 2: Run** and see them fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Verify**: the new tests ten times in a row (`for i in 1..10`) to catch a race, `cargo test -p noriba-gui --lib messaging::`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR**
+- [x] **Step 2: Run** and see them fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Verify**: the new tests ten times in a row (`for i in 1..10`) to catch a race, `cargo test -p noriba-gui --lib messaging::`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit, push, post the review verdict to the PR**
   Commit: `feat(gui): send a sharing terminal's list to the subscribers that want it (#474)`
 
 ### Task 5: The UI thread hands lists to the publisher
