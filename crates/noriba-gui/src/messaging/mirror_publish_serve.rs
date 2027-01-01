@@ -119,6 +119,9 @@ pub(super) fn serve_subscriber(stream: TcpStream, session: Session, serve: Serve
         tx,
         screens_queued: AtomicUsize::new(0),
         wait_kinds: AtomicBool::new(false),
+        lists_ok: AtomicBool::new(false),
+        dirty: Mutex::default(),
+        lists_queued: AtomicBool::new(false),
         alive: Mutex::new(None),
         _registration: registration,
     });
@@ -509,6 +512,10 @@ fn write_loop(
         for cmd in take_batch(first, rx, &shared) {
             let frame = match cmd {
                 PublishCmd::Close => return,
+                PublishCmd::Lists => {
+                    shared.lists_queued.store(false, Ordering::Release);
+                    None
+                }
                 PublishCmd::Terminals { all, kinds } => Some(list_frame(
                     all,
                     kinds,

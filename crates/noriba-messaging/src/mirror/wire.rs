@@ -704,6 +704,21 @@ mod tests {
     }
 
     #[test]
+    fn a_list_with_a_title_and_a_label_pins_its_bytes() {
+        let f = MirrorFrame::List {
+            terminal: [5; 16],
+            list: Some(WireList {
+                title: Some("T".into()),
+                labels: vec!["a".into()],
+            }),
+        };
+        let mut expected = vec![10];
+        expected.extend_from_slice(&[5; 16]);
+        expected.extend_from_slice(&[1, 1, 1, b'T', 1, 1, b'a']);
+        assert_eq!(f.encode(), expected);
+    }
+
+    #[test]
     fn supports_list_accepts_1_2_0_and_up() {
         for yes in ["1.2.0", "1.2.1", "1.3.0", "2.0.0", "1.2.0-rc1"] {
             assert!(supports_list(yes), "{yes}");

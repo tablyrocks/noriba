@@ -65,6 +65,9 @@ fn start_with(
         tx,
         screens_queued: AtomicUsize::new(0),
         wait_kinds: AtomicBool::new(false),
+        lists_ok: AtomicBool::new(false),
+        dirty: Mutex::default(),
+        lists_queued: AtomicBool::new(false),
         alive: Mutex::new(None),
         _registration: holder.register(&server).unwrap(),
     });

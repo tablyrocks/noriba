@@ -5,7 +5,9 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use noriba_messaging::mirror::{InputAction, InputOutcome, TerminalState, TerminalUuid, WaitKinds};
+use noriba_messaging::mirror::{
+    InputAction, InputOutcome, TerminalState, TerminalUuid, WaitKinds, WireList,
+};
 
 use super::MessagingHost;
 use crate::messaging::mirror_publish::ScreenSnapshot;
@@ -77,6 +79,16 @@ impl MessagingHost {
 
     pub fn publish_screen(&self, snapshot: Arc<ScreenSnapshot>) {
         self.publishers.publish_screen(snapshot);
+    }
+
+    /// See `MirrorPublishers::publish_list`.
+    pub fn publish_list(&self, id: TerminalUuid, list: Option<(u64, WireList)>) {
+        self.publishers.publish_list(id, list);
+    }
+
+    /// See `MirrorPublishers::list_rev`.
+    pub fn mirror_list_rev(&self, id: TerminalUuid) -> Option<u64> {
+        self.publishers.list_rev(&id)
     }
 
     /// What the mirror watcher collected from other hosts; the UI thread drains it.
