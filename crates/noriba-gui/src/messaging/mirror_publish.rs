@@ -63,7 +63,7 @@ const HELLO_WAIT: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Screens queued per subscriber; beyond it a screen is dropped (a newer one follows).
 const SCREEN_QUEUE_DEPTH: usize = 64;
-/// Queue slots only `Terminals` / `Gone` / `Close` can take.
+/// Queue slots a `Screen` cannot take (`Terminals`, `Gone`, `InputResult`, `Lists`, `Close`).
 const CONTROL_RESERVE: usize = 64;
 const QUEUE_DEPTH: usize = SCREEN_QUEUE_DEPTH + CONTROL_RESERVE;
 /// Upper bound of one writer turn, so `shutdown` and `closed` are noticed.
@@ -109,7 +109,8 @@ struct Shared {
     /// Whether the peer's `Hello` says it reads `List` (`supports_list`); set before the commit.
     lists_ok: AtomicBool,
     /// Terminals whose list this subscriber must be sent again. The content is never queued: the writer reads the
-    /// record. Lock order: taken with no other lock held (never under the table lock), and nothing is sent under it.
+    /// record. Lock order: never taken under the table lock; the only lock it is ever taken under is the subscriber's
+    /// `wants` (by the writer), and nothing is sent under it.
     dirty: Mutex<HashSet<TerminalUuid>>,
     /// A `PublishCmd::Lists` is in the queue (at most one at a time).
     lists_queued: AtomicBool,
@@ -256,7 +257,7 @@ pub(crate) struct MirrorPublishers {
     /// of any other terminal is never wanted, cached or sent.
     sharing: Mutex<HashSet<TerminalUuid>>,
     /// #474: the list of each sharing terminal. Lock order: `lists`, `sharing`, `inner` and a subscriber's `dirty`
-    /// are each taken on their own here; none of `lists` or `sharing` is held together with `inner`.
+    /// are each taken on their own here; neither `lists` nor `sharing` is held together with `inner`.
     lists: Mutex<ListRecords>,
 }
 

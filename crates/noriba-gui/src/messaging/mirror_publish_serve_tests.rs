@@ -111,6 +111,7 @@ fn start_with(
     hello_tx
         .send(HelloInfo {
             wait_kinds: false,
+            lists: false,
             listen_port: 0,
         })
         .unwrap();

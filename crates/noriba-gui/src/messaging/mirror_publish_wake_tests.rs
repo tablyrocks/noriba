@@ -13,9 +13,9 @@ use super::host::MessagingHost;
 use super::mirror_test_client::TestMirrorClient;
 use crate::state::ids::TerminalId;
 
-const PASS: &str = "wake-pass";
+pub(super) const PASS: &str = "wake-pass";
 
-fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
+pub(super) fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(3);
     while !cond() {
         assert!(Instant::now() < end, "{what} never happened");
@@ -23,13 +23,8 @@ fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
     }
 }
 
-/// A host counting its wakes, one joined sharing terminal and a registered subscriber.
-fn fixture() -> (
-    MessagingHost,
-    Arc<AtomicUsize>,
-    TerminalId,
-    TestMirrorClient,
-) {
+/// A host counting its wakes with one joined terminal that shares its screen or not; no subscriber yet.
+pub(super) fn host_with_terminal(share: bool) -> (MessagingHost, Arc<AtomicUsize>, TerminalId) {
     let wakes = Arc::new(AtomicUsize::new(0));
     let counter = wakes.clone();
     let mut host = MessagingHost::new_for_test(
@@ -42,14 +37,25 @@ fn fixture() -> (
     )
     .unwrap();
     let tid = TerminalId::new();
-    host.join(tid, "dev", None, true, false, true).unwrap();
+    host.join(tid, "dev", None, true, false, share).unwrap();
+    (host, wakes, tid)
+}
+
+/// A host counting its wakes, one joined sharing terminal and a registered subscriber.
+fn fixture() -> (
+    MessagingHost,
+    Arc<AtomicUsize>,
+    TerminalId,
+    TestMirrorClient,
+) {
+    let (host, wakes, tid) = host_with_terminal(true);
     let key = MasterKey::derive(host.project_name(), PASS);
     let client = TestMirrorClient::connect(host.listener_port(), &key, [7; 16]);
     wait_until("registration", || host.viewers() > 0);
     (host, wakes, tid, client)
 }
 
-fn want(client: &mut TestMirrorClient, tid: Option<TerminalId>) {
+pub(super) fn want(client: &mut TestMirrorClient, tid: Option<TerminalId>) {
     client.send(&MirrorFrame::Wants {
         terminals: tid
             .map(|t| t.into_uuid().into_bytes())
