@@ -65,6 +65,7 @@ impl App {
             self.drop_link_hover_on_focus_loss();
             self.clear_tooltip();
             self.cancel_rail_drag();
+            self.cancel_preview_drag();
         }
         self.refresh_blink_tick_awake();
         // Cursor visual (filled ↔ hollow) changes with focus, so redraw.

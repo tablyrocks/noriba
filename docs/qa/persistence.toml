@@ -159,3 +159,13 @@ tests = [
   "noriba-dirs[lib]::tests::under_home_joins_below_an_absolute_home",
   "noriba-dirs[lib]::tests::under_home_without_a_usable_home_is_none",
 ]
+
+[[item]]
+id = "PERSIST-013"
+title = "Reordered terminals (#476) survive a workspace snapshot and restore in the new order"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::app_state_order::tests::a_reordered_project_survives_snapshot_and_restore",
+]

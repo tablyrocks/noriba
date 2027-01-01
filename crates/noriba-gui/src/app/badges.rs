@@ -132,8 +132,8 @@ pub(super) fn apply_session_badges(
                         .map(TerminalMessagingInfo::badge_kind);
                 }
             }
-            WidgetNode::PreviewCarousel { cards, .. } => {
-                for card in cards {
+            WidgetNode::PreviewCarousel { cards, drag, .. } => {
+                for card in cards.iter_mut().chain(drag.as_mut().map(|d| &mut d.card)) {
                     let attn = attention.get(&card.tid);
                     let wait_kind = attn.and_then(Attention::wait_kind);
                     card.attention = wait_kind;
@@ -221,8 +221,8 @@ impl App {
                         }
                     }
                 }
-                WidgetNode::PreviewCarousel { cards, .. } => {
-                    for card in cards {
+                WidgetNode::PreviewCarousel { cards, drag, .. } => {
+                    for card in cards.iter_mut().chain(drag.as_mut().map(|d| &mut d.card)) {
                         if held(card.tid) > 0 {
                             card.messaging_badge = Some(BadgeKind::MsgHeld);
                         }

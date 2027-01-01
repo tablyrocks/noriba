@@ -120,6 +120,13 @@ pub struct TerminalRow {
     pub appeal: bool,
 }
 
+/// #476: a reorder drag in the carousel. The card is kept apart from `cards`:
+/// its own place may be scrolled out of view. Its `rect` is set with the node.
+pub struct PreviewDragNode {
+    pub view: noriba_gallery::widgets::PreviewDragView,
+    pub card: PreviewCardLayout,
+}
+
 /// One card in the `PreviewCarousel` (spec §4.1's `PreviewCard`). Card
 /// iteration itself lands in Task 12 — `build_widget_tree` emits an empty
 /// `cards` list for now.
@@ -318,7 +325,13 @@ pub enum WidgetNode {
         viewport_rect: Rect,
         prev_rect: Rect,
         next_rect: Rect,
+        /// The visible cards, `row.leftmost` first.
         cards: Vec<PreviewCardLayout>,
+        /// #476: the geometry `cards` were laid out with.
+        row: noriba_gallery::widgets::PreviewRow,
+        /// #476: the reorder drag to draw, set by `App` after the build;
+        /// `None` otherwise.
+        drag: Option<PreviewDragNode>,
         prev_enabled: bool,
         next_enabled: bool,
     },

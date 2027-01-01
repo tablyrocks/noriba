@@ -18,11 +18,11 @@ use crate::widget_tree::draw::gallery_sidebar_from_node;
 
 /// The pointer must move this far (DIP, either axis) from the press before a
 /// click on a tile turns into a drag.
-const DRAG_THRESHOLD_DIP: f32 = 4.0;
+pub(super) const DRAG_THRESHOLD_DIP: f32 = 4.0;
 
 /// Height (DIP) of the bands at the top and bottom of the rail's list in
 /// which a held drag auto-scrolls it.
-const AUTOSCROLL_EDGE_DIP: f32 = 24.0;
+pub(super) const AUTOSCROLL_EDGE_DIP: f32 = 24.0;
 
 /// Auto-scroll speed (DIP per second) at the list's edge and beyond it.
 const AUTOSCROLL_MAX_DIP_PER_S: f32 = 480.0;

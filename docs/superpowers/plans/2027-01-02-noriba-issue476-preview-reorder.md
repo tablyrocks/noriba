@@ -21,10 +21,10 @@
 
 ## Tasks
 
-- [ ] **1. Gallery.** New `widgets/preview_row.rs` (`PreviewRow`, `PreviewDragView`: `card_rect`, `drop_slot`, `drop_moves`, `line_rect`, `floating_x`, drawing of the veil and the line). `PreviewCarousel::row`, `with_movable`, `with_drag`. Tests in `preview_row.rs`; a sample in `viewer/widget_sections.rs`.
-- [ ] **2. State.** `move_terminal`, `move_terminal_by`, `can_move_terminal_by` in `state/app_state_order.rs`; `App::move_terminal`, `App::move_active_terminal` in `app/project_order.rs`. Tests for both ends, unknown ids, the untouched active terminal, MRU and `display_order_rev`, and a workspace round trip.
-- [ ] **3. Tree and drawing.** `row` and `drag` on `WidgetNode::PreviewCarousel`, `WidgetTree::set_preview_drag`, badges and the card image plan include the floating card, drawing in `draw/preview.rs`.
-- [ ] **4. Input.** New `app/input/preview_drag.rs`: press, move, release, cancel, view and auto-scroll (`DeadlineKind::PreviewAutoScroll`). Call sites in the router, `push_modal`, `toggle_sidebar`, `toggle_previews`, `set_window_focus`, the tooltip and `render`. Tests in `app/tests/preview_drag.rs`.
-- [ ] **5. Menu.** `MoveTerminalLeft` (17) and `MoveTerminalRight` (18) after Next Terminal on Windows and macOS.
-- [ ] **6. Documents.** README, `.agents/rules/invariants.md`, `docs/qa/*.toml`; `cargo xtask qa lint`.
+- [x] **1. Gallery.** New `widgets/preview_row.rs` (`PreviewRow`, `PreviewDragView`: `card_rect`, `drop_slot`, `drop_moves`, `line_rect`, `floating_x`, drawing of the veil and the line). `PreviewCarousel::row`, `with_movable`, `with_drag`. Tests in `preview_row.rs`; a sample in `viewer/widget_sections.rs`.
+- [x] **2. State.** `move_terminal`, `move_terminal_by`, `can_move_terminal_by` in `state/app_state_order.rs`; `App::move_terminal`, `App::move_active_terminal` in `app/project_order.rs`. Tests for both ends, unknown ids, the untouched active terminal, MRU and `display_order_rev`, and a workspace round trip.
+- [x] **3. Tree and drawing.** `row` and `drag` on `WidgetNode::PreviewCarousel`, `WidgetTree::set_preview_drag`, badges and the card image plan include the floating card, drawing in `draw/preview.rs`.
+- [x] **4. Input.** New `app/input/preview_drag.rs`: press, move, release, cancel, view and auto-scroll (`DeadlineKind::PreviewAutoScroll`). Call sites in the router, `push_modal`, `toggle_sidebar`, `toggle_previews`, `set_window_focus`, the tooltip and `render`. Tests in `app/tests/preview_drag.rs`.
+- [x] **5. Menu.** `MoveTerminalLeft` (17) and `MoveTerminalRight` (18) after Next Terminal on Windows and macOS.
+- [x] **6. Documents.** README, `.agents/rules/invariants.md`, `docs/qa/*.toml`; `cargo xtask qa lint`.
 - [ ] **7. Verification.** `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`, `cargo test --workspace`. Look task for a person: run with `NORIBA_DEV_PROFILE=<absolute folder>`, open five terminals, drag a card to another place, to each edge and back, press Esc during a drag, and click a card; expect the line, the dimmed source, the scrolling, the unchanged active terminal, and a plain selection on a click.

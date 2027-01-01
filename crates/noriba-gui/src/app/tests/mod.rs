@@ -41,6 +41,7 @@ mod passcode_dialog;
 mod passcode_ime;
 mod passcode_store;
 mod pixel_to_cell;
+mod preview_drag;
 mod preview_refresh;
 mod previews_remote;
 mod project_order;

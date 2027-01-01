@@ -198,12 +198,14 @@ pub fn menu001_menu_bar_matches_the_spec() {
     assert!(select_all.target().is_none(), "nil target");
 
     // View: AppKit adds its own fn-F "Enter Full Screen" after ours, so the
-    // list is checked in order, and the eight noriba items must lead
-    // (Move Project Up / Down, #239, are menu-only: no key equivalent).
+    // list is checked in order, and the ten noriba items must lead
+    // (Move Terminal Left / Right, #476, and Move Project Up / Down, #239, are menu-only: no key equivalent).
     let view = listing(&menu_named(&h, "View"));
     let expected_view = vec![
         noriba_row(shortcut(ShortcutAction::FocusPrevTerminal)),
         noriba_row(shortcut(ShortcutAction::FocusNextTerminal)),
+        row("Move Terminal Left", "", F::empty()),
+        row("Move Terminal Right", "", F::empty()),
         noriba_row(shortcut(ShortcutAction::JumpToNextWaiting)),
         noriba_row(shortcut(ShortcutAction::CycleProjectPrev)),
         noriba_row(shortcut(ShortcutAction::CycleProjectNext)),
@@ -213,12 +215,14 @@ pub fn menu001_menu_bar_matches_the_spec() {
         row("Enter Full Screen", "f", cmd | F::Control),
     ];
     assert_in_order(&view, &expected_view);
-    assert_eq!(&view[..8], &expected_view[..8], "noriba items lead View");
+    assert_eq!(&view[..10], &expected_view[..10], "noriba items lead View");
     assert_in_order(
         &view,
         &vec![
             row("Previous Terminal", left, cmd),
             row("Next Terminal", right, cmd),
+            row("Move Terminal Left", "", F::empty()),
+            row("Move Terminal Right", "", F::empty()),
             row("Next Waiting Terminal", "j", cmd),
             row("Previous Project", up, cmd),
             row("Next Project", down, cmd),
@@ -229,10 +233,12 @@ pub fn menu001_menu_bar_matches_the_spec() {
         ],
     );
     assert_eq!(
-        view[..8].iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+        view[..10].iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
         [
             "Previous Terminal",
             "Next Terminal",
+            "Move Terminal Left",
+            "Move Terminal Right",
             "Next Waiting Terminal",
             "Previous Project",
             "Next Project",

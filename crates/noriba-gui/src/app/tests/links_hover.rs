@@ -12,7 +12,7 @@ use crate::shortcut::ShortcutScheme;
 use crate::window::{MOD_CMD, MOD_CTRL};
 
 #[derive(Default)]
-struct Rec {
+pub(super) struct Rec {
     cursor: Option<CursorShape>,
 }
 

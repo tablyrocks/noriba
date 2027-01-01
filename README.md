@@ -50,6 +50,12 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   to another window. View ▸ Move Project Up / Move Project Down move the active project one
   place. These menu items have no shortcut, because `Alt` / `Option` belongs to the shell.
   The new order is saved, and Previous / Next Project follow it.
+- **Reorder terminals** (#476): drag a preview card left or right within its project, the same
+  way. The active terminal stays active; a click without a drag still switches to the card.
+  View ▸ Move Terminal Left / Move Terminal Right move the active terminal one place, also
+  while the previews are hidden. The order is saved and shared with the sidebar,
+  `Ctrl+Shift+1`…`9` / `⌘1`…`9` and Previous / Next Terminal. Terminals of other PCs keep
+  their place after this PC's.
 - Terminal names follow the current directory (OSC 7) or the title set by the running
   program, whichever changed last.
 - Workspace (projects, terminals, open viewer files, layout) and window geometry are

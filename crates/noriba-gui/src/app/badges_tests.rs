@@ -115,6 +115,8 @@ fn make_test_tree(
                 prev_rect: Rect::default(),
                 next_rect: Rect::default(),
                 cards: preview_cards,
+                row: Default::default(),
+                drag: None,
                 prev_enabled: false,
                 next_enabled: false,
             },
