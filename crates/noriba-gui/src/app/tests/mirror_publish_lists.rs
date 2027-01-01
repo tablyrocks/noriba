@@ -127,8 +127,8 @@ fn a_list_set_on_a_sharing_terminal_reaches_a_viewer() {
 fn a_cleared_list_reaches_the_viewer_as_none() {
     let (mut app, tid, _fake) = fixture();
     set_list(&mut app, tid, "a");
-    let mut c = viewer(&app, tid);
     app.sync_mirror_publish(Instant::now());
+    let mut c = viewer(&app, tid);
     assert_list(&next_list(&mut c), tid, Some(wire("a")));
 
     let resp = app.handle_ipc_request(IpcRequest::ListClear {

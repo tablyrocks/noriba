@@ -101,7 +101,7 @@ pub(crate) fn wire_wait_kind(attention: &Attention) -> Option<WireWaitKind> {
 impl App {
     /// Publish terminal state and screens to every host that has viewers.
     ///
-    /// Invariant: `publish_terminals`, `publish_gone` and `publish_screen`
+    /// Invariant: `publish_terminals`, `publish_gone`, `publish_screen` and `publish_list`
     /// are called only from the UI thread (Phase A); the publisher does not
     /// reorder across threads otherwise.
     ///
