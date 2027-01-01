@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use noriba_gallery::widgets::WaitKind;
 use noriba_messaging::mirror::{
-    TerminalState, TerminalUuid, Wait, WaitKinds, WireCursor, WireStatus, WireWaitKind,
+    TerminalState, TerminalUuid, Wait, WaitKinds, WireCursor, WireList, WireStatus, WireWaitKind,
     cursor_style_to_wire,
 };
 
@@ -110,6 +110,9 @@ impl App {
     /// wait epochs and texts stay with the wait. A screen is published only
     /// when the generation moved (at most every `MIRROR_MIN_INTERVAL`); the
     /// publisher replays its cached screen to a subscriber that newly wants one.
+    ///
+    /// #474: the sidebar list of every terminal that shares its screen is handed over, viewers or not, when its
+    /// revision differs from the publisher's own record; nothing about it is remembered here.
     pub(crate) fn sync_mirror_publish(&mut self, now: Instant) {
         let waiting: HashSet<TerminalId> = self
             .state
@@ -193,6 +196,27 @@ impl App {
                 if let Some(host) = self.messaging.get(&pid) {
                     host.publish_terminals(all.into_iter().map(|(_, s)| s).collect(), wire_kinds);
                 }
+            }
+
+            // #474: only the title and the shown text of each row leave this function.
+            for (tid, share) in &joined {
+                if !*share {
+                    continue;
+                }
+                let Some(host) = self.messaging.get(&pid) else {
+                    continue;
+                };
+                let list = self.state.lists.get(*tid).filter(|l| !l.rows.is_empty());
+                let id = uuid_of(*tid);
+                if list.map(|l| l.rev) == host.mirror_list_rev(id) {
+                    continue;
+                }
+                let wire = list.map(|l| {
+                    let labels = l.rows.iter().map(|row| row.label.clone()).collect();
+                    let title = l.title.clone();
+                    (l.rev, WireList { title, labels })
+                });
+                host.publish_list(id, wire);
             }
 
             let mut retry_at: Option<Instant> = None;

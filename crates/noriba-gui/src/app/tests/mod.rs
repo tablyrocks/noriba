@@ -32,6 +32,7 @@ mod messaging_list;
 mod messaging_same_noriba;
 mod messaging_status;
 mod mirror_publish;
+mod mirror_publish_lists;
 mod mouse_route;
 mod name_collision;
 mod named_input;
