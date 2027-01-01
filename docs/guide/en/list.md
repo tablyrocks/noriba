@@ -102,6 +102,7 @@ What changes:
 When a terminal is joined to [messaging](messaging.md) and shares its screen, another PC that selects it as a remote terminal sees its list too.
 
 - The other PC gets the list's title and the text shown on each row, not what a row opens or what its button types. A row written without a tab is shown whole, so a path or URL written in it is sent.
+- The text is sent to every PC that shows this terminal, in its preview row or as the selected terminal. It is displayed only while the terminal is selected.
 - Anyone who has the project passcode and can reach the PC can read that text, also text that never appeared on the screen.
 - There it is view-only: scrolling and the tooltip. There are no `×` and no insert buttons, and a click does nothing.
 - It follows every replacement and removal.

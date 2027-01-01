@@ -390,6 +390,7 @@ While you have a remote terminal selected, the [sidebar list](list.md) it has on
 - It follows every change there: a replacement and a removal, also while that PC's window is minimized.
 - It is view-only. You can scroll it and hover a row to read its full text. There is no close button and no insert button, and clicking a row does nothing.
 - What is sent is the list's title and the text shown on each row. What a row opens (its path or URL) and what its button types are not sent. A row written without a tab is shown whole, so a path or URL written in it is sent.
+- The text is sent to every PC that shows that terminal, in its preview row or as the selected terminal. It is displayed only while the terminal is selected.
 - A terminal joined with `--no-screen` sends no list.
 - Both PCs need noriba v1.2.0 or later. Otherwise no list appears, and no message says why.
 - While the connection is lost (🔌) the last list stays, until the terminal disappears.

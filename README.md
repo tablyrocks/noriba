@@ -435,7 +435,7 @@ noriba-cli list clear                                       # remove the list
 - The list belongs to one terminal, holds at most 200 rows and is not saved across restarts.
   Without input, `list set` gives up after 5 seconds; `-` waits for stdin to end.
 - While the terminal shares its screen through [messaging](#terminal-messaging), a PC that selects it as a remote terminal sees the
-  list's title and row text too (v1.2.0). Join with `--no-screen` to keep the list on this PC.
+  list's title and row text too (v1.2.0). A PC that shows it only in its preview row is sent the text as well, without displaying it. Join with `--no-screen` to keep the list on this PC.
 - Full guide: [`docs/guide/en/list.md`](docs/guide/en/list.md)
   (日本語: [`docs/guide/ja/list.md`](docs/guide/ja/list.md)).
 
