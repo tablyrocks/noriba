@@ -154,17 +154,17 @@
   - `farewell_all` clears the records.
   - Lock order: never hold `inner` (the table) while locking a subscriber's `dirty` or sending; clone the targets first as `targets()` does. `lists` and `sharing` are never held together with `inner`.
 
-- [ ] **Step 1: Write failing tests** (`mirror_publish_lists_tests.rs`; build `MirrorPublishers::new(Arc::new(|| {}))` directly, no socket):
+- [x] **Step 1: Write failing tests** (`mirror_publish_lists_tests.rs`; build `MirrorPublishers::new(Arc::new(|| {}))` directly, no socket):
   - `a_list_of_a_terminal_that_does_not_share_is_dropped`: `publish_list` without `set_sharing(id, true)` leaves `list_rev(&id) == None`.
   - `publish_list_keeps_the_newest_and_none_removes_it`: rev 3 then rev 5 gives `Some(5)`; `publish_list(id, None)` gives `None`.
   - `a_terminal_that_stops_sharing_loses_its_record`: after `set_sharing(id, false)`, `list_rev` is `None`; sharing again does not bring it back.
   - `publish_gone_removes_the_record`.
   - `farewell_all_clears_the_records`.
   - Unit tests of `ListRecords` itself in `mirror_lists.rs` (`put` reports a change only when the rev or the presence changed).
-- [ ] **Step 2: Run** `cargo test -p noriba-gui --lib messaging::mirror_publish::lists_tests` and see them fail.
-- [ ] **Step 3: Implement** as above. `PublishCmd::Lists` needs an arm in `write_loop`'s `match cmd` (for this task: clear `lists_queued` and yield no frame) so the crate compiles; Task 4 gives it its behaviour. `Shared` is built in `serve_subscriber` and in test helpers: grep `Shared {` across `crates/noriba-gui/src/messaging` and add the three fields everywhere.
-- [ ] **Step 4: Verify**: the new tests, `cargo test -p noriba-gui --lib messaging::mirror_publish`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR**
+- [x] **Step 2: Run** `cargo test -p noriba-gui --lib messaging::mirror_publish::lists_tests` and see them fail.
+- [x] **Step 3: Implement** as above. `PublishCmd::Lists` needs an arm in `write_loop`'s `match cmd` (for this task: clear `lists_queued` and yield no frame) so the crate compiles; Task 4 gives it its behaviour. `Shared` is built in `serve_subscriber` and in test helpers: grep `Shared {` across `crates/noriba-gui/src/messaging` and add the three fields everywhere.
+- [x] **Step 4: Verify**: the new tests, `cargo test -p noriba-gui --lib messaging::mirror_publish`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit, push, post the review verdict to the PR**
   Commit: `feat(gui): keep one list record per sharing terminal in the mirror publisher (#474)`
 
 ### Task 4: The subscriber's threads send lists from the record
