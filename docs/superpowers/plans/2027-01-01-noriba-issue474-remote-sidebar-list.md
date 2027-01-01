@@ -267,13 +267,13 @@
   - `apply_terminal_list` also prunes `inbox.lists` of that peer to the new `known` (as it prunes `current`), so a peer that alternates terminal lists and `List` frames cannot grow the map past `MAX_TERMINALS_PER_PEER` entries between two drains.
   - Every place that drops a peer's screens from the inbox (`drop_screens`: `Gone`, session end, `forget_peer`) drops its lists too. Rename the function only if the worker finds the name now misleading; then keep the three call sites in step.
 
-- [ ] **Step 1: Write failing tests**:
+- [x] **Step 1: Write failing tests**:
   - `checked_list`: passes a normal list and one without a title; refuses 201 rows, a 201-character label, a 61-character title, an empty label, a label with `\u{1b}`, `\u{202e}` and `\u{200b}` (take the hidden characters from `noriba-viewer`'s own `text_is_refused_when_empty_too_long_or_hidden` test), and zero rows.
   - Session: `a_list_of_a_listed_terminal_reaches_the_inbox`; `a_list_of_a_terminal_the_peer_never_listed_is_ignored`; `a_list_that_fails_the_checks_replaces_the_older_one_with_none`; `gone_drops_the_pending_list`; `a_lost_session_drops_the_pending_lists`; `a_list_wakes_the_ui` (`rig_with_wake`); `a_new_terminal_list_drops_pending_lists_of_terminals_it_no_longer_names`.
-- [ ] **Step 2: Run** and see them fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Verify**: the new tests, `cargo test -p noriba-gui --lib messaging::mirror_watch`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR**
+- [x] **Step 2: Run** and see them fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Verify**: the new tests, `cargo test -p noriba-gui --lib messaging::mirror_watch`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit, push, post the review verdict to the PR**
   Commit: `feat(gui): take a peer's checked list into the remote inbox (#474)`
 
 ### Task 7: The UI thread stores remote lists and stops wanting `--no-screen` terminals
