@@ -179,7 +179,7 @@ mod tests {
     fn a_frame_with_5000_labels_is_cut_by_the_decoder_and_still_refused() {
         let frame = MirrorFrame::List {
             terminal: [5; 16],
-            list: Some(wire(None, &vec![""; 5000])),
+            list: Some(wire(None, &vec!["x"; 5000])),
         };
         let Ok(MirrorFrame::List {
             list: Some(decoded),
