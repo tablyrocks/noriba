@@ -58,16 +58,16 @@
   List { terminal: TerminalUuid, list: Option<WireList> },
   ```
 
-- [ ] **Step 1: Bump the version** in the three `Cargo.toml` files and refresh `Cargo.lock` with `cargo check -p noriba-messaging` (no other lock change may appear: check with `git diff --stat Cargo.lock`). Commit alone: `chore(release): bump version to 1.2.0 (#474)`.
-- [ ] **Step 2: Write failing tests** in `wire.rs`:
+- [x] **Step 1: Bump the version** in the three `Cargo.toml` files and refresh `Cargo.lock` with `cargo check -p noriba-messaging` (no other lock change may appear: check with `git diff --stat Cargo.lock`). Commit alone: `chore(release): bump version to 1.2.0 (#474)`.
+- [x] **Step 2: Write failing tests** in `wire.rs`:
   - `list_round_trips_and_is_the_last_variant`: `List` with a title and two labels, with `title: None`, and with `list: None` round-trip; `encode()[0] == 10`.
   - `a_list_with_no_list_pins_its_bytes`: `List { terminal: [5; 16], list: None }.encode()` is `[10]`, sixteen `5`s, `[0]`.
   - `supports_list_accepts_1_2_0_and_up`: yes for `"1.2.0"`, `"1.2.1"`, `"1.3.0"`, `"2.0.0"`, `"1.2.0-rc1"`; no for `"1.1.0"`, `"1.1.9"`, `"0.14.0"`, `"test"`, `""`, `"1.2"`.
   - Extend `existing_variants_keep_their_v0_5_16_bytes` with nothing; it must still pass unchanged (it is the proof that older variants did not move).
-- [ ] **Step 3: Run** `cargo test -p noriba-messaging mirror::wire` and see the three new tests fail to compile.
-- [ ] **Step 4: Implement** the struct, the variant (last), the constant, `supports_list` (through `version_at_least`), the `kind_name` arm `"List"`, and the placeholder arm in `mirror_watch_client.rs`. `wire.rs` is re-exported by `mirror/mod.rs` (`pub use wire::*`), so nothing else is needed.
-- [ ] **Step 5: Verify**: `cargo test -p noriba-messaging`, `cargo test -p noriba-gui --lib messaging::mirror`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 6: Commit and create the Draft PR**
+- [x] **Step 3: Run** `cargo test -p noriba-messaging mirror::wire` and see the three new tests fail to compile.
+- [x] **Step 4: Implement** the struct, the variant (last), the constant, `supports_list` (through `version_at_least`), the `kind_name` arm `"List"`, and the placeholder arm in `mirror_watch_client.rs`. `wire.rs` is re-exported by `mirror/mod.rs` (`pub use wire::*`), so nothing else is needed.
+- [x] **Step 5: Verify**: `cargo test -p noriba-messaging`, `cargo test -p noriba-gui --lib messaging::mirror`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 6: Commit and create the Draft PR**
   Commit: `feat(messaging): add the List mirror frame and its 1.2.0 version gate (#474)`
   Push: `git push -u origin feature/issue-474-remote-sidebar-list`
   Draft PR: `gh pr create --draft --title "Show a remote terminal's sidebar list, view-only (#474)" --body "Closes #474 ..."` (English; link the spec and this plan; say it is a draft under SDD).
