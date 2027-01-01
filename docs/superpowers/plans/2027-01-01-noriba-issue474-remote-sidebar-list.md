@@ -88,15 +88,15 @@
   ```
   `close_rect()` returns a rect of width 0 at the heading's right edge when `!closable`.
 
-- [ ] **Step 1: Write failing tests**:
+- [x] **Step 1: Write failing tests**:
   - `a_pane_that_is_not_closable_has_no_close_button`: `close_rect().width == 0.0`; `hit_test` at the point where the close button's centre would be (take it from the same pane built closable) is not `Some(SidebarListHit::Close)`.
   - `a_closable_pane_is_unchanged`: the default pane's `close_rect()` equals the one computed before this change (width `BUTTON_PX` at the usual width).
   - `display_only_and_not_closable_has_no_button_hit_at_all`: with `with_display_only(true).with_closable(false)`, sweeping the pane's rect on a 4 px grid never returns `Insert(_)` or `Close`.
-- [ ] **Step 2: Run** `cargo test -p noriba-gallery sidebar_list_pane` and see them fail.
-- [ ] **Step 3: Implement.** In `draw`, the heading text's width is `h.width - close_rect().width` (today it subtracts `BUTTON_PX` always); the `IconButton` is already skipped for width 0. `hit_test` needs no change once `close_rect` is empty (`contains` of a zero-width rect is false; assert that in the test rather than assume it).
-- [ ] **Step 4: Gallery sample.** Add "Remote list (no close button)": `SidebarListPane::unplaced("SDD PROGRESS · 4", rows).with_display_only(true).with_closable(false)`, next to the display-only sample, with a one-line caption. Run `cargo run -p noriba-gallery` is NOT part of this step for the worker (no window in SDD); the look is Task 10 and Gate 1's bless.
-- [ ] **Step 5: Verify**: `cargo test -p noriba-gallery`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 6: Commit, push, post the review verdict to the PR**
+- [x] **Step 2: Run** `cargo test -p noriba-gallery sidebar_list_pane` and see them fail.
+- [x] **Step 3: Implement.** In `draw`, the heading text's width is `h.width - close_rect().width` (today it subtracts `BUTTON_PX` always); the `IconButton` is already skipped for width 0. `hit_test` needs no change once `close_rect` is empty (`contains` of a zero-width rect is false; assert that in the test rather than assume it).
+- [x] **Step 4: Gallery sample.** Add "Remote list (no close button)": `SidebarListPane::unplaced("SDD PROGRESS · 4", rows).with_display_only(true).with_closable(false)`, next to the display-only sample, with a one-line caption. Run `cargo run -p noriba-gallery` is NOT part of this step for the worker (no window in SDD); the look is Task 10 and Gate 1's bless.
+- [x] **Step 5: Verify**: `cargo test -p noriba-gallery`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 6: Commit, push, post the review verdict to the PR**
   Commit: `feat(gallery): let a sidebar list pane have no close button (#474)`
 
 ---
