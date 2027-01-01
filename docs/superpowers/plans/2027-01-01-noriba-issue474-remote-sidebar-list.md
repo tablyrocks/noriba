@@ -351,11 +351,11 @@
 - Modify: `CLAUDE.md` project overview only if it states something this change makes false.
 - Modify: `docs/qa/sidebar-list.toml` (next ids after SLIST-022), `docs/qa/messaging.toml` (next ids after MSG-200): use the `noriba-qa-manifest` skill; every new test of Tasks 1-8 is named by an item; `introduced = "v1.2.0"`; the two-PC look of Task 10 is a `kind = "manual"` item on both OSes.
 
-- [ ] **Step 1:** Write the ADR and the ADR 0003 note.
-- [ ] **Step 2:** Update the invariants, the code comments that are now wrong (grep `never sent to another machine`, `never mirrored`, `never has one`), the guides (both languages say the same), the security documents and the skills.
-- [ ] **Step 3:** Add the QA items and run `cargo xtask qa lint` until it passes.
-- [ ] **Step 4: Verify**: `cargo xtask qa run --gates lint,build,test,link` (nothing else running WebView tests at the same time); read its exit status itself, not a pipe's.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR**
+- [x] **Step 1:** Write the ADR and the ADR 0003 note.
+- [x] **Step 2:** Update the invariants, the code comments that are now wrong (grep `never sent to another machine`, `never mirrored`, `never has one`), the guides (both languages say the same), the security documents and the skills.
+- [x] **Step 3:** Add the QA items and run `cargo xtask qa lint` until it passes.
+- [x] **Step 4: Verify**: `cargo xtask qa run --gates lint,build,test,link` (nothing else running WebView tests at the same time); read its exit status itself, not a pipe's.
+- [x] **Step 5: Commit, push, post the review verdict to the PR**
   Commits: `docs(adr): record that sidebar lists are mirrored view-only (#474)`, `docs: describe the view-only list of a remote terminal (#474)`, `chore(qa): register the remote sidebar list behaviours (#474)`
 
 ### Task 10: Look at it in the app (two PCs)
