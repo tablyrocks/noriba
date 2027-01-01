@@ -616,7 +616,7 @@ mod tests {
     }
 
     #[test]
-    fn terminals_v2_round_trips_and_is_the_last_variant() {
+    fn terminals_v2_round_trips() {
         let f = MirrorFrame::TerminalsV2 {
             all: vec![state(10)],
             kinds: vec![
@@ -652,7 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn seen_round_trips_and_is_the_last_variant() {
+    fn seen_round_trips() {
         let f = MirrorFrame::Seen {
             terminal: [5; 16],
             epoch: 12,

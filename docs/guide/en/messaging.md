@@ -1,13 +1,13 @@
 # Terminal messaging guide
 
-How to use the feature that lets noriba terminals send text to each other across a LAN (`noriba-cli msg`). It arrived in v0.5.4, v0.5.7 added a header that names the sender, v0.5.15 shows the joined terminals of other machines in your own noriba, v0.5.17 lets you type a reply into them, v0.5.31 synchronizes seen/acknowledgment status, v0.5.35 persists joins and adds remote scrollback, and v0.5.36 supports synchronous joining via `noriba-cli terminal open --role`.
+How to use the feature that lets noriba terminals send text to each other across a LAN (`noriba-cli msg`). It arrived in v0.5.4, v0.5.7 added a header that names the sender, v0.5.15 shows the joined terminals of other machines in your own noriba, v0.5.17 lets you type a reply into them, v0.5.31 synchronizes seen/acknowledgment status, v0.5.35 persists joins and adds remote scrollback, v0.5.36 supports synchronous joining via `noriba-cli terminal open --role`, and v1.2.0 shows a remote terminal's sidebar list.
 
 ## 1. What messaging does
 
 - Terminals of the same noriba project can send text to each other. No server is needed: noriba finds the machines on the same LAN through mDNS and connects to them directly.
 - A delivered message is **pasted into the receiving terminal as if it had been typed**. Depending on how the receiver joined, Enter is pressed too, so the text runs right away.
 - When an AI agent (Claude Code, Codex CLI, Antigravity CLI and so on) runs in the receiving terminal, the delivered text becomes a request (a prompt) to that agent.
-- A joined terminal also **shows up in the other machines' noriba**: its screen, and a ✋ badge and an OS notification when its agent waits for you. From there you can type a short reply into it (see "8. Remote terminals").
+- A joined terminal also **shows up in the other machines' noriba**: its screen, its sidebar list (v1.2.0), and a ✋ badge and an OS notification when its agent waits for you. From there you can type a short reply into it (see "8. Remote terminals").
 
 For example:
 
@@ -110,7 +110,7 @@ Joins this terminal to messaging. **Only a joined terminal receives messages.**
 | `--desc <text>` | A description. For now it only shows in `msg status` |
 | `--auto-enter` | Press Enter after pasting a delivered message (see "5.2 Auto-enter and paste only") |
 | `--raw` | Paste only the text, without the sender header (see "7. Sending commands to a plain shell") |
-| `--no-screen` | Keep this terminal's screen private. Other machines' noriba still list it with its state (such as ✋ waiting), but do not see its screen or the agent's notification text and cannot type replies into it (see "8. Remote terminals"). `noriba-cli terminal peek` on this PC refuses it too (#383) |
+| `--no-screen` | Keep this terminal's screen private. Other machines' noriba still list it with its state (such as ✋ waiting), but do not see its screen, its sidebar list or the agent's notification text and cannot type replies into it (see "8. Remote terminals"). `noriba-cli terminal peek` on this PC refuses it too (#383) |
 
 - Running `join` again in the same terminal replaces its earlier registration. To change the role or `--auto-enter`, just `join` again.
 - Joins are saved per terminal in `workspace.toml` (v0.5.35). When noriba starts or restores a project, all saved joined terminals automatically rejoin messaging.
@@ -352,7 +352,7 @@ Your side does not need to join; the project just needs the same name and passco
 - Regular typing, paste, and drag and drop do not inject directly into the shell; use the reply panel below or remote scrollback keys.
 - When the other machine can no longer be reached, its terminals keep their last screen with 🔌 and disappear within about 2.5 minutes. A terminal that leaves, or a noriba that quits, disappears at once.
 - A remote terminal cannot be closed from your side, and it is not saved in your workspace.
-- A terminal joined with `--no-screen` is listed with its state, but its screen is not shown, and its wait still carries its kind, but the agent's text is not sent: the notification says only the kind of wait (`Waiting for input`, `Question`, `Sign-in required`, `Turn complete` or `Error`).
+- A terminal joined with `--no-screen` is listed with its state, but its screen and its sidebar list are not shown, and its wait still carries its kind, but the agent's text is not sent: the notification says only the kind of wait (`Waiting for input`, `Question`, `Sign-in required`, `Turn complete` or `Error`).
 
 ### 8.2 Typing into a remote terminal (v0.5.17)
 
@@ -382,6 +382,17 @@ A text reply waits like a message when someone at that PC is in the middle of ty
 - Text arrives as one paste followed by Enter, and the key buttons as key presses, whatever the terminal's `--auto-enter` setting. A delivered reply ends the terminal's ✋ wait.
 - Replies can be sent only from the GUI, never with `noriba-cli`, so an agent cannot answer another agent's prompt on your behalf.
 - A terminal joined with `--no-screen` has no `⌨ Type` button and takes no replies.
+
+### 8.3 The sidebar list of a remote terminal (v1.2.0)
+
+While you have a remote terminal selected, the [sidebar list](list.md) it has on its own PC is shown in the same place in your sidebar.
+
+- It follows every change there: a replacement and a removal, also while that PC's window is minimized.
+- It is view-only. You can scroll it and hover a row to read its full text. There is no close button and no insert button, and clicking a row does nothing.
+- What is sent is the list's title and the text shown on each row. What a row opens (its path or URL) and what its button types are not sent. A row written without a tab is shown whole, so a path or URL written in it is sent.
+- A terminal joined with `--no-screen` sends no list.
+- Both PCs need noriba v1.2.0 or later. Otherwise no list appears, and no message says why.
+- While the connection is lost (🔌) the last list stays, until the terminal disappears.
 
 ## 9. Using noriba over Tailscale
 
@@ -476,6 +487,7 @@ A debug build started with `NORIBA_DEV_PROFILE` has its own settings. If its loo
 - **The sender in the header is self-declared.** A message is known to come from someone who knows the passcode, but the role, host and ID in its header are not verified.
 - **`--auto-enter` amounts to running whatever arrives.** Anyone who knows the passcode can type into whatever runs in that terminal (a shell or an agent). Use it only on the terminals that need it.
 - **Since v0.5.17, text and keys can be typed into a joined terminal.** Another machine's noriba of the same project (same passcode) can type text plus Enter, arrows, Esc, Tab, Ctrl+C and, since v1.1.0, Backspace, Delete, Home and End (the `⌨ Type` button in the header) into any joined terminal that shares its screen, whatever `--auto-enter` is set to. It can do this only from that noriba's GUI, never from `noriba-cli`. Join with `--no-screen` to prevent it.
+- **Since v1.2.0, the sidebar list of a joined terminal can be read too.** Anyone who has the project passcode and can reach the PC can read the list title and row text of a terminal that shares its screen, also text that never appeared on the screen. Text written in a row (a path, a URL, an issue title) is therefore visible. Join with `--no-screen` to keep the list on this PC.
 
 ## 11. Troubleshooting
 

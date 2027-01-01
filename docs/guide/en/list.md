@@ -97,6 +97,17 @@ What changes:
 - **Click `×`** in the heading: the list is removed, like `noriba-cli list clear`.
 - The pane is hidden while the sidebar is collapsed and while another terminal is selected. The list stays and comes back with its terminal.
 
+### 4.1 The list of a terminal on another PC (v1.2.0)
+
+When a terminal is joined to [messaging](messaging.md) and shares its screen, another PC that selects it as a remote terminal sees its list too.
+
+- The other PC gets the list's title and the text shown on each row, not what a row opens or what its button types. A row written without a tab is shown whole, so a path or URL written in it is sent.
+- Anyone who has the project passcode and can reach the PC can read that text, also text that never appeared on the screen.
+- There it is view-only: scrolling and the tooltip. There are no `×` and no insert buttons, and a click does nothing.
+- It follows every replacement and removal.
+- Join with `--no-screen` to keep the list on this PC.
+- Both PCs need noriba v1.2.0 or later.
+
 ## 5. Asking an AI agent
 
 With the `noriba-list` skill installed (see [`skills/README.md`](../../../skills/README.md)), an agent running in a noriba terminal can fill the list for you:

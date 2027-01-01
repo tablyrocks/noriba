@@ -23,6 +23,14 @@ fills it from stdin. It is a console command already on `PATH` inside noriba
 The list belongs to the terminal the command ran in. It is not saved: it is
 gone when the terminal closes or noriba restarts, so build it again when needed.
 
+**Other PCs can read it.** If the terminal joined messaging without
+`--no-screen`, anyone who has the project passcode and can reach this PC can
+read the list title and row text (noriba v1.2.0 or later shows them on a
+remote terminal), also text that never appeared on the screen. A row's target
+is not sent, but text written in a row is: a path, a URL, an issue title. A
+line without a tab is shown, and sent, whole. Do not put secrets in a row;
+`noriba-cli msg join --no-screen` keeps the list on this PC.
+
 ## Only when asked
 
 Set a list only when the user asked for one in this request (or invoked

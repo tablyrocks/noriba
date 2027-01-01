@@ -1,8 +1,8 @@
 //! Phase A of the mirror publisher (#87): what this app tells the viewers
 //! that subscribed to a project's `MessagingHost`.
 //!
-//! Terminal list changes and screen changes are detected here, on the UI
-//! thread, and handed to the host, whose publisher threads diff per
+//! Terminal list, screen and sidebar list (#474) changes are detected here, on
+//! the UI thread, and handed to the host, whose publisher threads diff per
 //! subscriber and write. Nothing here blocks.
 
 use std::collections::HashSet;
@@ -99,7 +99,7 @@ pub(crate) fn wire_wait_kind(attention: &Attention) -> Option<WireWaitKind> {
 }
 
 impl App {
-    /// Publish terminal state and screens to every host that has viewers.
+    /// Publish terminal state and screens to every host that has viewers, and sidebar lists to every host.
     ///
     /// Invariant: `publish_terminals`, `publish_gone`, `publish_screen` and `publish_list`
     /// are called only from the UI thread (Phase A); the publisher does not

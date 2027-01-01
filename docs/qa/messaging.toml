@@ -766,12 +766,12 @@ expect = "Step 2: Claude Code on A moves to and confirms the chosen option. Step
 
 [[item]]
 id = "MSG-038"
-title = "Mirror TerminalsV2 (#129): the wait kinds frame round-trips as the last variant (tag 8), the v0.5.16 variants' bytes are unchanged (Terminals with an empty list is still [2, 0]), and supports_wait_kind accepts 0.5.25+ only"
+title = "Mirror TerminalsV2 (#129): the wait kinds frame round-trips (tag 8), the v0.5.16 variants' bytes are unchanged (Terminals with an empty list is still [2, 0]), and supports_wait_kind accepts 0.5.25+ only"
 introduced = "v0.5.25"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-messaging[lib]::mirror::wire::tests::terminals_v2_round_trips_and_is_the_last_variant",
+  "noriba-messaging[lib]::mirror::wire::tests::terminals_v2_round_trips",
   "noriba-messaging[lib]::mirror::wire::tests::existing_variants_keep_their_v0_5_16_bytes",
   "noriba-messaging[lib]::mirror::wire::tests::supports_wait_kind_accepts_0_5_25_and_up",
 ]
@@ -853,12 +853,12 @@ tests = [
 
 [[item]]
 id = "MSG-044"
-title = "Seen on the publisher (#155): Seen round-trips as the last MirrorFrame variant and is gated at 0.5.31; a Seen for the current epoch clears a Done wait and the cleared list reaches every viewer, a Permission wait stays, an older epoch, an unwanted terminal and a terminal that left are ignored, and a flood is capped"
+title = "Seen on the publisher (#155): Seen round-trips (tag 9) and is gated at 0.5.31; a Seen for the current epoch clears a Done wait and the cleared list reaches every viewer, a Permission wait stays, an older epoch, an unwanted terminal and a terminal that left are ignored, and a flood is capped"
 introduced = "v0.5.31"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-messaging[lib]::mirror::wire::tests::seen_round_trips_and_is_the_last_variant",
+  "noriba-messaging[lib]::mirror::wire::tests::seen_round_trips",
   "noriba-messaging[lib]::mirror::wire::tests::supports_seen_accepts_0_5_31_and_up",
   "noriba-gui[lib]::app::tests::remote_seen::seen_with_the_current_epoch_clears_a_done_wait_and_republishes",
   "noriba-gui[lib]::app::tests::remote_seen::seen_never_clears_a_permission_wait",
