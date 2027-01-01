@@ -4819,7 +4819,7 @@ tests = [
 
 [[item]]
 id = "MSG-207"
-title = "The viewer's own check of a received list (#474): 1 to 200 rows, labels up to 200 and a title up to 60 characters pass; one past a limit, no rows, or a blank, control or hidden format character in any label or title drops the whole list"
+title = "The viewer's own check of a received list (#474): 1 to 200 rows, labels up to 200 and a title up to 60 characters pass; one past a limit, no rows, or a blank, control or hidden format character in any label or title drops the whole list; decoding keeps at most 1024 labels of a frame, so a longer list is still refused, and a truncated or non-UTF-8 label is still a decode error"
 introduced = "v1.2.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -4827,6 +4827,11 @@ tests = [
   "noriba-gui[lib]::messaging::mirror_lists::tests::checked_list_passes_a_list_with_and_without_a_title",
   "noriba-gui[lib]::messaging::mirror_lists::tests::checked_list_takes_each_limit_and_refuses_one_past_it",
   "noriba-gui[lib]::messaging::mirror_lists::tests::checked_list_drops_the_whole_list_for_one_blank_or_hidden_text",
+  "noriba-gui[lib]::messaging::mirror_lists::tests::a_frame_with_5000_labels_is_cut_by_the_decoder_and_still_refused",
+  "noriba-messaging[lib]::mirror::wire::tests::a_decoded_list_keeps_at_most_the_first_1024_labels",
+  "noriba-messaging[lib]::mirror::wire::tests::the_label_cap_leaves_200_and_201_labels_as_sent",
+  "noriba-messaging[lib]::mirror::wire::tests::a_label_that_is_not_utf8_is_a_decode_error_also_past_the_cap",
+  "noriba-messaging[lib]::mirror::wire::tests::a_truncated_list_is_a_decode_error_also_past_the_cap",
 ]
 
 [[item]]
