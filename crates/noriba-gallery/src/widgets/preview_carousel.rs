@@ -22,7 +22,7 @@ use crate::tokens::{Palette, Radius};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, PreviewCard,
-    PreviewCardHit,
+    PreviewCardHit, PreviewDragView, PreviewRow,
 };
 use noriba_render::{Bounds, Canvas, ClipShape};
 
@@ -47,6 +47,10 @@ pub struct PreviewCarousel {
     pub leftmost_index: usize,
     pub prev_state: InteractionState,
     pub next_state: InteractionState,
+    /// #476: the first `movable` cards can be reordered; `None` means all.
+    pub movable: Option<usize>,
+    /// #476: the reorder drag to show, if any.
+    pub drag: Option<PreviewDragView>,
 }
 
 impl PreviewCarousel {
@@ -62,6 +66,8 @@ impl PreviewCarousel {
             leftmost_index: 0,
             prev_state: InteractionState::Idle,
             next_state: InteractionState::Idle,
+            movable: None,
+            drag: None,
         }
     }
 
@@ -81,6 +87,31 @@ impl PreviewCarousel {
         self.prev_state = prev;
         self.next_state = next;
         self
+    }
+
+    /// #476: only the first `movable` cards can be reordered.
+    pub fn with_movable(mut self, movable: usize) -> Self {
+        self.movable = Some(movable);
+        self
+    }
+
+    /// #476: the reorder drag to show.
+    pub fn with_drag(mut self, drag: Option<PreviewDragView>) -> Self {
+        self.drag = drag;
+        self
+    }
+
+    /// The row's geometry as this carousel lays it out.
+    pub fn row(&self) -> PreviewRow {
+        let count = self.cards.len();
+        PreviewRow {
+            viewport: self.viewport_rect(),
+            card_width: self.card_width(),
+            leftmost: self.leftmost_index,
+            visible: self.visible_count(),
+            count,
+            movable: self.movable.unwrap_or(count).min(count),
+        }
     }
 
     /// The clipped area between the two nav buttons.
@@ -142,20 +173,7 @@ impl PreviewCarousel {
         if index >= self.cards.len() {
             return None;
         }
-        let viewport = self.viewport_rect();
-        let width = self.card_width();
-        // Centre the card vertically inside the carousel so its middle
-        // aligns with the nav buttons (which `nav_rect` centres by the
-        // same formula). Anchoring the card to `viewport.y` would leave
-        // the whole `HEIGHT_PX - viewport.height` slack pooled below the
-        // card, offsetting the card's vertical centre from the chevrons'.
-        let y = viewport.y + (viewport.height - PreviewCard::HEIGHT_PX) / 2.0;
-        Some(Rect::new(
-            viewport.x + self.translate_x() + index as f32 * (width + Self::CARD_GAP_PX),
-            y,
-            width,
-            PreviewCard::HEIGHT_PX,
-        ))
+        Some(self.row().card_rect(index))
     }
 
     /// A copy of card `index` carrying the geometry this carousel
@@ -271,6 +289,15 @@ impl PreviewCarousel {
                 }
                 card.draw(canvas, fonts, palette, shadow);
             }
+        }
+        if let Some(drag) = &self.drag
+            && let Some(source) = self.cards.get(drag.source)
+        {
+            let row = self.row();
+            row.draw_drag_marks(canvas, palette, drag);
+            let mut floating = source.clone();
+            floating.rect = row.floating_rect(drag);
+            floating.draw(canvas, fonts, palette, shadow);
         }
         canvas.pop_clip();
     }

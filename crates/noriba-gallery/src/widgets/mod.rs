@@ -21,6 +21,7 @@ pub mod modal_frame;
 pub mod pill_button;
 pub mod preview_card;
 pub mod preview_carousel;
+mod preview_row;
 pub mod project_header;
 pub mod project_rail;
 pub mod remote_input_panel;
@@ -54,6 +55,7 @@ pub use modal_frame::ModalFrame;
 pub use pill_button::{PillButton, PillButtonVariant};
 pub use preview_card::{PreviewCard, PreviewCardHit, StatusTone};
 pub use preview_carousel::{PreviewCarousel, PreviewCarouselHit};
+pub use preview_row::{PreviewDragView, PreviewRow};
 pub use project_header::{ProjectHeader, ProjectHeaderHit};
 pub use project_rail::{
     ProjectRail, ProjectRailHit, RailDragView, RailStatusIndicator, RailTile, tile_label,

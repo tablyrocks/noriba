@@ -16,7 +16,7 @@ use crate::viewer::{
 };
 use crate::widgets::{
     Badge, HeaderAction, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
-    PillButton, PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader,
+    PillButton, PillButtonVariant, PreviewCard, PreviewCarousel, PreviewDragView, ProjectHeader,
     ScaledTerminalRenderer, Sidebar, Splitter, SplitterDragState, StatusDot, StatusLabel,
     StatusTone, TerminalBadges, TerminalListItem, ViewerContainer, WaitKind,
 };
@@ -62,6 +62,7 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCard (baseline)
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCard (OSC 7501 #112)
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCarousel
+        + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCarousel (reorder drag #476)
         + CAPTION_HEIGHT + MAIN_TERMINAL_SAMPLE_H + SECTION_GAP       // MainTerminalContainer (baseline)
         + CAPTION_HEIGHT + OSC7501_MAIN_H * 2.0 + OSC7501_MAIN_GAP + SECTION_GAP // MainTerminalContainer (OSC 7501 #112)
         + CAPTION_HEIGHT + OSC7501_MAIN_H + SECTION_GAP // MainTerminalContainer (dead header #213)
@@ -527,13 +528,36 @@ pub fn draw_widgets_page(
     // main terminal that drives card sizing, so what the gallery shows here
     // is what P3 would produce given the same widths. Position doesn't
     // matter to card_width(), only width and height.
-    PreviewCarousel::new(
-        Rect::new(CANVAS_PAD_X, y, content_w, PreviewCard::HEIGHT_PX),
-        Rect::new(0.0, 0.0, content_w, MAIN_TERMINAL_SAMPLE_H),
-    )
-    .with_cards(carousel_cards)
-    .with_leftmost_index(1)
-    .draw(canvas, fonts, palette, level1);
+    let carousel = |y: f32| {
+        PreviewCarousel::new(
+            Rect::new(CANVAS_PAD_X, y, content_w, PreviewCard::HEIGHT_PX),
+            Rect::new(0.0, 0.0, content_w, MAIN_TERMINAL_SAMPLE_H),
+        )
+        .with_cards(carousel_cards.clone())
+        .with_leftmost_index(1)
+    };
+    carousel(y).draw(canvas, fonts, palette, level1);
+    y += PreviewCard::HEIGHT_PX + SECTION_GAP;
+
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "PreviewCarousel — reorder drag (#476): dimmed source, insertion line, floating card",
+    );
+    y += CAPTION_HEIGHT;
+    let dragged = carousel(y);
+    let row = dragged.row();
+    let (source, target) = (row.leftmost, row.leftmost + 2);
+    let drag = PreviewDragView {
+        source,
+        pointer_x: row.card_rect(target).x + 8.0,
+        grab_dx: row.card_width / 2.0,
+    };
+    dragged
+        .with_drag(Some(drag))
+        .draw(canvas, fonts, palette, level1);
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
 
     draw_caption(
