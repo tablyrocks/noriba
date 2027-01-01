@@ -3,8 +3,11 @@
 
 use std::collections::HashMap;
 
-use noriba_messaging::mirror::{TerminalUuid, WireList};
+use noriba_messaging::mirror::{MAX_KEPT_LABELS, TerminalUuid, WireList};
 use noriba_viewer::list::{MAX_LABEL_CHARS, MAX_ROWS, MAX_TITLE_CHARS, check_text};
+
+// The decoder cuts a longer list; what it keeps must still be too long for `checked_list`.
+const _: () = assert!(MAX_KEPT_LABELS > MAX_ROWS);
 
 /// What the writer does with one dirty terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +86,7 @@ pub(crate) fn checked_list(list: WireList) -> Option<RemoteList> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use noriba_messaging::mirror::MirrorFrame;
 
     fn list(label: &str) -> WireList {
         WireList {
@@ -169,6 +173,23 @@ mod tests {
         let title = |n: usize| wire(Some(&"t".repeat(n)), &["ok"]);
         assert!(checked_list(title(MAX_TITLE_CHARS)).is_some());
         assert_eq!(checked_list(title(MAX_TITLE_CHARS + 1)), None);
+    }
+
+    #[test]
+    fn a_frame_with_5000_labels_is_cut_by_the_decoder_and_still_refused() {
+        let frame = MirrorFrame::List {
+            terminal: [5; 16],
+            list: Some(wire(None, &vec![""; 5000])),
+        };
+        let Ok(MirrorFrame::List {
+            list: Some(decoded),
+            ..
+        }) = MirrorFrame::decode(&frame.encode())
+        else {
+            panic!("the frame decodes as a list");
+        };
+        assert_eq!(decoded.labels.len(), 1024);
+        assert_eq!(checked_list(decoded), None);
     }
 
     #[test]

@@ -122,7 +122,38 @@ pub const LIST_MIN_VERSION: (u64, u64, u64) = (1, 2, 0);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireList {
     pub title: Option<String>,
+    #[serde(deserialize_with = "first_labels")]
     pub labels: Vec<String>,
+}
+
+/// Most labels kept of a received list; the rest are read and dropped. Above the row cap of a list, so the viewer still sees that there were too many.
+pub const MAX_KEPT_LABELS: usize = 1024;
+
+/// Keeps the first `MAX_KEPT_LABELS` labels and reads the rest without allocating for them, so a hostile frame cannot
+/// make the decoder build millions of strings.
+fn first_labels<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    struct Labels;
+    impl<'de> serde::de::Visitor<'de> for Labels {
+        type Value = Vec<String>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a list of labels")
+        }
+
+        fn visit_seq<S: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: S,
+        ) -> Result<Self::Value, S::Error> {
+            let mut kept = Vec::new();
+            while let Some(label) = seq.next_element::<&'de str>()? {
+                if kept.len() < MAX_KEPT_LABELS {
+                    kept.push(label.to_owned());
+                }
+            }
+            Ok(kept)
+        }
+    }
+    d.deserialize_seq(Labels)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -716,6 +747,66 @@ mod tests {
         expected.extend_from_slice(&[5; 16]);
         expected.extend_from_slice(&[1, 1, 1, b'T', 1, 1, b'a']);
         assert_eq!(f.encode(), expected);
+    }
+
+    fn list_frame(labels: Vec<String>) -> MirrorFrame {
+        MirrorFrame::List {
+            terminal: [5; 16],
+            list: Some(WireList {
+                title: Some("T".into()),
+                labels,
+            }),
+        }
+    }
+
+    fn numbered(n: usize) -> Vec<String> {
+        (0..n).map(|i| i.to_string()).collect()
+    }
+
+    fn decoded_labels(bytes: &[u8]) -> Vec<String> {
+        match MirrorFrame::decode(bytes).unwrap() {
+            MirrorFrame::List {
+                list: Some(list), ..
+            } => list.labels,
+            other => panic!("{}", other.kind_name()),
+        }
+    }
+
+    #[test]
+    fn a_decoded_list_keeps_at_most_the_first_1024_labels() {
+        for n in [1024, 1025, 5000] {
+            let labels = decoded_labels(&list_frame(numbered(n)).encode());
+            assert_eq!(labels.len(), 1024, "{n} sent");
+            assert_eq!(labels, numbered(1024), "{n} sent");
+        }
+    }
+
+    #[test]
+    fn the_label_cap_leaves_200_and_201_labels_as_sent() {
+        for n in [200, 201] {
+            let f = list_frame(numbered(n));
+            assert_eq!(MirrorFrame::decode(&f.encode()).unwrap(), f);
+        }
+    }
+
+    #[test]
+    fn a_label_that_is_not_utf8_is_a_decode_error_also_past_the_cap() {
+        for n in [1, 5000] {
+            let mut bytes = list_frame(numbered(n)).encode();
+            *bytes.last_mut().unwrap() = 0xff;
+            assert!(MirrorFrame::decode(&bytes).is_err(), "{n} sent");
+        }
+    }
+
+    #[test]
+    fn a_truncated_list_is_a_decode_error_also_past_the_cap() {
+        for n in [1, 5000] {
+            let bytes = list_frame(numbered(n)).encode();
+            assert!(
+                MirrorFrame::decode(&bytes[..bytes.len() - 1]).is_err(),
+                "{n} sent"
+            );
+        }
     }
 
     #[test]
