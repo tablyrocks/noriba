@@ -462,6 +462,8 @@ fn read_loop(
                 });
             }
             MirrorFrame::Heartbeat => {}
+            // A remote sidebar list is ignored here until a later task of #474 fills this arm.
+            MirrorFrame::List { .. } => {}
             // Frames only a watcher sends: logged by name, never by content (spec 5.3).
             other @ (MirrorFrame::Hello { .. }
             | MirrorFrame::Wants { .. }

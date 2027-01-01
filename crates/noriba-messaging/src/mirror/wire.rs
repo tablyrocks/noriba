@@ -115,6 +115,16 @@ pub const SCROLL_INPUT_MIN_VERSION: (u64, u64, u64) = (0, 5, 35);
 /// First app version whose host accepts the edit keys (Backspace, Delete, Home, End; #452).
 pub const EDIT_KEYS_MIN_VERSION: (u64, u64, u64) = (1, 1, 0);
 
+/// First app version that understands `List` (#474).
+pub const LIST_MIN_VERSION: (u64, u64, u64) = (1, 2, 0);
+
+/// A terminal's sidebar list as a viewer sees it: the title and each row's shown text. Never a row's target or inserted text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireList {
+    pub title: Option<String>,
+    pub labels: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InputAction {
     Text(String),
@@ -205,6 +215,11 @@ pub fn supports_edit_keys(app_version: &str) -> bool {
     version_at_least(app_version, EDIT_KEYS_MIN_VERSION)
 }
 
+/// True when `app_version` is at least `LIST_MIN_VERSION`; same rules as `supports_input`.
+pub fn supports_list(app_version: &str) -> bool {
+    version_at_least(app_version, LIST_MIN_VERSION)
+}
+
 fn version_at_least(app_version: &str, min: (u64, u64, u64)) -> bool {
     let mut parts = app_version.splitn(3, '.');
     let mut next = |last: bool| -> Option<u64> {
@@ -276,6 +291,11 @@ pub enum MirrorFrame {
         terminal: TerminalUuid,
         epoch: u64,
     },
+    /// #474: the sidebar list of `terminal` (`None`: it has no list); only sent to viewers that pass `supports_list`.
+    List {
+        terminal: TerminalUuid,
+        list: Option<WireList>,
+    },
 }
 
 /// The kind of an OSC 7501 wait, as carried on the mirror wire.
@@ -313,6 +333,7 @@ impl MirrorFrame {
             Self::Input { .. } => "Input",
             Self::InputResult { .. } => "InputResult",
             Self::Seen { .. } => "Seen",
+            Self::List { .. } => "List",
         }
     }
 }
@@ -647,6 +668,48 @@ mod tests {
         }
         for no in ["0.5.30", "test", "", "0.5"] {
             assert!(!supports_seen(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn list_round_trips_and_is_the_last_variant() {
+        let title = WireList {
+            title: Some("SDD PROGRESS".into()),
+            labels: vec!["Task 1".into(), "Task 2".into()],
+        };
+        let untitled = WireList {
+            title: None,
+            ..title.clone()
+        };
+        for list in [Some(title), Some(untitled), None] {
+            let f = MirrorFrame::List {
+                terminal: [5; 16],
+                list,
+            };
+            assert_eq!(MirrorFrame::decode(&f.encode()).unwrap(), f);
+            assert_eq!(f.encode()[0], 10);
+        }
+    }
+
+    #[test]
+    fn a_list_with_no_list_pins_its_bytes() {
+        let f = MirrorFrame::List {
+            terminal: [5; 16],
+            list: None,
+        };
+        let mut expected = vec![10];
+        expected.extend_from_slice(&[5; 16]);
+        expected.push(0);
+        assert_eq!(f.encode(), expected);
+    }
+
+    #[test]
+    fn supports_list_accepts_1_2_0_and_up() {
+        for yes in ["1.2.0", "1.2.1", "1.3.0", "2.0.0", "1.2.0-rc1"] {
+            assert!(supports_list(yes), "{yes}");
+        }
+        for no in ["1.1.0", "1.1.9", "0.14.0", "test", "", "1.2"] {
+            assert!(!supports_list(no), "{no}");
         }
     }
 }
