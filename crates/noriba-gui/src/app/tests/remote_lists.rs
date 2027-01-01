@@ -156,6 +156,19 @@ fn stopping_sharing_removes_the_shown_list() {
     assert!(app.frame_policy.must_be_full());
 }
 
+/// The event alone forces a full frame; the invalidation comes from `list_changed`. Windows test windows count it.
+#[cfg(windows)]
+#[test]
+fn stopping_sharing_of_the_active_terminal_invalidates_the_window() {
+    let (mut app, _pid, inbox, p, tid) = shown();
+    app.set_active_terminal(tid);
+    app.sync_remote_terminals(Instant::now());
+    let before = app.window().test_invalidation_counts().0;
+    terminals(&inbox, &p, vec![unshared(ONE, "claude")]);
+    app.sync_remote_terminals(Instant::now());
+    assert!(app.window().test_invalidation_counts().0 > before);
+}
+
 #[test]
 fn gone_removes_the_list() {
     let (mut app, _pid, inbox, p, tid) = shown();
@@ -167,6 +180,21 @@ fn gone_removes_the_list() {
         },
     );
     app.sync_remote_terminals(Instant::now());
+    assert!(app.state().lists.get(tid).is_none());
+}
+
+#[test]
+fn leaving_the_terminal_list_removes_the_list() {
+    let (mut app, _pid, inbox, p, tid) = shown();
+    terminals(&inbox, &p, Vec::new());
+    app.sync_remote_terminals(Instant::now());
+    assert!(app.state().lists.get(tid).is_none());
+}
+
+#[test]
+fn forgetting_the_project_removes_the_list() {
+    let (mut app, pid, _inbox, _p, tid) = shown();
+    app.forget_remote_project(pid);
     assert!(app.state().lists.get(tid).is_none());
 }
 
