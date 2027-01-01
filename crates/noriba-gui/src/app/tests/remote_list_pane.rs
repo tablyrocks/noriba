@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use noriba_gallery::primitives::Rect;
 use noriba_gallery::widgets::SidebarListPane;
+use noriba_messaging::mirror::InputKey;
 use noriba_pty::FakePty;
 
 use crate::app::{App, CursorShape, InputHost, InputRouter, WheelOutcome};
@@ -40,7 +41,9 @@ struct Fx {
 }
 
 /// A rendered app whose active remote terminal has a list of `labels`, with
-/// every send toward the peer recorded.
+/// every send toward the peer recorded. The terminal waits and its peer takes
+/// `Seen` and replies, and one send of each kind is already recorded, so a
+/// second one would show.
 fn fx(labels: Vec<String>) -> Fx {
     let mut app = App::new_test_app().unwrap();
     app.test_disable_viewer_watch();
@@ -49,10 +52,32 @@ fn fx(labels: Vec<String>) -> Fx {
     let tid = app.test_seed_remote_terminal(pid, 80, 24, b"$ ");
     app.test_record_remote_input_sends(true);
     app.test_record_remote_seen();
+    app.state_mut()
+        .remote
+        .get_mut(tid)
+        .expect("remote terminal")
+        .wait_epoch = Some(1);
+    let peer = app.state().remote.get(tid).unwrap().peer.clone();
+    app.state_mut()
+        .remote
+        .peer_mut(&peer)
+        .expect("peer")
+        .app_version = "1.2.0".into();
+    app.set_window_active_for_test(true);
     let rev = app
         .state_mut()
         .lists
         .replace_remote(tid, Some("Tasks".into()), labels);
+    app.render().unwrap();
+    assert_eq!(app.test_remote_seen_sent().len(), 1, "Seen can be recorded");
+    app.test_open_remote_input(tid);
+    app.test_send_remote_input_key(InputKey::Enter);
+    assert_eq!(
+        app.test_remote_input_sends().len(),
+        1,
+        "input can be recorded"
+    );
+    app.close_remote_input();
     app.render().unwrap();
     Fx {
         app,
@@ -92,6 +117,7 @@ fn observed(f: &Fx) -> String {
             f.app.state().lists.get(f.tid),
             f.app.test_remote_input_sends(),
             f.app.test_remote_seen_sent(),
+            f.app.state().remote_input.is_some(),
             f.app.link_probes.len(),
             f.app.modal_stack().len(),
             f.app.state().active_terminal,
@@ -177,6 +203,8 @@ fn clicks_on_a_remote_list_change_nothing() {
 #[test]
 fn stale_row_and_close_actions_on_a_remote_list_change_nothing() {
     let mut f = fx(two_rows());
+    // With the reply panel open, a key sent by an action would be recorded.
+    f.app.test_open_remote_input(f.tid);
     let before = observed(&f);
     for index in 0..2 {
         f.app.insert_list_row(f.rev, index);
