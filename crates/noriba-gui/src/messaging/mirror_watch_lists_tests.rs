@@ -157,3 +157,26 @@ fn a_new_terminal_list_drops_pending_lists_of_terminals_it_no_longer_names() {
     wait_for_list(&r, [8; 16], checked("b"));
     assert_eq!(pending(&r, LISTED), None);
 }
+
+#[test]
+fn dropping_one_peers_pending_lists_leaves_the_other_peers() {
+    let shared = test_shared();
+    let (a, b) = (PeerKey { instance: [1; 16] }, PeerKey { instance: [2; 16] });
+    let fill = || {
+        shared.put_list(&a, LISTED, checked("a"));
+        shared.put_list(&b, LISTED, checked("b"));
+    };
+    let lists = || lock(&shared.inbox).lists.clone();
+    let only_b = HashMap::from([((b.clone(), LISTED), checked("b"))]);
+
+    // `Gone`, the end of a session, and a terminal list that no longer names the terminal.
+    fill();
+    shared.drop_screens(&a, Some(LISTED));
+    assert_eq!(lists(), only_b);
+    fill();
+    shared.drop_screens(&a, None);
+    assert_eq!(lists(), only_b);
+    fill();
+    shared.retain_lists(&a, &HashSet::new());
+    assert_eq!(lists(), only_b);
+}
