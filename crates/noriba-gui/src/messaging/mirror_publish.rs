@@ -29,13 +29,14 @@ use std::time::{Duration, Instant};
 use noriba_messaging::handshake::{InstanceId, PendingTicket, Session};
 use noriba_messaging::mirror::{
     HostOs, InputOutcome, MIRROR_VERSION, MirrorFrame, TerminalState, TerminalUuid, WaitKinds,
-    WireCursor,
+    WireCursor, WireList,
 };
 use noriba_messaging::route::NetView;
 use noriba_pty::WakeFn;
 use noriba_terminal::Row;
 
 use super::guard::ProjectGuard;
+use super::mirror_lists::ListRecords;
 use super::registry::{RegistrationGuard, Registry as EpochRegistry};
 use super::remote_input::{IncomingInput, IncomingSeen, MAX_PENDING_INPUTS};
 
@@ -62,7 +63,7 @@ const HELLO_WAIT: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Screens queued per subscriber; beyond it a screen is dropped (a newer one follows).
 const SCREEN_QUEUE_DEPTH: usize = 64;
-/// Queue slots only `Terminals` / `Gone` / `Close` can take.
+/// Queue slots a `Screen` cannot take (`Terminals`, `Gone`, `InputResult`, `Lists`, `Close`).
 const CONTROL_RESERVE: usize = 64;
 const QUEUE_DEPTH: usize = SCREEN_QUEUE_DEPTH + CONTROL_RESERVE;
 /// Upper bound of one writer turn, so `shutdown` and `closed` are noticed.
@@ -91,6 +92,8 @@ pub(crate) enum PublishCmd {
         seq: u64,
         outcome: InputOutcome,
     },
+    /// "Look at `dirty`": carries nothing (#474).
+    Lists,
     Close,
 }
 
@@ -103,6 +106,14 @@ struct Shared {
     screens_queued: AtomicUsize,
     /// Whether the peer's `Hello` says it reads `TerminalsV2`; set before the first list is framed.
     wait_kinds: AtomicBool,
+    /// Whether the peer's `Hello` says it reads `List` (`supports_list`); set before the commit.
+    lists_ok: AtomicBool,
+    /// Terminals whose list this subscriber must be sent again. The content is never queued: the writer reads the
+    /// record. Lock order: never taken under the table lock; the only lock it is ever taken under is the subscriber's
+    /// `wants` (by the writer), and nothing is sent under it.
+    dirty: Mutex<HashSet<TerminalUuid>>,
+    /// A `PublishCmd::Lists` is in the queue (at most one at a time).
+    lists_queued: AtomicBool,
     /// Counts this connection in the guard's mirror-alive table from its commit until the last thread lets go.
     alive: Mutex<Option<AliveMark>>,
     /// The connection's entry in its epoch's registry, handed over by the accepted peer: it stays until the last
@@ -146,6 +157,22 @@ impl Shared {
         if let Err(TrySendError::Full(_)) = self.tx.try_send(cmd) {
             tracing::warn!("mirror: subscriber queue full, closing it to resync");
             self.signal_close();
+        }
+    }
+
+    /// Marks `id` for a resend and wakes the writer; nothing for a peer that does not read `List`. A full queue
+    /// only delays: the mark stays, and the subscriber is never closed for a list.
+    fn mark_list(&self, id: TerminalUuid) {
+        if !self.lists_ok.load(Ordering::Acquire) {
+            return;
+        }
+        lock(&self.dirty).insert(id);
+        let claimed = self
+            .lists_queued
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok();
+        if claimed && self.tx.try_send(PublishCmd::Lists).is_err() {
+            self.lists_queued.store(false, Ordering::Release);
         }
     }
 }
@@ -229,6 +256,9 @@ pub(crate) struct MirrorPublishers {
     /// without `--no-screen`). Enforced here, not only by the caller: a screen
     /// of any other terminal is never wanted, cached or sent.
     sharing: Mutex<HashSet<TerminalUuid>>,
+    /// #474: the list of each sharing terminal. Lock order: `lists`, `sharing`, `inner` and a subscriber's `dirty`
+    /// are each taken on their own here; neither `lists` nor `sharing` is held together with `inner`.
+    lists: Mutex<ListRecords>,
 }
 
 /// Subscriber ids are unique in the process, not per host: a terminal's input ledger outlives a host rebuild and
@@ -253,6 +283,7 @@ impl MirrorPublishers {
             reserve_hook: Mutex::default(),
             latest: Mutex::default(),
             sharing: Mutex::default(),
+            lists: Mutex::default(),
         }
     }
 
@@ -318,13 +349,40 @@ impl MirrorPublishers {
     }
 
     /// Marks `id` as sharing its screen or not (join / leave / host rebuild).
-    /// A terminal that stops sharing loses its cached screen at once.
+    /// A terminal that stops sharing loses its cached screen and its list record at once.
     pub(crate) fn set_sharing(&self, id: TerminalUuid, share: bool) {
         if share {
             lock(&self.sharing).insert(id);
         } else {
             lock(&self.sharing).remove(&id);
             lock(&self.latest).remove(&id);
+            lock(&self.lists).put(id, None);
+            self.mark_list_everywhere(id);
+        }
+    }
+
+    /// The revision of the list last handed over for `id` (`None`: none, or the terminal does not share).
+    pub(crate) fn list_rev(&self, id: &TerminalUuid) -> Option<u64> {
+        lock(&self.lists).rev(id)
+    }
+
+    /// Replaces the record of `id` (`None`: no list) and marks it for every subscriber. Dropped for a terminal that
+    /// does not share its screen.
+    pub(crate) fn publish_list(&self, id: TerminalUuid, list: Option<(u64, WireList)>) {
+        if !self.is_sharing(&id) {
+            tracing::trace!("mirror: list dropped, the terminal does not share its screen");
+            return;
+        }
+        let changed = lock(&self.lists).put(id, list);
+        if changed {
+            self.mark_list_everywhere(id);
+        }
+    }
+
+    fn mark_list_everywhere(&self, id: TerminalUuid) {
+        let targets = Self::targets(&lock(&self.inner));
+        for (sub, _) in targets {
+            sub.mark_list(id);
         }
     }
 
@@ -371,6 +429,7 @@ impl MirrorPublishers {
 
     pub(crate) fn publish_gone(&self, id: TerminalUuid) {
         lock(&self.latest).remove(&id);
+        lock(&self.lists).put(id, None);
         let targets = {
             let mut reg = lock(&self.inner);
             if let Some((all, kinds, _)) = reg.terminals.as_mut() {
@@ -381,6 +440,7 @@ impl MirrorPublishers {
             Self::targets(&reg)
         };
         for (sub, _) in targets {
+            lock(&sub.dirty).remove(&id);
             sub.queue_control(PublishCmd::Gone(id));
         }
     }
@@ -563,6 +623,7 @@ impl MirrorPublishers {
     /// no slot is reserved or committed from here on.
     pub(crate) fn farewell_all(&self) {
         lock(&self.latest).clear();
+        lock(&self.lists).clear();
         let (subs, pending) = {
             let mut table = lock(&self.inner);
             table.closed = true;
@@ -761,3 +822,7 @@ mod slots_tests;
 #[cfg(test)]
 #[path = "mirror_publish_epoch_tests.rs"]
 mod epoch_tests;
+
+#[cfg(test)]
+#[path = "mirror_publish_lists_tests.rs"]
+mod lists_tests;

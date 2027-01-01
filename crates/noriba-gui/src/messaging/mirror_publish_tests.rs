@@ -26,6 +26,7 @@ fn shape(batch: &[PublishCmd]) -> Vec<String> {
             PublishCmd::Gone(id) => format!("G{}", id[0]),
             PublishCmd::Screen(s) => format!("S{}/{}", s.id[0], s.generation),
             PublishCmd::InputResult { seq, .. } => format!("R{seq}"),
+            PublishCmd::Lists => "L".to_string(),
             PublishCmd::Close => "C".to_string(),
         })
         .collect()

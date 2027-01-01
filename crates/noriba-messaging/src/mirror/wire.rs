@@ -115,6 +115,47 @@ pub const SCROLL_INPUT_MIN_VERSION: (u64, u64, u64) = (0, 5, 35);
 /// First app version whose host accepts the edit keys (Backspace, Delete, Home, End; #452).
 pub const EDIT_KEYS_MIN_VERSION: (u64, u64, u64) = (1, 1, 0);
 
+/// First app version that understands `List` (#474).
+pub const LIST_MIN_VERSION: (u64, u64, u64) = (1, 2, 0);
+
+/// A terminal's sidebar list as a viewer sees it: the title and each row's shown text. Never a row's target or inserted text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireList {
+    pub title: Option<String>,
+    #[serde(deserialize_with = "first_labels")]
+    pub labels: Vec<String>,
+}
+
+/// Most labels kept of a received list; the rest are read and dropped. Above the row cap of a list, so the viewer still sees that there were too many.
+pub const MAX_KEPT_LABELS: usize = 1024;
+
+/// Keeps the first `MAX_KEPT_LABELS` labels and reads the rest without allocating for them, so a hostile frame cannot
+/// make the decoder build millions of strings.
+fn first_labels<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    struct Labels;
+    impl<'de> serde::de::Visitor<'de> for Labels {
+        type Value = Vec<String>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a list of labels")
+        }
+
+        fn visit_seq<S: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: S,
+        ) -> Result<Self::Value, S::Error> {
+            let mut kept = Vec::new();
+            while let Some(label) = seq.next_element::<&'de str>()? {
+                if kept.len() < MAX_KEPT_LABELS {
+                    kept.push(label.to_owned());
+                }
+            }
+            Ok(kept)
+        }
+    }
+    d.deserialize_seq(Labels)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InputAction {
     Text(String),
@@ -205,6 +246,11 @@ pub fn supports_edit_keys(app_version: &str) -> bool {
     version_at_least(app_version, EDIT_KEYS_MIN_VERSION)
 }
 
+/// True when `app_version` is at least `LIST_MIN_VERSION`; same rules as `supports_input`.
+pub fn supports_list(app_version: &str) -> bool {
+    version_at_least(app_version, LIST_MIN_VERSION)
+}
+
 fn version_at_least(app_version: &str, min: (u64, u64, u64)) -> bool {
     let mut parts = app_version.splitn(3, '.');
     let mut next = |last: bool| -> Option<u64> {
@@ -276,6 +322,11 @@ pub enum MirrorFrame {
         terminal: TerminalUuid,
         epoch: u64,
     },
+    /// #474: the sidebar list of `terminal` (`None`: it has no list); only sent to viewers that pass `supports_list`.
+    List {
+        terminal: TerminalUuid,
+        list: Option<WireList>,
+    },
 }
 
 /// The kind of an OSC 7501 wait, as carried on the mirror wire.
@@ -313,6 +364,7 @@ impl MirrorFrame {
             Self::Input { .. } => "Input",
             Self::InputResult { .. } => "InputResult",
             Self::Seen { .. } => "Seen",
+            Self::List { .. } => "List",
         }
     }
 }
@@ -595,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    fn terminals_v2_round_trips_and_is_the_last_variant() {
+    fn terminals_v2_round_trips() {
         let f = MirrorFrame::TerminalsV2 {
             all: vec![state(10)],
             kinds: vec![
@@ -631,7 +683,7 @@ mod tests {
     }
 
     #[test]
-    fn seen_round_trips_and_is_the_last_variant() {
+    fn seen_round_trips() {
         let f = MirrorFrame::Seen {
             terminal: [5; 16],
             epoch: 12,
@@ -647,6 +699,123 @@ mod tests {
         }
         for no in ["0.5.30", "test", "", "0.5"] {
             assert!(!supports_seen(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn list_round_trips_and_is_the_last_variant() {
+        let title = WireList {
+            title: Some("SDD PROGRESS".into()),
+            labels: vec!["Task 1".into(), "Task 2".into()],
+        };
+        let untitled = WireList {
+            title: None,
+            ..title.clone()
+        };
+        for list in [Some(title), Some(untitled), None] {
+            let f = MirrorFrame::List {
+                terminal: [5; 16],
+                list,
+            };
+            assert_eq!(MirrorFrame::decode(&f.encode()).unwrap(), f);
+            assert_eq!(f.encode()[0], 10);
+        }
+    }
+
+    #[test]
+    fn a_list_with_no_list_pins_its_bytes() {
+        let f = MirrorFrame::List {
+            terminal: [5; 16],
+            list: None,
+        };
+        let mut expected = vec![10];
+        expected.extend_from_slice(&[5; 16]);
+        expected.push(0);
+        assert_eq!(f.encode(), expected);
+    }
+
+    #[test]
+    fn a_list_with_a_title_and_a_label_pins_its_bytes() {
+        let f = MirrorFrame::List {
+            terminal: [5; 16],
+            list: Some(WireList {
+                title: Some("T".into()),
+                labels: vec!["a".into()],
+            }),
+        };
+        let mut expected = vec![10];
+        expected.extend_from_slice(&[5; 16]);
+        expected.extend_from_slice(&[1, 1, 1, b'T', 1, 1, b'a']);
+        assert_eq!(f.encode(), expected);
+    }
+
+    fn list_frame(labels: Vec<String>) -> MirrorFrame {
+        MirrorFrame::List {
+            terminal: [5; 16],
+            list: Some(WireList {
+                title: Some("T".into()),
+                labels,
+            }),
+        }
+    }
+
+    fn numbered(n: usize) -> Vec<String> {
+        (0..n).map(|i| i.to_string()).collect()
+    }
+
+    fn decoded_labels(bytes: &[u8]) -> Vec<String> {
+        match MirrorFrame::decode(bytes).unwrap() {
+            MirrorFrame::List {
+                list: Some(list), ..
+            } => list.labels,
+            other => panic!("{}", other.kind_name()),
+        }
+    }
+
+    #[test]
+    fn a_decoded_list_keeps_at_most_the_first_1024_labels() {
+        for n in [1024, 1025, 5000] {
+            let labels = decoded_labels(&list_frame(numbered(n)).encode());
+            assert_eq!(labels.len(), 1024, "{n} sent");
+            assert_eq!(labels, numbered(1024), "{n} sent");
+        }
+    }
+
+    #[test]
+    fn the_label_cap_leaves_200_and_201_labels_as_sent() {
+        for n in [200, 201] {
+            let f = list_frame(numbered(n));
+            assert_eq!(MirrorFrame::decode(&f.encode()).unwrap(), f);
+        }
+    }
+
+    #[test]
+    fn a_label_that_is_not_utf8_is_a_decode_error_also_past_the_cap() {
+        for n in [1, 5000] {
+            let mut bytes = list_frame(numbered(n)).encode();
+            *bytes.last_mut().unwrap() = 0xff;
+            assert!(MirrorFrame::decode(&bytes).is_err(), "{n} sent");
+        }
+    }
+
+    #[test]
+    fn a_truncated_list_is_a_decode_error_also_past_the_cap() {
+        for n in [1, 5000] {
+            let bytes = list_frame(numbered(n)).encode();
+            assert!(
+                MirrorFrame::decode(&bytes[..bytes.len() - 1]).is_err(),
+                "{n} sent"
+            );
+        }
+    }
+
+    #[test]
+    fn supports_list_accepts_1_2_0_and_up() {
+        for yes in ["1.2.0", "1.2.1", "1.3.0", "2.0.0", "1.2.0-rc1"] {
+            assert!(supports_list(yes), "{yes}");
+        }
+        for no in ["1.1.0", "1.1.9", "0.14.0", "test", "", "1.2"] {
+            assert!(!supports_list(no), "{no}");
         }
     }
 }

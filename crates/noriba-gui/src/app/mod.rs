@@ -515,6 +515,7 @@ mod preview_cache;
 mod previews;
 mod project_order;
 mod remote;
+mod remote_lists;
 mod render;
 mod sidebar;
 mod status_item;

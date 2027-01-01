@@ -20,7 +20,7 @@ use crate::os_notify::OsNotifyCommand;
 use crate::state::ids::ProjectId;
 use crate::state::remote::LinkState;
 
-fn set_passcode(app: &mut App, pid: ProjectId, pass: Option<&str>) {
+pub(super) fn set_passcode(app: &mut App, pid: ProjectId, pass: Option<&str>) {
     app.state_mut()
         .projects
         .iter_mut()
@@ -30,7 +30,7 @@ fn set_passcode(app: &mut App, pid: ProjectId, pass: Option<&str>) {
 }
 
 /// A test app whose active project has a messaging host, and that host's inbox.
-fn fixture() -> (App, ProjectId, Arc<Mutex<RemoteInbox>>) {
+pub(super) fn fixture() -> (App, ProjectId, Arc<Mutex<RemoteInbox>>) {
     let mut app = App::new_test_app().unwrap();
     let pid = app.state().active_project.expect("seeded project");
     set_passcode(&mut app, pid, Some("pw-shared-secret"));
@@ -40,11 +40,11 @@ fn fixture() -> (App, ProjectId, Arc<Mutex<RemoteInbox>>) {
     (app, pid, inbox)
 }
 
-fn peer(n: u8) -> PeerKey {
+pub(super) fn peer(n: u8) -> PeerKey {
     PeerKey { instance: [n; 16] }
 }
 
-fn state(id: TerminalUuid, name: &str, waiting: Option<Wait>) -> TerminalState {
+pub(super) fn state(id: TerminalUuid, name: &str, waiting: Option<Wait>) -> TerminalState {
     TerminalState {
         id,
         name: name.into(),
@@ -57,11 +57,11 @@ fn state(id: TerminalUuid, name: &str, waiting: Option<Wait>) -> TerminalState {
     }
 }
 
-fn push(inbox: &Arc<Mutex<RemoteInbox>>, event: InboxEvent) {
+pub(super) fn push(inbox: &Arc<Mutex<RemoteInbox>>, event: InboxEvent) {
     inbox.lock().unwrap().events.push(event);
 }
 
-fn hello(inbox: &Arc<Mutex<RemoteInbox>>, p: &PeerKey, host: &str) {
+pub(super) fn hello(inbox: &Arc<Mutex<RemoteInbox>>, p: &PeerKey, host: &str) {
     push(
         inbox,
         InboxEvent::Hello {
@@ -73,7 +73,7 @@ fn hello(inbox: &Arc<Mutex<RemoteInbox>>, p: &PeerKey, host: &str) {
     );
 }
 
-fn terminals(inbox: &Arc<Mutex<RemoteInbox>>, p: &PeerKey, all: Vec<TerminalState>) {
+pub(super) fn terminals(inbox: &Arc<Mutex<RemoteInbox>>, p: &PeerKey, all: Vec<TerminalState>) {
     terminals_with_kinds(inbox, p, all, Vec::new());
 }
 
@@ -93,7 +93,7 @@ fn terminals_with_kinds(
     );
 }
 
-fn screen(cols: u16, lines: u16, generation: u64) -> ScreenUpdate {
+pub(super) fn screen(cols: u16, lines: u16, generation: u64) -> ScreenUpdate {
     ScreenUpdate {
         rows: (0..lines).map(|_| Row::blank(cols)).collect(),
         cols,

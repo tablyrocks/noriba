@@ -64,7 +64,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
                 name: "--no-screen",
                 aliases: &[],
                 value: None,
-                help: "with --role, keep the tab's screen private\n(state only)",
+                help: "with --role, keep the tab's screen private and its\nsidebar list on this PC (state only)",
             },
             FlagSpec {
                 name: "--background",

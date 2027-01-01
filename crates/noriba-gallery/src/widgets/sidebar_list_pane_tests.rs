@@ -501,3 +501,83 @@ fn display_only_wraps_a_label_between_the_two_cell_counts_on_one_line() {
     assert_eq!(normal.rows[0].lines.len(), 2);
     assert_eq!(display.rows[0].lines.len(), 1);
 }
+
+#[test]
+fn a_pane_that_is_not_closable_has_no_close_button() {
+    let rect = Rect::new(49.0, 300.0, 239.0, 300.0);
+    let closable = placed_pane(rect, "LIST · 3", labels(3));
+    let c = closable.close_rect();
+    let centre = (c.x + c.width / 2.0, c.y + c.height / 2.0);
+    assert_eq!(closable.hit_test(centre), Some(SidebarListHit::Close));
+
+    let p = SidebarListPane::unplaced("LIST · 3", labels(3))
+        .with_closable(false)
+        .placed(rect);
+    let close = p.close_rect();
+    assert_eq!(close.width, 0.0);
+    assert_eq!(close.x, p.heading_rect().right());
+    assert!(!contains(close, (close.x, close.y)));
+    assert_ne!(p.hit_test(centre), Some(SidebarListHit::Close));
+}
+
+#[test]
+fn a_closable_pane_is_unchanged() {
+    let p = pane(3, 133.0);
+    assert!(p.closable);
+    assert_eq!(
+        p.close_rect(),
+        Rect::new(
+            p.heading_rect().right() - SidebarListPane::BUTTON_PX,
+            p.heading_rect().y,
+            SidebarListPane::BUTTON_PX,
+            SidebarListPane::BUTTON_PX
+        )
+    );
+}
+
+#[test]
+fn display_only_and_not_closable_has_no_button_hit_at_all() {
+    let p = SidebarListPane::unplaced("PROGRESS · 20", labels(20))
+        .with_display_only(true)
+        .with_closable(false)
+        .placed(Rect::new(49.0, 300.0, 239.0, 300.0));
+    let mut y = p.rect.y;
+    while y < p.rect.bottom() {
+        let mut x = p.rect.x;
+        while x < p.rect.right() {
+            let hit = p.hit_test((x, y));
+            assert!(
+                matches!(hit, None | Some(SidebarListHit::Row(_))),
+                "({x}, {y}): {hit:?}"
+            );
+            x += 4.0;
+        }
+        y += 4.0;
+    }
+}
+
+#[test]
+fn the_heading_text_takes_the_width_of_a_missing_close_button() {
+    use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+    use std::rc::Rc;
+    let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).unwrap();
+    let palette = Palette::cool_dark();
+    let heading_width = |closable: bool| {
+        let p = SidebarListPane::unplaced("HEADING", labels(1))
+            .with_closable(closable)
+            .placed(Rect::new(0.0, 0.0, 239.0, 300.0));
+        let mut rec = RecordingCanvas::new(1.0);
+        p.draw(&mut rec, &fonts, &palette);
+        rec.cmds
+            .iter()
+            .find_map(|c| match c {
+                DrawCmd::Text { text, bounds, .. } if text == "HEADING" => {
+                    Some(bounds.right - bounds.left)
+                }
+                _ => None,
+            })
+            .expect("heading drawn")
+    };
+    assert_eq!(heading_width(true), 223.0 - SidebarListPane::BUTTON_PX);
+    assert_eq!(heading_width(false), 223.0);
+}

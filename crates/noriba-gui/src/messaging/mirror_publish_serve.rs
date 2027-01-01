@@ -18,12 +18,14 @@ use std::time::Instant;
 use noriba_messaging::handshake::{PendingTicket, Session};
 use noriba_messaging::mirror::{
     FrameReader, FrameWriter, InputAction, InputOutcome, MIRROR_VERSION, MirrorFrame,
-    TerminalState, TerminalUuid, WaitKinds, WireCursor, diff_rows, supports_wait_kind,
+    TerminalState, TerminalUuid, WaitKinds, WireCursor, diff_rows, supports_list,
+    supports_wait_kind,
 };
 use noriba_messaging::route::NetView;
 use noriba_terminal::Row;
 
 use crate::messaging::guard::ProjectGuard;
+use crate::messaging::mirror_lists::{ListTurn, list_turn};
 use crate::messaging::mirror_watch::clean_host;
 use crate::messaging::registry::{RegistrationGuard, Registry as EpochRegistry};
 use crate::messaging::remote_input::{IncomingInput, IncomingSeen, InputRateLimit};
@@ -51,6 +53,8 @@ pub(super) struct Serve {
 /// What the reader learned from the peer's `Hello` and hands to the writer.
 struct HelloInfo {
     wait_kinds: bool,
+    /// Whether the peer reads `List` (`supports_list`).
+    lists: bool,
     listen_port: u16,
 }
 
@@ -119,6 +123,9 @@ pub(super) fn serve_subscriber(stream: TcpStream, session: Session, serve: Serve
         tx,
         screens_queued: AtomicUsize::new(0),
         wait_kinds: AtomicBool::new(false),
+        lists_ok: AtomicBool::new(false),
+        dirty: Mutex::default(),
+        lists_queued: AtomicBool::new(false),
         alive: Mutex::new(None),
         _registration: registration,
     });
@@ -262,6 +269,7 @@ fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
             clean_host(&host),
             HelloInfo {
                 wait_kinds: supports_wait_kind(&app_version),
+                lists: supports_list(&app_version),
                 listen_port,
             },
         ),
@@ -313,6 +321,8 @@ fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
                     if let Some(snap) = snap.filter(|s| publishers.is_sharing(&s.id)) {
                         shared.queue_screen(snap);
                     }
+                    // #474: also for a terminal wanted before and dropped since: the peer may hold an old list.
+                    shared.mark_list(id);
                 }
                 // #154: the cache only holds what was published while someone wanted the terminal; Phase A publishes anything newer.
                 if any_added {
@@ -424,10 +434,44 @@ fn list_frame(all: Vec<TerminalState>, kinds: WaitKinds, wait_kinds: bool) -> Mi
     }
 }
 
+/// Writes the `List` of every dirty terminal that is due (#474), each read from the record as it is written; nothing
+/// is queued, so what is sent is the newest. A `Send` leaves `dirty` BEFORE the record is read: a change that races it
+/// is either read now or marked again. `false` when a write failed.
+fn flush_lists(
+    shared: &Shared,
+    wants: &Mutex<HashSet<TerminalUuid>>,
+    publishers: &MirrorPublishers,
+    listed: &HashSet<TerminalUuid>,
+    mut send: impl FnMut(&MirrorFrame) -> bool,
+) -> bool {
+    let marked: Vec<TerminalUuid> = lock(&shared.dirty).iter().copied().collect();
+    for id in marked {
+        let sharing = publishers.is_sharing(&id);
+        let turn = {
+            // Held until the mark is gone: a `Wants` that adds `id` meanwhile waits here and marks it again
+            // afterwards, so a `Forget` can never take that newer mark with it.
+            let wants = lock(wants);
+            let turn = list_turn(wants.contains(&id), sharing, listed.contains(&id));
+            if turn != ListTurn::Later {
+                lock(&shared.dirty).remove(&id);
+            }
+            turn
+        };
+        if turn == ListTurn::Send {
+            let list = lock(&publishers.lists).get(&id);
+            if !send(&MirrorFrame::List { terminal: id, list }) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Waits for the reader to say the peer's `Hello` was good, then says our `Hello` and the first list (made from a
 /// versioned copy of the current list, empty when there is none) and commits the slot, one sequence on this one
 /// thread. After the commit the connection records its ticket, dial hint and mirror count, and everything queued is
-/// sent; a `Heartbeat` after `MIRROR_HEARTBEAT` without any write. Every write is checked against the epoch's
+/// sent; a `Heartbeat` after `MIRROR_HEARTBEAT` without any write. After the commit and then on every turn the lists
+/// that are due are written (`flush_lists`). Every write is checked against the epoch's
 /// registry first. On host shutdown it flushes what is already queued (the farewell list) and ends.
 fn write_loop(
     w: Writer,
@@ -463,7 +507,15 @@ fn write_loop(
     }
     // Stored before the first list is framed so the writer frames every list for this peer.
     shared.wait_kinds.store(info.wait_kinds, Ordering::Release);
+    // Before the commit: only a committed subscriber is marked, and this decides whether it is.
+    shared.lists_ok.store(info.lists, Ordering::Release);
     let (version, all, kinds) = publishers.list_copy();
+    // #474: the terminals the peer was last told share their screen; a `List` is only sent for one of these.
+    let mut listed: HashSet<TerminalUuid> = all
+        .iter()
+        .filter(|s| s.shares_screen)
+        .map(|s| s.id)
+        .collect();
     if !send(stream, &list_frame(all, kinds, info.wait_kinds)) {
         return;
     }
@@ -485,7 +537,19 @@ fn write_loop(
     let mut last_write = Instant::now();
     let mut last_sent: HashMap<TerminalUuid, Sent> = HashMap::new();
     while !shared.is_closed() {
-        let first = if shutdown.load(Ordering::Relaxed) {
+        // On host shutdown only what is queued is flushed (the farewell), never a list.
+        let stopping = shutdown.load(Ordering::Relaxed);
+        let send_list = |f: &MirrorFrame| {
+            let sent = send(stream, f);
+            if sent {
+                last_write = Instant::now();
+            }
+            sent
+        };
+        if !stopping && !flush_lists(&shared, &wants, &publishers, &listed, send_list) {
+            return;
+        }
+        let first = if stopping {
             match rx.try_recv() {
                 Ok(cmd) => cmd,
                 Err(_) => return,
@@ -509,13 +573,31 @@ fn write_loop(
         for cmd in take_batch(first, rx, &shared) {
             let frame = match cmd {
                 PublishCmd::Close => return,
-                PublishCmd::Terminals { all, kinds } => Some(list_frame(
-                    all,
-                    kinds,
-                    shared.wait_kinds.load(Ordering::Acquire),
-                )),
+                PublishCmd::Lists => {
+                    shared.lists_queued.store(false, Ordering::Release);
+                    None
+                }
+                PublishCmd::Terminals { all, kinds } => {
+                    let sharing: HashSet<TerminalUuid> = all
+                        .iter()
+                        .filter(|s| s.shares_screen)
+                        .map(|s| s.id)
+                        .collect();
+                    // #474: as at `Gone`: the peer drops its list when a terminal stops sharing, and one written while
+                    // this was still queued went with it, so it is owed again once the terminal shares.
+                    for id in listed.difference(&sharing) {
+                        shared.mark_list(*id);
+                    }
+                    listed = sharing;
+                    let wait_kinds = shared.wait_kinds.load(Ordering::Acquire);
+                    Some(list_frame(all, kinds, wait_kinds))
+                }
                 PublishCmd::Gone(terminal) => {
                     last_sent.remove(&terminal);
+                    listed.remove(&terminal);
+                    // #474: the peer drops its list at `Gone`, and one written while this was still queued went
+                    // with it, so it is owed again should the terminal be listed again.
+                    shared.mark_list(terminal);
                     Some(MirrorFrame::Gone { terminal })
                 }
                 PublishCmd::Screen(snap) => screen_frame(&snap, &wants, &mut last_sent),

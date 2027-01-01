@@ -209,7 +209,7 @@ UI thread ─→ ProbeWorker::request ─→ noriba-shell-probe thread ─→ Sh
 A failed terminal start becomes a Notice: `report_spawn_failure` / boot `BootIssue`s → `App.pending_notices` → `flush_pending_notices`
 pushes one when no modal is open.
 
-## Remote terminal view (v0.5.15, input v0.5.17, wait kinds v0.5.25, Seen v0.5.31, scrollback v0.5.35)
+## Remote terminal view (v0.5.15, input v0.5.17, wait kinds v0.5.25, Seen v0.5.31, scrollback v0.5.35, sidebar list v1.2.0)
 
 Mirror connections share the messaging port but are their own connection kind
 (`Kind::Mirror`, chosen by the kind byte of ADa in msg1: after the magic, the sid and the AD length byte); the wire types (`MirrorFrame`, `WireStatus`, `InputKey`)
@@ -228,6 +228,8 @@ publisher (the machine running the terminal)            viewer (another machine)
                                                                 BS / Del / Home / End need
                                                                 supports_edit_keys (>= 1.1.0)
   Phase A sync_remote_seen   ←── Seen { terminal, epoch } ── looking at a remote wait (>= 0.5.31)
+  Phase A sync_mirror_publish ── List { terminal, list } ─→ checked, then AppState.lists (view-only)
+     (title and row labels only, sharing terminals)            needs supports_list (>= 1.2.0)
 ```
 
 New frames and enum variants are appended last and sent only to peers whose `Hello.app_version`

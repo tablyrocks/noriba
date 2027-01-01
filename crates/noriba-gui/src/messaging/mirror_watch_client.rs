@@ -15,6 +15,7 @@ use noriba_messaging::mirror::{
 };
 use noriba_terminal::Row;
 
+use crate::messaging::mirror_lists::checked_list;
 use crate::messaging::mirror_outbox::{Conn, QueuedInput};
 use crate::messaging::mirror_publish::{MIRROR_HEARTBEAT, MIRROR_STALE, hello_frame};
 use crate::messaging::registry::Registry;
@@ -344,6 +345,7 @@ fn apply_terminal_list(
     kinds.truncate(MAX_TERMINALS_PER_PEER);
     *known = all.iter().map(|t| t.id).collect();
     current.retain(|id, _| known.contains(id));
+    ctx.shared.retain_lists(peer, known);
     ctx.shared.push(InboxEvent::Terminals {
         peer: peer.clone(),
         all,
@@ -462,6 +464,18 @@ fn read_loop(
                 });
             }
             MirrorFrame::Heartbeat => {}
+            // The peer's input: taken only for a terminal it listed (wanted or not), and only whole.
+            MirrorFrame::List { terminal, list } => {
+                if !known.contains(&terminal) {
+                    continue;
+                }
+                let sent = list.is_some();
+                let checked = list.and_then(checked_list);
+                if sent && checked.is_none() {
+                    tracing::debug!("mirror: a List frame failed the checks");
+                }
+                ctx.shared.put_list(peer, terminal, checked);
+            }
             // Frames only a watcher sends: logged by name, never by content (spec 5.3).
             other @ (MirrorFrame::Hello { .. }
             | MirrorFrame::Wants { .. }
