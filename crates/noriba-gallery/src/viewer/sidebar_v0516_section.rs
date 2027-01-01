@@ -19,7 +19,14 @@ const V0516_CARD_H: f32 = 520.0;
 const V0516_NOTE_H: f32 = 24.0;
 const V0516_ROW_PITCH: f32 = TerminalListItem::HEIGHT_PX + 8.0;
 const V0516_ROWS_WRAP_H: f32 = 16.0 + V0516_ROW_PITCH * 3.0 - 8.0;
-const V0516_LIST_ROW_H: f32 = 24.0 + V0516_CARD_H;
+const V0516_LIST_ROW_H: f32 = 24.0 + V0516_CARD_H + V0516_LIST_CAPTION_H;
+/// The caption under the remote list sample (#474).
+const V0516_LIST_CAPTION_H: f32 = 20.0;
+/// Gap before the remote list sample: narrower than between the other cards,
+/// so that it fits beside them on the 1280px snapshot page.
+const V0516_REMOTE_LIST_GAP: f32 = 16.0;
+/// Extra height when the remote list sample wraps below the other lists.
+const V0516_LIST_WRAP_H: f32 = V0516_LIST_ROW_H;
 
 /// Height of the section with the row column wrapped (the tallest case).
 pub(super) const HEIGHT: f32 = CAPTION_HEIGHT
@@ -27,6 +34,7 @@ pub(super) const HEIGHT: f32 = CAPTION_HEIGHT
     + V0516_CARD_H
     + V0516_ROWS_WRAP_H
     + V0516_LIST_ROW_H
+    + V0516_LIST_WRAP_H
     + SECTION_GAP;
 
 fn v0516_item(
@@ -54,7 +62,8 @@ fn v0516_item(
 
 /// The v0.5.16 sidebar (#90): the expanded `Sidebar` (rail + panel), the
 /// collapsed one (rail alone), two rail-drag samples (#239) and three row variants.
-/// Returns the height used: the row column adds height only when it wraps below the cards.
+/// Returns the height used: the row column and the remote list sample (#474) add height only
+/// when they wrap below the cards.
 pub(super) fn draw_sidebar_v0516_section(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
@@ -394,5 +403,56 @@ pub(super) fn draw_sidebar_v0516_section(
     )
     .draw(canvas, fonts, palette, level1);
 
-    CAPTION_HEIGHT + V0516_NOTE_H + V0516_CARD_H + rows_h + V0516_LIST_ROW_H + SECTION_GAP
+    // A remote terminal's list (#474): display-only and without a close button.
+    let third_right = CANVAS_PAD_X + 3.0 * Sidebar::DEFAULT_WIDTH_PX + 2.0 * 40.0;
+    let remote_beside = third_right + V0516_REMOTE_LIST_GAP;
+    let list_wraps = remote_beside + Sidebar::DEFAULT_WIDTH_PX > canvas_width;
+    let (remote_x, remote_y) = if list_wraps {
+        (CANVAS_PAD_X, list_y + V0516_LIST_ROW_H)
+    } else {
+        (remote_beside, list_y)
+    };
+    let remote_rows: Vec<String> = vec![
+        "✅ Task 1: wire frame".into(),
+        "✅ Task 2: list pane".into(),
+        "🔄 Task 3: publisher".into(),
+        "⬜ Task 4: viewer".into(),
+    ];
+    Sidebar::new(
+        Rect::new(remote_x, remote_y, Sidebar::DEFAULT_WIDTH_PX, V0516_CARD_H),
+        false,
+    )
+    .with_rail(ProjectRail::new(Rect::default()).with_tiles(tiles()))
+    .with_panel(
+        SidebarPanel::new(Rect::default())
+            .with_current(current.clone())
+            .with_elsewhere(elsewhere.clone()),
+    )
+    .with_list(
+        SidebarListPane::unplaced("SDD PROGRESS · 4", remote_rows)
+            .with_display_only(true)
+            .with_closable(false),
+    )
+    .draw(canvas, fonts, palette, level1);
+    Text::new(
+        Rect::new(
+            remote_x,
+            remote_y + V0516_CARD_H + 4.0,
+            Sidebar::DEFAULT_WIDTH_PX,
+            16.0,
+        ),
+        "Remote list (no close button)",
+        TextStyle::BodySm,
+        palette.on_surface_variant,
+    )
+    .draw(canvas, fonts);
+
+    let list_wrap_h = if list_wraps { V0516_LIST_WRAP_H } else { 0.0 };
+    CAPTION_HEIGHT
+        + V0516_NOTE_H
+        + V0516_CARD_H
+        + rows_h
+        + V0516_LIST_ROW_H
+        + list_wrap_h
+        + SECTION_GAP
 }
