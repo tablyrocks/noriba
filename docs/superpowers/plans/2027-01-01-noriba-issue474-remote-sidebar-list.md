@@ -362,14 +362,14 @@
 
 Run by the controller with 洋一郎さん, not by a worker. Each PC runs the branch build with its own throwaway profile, so the user's config, data and passcodes are untouched: `NORIBA_DEV_PROFILE=<absolute folder> cargo run -p noriba-gui`. Give both profiles the same project name and passcode.
 
-- [ ] Gallery: `cargo run -p noriba-gallery`, Widgets page, sidebar section: the "Remote list (no close button)" sample has no close button and no insert buttons, and its heading uses the freed width.
-- [ ] On the host PC, in a joined terminal: `noriba-cli demo sdd` (or `printf 'a\nb\n' | noriba-cli list set --title Demo --display-only`). On the viewing PC, select that remote terminal: the list appears under the panel with the same title and rows, no buttons.
-- [ ] Replace the list on the host PC several times: the viewing PC follows within about a second and keeps its scroll position.
-- [ ] Minimize the host PC's window (on macOS also hide it with Cmd+H) and replace the list: the viewing PC still follows.
-- [ ] `noriba-cli list clear` on the host PC: the pane disappears on the viewing PC.
-- [ ] A normal list with targets (`label<TAB>https://example.com/`): the viewing PC shows only the labels; clicking a row, and the places where the buttons would be, does nothing; the tooltip shows the full label and no target.
-- [ ] Join with `--no-screen` on the host PC: no list on the viewing PC. While that terminal stays selected on the viewing PC, join again without `--no-screen`: the screen and the list both appear without selecting again.
-- [ ] Do the same with the roles of the two PCs swapped (Windows hosts, macOS views; then macOS hosts, Windows views).
+- [x] Gallery: `cargo run -p noriba-gallery`, Widgets page, sidebar section: the "Remote list (no close button)" sample has no close button and no insert buttons, and its heading uses the freed width.
+- [x] On the host PC, in a joined terminal: `noriba-cli demo sdd` (or `printf 'a\nb\n' | noriba-cli list set --title Demo --display-only`). On the viewing PC, select that remote terminal: the list appears under the panel with the same title and rows, no buttons.
+- [x] Replace the list on the host PC several times: the viewing PC follows within about a second and keeps its scroll position.
+- [x] Minimize the host PC's window (on macOS also hide it with Cmd+H) and replace the list: the viewing PC still follows.
+- [x] `noriba-cli list clear` on the host PC: the pane disappears on the viewing PC.
+- [x] A normal list with targets (`label<TAB>https://example.com/`): the viewing PC shows only the labels; clicking a row, and the places where the buttons would be, does nothing; the tooltip shows the full label and no target.
+- [x] Join with `--no-screen` on the host PC: no list on the viewing PC. While that terminal stays selected on the viewing PC, join again without `--no-screen`: the screen and the list both appear without selecting again.
+- [ ] Do the same with the roles of the two PCs swapped (Windows hosts, macOS views; then macOS hosts, Windows views). (Deferred: on 2027-01-02 the look ran on Windows only, with two instances on one PC; the macOS side is MSG-210 at the release gate.)
 
 ---
 
