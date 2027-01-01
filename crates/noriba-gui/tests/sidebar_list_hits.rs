@@ -167,3 +167,32 @@ fn a_collapsed_sidebar_has_no_list_target() {
             .is_none()
     );
 }
+
+/// #474: a remote terminal's pane has row targets only.
+#[test]
+fn a_remote_pane_pushes_row_targets_and_no_button_targets() {
+    let mut app = App::new_test_app().expect("test app");
+    let pid = app.state().active_project.expect("seeded project");
+    let tid = app.test_seed_remote_terminal(pid, 80, 24, b"$ ");
+    let rev = app.state_mut().lists.replace_remote(
+        tid,
+        None,
+        vec!["a.md".to_string(), "b.md".to_string()],
+    );
+    frame(&mut app);
+
+    for index in 0..2 {
+        assert!(
+            app.test_widget_rect_px(&WidgetId::SidebarListRow(rev, index))
+                .is_some()
+        );
+        assert!(
+            app.test_widget_rect_px(&WidgetId::SidebarListInsert(rev, index))
+                .is_none()
+        );
+    }
+    assert!(
+        app.test_widget_rect_px(&WidgetId::SidebarListClose(rev))
+            .is_none()
+    );
+}

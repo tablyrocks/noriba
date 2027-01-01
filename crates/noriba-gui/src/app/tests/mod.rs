@@ -51,6 +51,7 @@ mod remote_input;
 mod remote_input_apply;
 mod remote_input_edit_keys;
 mod remote_input_panel;
+mod remote_list_pane;
 mod remote_lists;
 mod remote_seen;
 mod remote_seen_viewer;

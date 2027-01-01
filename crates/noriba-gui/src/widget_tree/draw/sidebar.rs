@@ -284,6 +284,7 @@ pub(crate) fn gallery_sidebar_from_node(
             noriba_gallery::widgets::SidebarListPane::unplaced(l.heading.clone(), l.rows.clone())
                 .with_openable(&l.openable)
                 .with_display_only(l.display_only)
+                .with_closable(l.closable)
                 .with_scroll_y(l.scroll_y)
                 .with_insert_enabled(l.insert_enabled),
         ),
@@ -445,6 +446,7 @@ mod tests {
                 scroll_y: 0.0,
                 insert_enabled,
                 display_only: false,
+                closable: true,
             }),
         }
     }
