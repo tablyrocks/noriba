@@ -436,3 +436,92 @@ tests = [
   "noriba-gui[lib]::app::tests::list_ops::a_display_only_list_inserts_nothing",
   "noriba-gui[lib]::app::tests::list_ops::a_display_only_tab_row_still_opens",
 ]
+
+[[item]]
+id = "SLIST-023"
+title = "A list pane that is not closable (#474): its close rectangle is zero-width and never hits, the heading text takes that width, together with display-only no button hit exists anywhere in the pane, and a closable pane keeps its close button"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::a_pane_that_is_not_closable_has_no_close_button",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::the_heading_text_takes_the_width_of_a_missing_close_button",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::display_only_and_not_closable_has_no_button_hit_at_all",
+  "noriba-gallery[lib]::widgets::sidebar_list_pane::tests::a_closable_pane_is_unchanged",
+]
+
+[[item]]
+id = "SLIST-024"
+title = "The active remote terminal's list in the window (#474): it builds a display-only pane without close or insert buttons, the drawn pane matches the node, the hit map has row targets only; without a list, without rows or with a collapsed sidebar there is no pane; a local list is still closable"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_remote_terminal_with_a_list_gets_a_pane_without_a_close_button",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::the_drawn_pane_matches_the_node",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_remote_terminal_without_a_list_has_no_pane",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_local_list_is_still_closable",
+  "noriba-gui[lib]::app::tests::remote_list_pane::a_remote_list_is_drawn_without_buttons_and_has_no_button_targets",
+  "noriba-gui[lib]::app::tests::remote_list_pane::a_remote_terminal_without_rows_or_with_a_collapsed_sidebar_has_no_pane",
+  "noriba-gui[test:sidebar_list_hits]::a_remote_pane_pushes_row_targets_and_no_button_targets",
+]
+
+[[item]]
+id = "SLIST-025"
+title = "A remote terminal's list is view-only (#474): clicks on its rows and where the buttons would be, with and without Shift, and stale row or close actions change no PTY, viewer, browser, list or recorded send to the peer; the wheel scrolls it and stops at the end; hovering a row shows its full label"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_list_pane::clicks_on_a_remote_list_change_nothing",
+  "noriba-gui[lib]::app::tests::remote_list_pane::stale_row_and_close_actions_on_a_remote_list_change_nothing",
+  "noriba-gui[lib]::app::tests::remote_list_pane::the_wheel_scrolls_a_remote_list_and_stops_at_the_end",
+  "noriba-gui[lib]::app::tests::remote_list_pane::hovering_a_remote_row_shows_its_full_label",
+  "noriba-gui[lib]::app::tests::remote_lists::closing_a_remote_list_does_nothing",
+]
+
+[[item]]
+id = "SLIST-026"
+title = "A list received from a peer is stored for the remote terminal (#474), marked remote and display-only with no target and no inserted text: a list for an unknown terminal, for a peer of another project or arriving in the pass that says the terminal stopped sharing is dropped, one arriving with the first terminal list or with a screen is kept, an update keeps the scroll, one after a clear starts at the top, and local lists are not touched"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_lists::a_list_from_the_inbox_is_stored_for_the_remote_terminal",
+  "noriba-gui[lib]::app::tests::remote_lists::a_list_for_an_unknown_terminal_is_dropped",
+  "noriba-gui[lib]::app::tests::remote_lists::a_list_from_a_peer_of_another_project_is_dropped",
+  "noriba-gui[lib]::app::tests::remote_lists::a_list_in_the_same_pass_as_stopped_sharing_is_not_shown",
+  "noriba-gui[lib]::app::tests::remote_lists::a_list_in_the_same_pass_as_the_first_terminal_list_is_shown",
+  "noriba-gui[lib]::app::tests::remote_lists::a_screen_and_a_list_of_one_pass_both_arrive",
+  "noriba-gui[lib]::app::tests::remote_lists::an_update_keeps_the_scroll",
+  "noriba-gui[lib]::app::tests::remote_lists::a_local_list_is_not_touched_by_remote_lists",
+  "noriba-gui[lib]::state::list::tests::replace_remote_marks_the_list_and_keeps_the_scroll_across_updates",
+  "noriba-gui[lib]::state::list::tests::a_remote_list_after_a_clear_starts_at_the_top",
+  "noriba-gui[lib]::state::list::tests::set_and_replace_are_not_remote",
+]
+
+[[item]]
+id = "SLIST-027"
+title = "A remote list goes away with what it came from (#474): a removal from the peer, the terminal going, leaving the terminal list, the terminal stopping sharing, forgetting the project or the peer; a lost peer that is not yet forgotten keeps it; only a change of the active terminal's list asks for a frame"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_lists::none_removes_it",
+  "noriba-gui[lib]::app::tests::remote_lists::gone_removes_the_list",
+  "noriba-gui[lib]::app::tests::remote_lists::leaving_the_terminal_list_removes_the_list",
+  "noriba-gui[lib]::app::tests::remote_lists::stopping_sharing_removes_the_shown_list",
+  "noriba-gui[lib]::app::tests::remote_lists::forgetting_the_project_removes_the_list",
+  "noriba-gui[lib]::app::tests::remote_lists::a_stale_peer_keeps_its_list_and_forgetting_it_removes_it",
+  "noriba-gui[lib]::app::tests::remote_lists::only_a_change_of_the_active_terminals_list_asks_for_a_frame",
+]
+
+[[item]]
+id = "SLIST-028"
+title = "When the active remote terminal stops sharing its screen (#474), the window is invalidated"
+introduced = "v1.2.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_lists::stopping_sharing_of_the_active_terminal_invalidates_the_window",
+]

@@ -4718,3 +4718,180 @@ expect = """
 10. The agent quits; the message is not written to the shell, also after 3 minutes, and the indicator stays. The tooltip reads '1 message held for a program that has ended; Deliver types it here'. Deliver types the message into the shell.
 11. The reply arrives at once.
 """
+
+[[item]]
+id = "MSG-201"
+title = "Mirror List frame (#474): it is the last variant (tag 10) and round-trips with a title, without one and with no list, its bytes are pinned, and supports_list accepts 1.2.0 and later only"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::mirror::wire::tests::list_round_trips_and_is_the_last_variant",
+  "noriba-messaging[lib]::mirror::wire::tests::a_list_with_no_list_pins_its_bytes",
+  "noriba-messaging[lib]::mirror::wire::tests::a_list_with_a_title_and_a_label_pins_its_bytes",
+  "noriba-messaging[lib]::mirror::wire::tests::supports_list_accepts_1_2_0_and_up",
+]
+
+[[item]]
+id = "MSG-202"
+title = "The app hands sidebar lists to the mirror publisher (#474): a viewer gets the title and row labels, never the inserted text or the target; a list is sent once and not every frame, a cleared one arrives as none, a list set with no viewer reaches the first one, a --no-screen terminal hands none over until it joins again with its screen, and a minimized window still publishes"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::mirror_publish_lists::a_list_set_on_a_sharing_terminal_reaches_a_viewer",
+  "noriba-gui[lib]::app::tests::mirror_publish_lists::a_list_is_handed_over_once_not_every_frame",
+  "noriba-gui[lib]::app::tests::mirror_publish_lists::a_cleared_list_reaches_the_viewer_as_none",
+  "noriba-gui[lib]::app::tests::mirror_publish_lists::a_list_set_with_no_viewer_is_there_for_the_first_viewer",
+  "noriba-gui[lib]::app::tests::mirror_publish_lists::a_no_screen_terminal_hands_no_list_over",
+  "noriba-gui[lib]::app::tests::mirror_publish_lists::a_rejoin_with_the_screen_hands_the_list_over",
+  "noriba-gui[lib]::app::tests::mirror_publish_lists::a_hidden_window_still_publishes_a_list",
+]
+
+[[item]]
+id = "MSG-203"
+title = "The publisher's list records (#474): one per sharing terminal, the newest wins and none removes it; a list of a terminal that does not share is dropped; stopping sharing, the terminal going and the farewell drop the record"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::mirror_lists::tests::put_reports_a_change_only_when_the_rev_or_the_presence_changed",
+  "noriba-gui[lib]::messaging::mirror_lists::tests::records_are_per_terminal_and_clear_drops_them_all",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::publish_list_keeps_the_newest_and_none_removes_it",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_list_of_a_terminal_that_does_not_share_is_dropped",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_terminal_that_stops_sharing_loses_its_record",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::publish_gone_removes_the_record",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::farewell_all_clears_the_records",
+]
+
+[[item]]
+id = "MSG-204"
+title = "Resend marks of the list publisher (#474): a change marks a subscriber that reads lists and queues one wake however many changes follow, an unchanged list marks nobody, a full queue keeps the mark without closing the subscriber, forgetting a mark never takes a newer one with it, and a list is sent only when it is wanted, sharing and listed"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_change_marks_the_subscriber_and_queues_one_wake",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::many_changes_leave_one_wake_in_the_queue",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::an_unchanged_list_marks_nobody",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_subscriber_that_does_not_read_lists_is_never_marked",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_full_queue_keeps_the_mark_and_the_subscriber_and_the_next_mark_tries_again",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::stopping_sharing_marks_the_subscriber_and_gone_drops_the_mark",
+  "noriba-gui[lib]::messaging::mirror_publish::mirror_publish_serve::tests::forgetting_a_mark_never_takes_a_newer_one_with_it",
+  "noriba-gui[lib]::messaging::mirror_lists::tests::list_turn_decides_for_all_eight_inputs",
+]
+
+[[item]]
+id = "MSG-205"
+title = "Who is sent a list (#474): a subscriber at 1.2.0 or later that wants a sharing terminal gets the current list, or none, and every replacement, also after it reconnects; one that does not want it, one older than 1.2.0 and a terminal that does not share get no List frame; many updates while the reader is paused keep the connection and end with the last list"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_terminal_listed_at_connect_gets_its_list",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_wanted_terminal_gets_its_list_and_a_later_replacement",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_terminal_without_a_list_gets_none_when_it_is_first_wanted",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_reconnected_subscriber_gets_the_current_list",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_subscriber_that_does_not_want_the_terminal_gets_no_list",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_subscriber_older_than_1_2_0_gets_no_list_frame",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_terminal_that_does_not_share_gets_no_list",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_wanted_terminal_that_stops_sharing_gets_no_list",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::many_updates_while_the_reader_is_paused_keep_the_connection_and_end_with_the_last_list",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_flush_leaves_no_wake_counted_as_queued",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_mark_with_no_wake_queued_is_sent_on_the_next_turn",
+]
+
+[[item]]
+id = "MSG-206"
+title = "A list follows the terminal list that says its terminal shares (#474), and is sent again after the terminal is gone and listed again, after sharing stops and starts again, and when it was written before a queued terminal list that said the terminal stopped sharing"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::the_list_of_a_terminal_that_starts_sharing_follows_the_terminal_list_that_says_so",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_list_waits_when_the_first_terminal_list_says_the_terminal_does_not_share",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::leaving_and_joining_again_sends_the_list_after_the_terminal_list",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_terminal_listed_again_after_gone_is_told_its_list_again",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::sharing_again_after_no_screen_sends_the_list_again",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_list_removed_while_not_sharing_arrives_as_none_once_sharing_is_back",
+  "noriba-gui[lib]::messaging::mirror_publish::lists_tests::a_list_written_before_a_queued_not_sharing_terminal_list_is_sent_again",
+]
+
+[[item]]
+id = "MSG-207"
+title = "The viewer's own check of a received list (#474): 1 to 200 rows, labels up to 200 and a title up to 60 characters pass; one past a limit, no rows, or a blank, control or hidden format character in any label or title drops the whole list"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::mirror_lists::tests::checked_list_passes_a_list_with_and_without_a_title",
+  "noriba-gui[lib]::messaging::mirror_lists::tests::checked_list_takes_each_limit_and_refuses_one_past_it",
+  "noriba-gui[lib]::messaging::mirror_lists::tests::checked_list_drops_the_whole_list_for_one_blank_or_hidden_text",
+]
+
+[[item]]
+id = "MSG-208"
+title = "What the watcher keeps of a peer's lists (#474): only those of terminals the peer listed, the newest per terminal, none when the peer clears it or it fails the checks; a list wakes the UI; Gone, a lost session, forgetting the peer and a terminal list without the terminal drop the pending list, leaving other peers' alone"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::mirror_watch::lists_tests::a_list_of_a_listed_terminal_reaches_the_inbox",
+  "noriba-gui[lib]::messaging::mirror_watch::lists_tests::a_list_of_a_terminal_the_peer_never_listed_is_ignored",
+  "noriba-gui[lib]::messaging::mirror_watch::lists_tests::a_list_the_peer_cleared_replaces_the_older_one_with_none",
+  "noriba-gui[lib]::messaging::mirror_watch::lists_tests::a_list_that_fails_the_checks_replaces_the_older_one_with_none",
+  "noriba-gui[lib]::messaging::mirror_watch::lists_tests::a_list_wakes_the_ui",
+  "noriba-gui[lib]::messaging::mirror_watch::lists_tests::gone_drops_the_pending_list",
+  "noriba-gui[lib]::messaging::mirror_watch::lists_tests::a_lost_session_drops_the_pending_lists",
+  "noriba-gui[lib]::messaging::mirror_watch::lists_tests::forgetting_a_peer_drops_its_pending_lists",
+  "noriba-gui[lib]::messaging::mirror_watch::lists_tests::a_new_terminal_list_drops_pending_lists_of_terminals_it_no_longer_names",
+  "noriba-gui[lib]::messaging::mirror_watch::lists_tests::dropping_one_peers_pending_lists_leaves_the_other_peers",
+]
+
+[[item]]
+id = "MSG-209"
+title = "A terminal that does not share its screen is not wanted (#474): Wants change, and are sent again, when sharing starts, and after sharing stops and starts again"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_lists::a_no_screen_terminal_is_not_wanted",
+  "noriba-gui[lib]::app::tests::remote_lists::wants_change_when_sharing_starts",
+  "noriba-gui[lib]::app::tests::remote_lists::sharing_off_and_on_again_drops_the_list_and_asks_for_it_again",
+]
+
+[[item]]
+id = "MSG-210"
+title = "The sidebar list of a remote terminal on two PCs (#474): it appears without buttons, follows replacements and removal also while the host window is minimized, shows no target, and is absent for a --no-screen terminal, with each OS as the viewer"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/remote_lists.rs",
+  "crates/noriba-gui/src/messaging/mirror_lists.rs",
+  "crates/noriba-gui/src/messaging/mirror_publish_serve.rs",
+  "crates/noriba-gallery/src/widgets/sidebar_list_pane.rs",
+]
+steps = """
+Each PC runs the branch build with its own throwaway profile: NORIBA_DEV_PROFILE=<absolute folder> cargo run -p noriba-gui. Give both profiles the same project name and passcode.
+1. Gallery: cargo run -p noriba-gallery, Widgets page, sidebar section, the 'Remote list (no close button)' sample.
+2. On the host PC, in a joined terminal: noriba-cli demo sdd (or: printf 'a\\nb\\n' | noriba-cli list set --title Demo --display-only). On the viewing PC, select that remote terminal.
+3. Replace the list on the host PC several times.
+4. Minimize the host PC's window (on macOS also hide it with Cmd+H) and replace the list.
+5. On the host PC: noriba-cli list clear.
+6. Set a normal list with targets (label<TAB>https://example.com/). On the viewing PC click a row and the places where the buttons would be, then hover a row.
+7. Join with --no-screen on the host PC. While that terminal stays selected on the viewing PC, join again without --no-screen.
+8. Do the same with the roles of the two PCs swapped (Windows hosts, macOS views; then macOS hosts, Windows views).
+"""
+expect = """
+1. The sample has no close button and no insert buttons, and its heading uses the freed width.
+2. The list appears under the panel with the same title and rows, no buttons.
+3. The viewing PC follows within about a second and keeps its scroll position.
+4. The viewing PC still follows.
+5. The pane disappears on the viewing PC.
+6. The viewing PC shows only the labels; the clicks do nothing; the tooltip shows the full label and no target.
+7. With --no-screen there is no list on the viewing PC; after joining again the screen and the list both appear without selecting again.
+8. The same in both directions.
+"""
