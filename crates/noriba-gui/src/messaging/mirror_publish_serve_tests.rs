@@ -245,3 +245,62 @@ fn a_commit_in_the_current_epoch_records_the_ticket_and_the_mirror() {
     wait_until("the commit to record", || lock(&run.shared.alive).is_some());
     assert!(run.ids.has_tickets(&[5; 16]));
 }
+
+/// #474: a `Wants` that adds a terminal while the writer forgets its old mark keeps the new mark.
+#[test]
+fn forgetting_a_mark_never_takes_a_newer_one_with_it() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let _client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    let (tx, _rx) = mpsc::sync_channel(QUEUE_DEPTH);
+    let both: HashSet<TerminalUuid> = HashSet::from([[1; 16], [2; 16]]);
+    let shared = Shared {
+        closed: AtomicBool::new(false),
+        ctl: server.try_clone().unwrap(),
+        tx,
+        screens_queued: AtomicUsize::new(0),
+        wait_kinds: AtomicBool::new(false),
+        lists_ok: AtomicBool::new(true),
+        dirty: Mutex::new(both.clone()),
+        lists_queued: AtomicBool::new(false),
+        alive: Mutex::new(None),
+        _registration: EpochRegistry::new().register(&server).unwrap(),
+    };
+    let publishers = MirrorPublishers::new(Arc::new(|| {}));
+    for id in &both {
+        publishers.set_sharing(*id, true);
+    }
+    let wants = Mutex::new(both.clone());
+    let (sent_tx, sent_rx) = mpsc::channel();
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    let other = thread::scope(|s| {
+        let (shared, wants, publishers, listed) = (&shared, &wants, &publishers, &both);
+        s.spawn(move || {
+            flush_lists(shared, wants, publishers, listed, |f| {
+                let MirrorFrame::List { terminal, .. } = f else {
+                    panic!("only lists are flushed");
+                };
+                sent_tx.send(*terminal).unwrap();
+                go_rx.recv().is_ok()
+            })
+        });
+        // The writer is inside its first write, so its snapshot of the marks holds the other terminal too.
+        let first = sent_rx.recv_timeout(MUST_ARRIVE).unwrap();
+        let other = *both.iter().find(|id| **id != first).unwrap();
+        lock(wants).remove(&other);
+        // Holding `dirty` stops the writer where it removes the mark of the terminal nobody wants.
+        let dirty = lock(&shared.dirty);
+        go_tx.send(()).unwrap();
+        wait_until("the writer to hold `wants` until the mark is gone", || {
+            wants.try_lock().is_err()
+        });
+        // The reader's half of a `Wants` that adds the terminal again.
+        s.spawn(move || {
+            lock(wants).insert(other);
+            shared.mark_list(other);
+        });
+        drop(dirty);
+        other
+    });
+    assert!(lock(&shared.dirty).contains(&other));
+}

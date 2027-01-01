@@ -346,7 +346,7 @@ fn a_terminal_that_does_not_share_gets_no_list() {
 }
 
 #[test]
-fn a_wanted_terminal_that_stops_sharing_gets_no_list_until_it_shares_again() {
+fn a_wanted_terminal_that_stops_sharing_gets_no_list() {
     let (host, tid, id) = listed_host(true);
     host.publish_list(id, Some((1, list("a"))));
     let mut c = viewer(&host, "1.2.0");
@@ -378,18 +378,35 @@ fn many_updates_while_the_reader_is_paused_keep_the_connection_and_end_with_the_
     want(&mut c, Some(tid));
     assert_eq!(next_list(&mut c), (id, None));
     c.pause_reading(true);
-    // Large enough that the socket's buffers fill while nothing is read.
+    // Large enough that a few of them fill the socket's buffers while nothing is read.
     let big = |n: u64| WireList {
         title: None,
         labels: vec![format!("{n:0>200}"); 200],
     };
-    for rev in 1..=500 {
+    // One list at a time until a mark stays: the writer is then blocked in a write.
+    let shared = lock(&host.publishers.inner).subs[0].shared.clone();
+    let taken = |rev: u64| {
+        host.publish_list(id, Some((rev, big(rev))));
+        let end = Instant::now() + 4 * WRITER_TURN;
+        while !lock(&shared.dirty).is_empty() {
+            if Instant::now() >= end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        true
+    };
+    let blocked = (1..=500)
+        .find(|rev| !taken(*rev))
+        .expect("the writer never blocked");
+    let last = blocked + 500;
+    for rev in blocked + 1..=last {
         host.publish_list(id, Some((rev, big(rev))));
     }
     c.pause_reading(false);
     c.wait_for(
         SOON,
-        |f| matches!(f, MirrorFrame::List { list: Some(l), .. } if *l == big(500)),
+        |f| matches!(f, MirrorFrame::List { list: Some(l), .. } if *l == big(last)),
     )
     .expect("the last list");
     assert!(!c.is_closed());
