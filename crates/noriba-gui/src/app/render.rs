@@ -440,6 +440,8 @@ impl App {
         // #239: a drag held near the rail's edge scrolls it one step per
         // deadline frame; the deadline's wake-up repaints (no invalidate here).
         self.step_rail_autoscroll(Instant::now());
+        // #476: the same for a card held near the carousel's edge.
+        self.step_preview_autoscroll(Instant::now());
 
         // === Gate 1: hidden bypass (minimized, or occluded on macOS) ===
         // v0.4.7: Phase A (above) must run so background OSC 133 completion
@@ -497,6 +499,7 @@ impl App {
             self.home_dir.as_deref(),
         );
         tree.set_rail_drag(self.rail_drag_view());
+        tree.set_preview_drag(self.preview_drag_node());
         apply_session_badges(
             &mut tree,
             &self.state,

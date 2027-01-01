@@ -132,11 +132,20 @@ impl App {
     ) -> Option<Instant> {
         self.preview_layers.clear();
         let mut earliest: Option<Instant> = None;
-        let cards = tree.nodes.iter().flat_map(|node| match node {
-            WidgetNode::PreviewCarousel { cards, .. } => cards.as_slice(),
-            _ => &[],
+        let cards = tree.nodes.iter().map(|node| match node {
+            // #476: also the floating card of a drag; its own may be scrolled away.
+            WidgetNode::PreviewCarousel { cards, drag, .. } => {
+                (cards.as_slice(), drag.as_ref().map(|d| &d.card))
+            }
+            _ => (&[][..], None),
         });
+        let cards = cards.flat_map(|(cards, floating)| cards.iter().chain(floating));
         for card in cards {
+            // One plan per terminal and frame: a second one would take back the
+            // refresh the first one asked for.
+            if self.preview_layers.contains_key(&card.tid) {
+                continue;
+            }
             let Some(session) = self.sessions.get(&card.tid) else {
                 continue;
             };

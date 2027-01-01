@@ -215,3 +215,19 @@ tests = [
 tests_macos = [
   "noriba-gui[test:macos_events]::menu::menu001_menu_bar_matches_the_spec",
 ]
+
+[[item]]
+id = "MENU-017"
+title = "View > Move Terminal Left / Move Terminal Right (#476) are command tags 17 / 18 with those titles and no key, listed right after Next Terminal; they move the active terminal one place, and are disabled at the ends, for another PC's terminal and under a modal"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::menu::tests::move_terminal_commands_are_tags_17_18_with_titles_and_no_key",
+  "noriba-gui[lib]::app::menu::tests::view_menu_lists_move_project_right_after_cycle_project_next",
+  "noriba-gui[lib]::app::tests::preview_drag::the_menu_moves_the_active_terminal_and_stops_at_the_ends",
+  "noriba-gui[lib]::app::tests::preview_drag::a_remote_card_is_selected_by_the_press_and_never_moves",
+]
+tests_macos = [
+  "noriba-gui[test:macos_events]::menu::menu001_menu_bar_matches_the_spec",
+]

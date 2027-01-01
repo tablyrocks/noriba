@@ -71,6 +71,8 @@ fn fixture_tree() -> WidgetTree {
                 prev_rect: Rect::new(294.0, 50.0, 28.0, 112.0),
                 next_rect: Rect::new(1172.0, 50.0, 28.0, 112.0),
                 cards: Vec::new(),
+                row: Default::default(),
+                drag: None,
                 prev_enabled: false,
                 next_enabled: false,
             },
@@ -199,6 +201,8 @@ fn draw_preview_carousel_clip_expands_horizontally_by_nav_gap() {
         prev_rect,
         next_rect,
         &[],
+        &Default::default(),
+        None,
         false,
         false,
     );

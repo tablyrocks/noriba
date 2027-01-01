@@ -69,6 +69,9 @@ pub enum DeadlineKind {
     /// #239: the next auto-scroll step of a rail drag held near the rail's
     /// edge; never ambient.
     RailAutoScroll,
+    /// #476: the next auto-scroll step of a preview card held near the
+    /// carousel's edge; never ambient.
+    PreviewAutoScroll,
     /// #288: write the next step of a queued delivery (a held paste, or the Enter of one); only needs Phase A, which runs whether or not the window is hidden.
     Delivery,
     /// #357: show (or drop) the project mismatch notice that the 30 minute interval held back; only needs
@@ -108,6 +111,7 @@ pub struct FrameDeadlines {
     browser_notice: Option<Instant>,
     tooltip: Option<Instant>,
     rail_auto_scroll: Option<Instant>,
+    preview_auto_scroll: Option<Instant>,
     delivery: Option<Instant>,
     messaging_notice: Option<Instant>,
     device_recovery: Option<Instant>,
@@ -140,6 +144,7 @@ impl FrameDeadlines {
             DeadlineKind::BrowserNotice => &mut self.browser_notice,
             DeadlineKind::Tooltip => &mut self.tooltip,
             DeadlineKind::RailAutoScroll => &mut self.rail_auto_scroll,
+            DeadlineKind::PreviewAutoScroll => &mut self.preview_auto_scroll,
             DeadlineKind::Delivery => &mut self.delivery,
             DeadlineKind::MessagingNotice => &mut self.messaging_notice,
             DeadlineKind::DeviceRecovery => &mut self.device_recovery,
@@ -208,6 +213,7 @@ impl FrameDeadlines {
             DeadlineKind::BrowserNotice => &mut self.browser_notice,
             DeadlineKind::Tooltip => &mut self.tooltip,
             DeadlineKind::RailAutoScroll => &mut self.rail_auto_scroll,
+            DeadlineKind::PreviewAutoScroll => &mut self.preview_auto_scroll,
             DeadlineKind::Delivery => &mut self.delivery,
             DeadlineKind::MessagingNotice => &mut self.messaging_notice,
             DeadlineKind::DeviceRecovery => &mut self.device_recovery,
@@ -235,6 +241,7 @@ impl FrameDeadlines {
             &mut self.browser_notice,
             &mut self.tooltip,
             &mut self.rail_auto_scroll,
+            &mut self.preview_auto_scroll,
             &mut self.delivery,
             &mut self.messaging_notice,
         ] {
@@ -301,6 +308,7 @@ impl FrameDeadlines {
             DeadlineKind::BrowserNotice => self.browser_notice,
             DeadlineKind::Tooltip => self.tooltip,
             DeadlineKind::RailAutoScroll => self.rail_auto_scroll,
+            DeadlineKind::PreviewAutoScroll => self.preview_auto_scroll,
             DeadlineKind::Delivery => self.delivery,
             DeadlineKind::MessagingNotice => self.messaging_notice,
             DeadlineKind::DeviceRecovery => self.device_recovery,
@@ -324,6 +332,7 @@ impl FrameDeadlines {
             self.browser_notice,
             self.tooltip,
             self.rail_auto_scroll,
+            self.preview_auto_scroll,
             self.delivery,
             self.messaging_notice,
             self.device_recovery,
@@ -682,8 +691,8 @@ mod tests {
             match k {
                 AmbientOutput | PreviewRefresh | SidebarMotion | StatusLabel => true,
                 EchoFallback | PageRequest | Mirror | SidebarAge | Bounce | Spin
-                | StatusItemAge | BrowserNotice | Tooltip | RailAutoScroll | Delivery
-                | MessagingNotice | DeviceRecovery => false,
+                | StatusItemAge | BrowserNotice | Tooltip | RailAutoScroll | PreviewAutoScroll
+                | Delivery | MessagingNotice | DeviceRecovery => false,
             }
         }
         for k in [
@@ -701,6 +710,7 @@ mod tests {
             BrowserNotice,
             Tooltip,
             RailAutoScroll,
+            PreviewAutoScroll,
             Delivery,
             MessagingNotice,
             DeviceRecovery,

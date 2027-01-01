@@ -29,4 +29,20 @@ impl WidgetTree {
             }
         }
     }
+
+    /// #476: puts the reorder drag into the carousel node, its floating card
+    /// placed by the node's own row (`None` clears it).
+    pub fn set_preview_drag(&mut self, mut drag: Option<node::PreviewDragNode>) {
+        for node in &mut self.nodes {
+            if let WidgetNode::PreviewCarousel {
+                row, drag: slot, ..
+            } = node
+            {
+                *slot = drag.take().map(|mut d| {
+                    d.card.rect = row.floating_rect(&d.view);
+                    d
+                });
+            }
+        }
+    }
 }

@@ -17,6 +17,7 @@ impl App {
         if !self.state.toggle_previews_hidden(pid) {
             return;
         }
+        self.cancel_preview_drag();
         self.mark_dirty();
         self.push_wants();
         self.window().invalidate();

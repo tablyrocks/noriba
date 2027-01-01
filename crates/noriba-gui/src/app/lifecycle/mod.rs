@@ -364,6 +364,7 @@ impl App {
             fonts,
             last_tree: None,
             rail_drag: None,
+            preview_drag: None,
             hits: HitTestMap::new(),
             window,
             terminal_defaults: defaults,

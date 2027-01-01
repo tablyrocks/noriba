@@ -125,6 +125,7 @@ impl App {
         let target = if !self.state.window_state.focused
             || !self.state.modal_stack.is_empty()
             || self.is_rail_dragging()
+            || self.is_preview_dragging()
         {
             None
         } else {

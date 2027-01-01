@@ -134,7 +134,7 @@ impl App {
     /// `sync_status_label_deadline` in Phase A).
     ///
     /// Kept on purpose: every kind whose expiry does Phase A work (`PageRequest`,
-    /// `Mirror`, `StatusItemAge`, `RailAutoScroll`, `Delivery`, `MessagingNotice`),
+    /// `Mirror`, `StatusItemAge`, `RailAutoScroll`, `PreviewAutoScroll`, `Delivery`, `MessagingNotice`),
     /// and `Tooltip` / `BrowserNotice`: an event arms them once and no frame
     /// re-arms them, so dropping one would lose it (a tooltip that never shows,
     /// a notice that never ends); one expiry costs one early attempt, not a

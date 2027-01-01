@@ -35,11 +35,17 @@ pub enum MenuCommand {
     /// Move the active project one place down in the rail (#239, View
     /// menu). Menu-only: no shortcut.
     MoveProjectDown,
+    /// Move the active terminal one place left among its project's terminals
+    /// (#476, View menu). Menu-only: no shortcut.
+    MoveTerminalLeft,
+    /// Move the active terminal one place right (#476, View menu).
+    /// Menu-only: no shortcut.
+    MoveTerminalRight,
 }
 
 /// Every noriba item in the main menu, in menu order (spec §2-1).
 /// `Cmd+1..9` (`SelectTerminalByIndex`) is deliberately not in the menu.
-pub const MENU_COMMANDS: [MenuCommand; 17] = [
+pub const MENU_COMMANDS: [MenuCommand; 19] = [
     MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings),
     MenuCommand::Shortcut(ShortcutAction::OpenShellPicker),
     MenuCommand::Shortcut(ShortcutAction::CloseActiveTerminal),
@@ -50,6 +56,8 @@ pub const MENU_COMMANDS: [MenuCommand; 17] = [
     MenuCommand::Paste,
     MenuCommand::Shortcut(ShortcutAction::FocusPrevTerminal),
     MenuCommand::Shortcut(ShortcutAction::FocusNextTerminal),
+    MenuCommand::MoveTerminalLeft,
+    MenuCommand::MoveTerminalRight,
     MenuCommand::Shortcut(ShortcutAction::JumpToNextWaiting),
     MenuCommand::Shortcut(ShortcutAction::CycleProjectPrev),
     MenuCommand::Shortcut(ShortcutAction::CycleProjectNext),
@@ -87,6 +95,8 @@ impl MenuCommand {
             MenuCommand::Exit => 31,
             MenuCommand::MoveProjectUp => 15,
             MenuCommand::MoveProjectDown => 16,
+            MenuCommand::MoveTerminalLeft => 17,
+            MenuCommand::MoveTerminalRight => 18,
         }
     }
 
@@ -113,6 +123,8 @@ impl MenuCommand {
             31 => return Some(MenuCommand::Exit),
             15 => return Some(MenuCommand::MoveProjectUp),
             16 => return Some(MenuCommand::MoveProjectDown),
+            17 => return Some(MenuCommand::MoveTerminalLeft),
+            18 => return Some(MenuCommand::MoveTerminalRight),
             101..=109 => ShortcutAction::SelectTerminalByIndex((tag - 100) as u8),
             _ => return None,
         };
@@ -145,6 +157,8 @@ impl MenuCommand {
             MenuCommand::Exit => "Exit",
             MenuCommand::MoveProjectUp => "Move Project Up",
             MenuCommand::MoveProjectDown => "Move Project Down",
+            MenuCommand::MoveTerminalLeft => "Move Terminal Left",
+            MenuCommand::MoveTerminalRight => "Move Terminal Right",
         }
     }
 }
@@ -159,7 +173,9 @@ pub fn menu_key_equivalent(cmd: MenuCommand, scheme: ShortcutScheme) -> Option<K
         MenuCommand::About
         | MenuCommand::Exit
         | MenuCommand::MoveProjectUp
-        | MenuCommand::MoveProjectDown => None,
+        | MenuCommand::MoveProjectDown
+        | MenuCommand::MoveTerminalLeft
+        | MenuCommand::MoveTerminalRight => None,
     }
 }
 
@@ -212,6 +228,8 @@ pub const WINDOWS_MENU: &[MenuSection] = &[
         entries: &[
             sc(ShortcutAction::FocusPrevTerminal),
             sc(ShortcutAction::FocusNextTerminal),
+            MenuEntry::Command(MenuCommand::MoveTerminalLeft),
+            MenuEntry::Command(MenuCommand::MoveTerminalRight),
             sc(ShortcutAction::JumpToNextWaiting),
             MenuEntry::Separator,
             sc(ShortcutAction::CycleProjectPrev),
@@ -356,6 +374,15 @@ impl App {
             MenuCommand::MoveProjectDown => {
                 active_project.is_some_and(|p| self.state.can_move_project_by(p.id, 1))
             }
+            // #476: never for another PC's terminal.
+            MenuCommand::MoveTerminalLeft => self
+                .state
+                .active_terminal
+                .is_some_and(|t| self.state.can_move_terminal_by(t, -1)),
+            MenuCommand::MoveTerminalRight => self
+                .state
+                .active_terminal
+                .is_some_and(|t| self.state.can_move_terminal_by(t, 1)),
         }
     }
 
@@ -391,6 +418,12 @@ impl App {
             }
             MenuCommand::MoveProjectDown => {
                 self.move_active_project(false);
+            }
+            MenuCommand::MoveTerminalLeft => {
+                self.move_active_terminal(true);
+            }
+            MenuCommand::MoveTerminalRight => {
+                self.move_active_terminal(false);
             }
         }
         self.invalidate();
@@ -435,7 +468,10 @@ mod tests {
     fn is_keyless(cmd: MenuCommand) -> bool {
         matches!(
             cmd,
-            MenuCommand::MoveProjectUp | MenuCommand::MoveProjectDown
+            MenuCommand::MoveProjectUp
+                | MenuCommand::MoveProjectDown
+                | MenuCommand::MoveTerminalLeft
+                | MenuCommand::MoveTerminalRight
         )
     }
 
@@ -469,7 +505,7 @@ mod tests {
     #[test]
     fn mac_menu_key_equivalents_match_the_spec_table() {
         // Spec §2-1: every noriba item is Cmd + one key, no other modifier.
-        let expected: [(MenuCommand, Option<u32>); 17] = [
+        let expected: [(MenuCommand, Option<u32>); 19] = [
             (
                 MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings),
                 Some(VK_OEM_COMMA),
@@ -504,6 +540,8 @@ mod tests {
                 MenuCommand::Shortcut(ShortcutAction::FocusNextTerminal),
                 Some(VK_RIGHT),
             ),
+            (MenuCommand::MoveTerminalLeft, None),
+            (MenuCommand::MoveTerminalRight, None),
             (
                 MenuCommand::Shortcut(ShortcutAction::JumpToNextWaiting),
                 Some(0x4A),
@@ -583,7 +621,9 @@ mod tests {
                 MenuCommand::About
                 | MenuCommand::Exit
                 | MenuCommand::MoveProjectUp
-                | MenuCommand::MoveProjectDown => {
+                | MenuCommand::MoveProjectDown
+                | MenuCommand::MoveTerminalLeft
+                | MenuCommand::MoveTerminalRight => {
                     unreachable!("key-less commands are skipped above")
                 }
             }
@@ -620,7 +660,9 @@ mod tests {
                 MenuCommand::About
                 | MenuCommand::Exit
                 | MenuCommand::MoveProjectUp
-                | MenuCommand::MoveProjectDown => {
+                | MenuCommand::MoveProjectDown
+                | MenuCommand::MoveTerminalLeft
+                | MenuCommand::MoveTerminalRight => {
                     unreachable!("key-less commands are skipped above")
                 }
             }
@@ -827,7 +869,7 @@ mod tests {
     fn every_windows_accelerator_text_resolves_to_its_command_in_the_router() {
         for cmd in all_windows_commands() {
             if matches!(cmd, MenuCommand::About | MenuCommand::Exit) || is_keyless(cmd) {
-                continue; // About / Move Project have none; Alt+F4 is the OS path
+                continue; // About / Move have none; Alt+F4 is the OS path
             }
             let text = windows_accelerator_text(cmd)
                 .unwrap_or_else(|| panic!("{cmd:?} shows no shortcut"));
@@ -843,7 +885,9 @@ mod tests {
                 MenuCommand::About
                 | MenuCommand::Exit
                 | MenuCommand::MoveProjectUp
-                | MenuCommand::MoveProjectDown => unreachable!(),
+                | MenuCommand::MoveProjectDown
+                | MenuCommand::MoveTerminalLeft
+                | MenuCommand::MoveTerminalRight => unreachable!(),
             }
         }
     }
@@ -853,6 +897,23 @@ mod tests {
         for (cmd, tag, title) in [
             (MenuCommand::MoveProjectUp, 15, "Move Project Up"),
             (MenuCommand::MoveProjectDown, 16, "Move Project Down"),
+        ] {
+            assert_eq!(cmd.tag(), tag);
+            assert_eq!(MenuCommand::from_tag(tag), Some(cmd));
+            assert_eq!(cmd.title(), title);
+            assert_eq!(menu_key_equivalent(cmd, ShortcutScheme::Windows), None);
+            assert_eq!(menu_key_equivalent(cmd, ShortcutScheme::Mac), None);
+            assert_eq!(windows_accelerator_text(cmd), None);
+        }
+    }
+
+    /// #476; `view_menu_lists_move_project_right_after_cycle_project_next`
+    /// pins their place, right after Next Terminal.
+    #[test]
+    fn move_terminal_commands_are_tags_17_18_with_titles_and_no_key() {
+        for (cmd, tag, title) in [
+            (MenuCommand::MoveTerminalLeft, 17, "Move Terminal Left"),
+            (MenuCommand::MoveTerminalRight, 18, "Move Terminal Right"),
         ] {
             assert_eq!(cmd.tag(), tag);
             assert_eq!(MenuCommand::from_tag(tag), Some(cmd));
@@ -874,6 +935,8 @@ mod tests {
             &[
                 sc(ShortcutAction::FocusPrevTerminal),
                 sc(ShortcutAction::FocusNextTerminal),
+                MenuEntry::Command(MenuCommand::MoveTerminalLeft),
+                MenuEntry::Command(MenuCommand::MoveTerminalRight),
                 sc(ShortcutAction::JumpToNextWaiting),
                 MenuEntry::Separator,
                 sc(ShortcutAction::CycleProjectPrev),

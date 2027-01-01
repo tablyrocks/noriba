@@ -22,6 +22,7 @@ impl App {
     pub fn toggle_sidebar(&mut self) {
         self.end_splitter_drag();
         self.cancel_rail_drag();
+        self.cancel_preview_drag();
         self.state.sidebar_collapsed = !self.state.sidebar_collapsed;
         // Bring the active row into view in the panel that just opened.
         self.state.sidebar_reveal_pending = true;
@@ -237,12 +238,14 @@ pub(crate) fn tree_has_bounce(tree: &crate::widget_tree::WidgetTree) -> bool {
                             .is_some_and(StatusDot::bounces)
                 })
         }
-        WidgetNode::PreviewCarousel { cards, .. } => cards.iter().any(|c| {
-            c.appeal
-                && preview_card_badges(c)
-                    .status_dot()
-                    .is_some_and(StatusDot::bounces)
-        }),
+        WidgetNode::PreviewCarousel { cards, drag, .. } => {
+            cards.iter().chain(drag.as_ref().map(|d| &d.card)).any(|c| {
+                c.appeal
+                    && preview_card_badges(c)
+                        .status_dot()
+                        .is_some_and(StatusDot::bounces)
+            })
+        }
         _ => false,
     })
 }
@@ -265,11 +268,13 @@ pub(crate) fn tree_has_spin(tree: &crate::widget_tree::WidgetTree) -> bool {
                         .is_some_and(StatusDot::spins)
                 })
         }
-        WidgetNode::PreviewCarousel { cards, .. } => cards.iter().any(|c| {
-            preview_card_badges(c)
-                .status_dot()
-                .is_some_and(StatusDot::spins)
-        }),
+        WidgetNode::PreviewCarousel { cards, drag, .. } => {
+            cards.iter().chain(drag.as_ref().map(|d| &d.card)).any(|c| {
+                preview_card_badges(c)
+                    .status_dot()
+                    .is_some_and(StatusDot::spins)
+            })
+        }
         WidgetNode::MainTerminalContainer {
             status_label: Some(label),
             ..

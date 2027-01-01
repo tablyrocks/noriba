@@ -1,6 +1,7 @@
 use super::*;
 use crate::state::remote::badge_for_os;
-use noriba_gallery::widgets::{BOUNCE_PERIOD, DotMotion, SPIN_PERIOD};
+use crate::widget_tree::node::PreviewDragNode;
+use noriba_gallery::widgets::{BOUNCE_PERIOD, DotMotion, PreviewRow, SPIN_PERIOD};
 
 /// Draws the nav buttons directly from `prev_rect` / `next_rect` /
 /// `prev_enabled` / `next_enabled` (already resolved by
@@ -28,6 +29,8 @@ pub(super) fn draw_preview_carousel(
     prev_rect: Rect,
     next_rect: Rect,
     cards: &[PreviewCardLayout],
+    row: &PreviewRow,
+    drag: Option<&PreviewDragNode>,
     prev_enabled: bool,
     next_enabled: bool,
 ) {
@@ -122,6 +125,13 @@ pub(super) fn draw_preview_carousel(
             now,
             grid.as_deref_mut(),
             card,
+        );
+    }
+    // #476: the floating card is no hit target; the drag owns the mouse.
+    if let Some(drag) = drag {
+        row.draw_drag_marks(canvas, palette, &drag.view);
+        draw_preview_card(
+            canvas, fonts, palette, shadows, animations, now, grid, &drag.card,
         );
     }
     canvas.pop_clip();

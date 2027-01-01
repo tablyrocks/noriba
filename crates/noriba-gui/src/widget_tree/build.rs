@@ -685,6 +685,32 @@ fn remote_card(state: &AppState, remote: &RemoteTerminal, rect: Rect) -> Preview
     }
 }
 
+impl PreviewCardLayout {
+    /// The card of this PC's terminal `tid` at `rect`, without the badges that
+    /// live outside `AppState`. `None` for any other terminal.
+    pub(crate) fn of_local(state: &AppState, tid: TerminalId, rect: Rect) -> Option<Self> {
+        let term = state.find_terminal(tid)?;
+        Some(Self {
+            tid: term.id,
+            rect,
+            name: state.display_name_of_any(tid).unwrap_or_default(),
+            active: state.active_terminal == Some(term.id),
+            is_dead: matches!(term.status, TerminalStatus::Dead { .. }),
+            has_unread_bell: state.unread_bells.contains(&term.id),
+            has_unread_failure: state.unread_failures.contains_key(&term.id),
+            is_running: false,
+            is_agent_idle: false,
+            is_process: false,
+            is_waiting: state.attention.contains_key(&term.id),
+            attention: state.attention.get(&term.id).and_then(Attention::wait_kind),
+            has_unseen_viewer: state.viewer.has_unseen(term.id),
+            messaging_badge: None,
+            remote: None,
+            appeal: false,
+        })
+    }
+}
+
 /// Shapes the carousel's chrome (viewport / nav-button rects) AND its
 /// `PreviewCardLayout`s from the gallery widget's own geometry (spec
 /// §4.3): one card per terminal in the active project, positioned by
@@ -698,6 +724,8 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
         .active_project
         .map(|pid| state.terminal_rows(pid))
         .unwrap_or_default();
+    // #476: only this PC's terminals, which come first, can be reordered.
+    let local = tids.iter().filter(|t| !state.is_remote(**t)).count();
     let gallery_cards: Vec<GalleryPreviewCard> = tids
         .iter()
         .map(|&tid| {
@@ -717,6 +745,7 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
 
     let carousel = GalleryPreviewCarousel::new(rect, main_rect)
         .with_cards(gallery_cards)
+        .with_movable(local)
         .with_leftmost_index(state.preview_scroll_offset);
 
     let visible_count = carousel.visible_count();
@@ -725,29 +754,9 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
         .filter_map(|index| {
             let positioned = carousel.positioned_card(index)?;
             let tid = *tids.get(index)?;
-            let Some(term) = state.find_terminal(tid) else {
-                return state
-                    .remote
-                    .get(tid)
-                    .map(|remote| remote_card(state, remote, positioned.rect));
-            };
-            Some(PreviewCardLayout {
-                tid: term.id,
-                rect: positioned.rect,
-                name: positioned.session_name,
-                active: state.active_terminal == Some(term.id),
-                is_dead: matches!(term.status, TerminalStatus::Dead { .. }),
-                has_unread_bell: state.unread_bells.contains(&term.id),
-                has_unread_failure: state.unread_failures.contains_key(&term.id),
-                is_running: false,
-                is_agent_idle: false,
-                is_process: false,
-                is_waiting: state.attention.contains_key(&term.id),
-                attention: state.attention.get(&term.id).and_then(Attention::wait_kind),
-                has_unseen_viewer: state.viewer.has_unseen(term.id),
-                messaging_badge: None,
-                remote: None,
-                appeal: false,
+            PreviewCardLayout::of_local(state, tid, positioned.rect).or_else(|| {
+                let remote = state.remote.get(tid)?;
+                Some(remote_card(state, remote, positioned.rect))
             })
         })
         .collect();
@@ -758,6 +767,8 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
         prev_rect: carousel.prev_button().rect,
         next_rect: carousel.next_button().rect,
         cards,
+        row: carousel.row(),
+        drag: None,
         prev_enabled: carousel.prev_button().state != InteractionState::Disabled,
         next_enabled: carousel.next_button().state != InteractionState::Disabled,
     };

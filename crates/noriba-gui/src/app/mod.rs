@@ -221,6 +221,8 @@ pub struct App {
     /// #239: a press on a rail tile that may become a reorder drag. Kept out
     /// of `AnimationState` so a drag does not keep the animation tick running.
     rail_drag: Option<crate::app::input::rail_drag::RailDrag>,
+    /// #476: a press on a preview card, maybe a reorder drag.
+    preview_drag: Option<crate::app::input::preview_drag::PreviewDrag>,
     /// Every hit-testable widget rect from the most recent successful
     /// `render` call, rebuilt from scratch each frame during the same
     /// paint walk that draws the widget tree (`widget_tree::draw::walk_and_draw`).

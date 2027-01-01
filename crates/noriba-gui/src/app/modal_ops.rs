@@ -473,6 +473,7 @@ impl App {
     pub fn push_modal(&mut self, modal: Modal) {
         self.clear_tooltip();
         self.cancel_rail_drag();
+        self.cancel_preview_drag();
         self.action_history.push(ActionKind::ModalOpen {
             modal_kind: modal.form.kind_name().to_string(),
         });

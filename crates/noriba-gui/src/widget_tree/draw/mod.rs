@@ -233,6 +233,8 @@ pub fn walk_and_draw(
                 prev_rect,
                 next_rect,
                 cards,
+                row,
+                drag,
                 prev_enabled,
                 next_enabled,
             } => {
@@ -255,6 +257,8 @@ pub fn walk_and_draw(
                     *prev_rect,
                     *next_rect,
                     cards,
+                    row,
+                    drag.as_ref(),
                     *prev_enabled,
                     *next_enabled,
                 )

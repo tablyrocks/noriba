@@ -9,6 +9,7 @@ pub use keyboard::{KeySent, MAX_KEY_REPEAT};
 pub(in crate::app) mod links;
 pub(in crate::app) mod mouse;
 pub(in crate::app) mod mouse_clipboard;
+pub(in crate::app) mod preview_drag;
 mod project_cycle;
 pub(in crate::app) mod rail_drag;
 mod remote_input_ime;

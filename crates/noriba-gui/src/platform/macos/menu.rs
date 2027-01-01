@@ -194,6 +194,15 @@ pub fn install_main_menu(mtm: MainThreadMarker, app: &NSApplication) -> Retained
         ShortcutAction::CycleProjectNext,
     ] {
         view_menu.addItem(&command_item(mtm, &target, MenuCommand::Shortcut(action)));
+        if action == ShortcutAction::FocusNextTerminal {
+            // #476: menu-only, no key equivalent.
+            for cmd in [
+                MenuCommand::MoveTerminalLeft,
+                MenuCommand::MoveTerminalRight,
+            ] {
+                view_menu.addItem(&command_item(mtm, &target, cmd));
+            }
+        }
     }
     // #239: menu-only, no key equivalent.
     view_menu.addItem(&command_item(mtm, &target, MenuCommand::MoveProjectUp));

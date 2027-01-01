@@ -273,6 +273,7 @@ impl InputRouter {
             || app.is_viewer_splitter_dragging()
             || app.is_settings_scrollbar_dragging()
             || app.is_rail_dragging()
+            || app.is_preview_dragging()
     }
 
     /// #3: a press or noriba drag is in flight, so no link hover.
@@ -395,7 +396,7 @@ impl InputRouter {
                 KeyRouted::Consumed
             };
         }
-        if self.cancel_rail_drag_on_esc(app, vk) {
+        if self.cancel_rail_drag_on_esc(app, vk) || self.cancel_preview_drag_on_esc(app, vk) {
             return KeyRouted::Consumed;
         }
         // v0.5.17: the reply field (its Ctrl chords' WM_CHAR is dropped too).
@@ -614,6 +615,7 @@ impl InputRouter {
             if app.is_rail_dragging() {
                 app.cancel_rail_drag();
             }
+            app.cancel_preview_drag();
         }
 
         // v0.4.15 (spec §4.1): a non-left button never acts while a
@@ -653,6 +655,13 @@ impl InputRouter {
         }
 
         if let Some(widget) = app.hit_test_at(dip_x, dip_y) {
+            // #476: a card may become a drag, so it is selected at the release.
+            if button == MouseButton::Left
+                && self.click_count == 1
+                && app.preview_drag_press(&widget, (dip_x, dip_y))
+            {
+                return;
+            }
             let rail_pid = Self::rail_tile_pid(&widget);
             let ctx = dispatch::ClickCtx {
                 button: gui_to_dispatch_button(button),
@@ -746,6 +755,13 @@ impl InputRouter {
         if app.is_rail_dragging() {
             let dip = Self::physical_to_dip(app, x, y);
             if app.rail_drag_move(dip) {
+                app.invalidate();
+            }
+            return;
+        }
+        if app.is_preview_dragging() {
+            let dip = Self::physical_to_dip(app, x, y);
+            if app.preview_drag_move(dip) {
                 app.invalidate();
             }
             return;
@@ -878,6 +894,11 @@ impl InputRouter {
         }
         if app.is_rail_dragging() {
             app.rail_drag_release();
+            app.invalidate();
+            return;
+        }
+        if app.is_preview_dragging() {
+            app.preview_drag_release();
             app.invalidate();
             return;
         }

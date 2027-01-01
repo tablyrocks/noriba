@@ -856,3 +856,88 @@ tests = [
   "noriba-gui[lib]::app::tests::project_order::a_project_deleted_mid_cycle_is_never_activated_by_the_next_press",
   "noriba-gui[lib]::app::tests::project_order::a_project_created_mid_cycle_is_where_the_next_press_starts",
 ]
+
+[[item]]
+id = "SIDEBAR-044"
+title = "Preview card drag (#476): a press on a card of this PC selects nothing and the release selects it; past 4 DIP the card becomes a drag that reorders its project's terminals at the drop and leaves the active terminal alone; a drop on its own place, a press on the close button and a project with one terminal of this PC move nothing; a remote card is selected by the press and never moves; a terminal opened or closed or a project switched during the drag does not derail the drop"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::preview_drag::a_press_selects_nothing_and_the_release_selects",
+  "noriba-gui[lib]::app::tests::preview_drag::a_drag_moves_the_card_and_keeps_the_active_terminal",
+  "noriba-gui[lib]::app::tests::preview_drag::a_drop_on_its_own_place_changes_and_selects_nothing",
+  "noriba-gui[lib]::app::tests::preview_drag::the_close_button_starts_no_drag",
+  "noriba-gui[lib]::app::tests::preview_drag::a_lone_terminal_beside_a_remote_one_does_not_start_to_drag",
+  "noriba-gui[lib]::app::tests::preview_drag::a_remote_card_is_selected_by_the_press_and_never_moves",
+  "noriba-gui[lib]::app::tests::preview_drag::a_terminal_closed_or_opened_during_the_drag_does_not_derail_the_drop",
+  "noriba-gui[lib]::app::tests::preview_drag::another_project_shown_during_the_drag_ends_it_without_a_move",
+]
+
+[[item]]
+id = "SIDEBAR-045"
+title = "Preview card drag cancels (#476): Esc cancels a started drag and never reaches the PTY; focus loss, opening a modal, toggling the sidebar and toggling the previews each cancel it, and the next press drops one whose release was lost; no cancel moves a terminal"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::preview_drag::esc_cancels_a_started_drag_and_reaches_nobody",
+  "noriba-gui[lib]::app::tests::preview_drag::focus_loss_a_modal_and_the_toggles_cancel_the_drag",
+  "noriba-gui[lib]::app::tests::preview_drag::a_lost_release_is_dropped_by_the_next_press",
+]
+
+[[item]]
+id = "SIDEBAR-046"
+title = "Preview auto-scroll (#476): a started drag held at the edge of the carousel scrolls one card per 400 ms, the first after 400 ms, stops at the last card and goes on showing the floating card, with its image and its moving dot, when its own place is out of view"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::preview_drag::a_card_held_at_an_edge_scrolls_one_card_per_step",
+  "noriba-gui[lib]::app::tests::preview_drag::a_waiting_card_held_over_a_scrolled_row_keeps_its_bounce_and_its_image",
+]
+
+[[item]]
+id = "SIDEBAR-047"
+title = "Preview drop slot (#476): the slot is before the first visible card whose centre is right of the pointer, follows the scroll and never lies past this PC's cards; the line is drawn in the gap of a slot that moves the card and the floating card keeps its grip inside the viewport"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::preview_row::tests::the_slot_is_before_the_first_card_whose_centre_is_right_of_the_pointer",
+  "noriba-gallery[lib]::widgets::preview_row::tests::the_slot_follows_the_scroll_and_stays_in_view",
+  "noriba-gallery[lib]::widgets::preview_row::tests::no_slot_lies_past_the_movable_cards",
+  "noriba-gallery[lib]::widgets::preview_row::tests::the_line_is_in_the_gap_of_a_slot_that_moves_the_card",
+  "noriba-gallery[lib]::widgets::preview_row::tests::the_floating_card_keeps_its_grip_and_stays_in_the_viewport",
+]
+
+[[item]]
+id = "SIDEBAR-048"
+title = "Terminal reorder (#476): AppState::move_terminal moves a terminal within its project (past the end goes last, the same place and an unknown terminal change nothing), the index shortcuts follow, and the active terminal, the project MRU and the display order revision stay; only a move of the active terminal scrolls to it"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::app_state_order::tests::move_terminal_changes_the_order_and_nothing_else",
+  "noriba-gui[lib]::state::app_state_order::tests::move_terminal_by_is_false_at_both_ends_and_agrees_with_can_move",
+  "noriba-gui[lib]::state::app_state_order::tests::only_a_move_of_the_active_terminal_scrolls_to_it",
+]
+
+[[item]]
+id = "SIDEBAR-049"
+title = "Look of a preview card drag (#476)"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gallery/src/widgets/preview_row.rs",
+  "crates/noriba-gallery/src/widgets/preview_carousel.rs",
+  "crates/noriba-gui/src/app/input/preview_drag.rs",
+]
+steps = """
+1. Open more terminals than the carousel shows at once
+2. Drag a card slowly over its neighbours, then hold it at the right and the left edge, then drop it
+"""
+expect = "The source card is dimmed, a copy with its live screen follows the pointer sideways, a line marks the gap it will land in, the cards scroll one by one at the edges, and the card lands where the line was"
