@@ -463,6 +463,14 @@ tests = [
   "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_local_list_is_still_closable",
   "noriba-gui[lib]::app::tests::remote_list_pane::a_remote_list_is_drawn_without_buttons_and_has_no_button_targets",
   "noriba-gui[lib]::app::tests::remote_list_pane::a_remote_terminal_without_rows_or_with_a_collapsed_sidebar_has_no_pane",
+]
+tests_windows = [
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_remote_terminal_with_a_list_gets_a_pane_without_a_close_button",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::the_drawn_pane_matches_the_node",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_remote_terminal_without_a_list_has_no_pane",
+  "noriba-gui[lib]::widget_tree::build::sidebar_list_tests::a_local_list_is_still_closable",
+  "noriba-gui[lib]::app::tests::remote_list_pane::a_remote_list_is_drawn_without_buttons_and_has_no_button_targets",
+  "noriba-gui[lib]::app::tests::remote_list_pane::a_remote_terminal_without_rows_or_with_a_collapsed_sidebar_has_no_pane",
   "noriba-gui[test:sidebar_list_hits]::a_remote_pane_pushes_row_targets_and_no_button_targets",
 ]
 
