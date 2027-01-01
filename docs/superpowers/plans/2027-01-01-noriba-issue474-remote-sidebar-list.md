@@ -222,17 +222,17 @@
 - Consumes: `MessagingHost::{publish_list, mirror_list_rev}` (Task 3), `AppState.lists` (`ListHub`).
 - Behaviour: in `sync_mirror_publish`, for every `(tid, share)` of `joined` with `share == true` (viewers or not): `let have = self.state.lists.get(tid).filter(|l| !l.rows.is_empty()).map(|l| l.rev);` if `have != host.mirror_list_rev(uuid_of(tid))`, call `host.publish_list(id, ...)` with `Some((rev, WireList { title, labels }))` built from `list.title` and each `row.label` only, or `None`. No "last published" copy is kept in `App`: the comparison is against the publisher's own record, so a host rebuild or a rejoin with / without `--no-screen` hands the list over again by itself. `ListRow.open` and `ListRow.insert` are never read here.
 
-- [ ] **Step 1: Write failing tests**:
+- [x] **Step 1: Write failing tests**:
   - `a_list_set_on_a_sharing_terminal_reaches_a_viewer` (set through `app.state_mut().lists.replace(..)`, `sync_mirror_publish`, the `TestMirrorClient` that wants the terminal receives `List` with the title and the labels; assert the frame's debug text holds neither the row's `insert` text nor its URL).
   - `a_cleared_list_reaches_the_viewer_as_none`.
   - `a_list_is_handed_over_once_not_every_frame` (two `sync_mirror_publish` calls, one `List` frame).
   - `a_no_screen_terminal_hands_no_list_over` (`mirror_list_rev` stays `None`, no frame).
   - `a_list_set_with_no_viewer_is_there_for_the_first_viewer`.
   - `a_hidden_window_still_publishes_a_list`: hide the window in the fixture (see how existing tests set `window_state` hidden), deliver an `IpcRequest::ListSet` the way `app/tests/list_ipc.rs` does, run one Phase A pass, and see the `List` frame arrive. This proves the spec's claim that no new wake is needed.
-- [ ] **Step 2: Run** and see them fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Verify**: the new tests, `cargo test -p noriba-gui --lib app::tests::mirror_publish`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR**
+- [x] **Step 2: Run** and see them fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Verify**: the new tests, `cargo test -p noriba-gui --lib app::tests::mirror_publish`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit, push, post the review verdict to the PR**
   Commit: `feat(gui): publish each sharing terminal's list to the mirror (#474)`
 
 ---
