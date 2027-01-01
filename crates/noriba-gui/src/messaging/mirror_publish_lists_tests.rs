@@ -549,3 +549,58 @@ fn the_list_of_a_terminal_that_starts_sharing_follows_the_terminal_list_that_say
     assert_eq!(lists(&before), []);
     assert_eq!(next_list(&mut c), (id, Some(list("a"))));
 }
+
+/// The same at connect: the first terminal list can still say "not sharing" when sharing has already started.
+#[test]
+fn a_list_waits_when_the_first_terminal_list_says_the_terminal_does_not_share() {
+    let (host, tid, id) = listed_host(true);
+    publish_state(&host, id, "unshared", false);
+    host.publish_list(id, Some((1, list("a"))));
+    let mut c = viewer(&host, "1.2.0");
+    want(&mut c, Some(tid));
+    assert_eq!(lists(&writer_turn(&mut c)), []);
+    publish_state(&host, id, "shared", true);
+    let before = frames_to(&mut c, |f| names(f).is_some_and(|n| n == ["shared"]));
+    assert_eq!(lists(&before), []);
+    assert_eq!(next_list(&mut c), (id, Some(list("a"))));
+}
+
+/// A list can be written ahead of a still queued "not sharing" terminal list, at which the viewer drops it. The
+/// writer is held inside a batch (it needs `wants` for the screen) while sharing goes off and on again.
+#[test]
+fn a_list_written_before_a_queued_not_sharing_terminal_list_is_sent_again() {
+    let (host, tid, id) = listed_host(true);
+    let mut c = viewer(&host, "1.2.0");
+    want(&mut c, Some(tid));
+    assert_eq!(next_list(&mut c), (id, None));
+    let (shared, wants) = {
+        let reg = lock(&host.publishers.inner);
+        (reg.subs[0].shared.clone(), reg.subs[0].wants.clone())
+    };
+    {
+        let _held = lock(&wants);
+        assert!(shared.queue_screen(Arc::new(ScreenSnapshot {
+            id,
+            generation: 1,
+            cols: 4,
+            lines: 2,
+            rows: vec![noriba_terminal::Row::blank(4); 2],
+            cursor: noriba_messaging::mirror::WireCursor {
+                col: 0,
+                row: 0,
+                visible: false,
+                style: 0,
+            },
+        })));
+        wait_until("the writer to take the screen", || {
+            shared.screens_queued.load(Ordering::Acquire) == 0
+        });
+        host.publishers.set_sharing(id, false);
+        publish_state(&host, id, "unshared", false);
+        host.publishers.set_sharing(id, true);
+        publish_state(&host, id, "shared", true);
+        host.publish_list(id, Some((1, list("a"))));
+    }
+    frames_to(&mut c, |f| names(f).is_some_and(|n| n == ["shared"]));
+    assert_eq!(next_list(&mut c), (id, Some(list("a"))));
+}

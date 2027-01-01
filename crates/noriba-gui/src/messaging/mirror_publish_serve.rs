@@ -578,11 +578,17 @@ fn write_loop(
                     None
                 }
                 PublishCmd::Terminals { all, kinds } => {
-                    listed = all
+                    let sharing: HashSet<TerminalUuid> = all
                         .iter()
                         .filter(|s| s.shares_screen)
                         .map(|s| s.id)
                         .collect();
+                    // #474: as at `Gone`: the peer drops its list when a terminal stops sharing, and one written while
+                    // this was still queued went with it, so it is owed again once the terminal shares.
+                    for id in listed.difference(&sharing) {
+                        shared.mark_list(*id);
+                    }
+                    listed = sharing;
                     let wait_kinds = shared.wait_kinds.load(Ordering::Acquire);
                     Some(list_frame(all, kinds, wait_kinds))
                 }
