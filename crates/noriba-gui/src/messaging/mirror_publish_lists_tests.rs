@@ -297,13 +297,9 @@ fn a_wanted_terminal_gets_its_list_and_a_later_replacement() {
     let (host, tid, id) = listed_host(true);
     let mut c = viewer(&host, "1.2.0");
     want(&mut c, Some(tid));
+    assert_eq!(next_list(&mut c), (id, None));
     host.publish_list(id, Some((1, list("a"))));
-    // The first `Wants` may have been answered with `None` before the list was published.
-    c.wait_for(
-        SOON,
-        |f| matches!(f, MirrorFrame::List { list: l, .. } if *l == Some(list("a"))),
-    )
-    .expect("the list");
+    assert_eq!(next_list(&mut c), (id, Some(list("a"))));
     host.publish_list(id, Some((2, list("b"))));
     assert_eq!(next_list(&mut c), (id, Some(list("b"))));
     host.publish_list(id, None);
@@ -439,15 +435,12 @@ fn leaving_and_joining_again_sends_the_list_after_the_terminal_list() {
     host.publishers.set_sharing(id, true);
     host.publish_list(id, Some((2, list("b"))));
     publish_name(&host, id, "again");
-    let frames = frames_to(
+    // A list written while `Gone` was still queued may come before it: only what follows `Gone` counts.
+    frames_to(&mut c, |f| matches!(f, MirrorFrame::Gone { .. }));
+    let after = frames_to(
         &mut c,
         |f| matches!(f, MirrorFrame::List { list: l, .. } if *l == Some(list("b"))),
     );
-    let gone = frames
-        .iter()
-        .position(|f| matches!(f, MirrorFrame::Gone { .. }))
-        .expect("Gone");
-    let after = &frames[gone..];
     let listed = after
         .iter()
         .position(|f| names(f).is_some_and(|n| n == ["again"]))
@@ -476,13 +469,13 @@ fn sharing_again_after_no_screen_sends_the_list_again() {
     want(&mut c, Some(tid));
     assert_eq!(next_list(&mut c), (id, Some(list("a"))));
     host.publishers.set_sharing(id, false);
-    // The viewer stops wanting it while it does not share, as the reader enforces.
+    // The viewer stops wanting a terminal that does not share.
     want(&mut c, None);
     settle(&host, &mut c, id);
     host.publishers.set_sharing(id, true);
-    host.publish_list(id, Some((2, list("b"))));
+    host.publish_list(id, Some((1, list("a"))));
     want(&mut c, Some(tid));
-    assert_eq!(next_list(&mut c), (id, Some(list("b"))));
+    assert_eq!(next_list(&mut c), (id, Some(list("a"))));
 }
 
 #[test]
