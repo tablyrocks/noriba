@@ -73,6 +73,8 @@ pub(super) struct Cfg {
     pub(super) list_gate: Arc<AtomicBool>,
     /// The connection ends once this is true.
     pub(super) close_gate: Arc<AtomicBool>,
+    /// Frames to send, in order, once the first terminal list went out.
+    pub(super) extra: Arc<Mutex<Vec<MirrorFrame>>>,
     /// Waits before answering the first connection.
     pub(super) stall_first: Duration,
     pub(super) guard: ProjectGuard,
@@ -84,6 +86,7 @@ pub(super) struct Fake {
     pub(super) seen: Arc<Mutex<Seen>>,
     pub(super) list_gate: Arc<AtomicBool>,
     pub(super) close_gate: Arc<AtomicBool>,
+    pub(super) extra: Arc<Mutex<Vec<MirrorFrame>>>,
 }
 
 /// The responder's ticket policy, recording which ticket a connection offered.
@@ -214,6 +217,14 @@ pub(super) fn serve(
                 return;
             }
         }
+        if listed {
+            let frames = std::mem::take(&mut *lock(&cfg.extra));
+            for frame in frames {
+                if out.write(&mut s, &frame.encode()).is_err() {
+                    return;
+                }
+            }
+        }
         if out.write(&mut s, &MirrorFrame::Heartbeat.encode()).is_err() {
             return;
         }
@@ -243,6 +254,7 @@ pub(super) fn fake_full(
     let seen = Arc::new(Mutex::new(Seen::default()));
     let list_gate = Arc::new(AtomicBool::new(true));
     let close_gate = Arc::new(AtomicBool::new(false));
+    let extra = Arc::new(Mutex::new(Vec::new()));
     let guard = ProjectGuard::with_budget_cap(Arc::new(SystemClock), 64);
     let cfg = Arc::new(Cfg {
         instance,
@@ -251,6 +263,7 @@ pub(super) fn fake_full(
         mode,
         list_gate: list_gate.clone(),
         close_gate: close_gate.clone(),
+        extra: extra.clone(),
         stall_first,
         guard: guard.clone(),
         admission: Admission::new(AdmissionLimits {
@@ -281,6 +294,7 @@ pub(super) fn fake_full(
         seen,
         list_gate,
         close_gate,
+        extra,
     }
 }
 
@@ -289,6 +303,11 @@ pub(super) fn fake(instance: [u8; 16]) -> Fake {
 }
 
 impl Fake {
+    /// Queues a frame for the connection to send after its first terminal list.
+    pub(super) fn send(&self, frame: MirrorFrame) {
+        lock(&self.extra).push(frame);
+    }
+
     pub(super) fn conns(&self) -> Vec<ConnRec> {
         lock(&self.seen).conns.clone()
     }

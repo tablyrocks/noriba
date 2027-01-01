@@ -1,9 +1,10 @@
-//! Sidebar lists in terminal mirroring (#474): the publisher's record of each sharing terminal's list, and what a
-//! subscriber's writer does with a terminal whose list it owes.
+//! Sidebar lists in terminal mirroring (#474): the publisher's record of each sharing terminal's list, what a
+//! subscriber's writer does with a terminal whose list it owes, and the checks a watcher puts a received list through.
 
 use std::collections::HashMap;
 
 use noriba_messaging::mirror::{TerminalUuid, WireList};
+use noriba_viewer::list::{MAX_LABEL_CHARS, MAX_ROWS, MAX_TITLE_CHARS, check_text};
 
 /// What the writer does with one dirty terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +54,29 @@ impl ListRecords {
     pub(crate) fn clear(&mut self) {
         self.by_terminal.clear();
     }
+}
+
+/// A peer's list that passed this side's own checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteList {
+    pub title: Option<String>,
+    pub labels: Vec<String>,
+}
+
+/// `None` when the list is empty or any part fails `check_text` or the row cap: a peer's list is taken whole or not at
+/// all. The row count is checked before any label is looked at.
+pub(crate) fn checked_list(list: WireList) -> Option<RemoteList> {
+    let WireList { title, labels } = list;
+    if !(1..=MAX_ROWS).contains(&labels.len()) {
+        return None;
+    }
+    for label in &labels {
+        check_text(label, MAX_LABEL_CHARS).ok()?;
+    }
+    if let Some(title) = &title {
+        check_text(title, MAX_TITLE_CHARS).ok()?;
+    }
+    Some(RemoteList { title, labels })
 }
 
 #[cfg(test)]
@@ -110,5 +134,66 @@ mod tests {
         assert_eq!(records.get(&[2; 16]), Some(list("b")));
         records.clear();
         assert_eq!((records.rev(&[1; 16]), records.rev(&[2; 16])), (None, None));
+    }
+
+    fn wire(title: Option<&str>, labels: &[&str]) -> WireList {
+        WireList {
+            title: title.map(Into::into),
+            labels: labels.iter().map(|l| (*l).into()).collect(),
+        }
+    }
+
+    #[test]
+    fn checked_list_passes_a_list_with_and_without_a_title() {
+        for title in [Some("題"), None] {
+            assert_eq!(
+                checked_list(wire(title, &["a", "日本語"])),
+                Some(RemoteList {
+                    title: title.map(Into::into),
+                    labels: vec!["a".into(), "日本語".into()],
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn checked_list_takes_each_limit_and_refuses_one_past_it() {
+        let rows = |n: usize| wire(None, &vec!["x"; n]);
+        assert!(checked_list(rows(MAX_ROWS)).is_some());
+        assert_eq!(checked_list(rows(MAX_ROWS + 1)), None);
+        assert_eq!(checked_list(rows(0)), None);
+        let label = |n: usize| wire(None, &["ok", &"x".repeat(n)]);
+        assert!(checked_list(label(MAX_LABEL_CHARS)).is_some());
+        assert_eq!(checked_list(label(MAX_LABEL_CHARS + 1)), None);
+        let title = |n: usize| wire(Some(&"t".repeat(n)), &["ok"]);
+        assert!(checked_list(title(MAX_TITLE_CHARS)).is_some());
+        assert_eq!(checked_list(title(MAX_TITLE_CHARS + 1)), None);
+    }
+
+    #[test]
+    fn checked_list_drops_the_whole_list_for_one_blank_or_hidden_text() {
+        for bad in [
+            "",
+            "   ",
+            "a\x1bb",
+            "a\nb",
+            "a\rb",
+            "a\tb",
+            "a\x7fb",
+            "a\u{9b}b",
+            "a\u{202e}b",
+            "a\u{200b}b",
+        ] {
+            assert_eq!(
+                checked_list(wire(None, &["ok", bad])),
+                None,
+                "label {bad:?}"
+            );
+            assert_eq!(
+                checked_list(wire(Some(bad), &["ok"])),
+                None,
+                "title {bad:?}"
+            );
+        }
     }
 }
