@@ -326,13 +326,13 @@
 - Consumes: `SidebarListPane::with_closable` (Task 2), `TerminalList.remote` (Task 7).
 - Behaviour: the list block finds the active terminal with `state.find_terminal(tid)` or, failing that, `state.remote.get(tid)`. For a remote terminal: `closable = false`, `insert_enabled = false`; local terminals keep `closable = true`. Both `build.rs` and `gallery_sidebar_from_node` apply the builders in the same order, before `Sidebar::with_list`: `with_openable`, `with_display_only`, `with_closable`, `with_scroll_y`, `with_insert_enabled`. Every existing constructor of `SidebarListNode` gains `closable: true`.
 
-- [ ] **Step 1: Write failing tests**:
+- [x] **Step 1: Write failing tests**:
   - `build_sidebar_list_tests.rs`: `a_remote_terminal_with_a_list_gets_a_pane_without_a_close_button` (node has `closable: false`, `display_only: true`, `insert_enabled: false`, the heading from the title and the count); `a_remote_terminal_without_a_list_has_no_pane`; `a_local_list_is_still_closable`; `the_drawn_pane_matches_the_node` (the pane `gallery_sidebar_from_node` rebuilds has `close_rect().width == 0.0`).
   - `remote_list_pane.rs`: with a remote terminal active and a list stored, a primary click at every row's centre, at the place of the insert button and at the place of the close button changes nothing: no bytes reach any PTY, the viewer and browser state are unchanged, `state.lists.get(tid)` is equal before and after, and no remote input or `Seen` was queued for the peer; a stale `ListInsert` / `ListOpen` / `ListClose` action carrying the right `rev` (call `insert_list_row`, `open_list_row`, `close_list` directly) does nothing either; the wheel over the pane changes `scroll_y`; hovering a row gives the tooltip with the full label.
-- [ ] **Step 2: Run** and see them fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Verify**: the new tests, `cargo test -p noriba-gui --lib widget_tree`, `cargo test -p noriba-gui --lib app::tests`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR**
+- [x] **Step 2: Run** and see them fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Verify**: the new tests, `cargo test -p noriba-gui --lib widget_tree`, `cargo test -p noriba-gui --lib app::tests`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit, push, post the review verdict to the PR**
   Commit: `feat(gui): show a remote terminal's list in the sidebar, view-only (#474)`
 
 ---
