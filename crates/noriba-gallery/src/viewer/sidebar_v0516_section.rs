@@ -24,7 +24,7 @@ const V0516_LIST_ROW_H: f32 = 24.0 + V0516_CARD_H + V0516_LIST_CAPTION_H;
 const V0516_LIST_CAPTION_H: f32 = 20.0;
 /// Gap before the remote list sample: narrower than between the other cards,
 /// so that it fits beside them on the 1280px snapshot page.
-const V0516_REMOTE_LIST_GAP: f32 = 16.0;
+const V0516_REMOTE_LIST_GAP: f32 = 8.0;
 /// Extra height when the remote list sample wraps below the other lists.
 const V0516_LIST_WRAP_H: f32 = V0516_LIST_ROW_H;
 
