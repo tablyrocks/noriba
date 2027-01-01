@@ -304,14 +304,14 @@
   - `remote_wants`: a terminal with `shares_screen == false` is not pushed (both in the carousel loop and for the active terminal). The peer keeps its (possibly empty) entry.
   - `close_list`: return early when the list is `remote`.
 
-- [ ] **Step 1: Write failing tests**:
+- [x] **Step 1: Write failing tests**:
   - `state/list.rs`: `replace_remote_marks_the_list_and_keeps_the_scroll_across_updates`; `a_remote_list_after_a_clear_starts_at_the_top`; `set_and_replace_are_not_remote`.
   - `remote_lists.rs`: `a_list_from_the_inbox_is_stored_for_the_remote_terminal` (rows have `open: None`, empty `insert`; `display_only` and `remote` are true); `none_removes_it`; `a_list_for_an_unknown_terminal_is_dropped`; `a_list_from_a_peer_of_another_project_is_dropped`; `a_list_in_the_same_pass_as_stopped_sharing_is_not_shown` (inbox holds `Terminals` with `shares_screen: false` and a list: after one pass `lists.get(tid)` is `None`); `stopping_sharing_removes_the_shown_list`; `gone_removes_the_list`; `a_stale_peer_keeps_its_list_and_forgetting_it_removes_it`; `an_update_keeps_the_scroll`; `a_no_screen_terminal_is_not_wanted` and `wants_change_when_sharing_starts` (select a `shares_screen: false` terminal: `remote_wants()[&peer]` lacks it; a new `Terminals` with `true`: it is there, and `push_wants` hands the host a new list); `closing_a_remote_list_does_nothing` (`close_list(rev)` leaves it).
   - Update existing tests of `remote_wants` in `remote_sync.rs` only where they used a terminal with `shares_screen: false`; say in the commit body which ones and why.
-- [ ] **Step 2: Run** and see them fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Verify**: the new tests, `cargo test -p noriba-gui --lib app::tests::remote`, `cargo test -p noriba-gui --lib app::tests::list`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR**
+- [x] **Step 2: Run** and see them fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Verify**: the new tests, `cargo test -p noriba-gui --lib app::tests::remote`, `cargo test -p noriba-gui --lib app::tests::list`, `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 5: Commit, push, post the review verdict to the PR**
   Commit: `feat(gui): keep a remote terminal's list in the list hub and want only sharing terminals (#474)`
 
 ### Task 8: The sidebar shows a remote terminal's list without buttons
