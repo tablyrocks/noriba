@@ -244,7 +244,7 @@
   ```
   In this task `note_user_selected` calls `take_back_size` for a local active terminal; Task 6 adds the remote half.
 
-- [ ] **Step 1: Write failing tests**, each starting from a terminal fitted to 160x45 in a 400x100 layout:
+- [x] **Step 1: Write failing tests**, each starting from a terminal fitted to 160x45 in a 400x100 layout:
   - `a_local_key_restores_the_size_then_reaches_the_pty_once` (`FakePty::resizes()` shows the resize before the one write)
   - `ime_commit_paste_drop_and_wheel_restore_the_size` (one assertion each)
   - `the_first_press_only_restores_the_size`: through `InputRouter::on_mouse_down`, left and right: no selection, no PTY byte, no clipboard paste, and the release does nothing; the second press selects.
@@ -252,10 +252,10 @@
   - `window_focus_coming_back_restores_the_active_terminal`
   - `cli_open_and_close_that_activate_it_do_not_restore_it` (open a tab with `noriba-cli terminal open`, close it; the neighbour that becomes active stays 160x45)
   - `a_delivered_message_and_a_mouse_move_do_not_restore_it`
-- [ ] **Step 2: Run** `cargo test -p noriba-gui --lib app::tests::remote_fit_owner`; expect failures.
-- [ ] **Step 3: Implement.** Hook the person's entry points, not `note_user_input` (deliveries call it) and not `set_active_terminal` (fallbacks call it). For keyboard selection, compare `active_terminal` before and after `handle_key_shortcut`. In `on_mouse_down`, when a press on the main terminal body finds `take_back_size` true, set `pressed_route[button] = None` and `dragging = false`, reset `last_click_at`, invalidate and return.
-- [ ] **Step 4: Verify**: the same command, `cargo test -p noriba-gui`, both checks, fmt.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR**
+- [x] **Step 2: Run** `cargo test -p noriba-gui --lib app::tests::remote_fit_owner`; expect failures.
+- [x] **Step 3: Implement.** Hook the person's entry points, not `note_user_input` (deliveries call it) and not `set_active_terminal` (fallbacks call it). For keyboard selection, compare `active_terminal` before and after `handle_key_shortcut`. In `on_mouse_down`, when a press on the main terminal body finds `take_back_size` true, set `pressed_route[button] = None` and `dragging = false`, reset `last_click_at`, invalidate and return.
+- [x] **Step 4: Verify**: the same command, `cargo test -p noriba-gui`, both checks, fmt.
+- [x] **Step 5: Commit, push, post the review verdict to the PR**
   Commit: `feat(gui): give a terminal its own size back when its PC is used (#479)`
 
 ---
