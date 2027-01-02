@@ -253,7 +253,7 @@ fn writer_delivers_an_input(registry: &Registry, mark: u64) -> bool {
         .unwrap();
     let shared = test_shared();
     let peer = PeerKey { instance: [5; 16] };
-    let conn = shared.outbox.open(&peer, true, true);
+    let conn = shared.outbox.open(&peer, true, true, true);
     assert!(shared.outbox.send(
         &peer,
         QueuedInput {

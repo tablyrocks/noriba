@@ -45,6 +45,8 @@ impl App {
         if key.is_edit() && !supports_edit_keys(&remote_peer.app_version) {
             return false;
         }
+        // Before the input, so the resize does not undo what it scrolls.
+        self.flush_viewer_fit();
         self.state.next_reply_seq += 1;
         let seq = self.state.next_reply_seq;
         let action = InputAction::Key(key);

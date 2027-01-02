@@ -19,7 +19,7 @@ use crate::widget_id::WidgetId;
 use crate::window::{MB_LEFT, MouseButton};
 use noriba_gallery::widgets::WaitKind;
 
-struct QuietHost;
+pub(super) struct QuietHost;
 impl InputHost for QuietHost {
     fn set_cursor(&mut self, _: crate::app::CursorShape) {}
     fn double_click_interval(&self) -> Duration {
@@ -144,7 +144,7 @@ fn body_centre(app: &App) -> (i32, i32) {
 }
 
 /// The middle of the terminal as drawn: where the hit map has it.
-fn drawn_centre(app: &App) -> (i32, i32) {
+pub(super) fn drawn_centre(app: &App) -> (i32, i32) {
     let (l, t, r, b) = app
         .test_widget_rect_px(&WidgetId::MainTerminal)
         .expect("the terminal was drawn");

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use noriba_messaging::handshake::{InstanceId, PendingTicket, Session};
 use noriba_messaging::mirror::{
     FrameReader, FrameWriter, MIRROR_VERSION, MirrorFrame, TerminalState, TerminalUuid, WaitKinds,
-    apply_screen, supports_input, supports_seen,
+    apply_screen, supports_fit, supports_input, supports_seen,
 };
 use noriba_terminal::Row;
 
@@ -256,6 +256,7 @@ pub(super) fn run_session(
         &peer,
         supports_input(&app_version),
         supports_seen(&app_version),
+        supports_fit(&app_version),
     );
     ctx.shared.push(InboxEvent::Hello {
         peer: peer.clone(),
@@ -504,9 +505,72 @@ pub(super) struct TxCtx<'a> {
     pub(super) mark: u64,
 }
 
+/// What one connection has sent of what the UI wants.
+#[derive(Default)]
+pub(super) struct Sent {
+    pub(super) wants: Option<Vec<TerminalUuid>>,
+    /// `DesiredFit::rev` of the last fit handled.
+    fit_rev: u64,
+    /// This connection has sent a target, so "no target" has something to release.
+    fit_target: bool,
+}
+
+/// The next `Wants` or `Fit` the connection owes the peer, in that order: the host takes a fit only for a
+/// wanted terminal, and both go before an input (#479).
+pub(super) fn setup_frame(
+    shared: &Shared,
+    peer: &PeerKey,
+    conn: &Conn,
+    sent: &mut Sent,
+) -> Option<MirrorFrame> {
+    // The fit is read first: the UI sets `Wants` before it, so the list read after it is at least as new.
+    let fit = lock(&shared.desired_fits).get(peer).copied();
+    let wanted = lock(&shared.desired).get(peer).cloned();
+    if let Some(frame) = wants_frame(wanted, &mut sent.wants) {
+        return Some(frame);
+    }
+    let fit = fit.filter(|fit| conn.supports_fit() && fit.rev != sent.fit_rev)?;
+    sent.fit_rev = fit.rev;
+    if fit.target.is_none() && !sent.fit_target {
+        return None;
+    }
+    sent.fit_target = fit.target.is_some();
+    Some(MirrorFrame::Fit {
+        target: fit.target,
+        operated: fit.operated,
+    })
+}
+
+fn wants_frame(
+    wanted: Option<Vec<TerminalUuid>>,
+    last_sent: &mut Option<Vec<TerminalUuid>>,
+) -> Option<MirrorFrame> {
+    let list = wanted.filter(|list| last_sent.as_ref() != Some(list))?;
+    *last_sent = Some(list.clone());
+    Some(MirrorFrame::Wants { terminals: list })
+}
+
+/// Writes one frame; `false` ends the connection. Never a write of an old credential: checked right before
+/// the bytes go out.
+fn write_frame(
+    stream: &mut TcpStream,
+    writer: &mut FrameWriter,
+    tx: &TxCtx,
+    frame: &MirrorFrame,
+    sent: &Sent,
+) -> bool {
+    if !tx.registry.current(tx.mark) || writer.write(stream, &frame.encode()).is_err() {
+        return false;
+    }
+    if matches!(frame, MirrorFrame::Fit { .. }) {
+        tx.shared.fit_written(tx.peer, sent.fit_rev);
+    }
+    true
+}
+
 /// Sends queued `Input` frames first (the thread sleeps on the connection's
-/// queue, so one leaves at once), then a `Wants` when the UI's list for this
-/// peer differs from the last one sent, else a `Heartbeat` when idle. Ends
+/// queue, so one leaves at once), each after the `Wants` and `Fit` it depends
+/// on; then a changed `Wants` or `Fit`, else a `Heartbeat` when idle. Ends
 /// the connection on any failure.
 pub(super) fn write_loop(
     mut stream: TcpStream,
@@ -520,42 +584,40 @@ pub(super) fn write_loop(
         conn,
         flags,
         ended,
-        registry,
-        mark,
+        ..
     } = *tx;
-    let mut last_sent: Option<Vec<TerminalUuid>> = None;
+    let mut sent = Sent::default();
     let mut last_write = Instant::now();
-    while !ended.load(Ordering::Acquire) && !flags.raised() {
+    'writing: while !ended.load(Ordering::Acquire) && !flags.raised() {
         if let Some(QueuedInput {
             seq,
             terminal,
             action,
         }) = conn.pop()
         {
+            // The UI set these before it queued the input.
+            while let Some(frame) = setup_frame(shared, peer, conn, &mut sent) {
+                if !write_frame(&mut stream, &mut writer, tx, &frame, &sent) {
+                    conn.mark_lost(seq);
+                    break 'writing;
+                }
+            }
             let frame = MirrorFrame::Input {
                 seq,
                 terminal,
                 action,
             };
-            // Never a write of an old credential: checked right before the bytes go out.
-            if !registry.current(mark) {
-                conn.mark_lost(seq);
-                break;
-            }
-            if writer.write(&mut stream, &frame.encode()).is_err() {
+            if !write_frame(&mut stream, &mut writer, tx, &frame, &sent) {
                 conn.mark_lost(seq);
                 break;
             }
             last_write = Instant::now();
             continue;
         }
-        let wanted = lock(&shared.desired).get(peer).cloned();
         let idle = last_write.elapsed() >= MIRROR_HEARTBEAT;
-        if let Some(frame) = next_frame(conn, wanted, &mut last_sent, idle) {
-            if !registry.current(mark) {
-                break;
-            }
-            if writer.write(&mut stream, &frame.encode()).is_err() {
+        let setup = setup_frame(shared, peer, conn, &mut sent);
+        if let Some(frame) = setup.or_else(|| next_frame(conn, None, &mut sent.wants, idle)) {
+            if !write_frame(&mut stream, &mut writer, tx, &frame, &sent) {
                 break;
             }
             last_write = Instant::now();
@@ -576,9 +638,8 @@ pub(super) fn next_frame(
     last_sent: &mut Option<Vec<TerminalUuid>>,
     idle: bool,
 ) -> Option<MirrorFrame> {
-    if let Some(list) = wanted.filter(|list| last_sent.as_ref() != Some(list)) {
-        *last_sent = Some(list.clone());
-        return Some(MirrorFrame::Wants { terminals: list });
+    if let Some(frame) = wants_frame(wanted, last_sent) {
+        return Some(frame);
     }
     if let Some((terminal, epoch)) = conn.pop_seen() {
         return Some(MirrorFrame::Seen { terminal, epoch });

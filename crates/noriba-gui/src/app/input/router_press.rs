@@ -114,6 +114,10 @@ impl InputRouter {
                     app.invalidate();
                     return;
                 }
+                // #479: a press on a remote terminal is a person using it.
+                if is_main_terminal_body {
+                    app.press_viewer_fit();
+                }
                 // #3: Ctrl / Cmd + left on a link opens it; nothing of this
                 // click selects or reaches the PTY.
                 if is_main_terminal_body

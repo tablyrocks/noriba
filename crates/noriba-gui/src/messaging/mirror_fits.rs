@@ -23,6 +23,14 @@ pub(crate) struct FitSlot {
     pub(crate) lost_at: Option<Instant>,
 }
 
+/// What a peer is to be told; the writer sends it when `rev` differs from the last one this connection sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DesiredFit {
+    pub(crate) target: Option<FitTarget>,
+    pub(crate) operated: bool,
+    pub(crate) rev: u64,
+}
+
 #[derive(Default)]
 pub(crate) struct FitSlots {
     /// By instance, each with the subscriber (connection) that put it.

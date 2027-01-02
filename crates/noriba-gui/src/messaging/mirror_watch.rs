@@ -4,15 +4,15 @@
 //! then one bare try, and runs the session that results. Sessions fill a `RemoteInbox` that the UI thread
 //! drains. Nothing here blocks the UI thread: every push is a short lock plus a `wake()`.
 //!
-//! Per connected peer two threads run: the dial thread reads frames, and a writer thread sends heartbeats and
-//! `Wants`. Every thread polls the stop flags, so a host shutdown or `stop()` ends them within one turn (a
+//! Per connected peer two threads run: the dial thread reads frames, and a writer thread sends heartbeats,
+//! `Wants` and `Fit`. Every thread polls the stop flags, so a host shutdown or `stop()` ends them within one turn (a
 //! read blocked on the socket is woken by shutting the socket down, which a credential-epoch cutover does too).
 //! An mDNS Goodbye changes nothing about a live session (spec 5.4).
 
 use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::net::{SocketAddrV4, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -20,14 +20,15 @@ use std::time::{Duration, Instant};
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::lookup::Tag;
 use noriba_messaging::mirror::{
-    FrameReader, HostOs, InputAction, InputOutcome, MirrorFrame, TerminalState, TerminalUuid,
-    WaitKinds, WireCursor,
+    FitTarget, FrameReader, HostOs, InputAction, InputOutcome, MirrorFrame, TerminalState,
+    TerminalUuid, WaitKinds, WireCursor,
 };
 use noriba_messaging::peers::PeerTable;
 use noriba_pty::WakeFn;
 use noriba_terminal::Row;
 
 use super::host_parts::HostParts;
+use super::mirror_fits::DesiredFit;
 use super::mirror_lists::RemoteList;
 use super::mirror_outbox::{Conn, Outbox, QueuedInput};
 use super::watch_targets::{LocalPc, WatchTargets};
@@ -37,7 +38,7 @@ mod mirror_watch_client;
 #[path = "mirror_watch_dial.rs"]
 mod mirror_watch_dial;
 #[cfg(test)]
-use mirror_watch_client::next_frame;
+use mirror_watch_client::{Sent, next_frame, setup_frame};
 use mirror_watch_dial::run_dial;
 
 /// Waits before the next attempt at an address that could not be reached.
@@ -147,6 +148,10 @@ struct Shared {
     inbox: Arc<Mutex<RemoteInbox>>,
     /// What the UI wants per peer; a connection (and a reconnection) sends it.
     desired: Mutex<HashMap<PeerKey, Vec<TerminalUuid>>>,
+    /// #479: the fit the UI wants per peer; the writer sends it.
+    desired_fits: Mutex<HashMap<PeerKey, DesiredFit>>,
+    /// Source of `DesiredFit::rev`: a number is never used twice, also not after `forget_peer`.
+    fit_rev: AtomicU64,
     /// When each connected peer last sent any frame, `Heartbeat` included
     /// (no wake: the UI reads it on its own once a second while it matters).
     last_heard: Mutex<HashMap<PeerKey, Instant>>,
@@ -192,6 +197,38 @@ impl Shared {
         lock(&self.inbox)
             .lists
             .retain(|(p, t), _| p != peer || known.contains(t));
+    }
+
+    /// See `MirrorWatcher::set_fit`.
+    fn set_fit(&self, peer: &PeerKey, target: Option<FitTarget>, operated: bool) {
+        let mut fits = lock(&self.desired_fits);
+        if fits.len() >= MAX_WANT_PEERS && !fits.contains_key(peer) {
+            tracing::warn!("mirror: Fit refused, {MAX_WANT_PEERS} peers already named");
+            return;
+        }
+        // One still flagged has not gone out: the same terminal keeps being a person's.
+        let unsent = fits.get(peer).is_some_and(|old| {
+            old.operated && old.target.map(|t| t.terminal) == target.map(|t| t.terminal)
+        });
+        let rev = self.fit_rev.fetch_add(1, Ordering::Relaxed) + 1;
+        let operated = target.is_some() && (operated || unsent);
+        fits.insert(
+            peer.clone(),
+            DesiredFit {
+                target,
+                operated,
+                rev,
+            },
+        );
+    }
+
+    /// The fit of `rev` went out: sending it again (a reconnect) is nobody's operation.
+    fn fit_written(&self, peer: &PeerKey, rev: u64) {
+        if let Some(fit) = lock(&self.desired_fits).get_mut(peer)
+            && fit.rev == rev
+        {
+            fit.operated = false;
+        }
     }
 
     fn heard(&self, peer: &PeerKey) {
@@ -535,6 +572,8 @@ impl MirrorWatcher {
         let shared = Arc::new(Shared {
             inbox: Arc::new(Mutex::new(RemoteInbox::default())),
             desired: Mutex::new(HashMap::new()),
+            desired_fits: Mutex::new(HashMap::new()),
+            fit_rev: AtomicU64::new(0),
             last_heard: Mutex::new(HashMap::new()),
             outbox: Outbox::default(),
             wake,
@@ -586,11 +625,25 @@ impl MirrorWatcher {
         desired.insert(peer.clone(), terminals);
     }
 
+    /// The size `peer` is to be told (`None`: "not using any of its terminals"); the writer sends it,
+    /// and again after a reconnect.
+    pub fn set_fit(&self, peer: &PeerKey, target: Option<FitTarget>, operated: bool) {
+        self.shared.set_fit(peer, target, operated);
+    }
+
+    /// The window lost the focus: an operated fit that has not gone out is no longer a person's.
+    pub fn settle_fit(&self, peer: &PeerKey) {
+        if let Some(fit) = lock(&self.shared.desired_fits).get_mut(peer) {
+            fit.operated = false;
+        }
+    }
+
     /// The UI forgot `peer` (gone, expired or replaced by a new instance):
     /// drop what is kept for it, so the per-process instance keys of
     /// restarted peers never pile up against `MAX_WANT_PEERS`.
     pub fn forget_peer(&self, peer: &PeerKey) {
         lock(&self.shared.desired).remove(peer);
+        lock(&self.shared.desired_fits).remove(peer);
         lock(&self.shared.last_heard).remove(peer);
         self.shared.drop_screens(peer, None);
     }
@@ -662,6 +715,9 @@ mod dial_tests;
 #[cfg(test)]
 #[path = "mirror_watch_fake.rs"]
 mod fake;
+#[cfg(test)]
+#[path = "mirror_watch_fits_tests.rs"]
+mod fits_tests;
 #[cfg(test)]
 #[path = "mirror_watch_lists_tests.rs"]
 mod lists_tests;

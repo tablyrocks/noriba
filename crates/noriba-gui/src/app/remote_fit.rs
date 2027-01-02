@@ -116,6 +116,7 @@ impl App {
     /// A person (never a CLI request, an exit or a fallback) made the active terminal active, or came back to the window.
     pub(in crate::app) fn note_user_selected(&mut self) {
         self.take_back_active_size();
+        self.note_viewer_selected();
     }
 
     /// The size `tid` has now: `decide` of the layout and the wish in force.
@@ -260,8 +261,8 @@ impl App {
         true
     }
 
-    /// The earliest of a held-back resize and the end of a lost viewer's grace.
-    fn arm_remote_fit_deadline(&mut self) {
+    /// The earliest of a held-back resize, the end of a lost viewer's grace and this PC's own waiting fit.
+    pub(super) fn arm_remote_fit_deadline(&mut self) {
         let held = self.remote_fits.terminals.values();
         let lost = self.remote_fits.slots.iter();
         let next = held
@@ -270,6 +271,7 @@ impl App {
                 lost.filter(|(_, s)| s.target.is_some())
                     .filter_map(|(_, s)| s.lost_at.map(|at| at + FIT_GRACE)),
             )
+            .chain(self.viewer_fit.due())
             .min();
         self.frame_deadlines.disarm(DeadlineKind::RemoteFit);
         // Ask for this deadline itself, not the earliest: while the window is hidden a past

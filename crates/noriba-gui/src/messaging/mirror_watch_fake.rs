@@ -46,6 +46,8 @@ pub(super) struct ConnRec {
     pub(super) got_hello: bool,
     /// The watcher closed its side.
     pub(super) eof: bool,
+    /// Every frame after the watcher's `Hello` but heartbeats, in the order read.
+    pub(super) frames: Vec<MirrorFrame>,
 }
 
 #[derive(Default)]
@@ -69,6 +71,8 @@ pub(super) struct Cfg {
     pub(super) hello_instance: [u8; 16],
     pub(super) key: MasterKey,
     pub(super) mode: Mode,
+    /// The app version its `Hello` names.
+    pub(super) app_version: Arc<Mutex<String>>,
     /// The first terminal list goes out once this is true.
     pub(super) list_gate: Arc<AtomicBool>,
     /// The connection ends once this is true.
@@ -84,6 +88,7 @@ pub(super) struct Cfg {
 pub(super) struct Fake {
     pub(super) port: u16,
     pub(super) seen: Arc<Mutex<Seen>>,
+    pub(super) app_version: Arc<Mutex<String>>,
     pub(super) list_gate: Arc<AtomicBool>,
     pub(super) close_gate: Arc<AtomicBool>,
     pub(super) extra: Arc<Mutex<Vec<MirrorFrame>>>,
@@ -182,11 +187,11 @@ pub(super) fn serve(
         thread::spawn(move || {
             loop {
                 match input.read(&mut rs) {
-                    Ok(bytes) => {
-                        if matches!(MirrorFrame::decode(&bytes), Ok(MirrorFrame::Hello { .. })) {
-                            lock(&seen).conns[idx].got_hello = true;
-                        }
-                    }
+                    Ok(bytes) => match MirrorFrame::decode(&bytes) {
+                        Ok(MirrorFrame::Hello { .. }) => lock(&seen).conns[idx].got_hello = true,
+                        Ok(MirrorFrame::Heartbeat) | Err(_) => {}
+                        Ok(frame) => lock(&seen).conns[idx].frames.push(frame),
+                    },
                     Err(_) => {
                         lock(&seen).conns[idx].eof = true;
                         return;
@@ -200,7 +205,7 @@ pub(super) fn serve(
         instance: cfg.hello_instance,
         host: "fake".into(),
         os: HostOs::Other,
-        app_version: "0.13.0".into(),
+        app_version: lock(&cfg.app_version).clone(),
         listen_port: 0,
     };
     if out.write(&mut s, &hello.encode()).is_err() {
@@ -255,12 +260,14 @@ pub(super) fn fake_full(
     let list_gate = Arc::new(AtomicBool::new(true));
     let close_gate = Arc::new(AtomicBool::new(false));
     let extra = Arc::new(Mutex::new(Vec::new()));
+    let app_version = Arc::new(Mutex::new("0.13.0".to_string()));
     let guard = ProjectGuard::with_budget_cap(Arc::new(SystemClock), 64);
     let cfg = Arc::new(Cfg {
         instance,
         hello_instance,
         key,
         mode,
+        app_version: app_version.clone(),
         list_gate: list_gate.clone(),
         close_gate: close_gate.clone(),
         extra: extra.clone(),
@@ -292,6 +299,7 @@ pub(super) fn fake_full(
     Fake {
         port,
         seen,
+        app_version,
         list_gate,
         close_gate,
         extra,
@@ -414,6 +422,8 @@ pub(super) fn test_shared() -> Shared {
     Shared {
         inbox: Arc::new(Mutex::new(RemoteInbox::default())),
         desired: Mutex::new(HashMap::new()),
+        desired_fits: Mutex::new(HashMap::new()),
+        fit_rev: AtomicU64::new(0),
         last_heard: Mutex::new(HashMap::new()),
         outbox: Outbox::default(),
         wake: Arc::new(|| {}),

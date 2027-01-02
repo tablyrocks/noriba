@@ -77,6 +77,8 @@ fn a_newer_terminal_list_replaces_an_undrained_one_of_the_same_peer() {
     let shared = Shared {
         inbox: Arc::new(Mutex::new(RemoteInbox::default())),
         desired: Mutex::new(HashMap::new()),
+        desired_fits: Mutex::new(HashMap::new()),
+        fit_rev: AtomicU64::new(0),
         last_heard: Mutex::new(HashMap::new()),
         outbox: Outbox::default(),
         wake: Arc::new(|| {}),
@@ -99,7 +101,7 @@ fn a_newer_terminal_list_replaces_an_undrained_one_of_the_same_peer() {
 fn a_changed_wants_goes_out_before_a_queued_seen() {
     let outbox = Outbox::default();
     let peer = PeerKey { instance: [1; 16] };
-    let conn = outbox.open(&peer, true, true);
+    let conn = outbox.open(&peer, true, true, true);
     assert!(outbox.send_seen(&peer, [2; 16], 3));
     let mut last_sent = None;
 
@@ -131,6 +133,8 @@ fn test_shared() -> Shared {
     Shared {
         inbox: Arc::new(Mutex::new(RemoteInbox::default())),
         desired: Mutex::new(HashMap::new()),
+        desired_fits: Mutex::new(HashMap::new()),
+        fit_rev: AtomicU64::new(0),
         last_heard: Mutex::new(HashMap::new()),
         outbox: Outbox::default(),
         wake: Arc::new(|| {}),
@@ -169,8 +173,8 @@ fn peer_lost(shared: &Shared) -> Vec<String> {
 fn ending_a_replaced_session_leaves_the_peer_to_its_new_connection() {
     let shared = test_shared();
     let p = PeerKey { instance: [7; 16] };
-    let old = shared.outbox.open(&p, true, true);
-    let new = shared.outbox.open(&p, true, true);
+    let old = shared.outbox.open(&p, true, true, true);
+    let new = shared.outbox.open(&p, true, true, true);
     shared.heard(&p);
     shared.put_screen(&p, [1; 16], screen());
 
@@ -208,8 +212,8 @@ fn stale_events(shared: &Shared) -> usize {
 fn only_the_current_session_timing_out_marks_the_peer_stale() {
     let shared = test_shared();
     let p = PeerKey { instance: [9; 16] };
-    let old = shared.outbox.open(&p, true, true);
-    let new = shared.outbox.open(&p, true, true);
+    let old = shared.outbox.open(&p, true, true, true);
+    let new = shared.outbox.open(&p, true, true, true);
     report_stale(&shared, &p, &old);
     assert_eq!(
         stale_events(&shared),

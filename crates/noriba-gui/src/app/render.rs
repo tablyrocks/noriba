@@ -428,6 +428,7 @@ impl App {
         self.sync_messaging_incoming();
         self.sync_named_status_modal();
         self.sync_project_peers_modal();
+        self.sync_viewer_fit(Instant::now());
         self.sync_remote_fit(Instant::now());
         self.sync_remote_input();
         self.sync_deliveries(Instant::now());
@@ -515,6 +516,7 @@ impl App {
         self.mark_peer_attention(&mut tree);
         self.mark_held_deliveries(&mut tree);
         self.resize_all_project_sessions_to_layout(&tree);
+        self.sync_viewer_fit(now);
 
         // A page this frame cannot show must not keep the keys: drop its
         // focus before drawing, so this frame already declares it unfocused.

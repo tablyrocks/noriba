@@ -364,6 +364,8 @@ pub struct App {
     remote_seen_recorder: Option<Vec<remote_seen::SeenSent>>,
     /// #479: which terminals are sized for a viewing PC.
     remote_fits: remote_fit::RemoteFits,
+    /// #479: what the host PC of the shown remote terminal is told of its size.
+    viewer_fit: remote_fit_viewer::ViewerFit,
     /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
     /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
     /// can re-derive `integration_enabled` via `compose_integration_enabled`
@@ -516,6 +518,7 @@ mod previews;
 mod project_order;
 mod remote;
 mod remote_fit;
+mod remote_fit_viewer;
 mod remote_lists;
 mod render;
 mod sidebar;

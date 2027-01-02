@@ -50,6 +50,8 @@ pub(crate) struct Conn {
     supports_input: bool,
     /// Whether the peer's `Hello` says it accepts `Seen` (#155).
     supports_seen: bool,
+    /// Whether the peer's `Hello` says it accepts `Fit` (#479).
+    supports_fit: bool,
 }
 
 impl Conn {
@@ -73,6 +75,10 @@ impl Conn {
         drop(st);
         self.wake.notify_all();
         true
+    }
+
+    pub(crate) fn supports_fit(&self) -> bool {
+        self.supports_fit
     }
 
     /// The next `Seen` to write, if any.
@@ -138,6 +144,7 @@ impl Outbox {
         peer: &PeerKey,
         supports_input: bool,
         supports_seen: bool,
+        supports_fit: bool,
     ) -> Arc<Conn> {
         let conn = Arc::new(Conn {
             state: Mutex::new(ConnState {
@@ -148,6 +155,7 @@ impl Outbox {
             hold: self.hold.clone(),
             supports_input,
             supports_seen,
+            supports_fit,
         });
         if let Some(old) = lock(&self.conns).insert(peer.clone(), conn.clone()) {
             old.shut();
@@ -220,7 +228,7 @@ mod tests {
     fn a_full_queue_refuses_and_close_returns_what_is_left() {
         let outbox = Outbox::default();
         let peer = PeerKey { instance: [1; 16] };
-        let conn = outbox.open(&peer, true, true);
+        let conn = outbox.open(&peer, true, true, true);
         for n in 0..MAX_QUEUED_INPUTS as u64 {
             assert!(outbox.send(&peer, input(n)));
         }
@@ -237,7 +245,7 @@ mod tests {
     fn an_old_peer_takes_nothing() {
         let outbox = Outbox::default();
         let peer = PeerKey { instance: [1; 16] };
-        let conn = outbox.open(&peer, false, false);
+        let conn = outbox.open(&peer, false, false, false);
         assert!(!outbox.send(&peer, input(1)));
         assert!(outbox.close(&peer, &conn, || {}).is_empty());
     }
@@ -246,9 +254,9 @@ mod tests {
     fn a_new_connection_does_not_inherit_the_old_queue() {
         let outbox = Outbox::default();
         let peer = PeerKey { instance: [1; 16] };
-        let old = outbox.open(&peer, true, true);
+        let old = outbox.open(&peer, true, true, true);
         assert!(outbox.send(&peer, input(1)));
-        let new = outbox.open(&peer, true, true);
+        let new = outbox.open(&peer, true, true, true);
         assert!(new.pop().is_none());
         // Closing the stale connection leaves the new one registered.
         assert_eq!(outbox.close(&peer, &old, || {}), vec![1]);
@@ -259,7 +267,7 @@ mod tests {
     fn an_old_peer_takes_no_seen() {
         let outbox = Outbox::default();
         let peer = PeerKey { instance: [1; 16] };
-        let conn = outbox.open(&peer, true, false);
+        let conn = outbox.open(&peer, true, false, false);
         assert!(!outbox.send_seen(&peer, [2; 16], 3));
         assert!(conn.pop_seen().is_none());
     }
@@ -271,8 +279,8 @@ mod tests {
     fn closing_a_replaced_connection_reports_it_and_keeps_the_peer_live() {
         let outbox = Outbox::default();
         let peer = PeerKey { instance: [1; 16] };
-        let old = outbox.open(&peer, true, true);
-        let new = outbox.open(&peer, true, true);
+        let old = outbox.open(&peer, true, true, true);
+        let new = outbox.open(&peer, true, true, true);
         let mut ran = Vec::new();
         outbox.if_current(&peer, &old, || ran.push("old current"));
         outbox.if_current(&peer, &new, || ran.push("new current"));
@@ -288,8 +296,8 @@ mod tests {
     fn waiting_on_a_shut_connection_still_takes_the_turn() {
         let outbox = Outbox::default();
         let peer = PeerKey { instance: [1; 16] };
-        let old = outbox.open(&peer, true, true);
-        let _new = outbox.open(&peer, true, true);
+        let old = outbox.open(&peer, true, true, true);
+        let _new = outbox.open(&peer, true, true, true);
         // Five turns: a spurious condvar wakeup can cut one short, not all.
         let start = std::time::Instant::now();
         for _ in 0..5 {
@@ -306,9 +314,9 @@ mod tests {
     fn seen_is_not_carried_to_a_new_connection() {
         let outbox = Outbox::default();
         let peer = PeerKey { instance: [1; 16] };
-        let old = outbox.open(&peer, true, true);
+        let old = outbox.open(&peer, true, true, true);
         assert!(outbox.send_seen(&peer, [2; 16], 3));
-        let new = outbox.open(&peer, true, true);
+        let new = outbox.open(&peer, true, true, true);
         assert!(new.pop_seen().is_none());
         assert!(
             outbox.close(&peer, &old, || {}).is_empty(),

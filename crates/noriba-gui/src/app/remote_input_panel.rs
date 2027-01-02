@@ -214,6 +214,7 @@ impl App {
         let Some(project) = self.state.remote.peer(&peer).map(|p| p.project) else {
             return false;
         };
+        self.flush_viewer_fit();
         self.state.next_reply_seq += 1;
         let seq = self.state.next_reply_seq;
         let sent_text = match &action {

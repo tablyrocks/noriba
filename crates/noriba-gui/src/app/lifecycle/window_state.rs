@@ -66,6 +66,7 @@ impl App {
             self.drop_link_hover_on_focus_loss();
             self.clear_tooltip();
             self.cancel_rail_drag();
+            self.settle_viewer_fit();
         }
         self.refresh_blink_tick_awake();
         // Cursor visual (filled ↔ hollow) changes with focus, so redraw.
@@ -86,6 +87,7 @@ impl App {
         self.state.window_state.minimized = minimized;
         if minimized {
             self.clear_tooltip();
+            self.release_viewer_fit();
         }
         self.refresh_blink_tick_awake();
         self.refresh_anim_tick_awake();

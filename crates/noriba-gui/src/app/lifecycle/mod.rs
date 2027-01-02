@@ -404,6 +404,7 @@ impl App {
             remote_input_recorder: None,
             remote_seen_recorder: None,
             remote_fits: Default::default(),
+            viewer_fit: Default::default(),
             cli,
             hook_dir,
             home_dir: noriba_dirs::home_dir(),

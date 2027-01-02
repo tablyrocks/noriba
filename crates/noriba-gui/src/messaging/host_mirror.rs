@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use noriba_messaging::mirror::{
-    InputAction, InputOutcome, TerminalState, TerminalUuid, WaitKinds, WireList,
+    FitTarget, InputAction, InputOutcome, TerminalState, TerminalUuid, WaitKinds, WireList,
 };
 
 use super::MessagingHost;
@@ -108,6 +108,20 @@ impl MessagingHost {
     pub fn set_wants(&self, peer: &PeerKey, terminals: Vec<TerminalUuid>) {
         if let Some(w) = &self.watcher {
             w.set_wants(peer, terminals);
+        }
+    }
+
+    /// See `MirrorWatcher::set_fit`.
+    pub(crate) fn set_remote_fit(&self, peer: &PeerKey, target: Option<FitTarget>, operated: bool) {
+        if let Some(w) = &self.watcher {
+            w.set_fit(peer, target, operated);
+        }
+    }
+
+    /// See `MirrorWatcher::settle_fit`.
+    pub(crate) fn settle_remote_fit(&self, peer: &PeerKey) {
+        if let Some(w) = &self.watcher {
+            w.settle_fit(peer);
         }
     }
 
