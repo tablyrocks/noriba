@@ -478,6 +478,7 @@ impl InputRouter {
                 app.send_remote_active_key(InputKey::ScrollUp);
                 return KeyRouted::Consumed;
             }
+            app.take_back_active_size();
             app.scroll_page_up();
             app.invalidate();
             return KeyRouted::Consumed;
@@ -487,6 +488,7 @@ impl InputRouter {
                 app.send_remote_active_key(InputKey::ScrollDown);
                 return KeyRouted::Consumed;
             }
+            app.take_back_active_size();
             app.scroll_page_down();
             app.invalidate();
             return KeyRouted::Consumed;
@@ -669,6 +671,14 @@ impl InputRouter {
                 // only the terminal body may see a non-left press.
                 if button != MouseButton::Left && !is_main_terminal_body {
                     self.pressed_route[button_idx(button)] = None;
+                    return;
+                }
+                // #479: the text moves, so this press only takes the size back.
+                if is_main_terminal_body && app.take_back_active_size() {
+                    self.pressed_route[button_idx(button)] = None;
+                    self.dragging = false;
+                    self.last_click_at = None;
+                    app.invalidate();
                     return;
                 }
                 // #3: Ctrl / Cmd + left on a link opens it; nothing of this

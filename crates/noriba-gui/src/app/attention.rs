@@ -181,6 +181,7 @@ impl App {
             return false;
         };
         self.set_active_terminal(target);
+        self.note_user_selected();
         true
     }
 

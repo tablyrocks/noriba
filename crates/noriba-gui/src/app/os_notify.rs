@@ -109,6 +109,7 @@ impl App {
             return;
         }
         self.set_active_terminal(tid);
+        self.note_user_selected();
         self.invalidate();
     }
 

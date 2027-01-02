@@ -585,6 +585,8 @@ impl App {
             }
             return WheelOutcome::NoOp;
         }
+        // #479: before the cell under the pointer is worked out.
+        self.take_back_active_size();
         let shift = mods & MOD_SHIFT != 0;
         let tracking = self
             .active_session()

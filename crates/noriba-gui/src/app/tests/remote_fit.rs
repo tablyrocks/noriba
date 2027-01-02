@@ -18,25 +18,25 @@ use crate::widget_id::NewTerminalShell;
 use crate::widget_tree::{WidgetNode, WidgetTree};
 
 const PASS: &str = "fit-test-passcode";
-const HOST_SIZE: (u16, u16) = (400, 100);
-const LAPTOP: (u16, u16) = (160, 45);
-const A: u8 = 7;
+pub(super) const HOST_SIZE: (u16, u16) = (400, 100);
+pub(super) const LAPTOP: (u16, u16) = (160, 45);
+pub(super) const A: u8 = 7;
 const B: u8 = 8;
 
-type Fake = Arc<Mutex<FakePty>>;
+pub(super) type Fake = Arc<Mutex<FakePty>>;
 
-fn ms(n: u64) -> Duration {
+pub(super) fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
 /// A joined, sharing fake terminal, laid out at `HOST_SIZE` through the layout pass.
-struct Fx {
-    app: App,
-    pid: ProjectId,
-    tid: TerminalId,
-    fake: Fake,
+pub(super) struct Fx {
+    pub(super) app: App,
+    pub(super) pid: ProjectId,
+    pub(super) tid: TerminalId,
+    pub(super) fake: Fake,
     /// A minute ago: the resizes the tests time from it never hold back one made at the real clock.
-    t0: Instant,
+    pub(super) t0: Instant,
 }
 
 fn set_passcode(app: &mut App, pid: ProjectId) {
@@ -61,7 +61,7 @@ fn join(app: &mut App, tid: TerminalId) {
 }
 
 /// Runs the layout pass with a main area that holds exactly `size` cells.
-fn lay_out(app: &mut App, size: (u16, u16)) {
+pub(super) fn lay_out(app: &mut App, size: (u16, u16)) {
     let tree = tree_of(app, size);
     app.resize_all_project_sessions_to_layout(&tree);
 }
@@ -82,7 +82,7 @@ fn tree_of(app: &mut App, size: (u16, u16)) -> WidgetTree {
     tree
 }
 
-fn fx_of(mut app: App) -> Fx {
+pub(super) fn fx_of(mut app: App) -> Fx {
     let pid = app.state().active_project.expect("seeded project");
     set_passcode(&mut app, pid);
     let (tid, fake) = app.test_seed_fake_session();
@@ -101,7 +101,7 @@ fn fx_of(mut app: App) -> Fx {
     fx
 }
 
-fn fx() -> Fx {
+pub(super) fn fx() -> Fx {
     fx_of(App::new_test_app().unwrap())
 }
 
@@ -134,7 +134,12 @@ fn barrier(client: &mut TestMirrorClient) {
 }
 
 /// `Wants` the terminal and sends a `Fit` for it (`None`: "not using it"), read by the host on return.
-fn fit(client: &mut TestMirrorClient, tid: TerminalId, size: Option<(u16, u16)>, operated: bool) {
+pub(super) fn fit(
+    client: &mut TestMirrorClient,
+    tid: TerminalId,
+    size: Option<(u16, u16)>,
+    operated: bool,
+) {
     let terminal = tid.into_uuid().into_bytes();
     client.send(&MirrorFrame::Wants {
         terminals: vec![terminal],
@@ -150,7 +155,7 @@ fn fit(client: &mut TestMirrorClient, tid: TerminalId, size: Option<(u16, u16)>,
     barrier(client);
 }
 
-fn input(client: &mut TestMirrorClient, tid: TerminalId, key: InputKey) {
+pub(super) fn input(client: &mut TestMirrorClient, tid: TerminalId, key: InputKey) {
     client.send(&MirrorFrame::Input {
         seq: 1,
         terminal: tid.into_uuid().into_bytes(),
@@ -159,30 +164,30 @@ fn input(client: &mut TestMirrorClient, tid: TerminalId, key: InputKey) {
     barrier(client);
 }
 
-fn size_of(app: &App, tid: TerminalId) -> (u16, u16) {
+pub(super) fn size_of(app: &App, tid: TerminalId) -> (u16, u16) {
     let session = &app.sessions[&tid];
     (session.cols(), session.rows())
 }
 
 impl Fx {
-    fn size(&self) -> (u16, u16) {
+    pub(super) fn size(&self) -> (u16, u16) {
         size_of(&self.app, self.tid)
     }
 
-    fn resizes(&self) -> Vec<(u16, u16, usize)> {
+    pub(super) fn resizes(&self) -> Vec<(u16, u16, usize)> {
         self.fake.lock().unwrap().resizes().to_vec()
     }
 
-    fn viewer(&self, peer: u8) -> TestMirrorClient {
+    pub(super) fn viewer(&self, peer: u8) -> TestMirrorClient {
         connect(&self.app, self.pid, peer, "laptop")
     }
 
-    fn sync(&mut self, after: Duration) {
+    pub(super) fn sync(&mut self, after: Duration) {
         self.app.sync_remote_fit(self.t0 + after);
     }
 
     /// A viewer whose operated fit of `LAPTOP` is in force.
-    fn fitted(&mut self) -> TestMirrorClient {
+    pub(super) fn fitted(&mut self) -> TestMirrorClient {
         let mut client = self.viewer(A);
         fit(&mut client, self.tid, Some(LAPTOP), true);
         self.sync(Duration::ZERO);
@@ -191,13 +196,13 @@ impl Fx {
     }
 
     /// What a person using the terminal on its own PC does to it (Task 5 hooks the entry points).
-    fn owner_operates(&mut self) {
+    pub(super) fn owner_operates(&mut self) {
         let entry = self.app.remote_fits.terminals.get_mut(&self.tid);
         entry.expect("an operated terminal").operator = Operator::Owner;
     }
 
     /// Closes the connection of `client` and answers when the host marked its slot lost.
-    fn lose(&mut self, client: TestMirrorClient) -> Instant {
+    pub(super) fn lose(&mut self, client: TestMirrorClient) -> Instant {
         drop(client);
         let end = Instant::now() + Duration::from_secs(5);
         loop {

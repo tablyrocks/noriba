@@ -63,6 +63,7 @@ impl App {
         if text.is_empty() {
             return;
         }
+        self.take_back_size(tid);
         if self.paste_into(tid, &text, false) {
             self.focus_terminal_after_list_insert();
         }

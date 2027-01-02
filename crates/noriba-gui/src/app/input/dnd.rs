@@ -70,6 +70,8 @@ impl App {
         if self.state.is_remote(tid) {
             return;
         }
+        // #479: the program gets the new size before the paste.
+        self.take_back_size(tid);
         self.paste_into(tid, text, true);
     }
 

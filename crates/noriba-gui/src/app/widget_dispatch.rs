@@ -39,6 +39,7 @@ impl App {
                 });
                 self.start_gradient_transition(prev_active, self.state.active_terminal);
                 self.mark_dirty();
+                self.note_user_selected();
                 None
             }
             WidgetAction::EditProject(pid) => {
@@ -73,6 +74,7 @@ impl App {
             }
             WidgetAction::SelectTerminal(tid) => {
                 self.set_active_terminal(tid);
+                self.note_user_selected();
                 None
             }
             WidgetAction::ListOpenRow { rev, index, shift } => {

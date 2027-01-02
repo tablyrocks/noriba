@@ -60,6 +60,7 @@ impl App {
         self.state.window_state.focused = focused;
         if focused {
             self.restart_download_guards();
+            self.note_user_selected();
         }
         if !focused {
             self.drop_link_hover_on_focus_loss();

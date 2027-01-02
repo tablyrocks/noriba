@@ -91,6 +91,33 @@ impl App {
         self.arm_remote_fit_deadline();
     }
 
+    /// A person used the local terminal `tid` here: its own layout size is back at once. `true` when it was fitted.
+    pub(in crate::app) fn take_back_size(&mut self, tid: TerminalId) -> bool {
+        let shrunk = self.sized_for(tid).is_some();
+        let Some(fitted) = self.remote_fits.terminals.get_mut(&tid) else {
+            return false;
+        };
+        fitted.operator = Operator::Owner;
+        // Giving a wish up here never waits for the interval; a held-back one keeps its time.
+        if fitted.wish.is_some() {
+            fitted.changed = None;
+        }
+        self.update_fit(tid, Instant::now());
+        self.arm_remote_fit_deadline();
+        shrunk
+    }
+
+    /// `take_back_size` for the active terminal.
+    pub(in crate::app) fn take_back_active_size(&mut self) -> bool {
+        let active = self.state.active_terminal;
+        active.is_some_and(|tid| self.take_back_size(tid))
+    }
+
+    /// A person (never a CLI request, an exit or a fallback) made the active terminal active, or came back to the window.
+    pub(in crate::app) fn note_user_selected(&mut self) {
+        self.take_back_active_size();
+    }
+
     /// The size `tid` has now: `decide` of the layout and the wish in force.
     pub(super) fn fitted_size(&self, tid: TerminalId, layout: (u16, u16)) -> (u16, u16) {
         let wish = self.remote_fits.terminals.get(&tid);

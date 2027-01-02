@@ -48,6 +48,7 @@ mod project_order;
 mod project_peers_modal;
 mod rail_drag;
 mod remote_fit;
+mod remote_fit_owner;
 mod remote_input;
 mod remote_input_apply;
 mod remote_input_edit_keys;

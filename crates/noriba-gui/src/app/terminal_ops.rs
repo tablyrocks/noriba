@@ -526,6 +526,8 @@ impl App {
         if prev_active_terminal != self.state.active_terminal {
             self.start_gradient_transition(prev_active_terminal, self.state.active_terminal);
         }
+        // Only a person cycles projects (the keys and the menu).
+        self.note_user_selected();
     }
 
     /// Task 17 calls this on WM_KEYUP (Ctrl release) to flush the cycle:

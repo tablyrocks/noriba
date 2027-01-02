@@ -178,7 +178,7 @@ impl App {
         if !is_alive {
             return KeySent::default();
         }
-        let Some(session) = self.sessions.get_mut(&tid) else {
+        let Some(session) = self.sessions.get(&tid) else {
             return KeySent::default();
         };
         let app_mode = session.terminal().cursor_key_app_mode();
@@ -186,6 +186,13 @@ impl App {
         if bytes.is_empty() {
             return KeySent::default();
         }
+        // #479: the program gets the new size before the key.
+        if matches!(input, KeyInput::Local) {
+            self.take_back_size(tid);
+        }
+        let Some(session) = self.sessions.get_mut(&tid) else {
+            return KeySent::default();
+        };
         // Any keypress that will be sent to the shell also snaps the
         // viewport back to the live tail (browsing history must never
         // eat what the user is trying to type) and drops the selection.
@@ -274,6 +281,7 @@ impl App {
                 if prev_active != self.state.active_terminal {
                     self.start_gradient_transition(prev_active, self.state.active_terminal);
                     self.mark_dirty();
+                    self.note_user_selected();
                 }
                 true
             }
@@ -287,6 +295,7 @@ impl App {
                 if prev_active != self.state.active_terminal {
                     self.start_gradient_transition(prev_active, self.state.active_terminal);
                     self.mark_dirty();
+                    self.note_user_selected();
                 }
                 true
             }
@@ -297,6 +306,7 @@ impl App {
                 if prev_active != self.state.active_terminal {
                     self.start_gradient_transition(prev_active, self.state.active_terminal);
                     self.mark_dirty();
+                    self.note_user_selected();
                 }
                 true
             }
@@ -439,6 +449,7 @@ impl App {
         if text.is_empty() || self.active_is_remote() {
             return;
         }
+        self.take_back_active_size();
         let Some(session) = self.active_session_mut() else {
             return;
         };
