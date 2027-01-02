@@ -344,12 +344,12 @@
 
 **Files:** Create: `crates/noriba-gui/tests/remote_fit_e2e.rs` (the `Publisher` / `viewer` pattern of `remote_view_e2e.rs`, two `App`s over loopback)
 
-- [ ] **Step 1: Write the tests**:
+- [x] **Step 1: Write the tests**:
   - `selecting_shrinks_and_a_host_key_restores`: host layout larger than the viewer's; after selecting, the host session and the viewer's `RemoteTerminal.cols/lines` equal the viewer's grid and `remote_scale` is 1.0; a key on the host brings the layout size back.
   - `a_woken_viewer_does_not_steal_the_size`: fit, cut the connection, a host key, reconnect -> still the layout size; a scroll on the viewer then fits it.
   - `the_last_of_two_viewers_wins`.
-- [ ] **Step 2: Run** `cargo test -p noriba-gui --test remote_fit_e2e`; expect PASS. A failure here is a bug in Tasks 3-6: fix it there, with a unit test.
-- [ ] **Step 3: Commit, push, post the review verdict to the PR**
+- [x] **Step 2: Run** `cargo test -p noriba-gui --test remote_fit_e2e`; expect PASS. A failure here is a bug in Tasks 3-6: fix it there, with a unit test.
+- [x] **Step 3: Commit, push, post the review verdict to the PR**
   Commit: `test(gui): cover fitting a remote terminal across two and three PCs (#479)`
 
 ### Task 9: ADR, rules, guides and the QA manifest
