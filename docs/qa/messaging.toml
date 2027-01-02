@@ -5068,26 +5068,30 @@ paths = [
   "crates/noriba-gui/src/app/remote_fit.rs",
   "crates/noriba-gui/src/app/remote_fit_viewer.rs",
   "crates/noriba-gui/src/messaging/mirror_fits.rs",
-  "crates/noriba-gui/src/messaging/mirror_watch_fits.rs",
+  "crates/noriba-gui/src/messaging/mirror_watch.rs",
+  "crates/noriba-gui/src/messaging/mirror_watch_client.rs",
+  "crates/noriba-gui/src/messaging/mirror_publish_serve.rs",
+  "crates/noriba-gui/src/widget_tree/draw/preview.rs",
+  "crates/noriba-gallery/src/viewer/widget_sections.rs",
 ]
 steps = """
 Each PC runs the branch build with its own throwaway profile: NORIBA_DEV_PROFILE=<absolute folder> cargo run -p noriba-gui. Give both profiles the same project name and passcode.
-1. Gallery: cargo run -p noriba-gallery, Header section, verify the 'Sized for laptop' header sample renders cleanly.
-2. On the host PC (4K or larger), maximize the window and run Claude Code or Antigravity CLI in a joined terminal. On the smaller viewing PC, select that remote terminal.
-3. On the host PC, check the terminal is centered and the header ends with 'Sized for <viewer-host>'. Check the preview card does not clip the right edge.
-4. Click once inside the terminal body on the host PC. Check it restores immediately without selecting text or sending the click to the app.
-5. Select the remote terminal on the viewing PC again, then minimize the viewing PC's window (and separately switch to another tab). Check the host PC restores immediately.
-6. With a third PC (or swapped roles), select from the second viewer and confirm the last operating PC wins.
-7. Disconnect the viewing PC abruptly (e.g. kill the process) and verify the host restores within ~25 s.
-8. Repeat with Windows and macOS roles swapped (Windows hosts, macOS views; then macOS hosts, Windows views).
+0. Gallery: cargo run -p noriba-gallery, Widgets page, inspect 'MainTerminalContainer — sized for a viewing PC (#479)'.
+1. On the 4K host PC, maximize the window and run Claude Code in a joined terminal. On the laptop, select that remote terminal.
+2. On the laptop, scroll back, send a reply, and use the arrow keys.
+3. Click once inside the terminal body on the 4K host PC (drag slightly to check selection does not start). Then scroll on the laptop.
+4. Rapidly step through three or more joined remote terminals on the laptop, stopping on the last one.
+5. Put the laptop to sleep (or suspend its network). While it is asleep, operate the terminal on the 4K host PC, then wake the laptop. Repeat without operating the host PC and wait ~25 s after the laptop vanishes.
+6. Minimize the 4K host PC's window and select the joined terminal on the laptop.
+7. Repeat steps 1-3 with Antigravity CLI, with MacBook Pro as the viewer, and with MacBook Pro as the host viewed from the 4K PC.
 """
 expect = """
-1. The header sample shows 'Sized for laptop' clearly without truncation or overlap.
-2. The remote terminal resizes to fit the viewing PC at normal font size without scaling down.
-3. The host shows the fitted terminal centered with 'Sized for <viewer-host>' in the header and an unclipped preview card.
-4. The first click restores the host layout immediately and does nothing else.
-5. Minimizing or switching away on the viewing PC restores the host layout immediately.
-6. The last operating viewer decides the size.
-7. The host restores after the stale detection plus the 10 s grace (~25 s total).
-8. The same in both directions.
+0. The sample shows 'Sized for <host>' clearly without truncation or overlap.
+1. The remote terminal resizes to fit the laptop at normal font size without scaling down; the 4K host shows it centered with 'Sized for <laptop>' in the header and an unclipped preview card.
+2. Scrolling, replies, and arrow keys work without the resize jumping the scrollback back to the live end.
+3. The first click on the host restores the full 4K size immediately without selecting text or sending the click to the app; scrolling on the laptop re-fits the terminal to the laptop.
+4. Only the terminal stopped on resizes; terminals passed over quickly are not redrawn.
+5. After waking, the host keeps its 4K size (the reconnecting laptop does not steal it). Without host operation, the host restores its full size within ~25 s (stale detection plus the 10 s grace).
+6. The terminal still resizes to fit the laptop while the host window is minimized.
+7. Antigravity CLI and MacBook Pro as viewer behave the same; when MacBook Pro hosts and the 4K PC views, the size does not change (never larger than the host layout).
 """

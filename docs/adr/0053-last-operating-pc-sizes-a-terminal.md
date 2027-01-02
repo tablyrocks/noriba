@@ -33,7 +33,7 @@ Agent TUIs draw to the full width of the terminal, so zooming in locally would f
 - **Good**: remote terminals are readable at normal font size without manual steps, and TUI reflow verified cleanly on Windows (4K) and macOS for both Claude Code and Antigravity CLI (spec §6).
 - **A passcode holder can resize a shared terminal** within the host's layout and the 40×10 floor. `--no-screen` prevents it.
 - **Both PCs need 1.2.0 or later.** Older peers keep the previous scaled-down view with no error.
-- **Rules**: `.agents/rules/invariants.md` §13 (Remote Fit Size).
+- **Rules**: `.agents/rules/invariants.md` §13 (Fit Frame, Fit Publishing, Host Remote Fit Size, Owner Take-Back Hooks, Viewer Fit Sending, Fit Display).
 
 ## References
 
