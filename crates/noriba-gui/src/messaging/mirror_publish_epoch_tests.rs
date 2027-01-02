@@ -14,6 +14,7 @@ fn input() -> IncomingInput {
     IncomingInput {
         subscriber: 1,
         host: "h".into(),
+        instance: [0; 16],
         seq: 1,
         terminal: [0; 16],
         action: InputAction::Text("x".into()),

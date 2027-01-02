@@ -423,6 +423,7 @@ impl App {
         self.sync_messaging_incoming();
         self.sync_named_status_modal();
         self.sync_project_peers_modal();
+        self.sync_remote_fit(Instant::now());
         self.sync_remote_input();
         self.sync_deliveries(Instant::now());
         self.sync_remote_seen();

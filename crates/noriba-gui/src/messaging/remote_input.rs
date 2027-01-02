@@ -67,6 +67,8 @@ pub struct IncomingInput {
     pub subscriber: u64,
     /// The subscriber's `Hello` host name (the sender's claim).
     pub host: String,
+    /// The authenticated peer instance of the connection.
+    pub instance: [u8; 16],
     pub seq: u64,
     pub terminal: TerminalUuid,
     pub action: InputAction,
@@ -164,6 +166,7 @@ mod tests {
         let mut input = IncomingInput {
             subscriber: 1,
             host: "h".into(),
+            instance: [0; 16],
             seq: 2,
             terminal: [0; 16],
             action: InputAction::Text("my secret reply".into()),

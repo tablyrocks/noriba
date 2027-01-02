@@ -1,5 +1,21 @@
 //! Host PC side of fitting a remote terminal to the PC that is using it (#479).
 
+use std::time::Instant;
+
+use super::App;
+
+impl App {
+    /// Phase A: drain every host's fits. No size follows them yet; they are only counted into the trace log.
+    pub(crate) fn sync_remote_fit(&mut self, now: Instant) {
+        for host in self.messaging.values() {
+            let fits = host.take_remote_fits(now);
+            if !fits.is_empty() {
+                tracing::trace!("mirror: {} viewer fits taken", fits.len());
+            }
+        }
+    }
+}
+
 /// The smallest grid a viewer's wish can shrink a terminal to, as (columns, rows).
 pub(crate) const MIN_FIT: (u16, u16) = (40, 10);
 

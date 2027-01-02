@@ -576,6 +576,7 @@ fn an_input_of_another_epoch_is_not_applied_and_a_current_one_is() {
     let input = move |epoch: u64| IncomingInput {
         subscriber: 1,
         host: "viewer".into(),
+        instance: [9; 16],
         seq: 1,
         terminal,
         action: InputAction::Text("reply".into()),

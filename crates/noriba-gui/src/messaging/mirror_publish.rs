@@ -36,6 +36,7 @@ use noriba_pty::WakeFn;
 use noriba_terminal::Row;
 
 use super::guard::ProjectGuard;
+use super::mirror_fits::FitSlots;
 use super::mirror_lists::ListRecords;
 use super::registry::{RegistrationGuard, Registry as EpochRegistry};
 use super::remote_input::{IncomingInput, IncomingSeen, MAX_PENDING_INPUTS};
@@ -259,6 +260,9 @@ pub(crate) struct MirrorPublishers {
     /// #474: the list of each sharing terminal. Lock order: `lists`, `sharing`, `inner` and a subscriber's `dirty`
     /// are each taken on their own here; neither `lists` nor `sharing` is held together with `inner`.
     lists: Mutex<ListRecords>,
+    /// #479: the newest fit of each viewing machine. Lock order: `fits` is never held together with `inner`,
+    /// `sharing` or a subscriber's `wants`.
+    fits: Mutex<FitSlots>,
 }
 
 /// Subscriber ids are unique in the process, not per host: a terminal's input ledger outlives a host rebuild and
@@ -284,6 +288,7 @@ impl MirrorPublishers {
             latest: Mutex::default(),
             sharing: Mutex::default(),
             lists: Mutex::default(),
+            fits: Mutex::default(),
         }
     }
 
@@ -357,6 +362,7 @@ impl MirrorPublishers {
             lock(&self.sharing).remove(&id);
             lock(&self.latest).remove(&id);
             lock(&self.lists).put(id, None);
+            self.clear_fits(|fits| fits.drop_terminal(&id));
             self.mark_list_everywhere(id);
         }
     }
@@ -430,6 +436,7 @@ impl MirrorPublishers {
     pub(crate) fn publish_gone(&self, id: TerminalUuid) {
         lock(&self.latest).remove(&id);
         lock(&self.lists).put(id, None);
+        self.clear_fits(|fits| fits.drop_terminal(&id));
         let targets = {
             let mut reg = lock(&self.inner);
             if let Some((all, kinds, _)) = reg.terminals.as_mut() {
@@ -592,10 +599,6 @@ impl MirrorPublishers {
         if table.pending.get(&instance).is_some_and(|p| p.id == id) {
             table.pending.remove(&instance);
         }
-    }
-
-    fn unregister(&self, id: u64) {
-        lock(&self.inner).subs.retain(|s| s.id != id);
     }
 
     /// Whether every subscriber writer has ended (the farewell is flushed).
@@ -826,3 +829,7 @@ mod epoch_tests;
 #[cfg(test)]
 #[path = "mirror_publish_lists_tests.rs"]
 mod lists_tests;
+
+#[cfg(test)]
+#[path = "mirror_publish_fits_tests.rs"]
+mod fits_tests;

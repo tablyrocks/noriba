@@ -10,6 +10,7 @@ use noriba_messaging::mirror::{
 };
 
 use super::MessagingHost;
+use crate::messaging::mirror_fits::FitSlot;
 use crate::messaging::mirror_publish::ScreenSnapshot;
 use crate::messaging::mirror_watch::{MirrorWatcher, PeerKey, RemoteInbox};
 use crate::messaging::remote_input::{IncomingInput, IncomingSeen};
@@ -41,6 +42,11 @@ impl MessagingHost {
     /// #155: `Seen` frames from viewing machines, in arrival order (UI thread).
     pub fn take_remote_seens(&self) -> Vec<IncomingSeen> {
         self.publishers.take_seens()
+    }
+
+    /// #479: the newest fit of each viewing machine (UI thread).
+    pub(crate) fn take_remote_fits(&self, now: Instant) -> Vec<FitSlot> {
+        self.publishers.take_fits(now)
     }
 
     /// Answers the `Input` `seq` of `subscriber`; nothing when it is gone.

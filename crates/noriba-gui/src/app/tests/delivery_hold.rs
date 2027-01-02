@@ -643,6 +643,7 @@ fn remote_from(g: &mut G, subscriber: u64, action: InputAction) -> InputOutcome 
     let input = IncomingInput {
         subscriber,
         host: "viewer".into(),
+        instance: [9; 16],
         seq: 1,
         terminal: g.tid.into_uuid().into_bytes(),
         action,

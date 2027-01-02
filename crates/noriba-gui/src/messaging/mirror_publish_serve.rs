@@ -25,6 +25,7 @@ use noriba_messaging::route::NetView;
 use noriba_terminal::Row;
 
 use crate::messaging::guard::ProjectGuard;
+use crate::messaging::mirror_fits::{FitSlot, FitSlots};
 use crate::messaging::mirror_lists::{ListTurn, list_turn};
 use crate::messaging::mirror_watch::clean_host;
 use crate::messaging::registry::{RegistrationGuard, Registry as EpochRegistry};
@@ -307,6 +308,8 @@ fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
                         .filter(|t| sharing.contains(t))
                         .collect()
                 };
+                // #479: a terminal no longer wanted loses this instance's fit.
+                publishers.clear_fits(|fits| fits.retain_wanted(&peer_instance, &new));
                 let added: Vec<TerminalUuid> = {
                     let mut w = lock(wants);
                     let added = new.iter().filter(|t| !w.contains(*t)).copied().collect();
@@ -341,6 +344,26 @@ fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
                     });
                 }
             }
+            // #479: no rate limit: the slot is one value, and the UI thread limits the resizes.
+            Some(MirrorFrame::Fit { target, operated }) => {
+                let wanted = target.is_none_or(|t| {
+                    let wanted = lock(wants).contains(&t.terminal);
+                    wanted && publishers.is_sharing(&t.terminal)
+                });
+                if wanted {
+                    publishers.push_fit(
+                        FitSlot {
+                            instance: peer_instance,
+                            host: peer_host.clone(),
+                            target,
+                            operated,
+                            epoch,
+                            lost_at: None,
+                        },
+                        &guard,
+                    );
+                }
+            }
             Some(MirrorFrame::Input {
                 seq,
                 terminal,
@@ -359,6 +382,7 @@ fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
                     IncomingInput {
                         subscriber: id,
                         host: peer_host.clone(),
+                        instance: peer_instance,
                         seq,
                         terminal,
                         action,
@@ -383,6 +407,80 @@ fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
                 break;
             }
             None => break,
+        }
+    }
+}
+
+/// #479: the publisher's side of `FitSlots`.
+impl MirrorPublishers {
+    /// Stores a `Fit` and wakes the UI thread; `false` when the connection's credential epoch is over. The stale check
+    /// and the insert are one critical section under the `fits` lock, as in `push_input`.
+    pub(crate) fn push_fit(&self, slot: FitSlot, guard: &ProjectGuard) -> bool {
+        let terminal = slot.target.map(|t| t.terminal);
+        {
+            let mut fits = lock(&self.fits);
+            if guard.is_stale() {
+                return false;
+            }
+            fits.put(slot);
+        }
+        // Sharing may have stopped since the caller looked: `set_sharing` removes the terminal before it drops the
+        // fits, so either this sees it gone or that drop comes after the insert above.
+        if let Some(id) = terminal.filter(|id| !self.is_sharing(id)) {
+            lock(&self.fits).drop_terminal(&id);
+        }
+        (self.wake)();
+        true
+    }
+
+    pub(crate) fn take_fits(&self, now: Instant) -> Vec<FitSlot> {
+        lock(&self.fits).take(now)
+    }
+
+    /// Applies `change` to the slots and wakes the UI thread when it took a terminal from one.
+    pub(super) fn clear_fits(&self, change: impl FnOnce(&mut FitSlots)) {
+        let cleared = {
+            let mut fits = lock(&self.fits);
+            let before = fits.targeted();
+            change(&mut fits);
+            fits.targeted() != before
+        };
+        if cleared {
+            (self.wake)();
+        }
+    }
+
+    /// Removes the subscriber `id`. Its instance's slot is marked lost when no other subscriber of that instance is
+    /// registered, unless a newer connection has stored a fit since this looked.
+    pub(super) fn unregister(&self, id: u64) {
+        let instance = lock(&self.inner)
+            .subs
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.instance);
+        // Not in the table: a newer connection of the instance replaced this one.
+        let Some(instance) = instance else {
+            return;
+        };
+        let stamp = lock(&self.fits).stamp(&instance);
+        let gone = {
+            let mut table = lock(&self.inner);
+            table.subs.retain(|s| s.id != id);
+            !table.subs.iter().any(|s| s.instance == instance)
+        };
+        if !gone || stamp.is_none() {
+            return;
+        }
+        let marked = {
+            let mut fits = lock(&self.fits);
+            let unchanged = fits.stamp(&instance) == stamp;
+            if unchanged {
+                fits.lost(&instance, Instant::now());
+            }
+            unchanged
+        };
+        if marked {
+            (self.wake)();
         }
     }
 }

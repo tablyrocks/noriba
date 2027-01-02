@@ -74,6 +74,7 @@ fn incoming(seq: u64, terminal: [u8; 16], action: InputAction) -> IncomingInput 
     IncomingInput {
         subscriber: 1,
         host: "viewer".into(),
+        instance: [9; 16],
         seq,
         terminal,
         action,
