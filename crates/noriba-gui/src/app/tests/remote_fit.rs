@@ -9,7 +9,7 @@ use noriba_messaging::mirror::{FitTarget, InputAction, InputKey, MirrorFrame};
 use noriba_pty::{FakePty, ProcessExitStatus};
 use noriba_viewer::protocol::IpcRequest;
 
-use crate::app::remote_fit::Operator;
+use crate::app::remote_fit::{MIN_FIT, Operator};
 use crate::app::{App, DeadlineKind};
 use crate::messaging::mirror_fits::FIT_GRACE;
 use crate::messaging::mirror_test_client::TestMirrorClient;
@@ -627,4 +627,40 @@ fn a_fitted_terminal_names_its_pc_in_the_header() {
     g.sync(Duration::ZERO);
     let label = header_label(&mut g.app, g.tid).expect("a label");
     assert_eq!(label.text(), "Running");
+}
+
+#[test]
+fn a_built_tree_carries_the_sized_for_label() {
+    let mut f = fx();
+    let _c = f.fitted();
+    let label = label_of(f.app.test_build_widget_tree()).expect("a label");
+    assert_eq!(
+        last_part(&label),
+        &LabelPart::Text(" · Sized for laptop".into())
+    );
+}
+
+#[test]
+fn the_label_follows_the_layout_of_the_same_frame() {
+    let mut f = fx();
+    let mut c = f.viewer(A);
+    fit(&mut c, f.tid, Some(MIN_FIT), true);
+    f.sync(Duration::ZERO);
+    // A layout that equals the wish: the terminal is not made smaller.
+    lay_out(&mut f.app, MIN_FIT);
+    assert_eq!(f.app.sized_for(f.tid), None);
+
+    // The frame lays the window out larger, while the session keeps its size.
+    f.app.render().unwrap();
+    assert!(
+        f.app.remote_fits.layout > Some(MIN_FIT),
+        "the window is larger"
+    );
+    assert_eq!(f.size(), MIN_FIT);
+    let label = label_of(f.app.last_tree.take().expect("a tree")).expect("a label");
+    assert_eq!(
+        last_part(&label).clone(),
+        LabelPart::Text(" · Sized for laptop".into()),
+        "{label:?}"
+    );
 }

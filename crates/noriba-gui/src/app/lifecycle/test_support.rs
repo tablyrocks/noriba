@@ -494,8 +494,8 @@ impl App {
         );
         self.mark_peer_attention(&mut tree);
         self.mark_held_deliveries(&mut tree);
-        self.mark_remote_fit(&mut tree);
         self.resize_all_project_sessions_to_layout(&tree);
+        self.mark_remote_fit(&mut tree);
         self.plan_preview_cards(&tree, now);
 
         let clip = update_clip.map(|r| Bounds {
