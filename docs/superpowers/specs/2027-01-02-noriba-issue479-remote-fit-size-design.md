@@ -179,6 +179,19 @@ Fit { target: Option<FitTarget>, operated: bool },
 
 計画の最初の作業で、Claude Code と Antigravity CLI を 400 列前後から 160 列前後に変え、また戻す。Windows と macOS の両方で、TUI が正しく描き直されるか、履歴に崩れた行が残るかを見る。読めないほど崩れるなら、実装を進めず洋一郎さんに相談する。
 
+#### 確認の結果 (2027-01-02)
+
+洋一郎さんが、インストール済みの noriba で次の 4 通りを確認した。最大化したウィンドウで表入りの長い回答を出させ、160 列前後に狭め、履歴をさかのぼり、もう一度最大化してプロンプトを打つ。
+
+| OS | エージェント | 結果 |
+| :--- | :--- | :--- |
+| Windows (4K) | Claude Code | 問題なし |
+| Windows (4K) | Antigravity CLI | 問題なし |
+| macOS | Claude Code | 問題なし |
+| macOS | Antigravity CLI | 問題なし |
+
+4 通りとも、表示と履歴に問題は報告されなかった。実装を進める。
+
 ### 自動テスト
 
 - **`noriba-messaging`**: `Fit` の往復、既存の変種のバイト列が不変、`supports_fit` の境界。

@@ -54,10 +54,10 @@
 
 `Session::resize` is the same call a window resize makes, so an installed noriba shows the effect without any new code.
 
-- [ ] **Step 1: Ask 洋一郎さん to run this** on Windows (4K) and on macOS, once with Claude Code and once with Antigravity CLI: have the agent print a long answer with a table, in a maximized window; narrow the window to about 160 columns; scroll back through the history; maximize again; type a prompt.
-- [ ] **Step 2: Record per OS and agent**: is the live screen redrawn correctly at both sizes; what is broken in the history (boxes, wrapped lines, duplicated blocks).
-- [ ] **Step 3: Gate.** If the live screen is wrong or the history is unreadable in any of the four, STOP and bring it to 洋一郎さん. Do not start Task 2 without the answer.
-- [ ] **Step 4: Commit** the result: `docs: record how agents redraw after a width change (#479)`
+- [x] **Step 1: Ask 洋一郎さん to run this** on Windows (4K) and on macOS, once with Claude Code and once with Antigravity CLI: have the agent print a long answer with a table, in a maximized window; narrow the window to about 160 columns; scroll back through the history; maximize again; type a prompt.
+- [x] **Step 2: Record per OS and agent**: is the live screen redrawn correctly at both sizes; what is broken in the history (boxes, wrapped lines, duplicated blocks).
+- [x] **Step 3: Gate.** If the live screen is wrong or the history is unreadable in any of the four, STOP and bring it to 洋一郎さん. Do not start Task 2 without the answer.
+- [x] **Step 4: Commit** the result: `docs: record how agents redraw after a width change (#479)`
 
 ---
 
