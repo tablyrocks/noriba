@@ -144,6 +144,7 @@ impl App {
     }
 
     /// Ends the header status of the active terminal with the viewing PC it is sized for.
+    /// Runs after `resize_all_project_sessions_to_layout`: `sized_for` compares with the layout of this frame.
     pub(super) fn mark_remote_fit(&self, tree: &mut WidgetTree) {
         for node in &mut tree.nodes {
             let WidgetNode::MainTerminalContainer {
