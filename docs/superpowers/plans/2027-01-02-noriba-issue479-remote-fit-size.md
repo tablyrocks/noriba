@@ -205,7 +205,7 @@
   ```
 - Rules: a wish is in force when the operator is `Viewer(i)` and the slot of `i` targets the terminal. An `operated` slot, or an applied `Input` from `i`, sets `Viewer(i)`. The operator outlives the connection. The 200 ms interval limits changes of the *wish in force*; the layout pass uses the wish in force, never a waiting one, so it cannot skip the interval.
 
-- [ ] **Step 1: Write failing tests** (a joined, sharing fake session laid out at 400x100 through the layout pass; fits through `TestMirrorClient` announcing 1.2.0). Assert `session.cols()/rows()` and `FakePty::resizes()`:
+- [x] **Step 1: Write failing tests** (a joined, sharing fake session laid out at 400x100 through the layout pass; fits through `TestMirrorClient` announcing 1.2.0). Assert `session.cols()/rows()` and `FakePty::resizes()`:
   - `an_operated_fit_resizes_the_terminal_in_phase_a_while_minimized`
   - `the_layout_pass_keeps_the_fitted_size`
   - `a_host_window_resize_caps_the_fit_and_is_what_comes_back` (400x100 -> 120x30 while fitted to 160x45 gives 120x30; after `None`, 120x30)
@@ -220,10 +220,10 @@
   - `a_terminal_of_a_project_never_shown_is_fitted_within_the_window_layout` (80x24 at launch, layout 400x100, wish 160x45 -> 160x45)
   - `a_new_terminal_starts_at_the_layout_size_while_the_active_one_is_fitted` (button and `noriba-cli terminal open`)
   - `closing_or_exiting_a_fitted_terminal_forgets_it`
-- [ ] **Step 2: Run** `cargo test -p noriba-gui --lib app::tests::remote_fit`; expect failures.
-- [ ] **Step 3: Implement.** `render` calls `sync_remote_fit(Instant::now())` just before `sync_remote_input`. `apply_remote_input` sets the operator after its checks and, when that changes the wish in force, resizes before it applies the input. `resize_all_project_sessions_to_layout` records `layout` before it looks at the active project, then resizes to `fitted_size`. Arm `DeadlineKind::RemoteFit` for the earliest of a held-back resize and a slot's `lost_at + FIT_GRACE`; serve it for hidden windows exactly like `Mirror`. Log host and short terminal id at info on a change of the size in force.
-- [ ] **Step 4: Verify**: the same command, `cargo test -p noriba-gui`, both checks, fmt.
-- [ ] **Step 5: Commit, push, post the review verdict to the PR**
+- [x] **Step 2: Run** `cargo test -p noriba-gui --lib app::tests::remote_fit`; expect failures.
+- [x] **Step 3: Implement.** `render` calls `sync_remote_fit(Instant::now())` just before `sync_remote_input`. `apply_remote_input` sets the operator after its checks and, when that changes the wish in force, resizes before it applies the input. `resize_all_project_sessions_to_layout` records `layout` before it looks at the active project, then resizes to `fitted_size`. Arm `DeadlineKind::RemoteFit` for the earliest of a held-back resize and a slot's `lost_at + FIT_GRACE`; serve it for hidden windows exactly like `Mirror`. Log host and short terminal id at info on a change of the size in force.
+- [x] **Step 4: Verify**: the same command, `cargo test -p noriba-gui`, both checks, fmt.
+- [x] **Step 5: Commit, push, post the review verdict to the PR**
   Commit: `feat(gui): size a terminal for the PC that operated it last (#479)`
 
 ### Task 5: Using the terminal on its own PC takes the size back
