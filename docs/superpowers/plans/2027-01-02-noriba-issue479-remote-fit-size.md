@@ -90,11 +90,11 @@
   pub(crate) fn decide(layout: (u16, u16), wish: Option<(u16, u16)>) -> (u16, u16);
   ```
 
-- [ ] **Step 1: Write failing tests** in `wire.rs`:
+- [x] **Step 1: Write failing tests** in `wire.rs`:
   - `fit_round_trips_and_is_the_last_variant`: `Some` / `None` target with both `operated` values; `encode()[0] == 11`.
   - `a_fit_without_a_target_pins_its_bytes`: `Fit { target: None, operated: false }.encode() == [11, 0, 0]`.
   - `supports_fit_accepts_1_2_0_and_up`: same lists as `supports_list_accepts_1_2_0_and_up`.
-- [ ] **Step 2: Write failing tests** in `remote_fit.rs`:
+- [x] **Step 2: Write failing tests** in `remote_fit.rs`:
   ```rust
   assert_eq!(decide((400, 100), None), (400, 100));
   assert_eq!(decide((400, 100), Some((160, 45))), (160, 45));
@@ -104,10 +104,10 @@
   assert_eq!(decide((400, 100), Some((0, 0))), (40, 10));
   assert_eq!(decide((30, 8), Some((5, 2))), (30, 8));         // the layout is below the minimum
   ```
-- [ ] **Step 3: Run** `cargo test -p noriba-messaging mirror::wire` and `cargo test -p noriba-gui --lib app::remote_fit`; expect compile failures.
-- [ ] **Step 4: Implement**, with the `kind_name` arm `"Fit"`. `existing_variants_keep_their_v0_5_16_bytes` must pass unchanged. So that `decide` is not dead code, this task also makes `resize_all_project_sessions_to_layout` call `decide((cols, rows), None)`.
-- [ ] **Step 5: Verify**: both test commands pass; `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
-- [ ] **Step 6: Commit, push, create the draft PR**
+- [x] **Step 3: Run** `cargo test -p noriba-messaging mirror::wire` and `cargo test -p noriba-gui --lib app::remote_fit`; expect compile failures.
+- [x] **Step 4: Implement**, with the `kind_name` arm `"Fit"`. `existing_variants_keep_their_v0_5_16_bytes` must pass unchanged. So that `decide` is not dead code, this task also makes `resize_all_project_sessions_to_layout` call `decide((cols, rows), None)`.
+- [x] **Step 5: Verify**: both test commands pass; `cargo check-win`, `cargo check-mac`, `cargo fmt --all --check`.
+- [x] **Step 6: Commit, push, create the draft PR**
   Commit: `feat(messaging): add the Fit mirror frame and its version gate (#479)`
   `gh pr create --draft --title "Fit a remote terminal to the PC that is using it (#479)" --body "Closes #479. ..."` (link the spec and this plan).
 
