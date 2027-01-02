@@ -868,6 +868,22 @@ mod tests {
     }
 
     #[test]
+    fn a_fit_with_a_target_pins_its_bytes() {
+        let f = MirrorFrame::Fit {
+            target: Some(FitTarget {
+                terminal: [5; 16],
+                cols: 160,
+                lines: 45,
+            }),
+            operated: true,
+        };
+        let mut expected = vec![11, 1];
+        expected.extend_from_slice(&[5; 16]);
+        expected.extend_from_slice(&[0xa0, 0x01, 45, 1]);
+        assert_eq!(f.encode(), expected);
+    }
+
+    #[test]
     fn supports_fit_accepts_1_2_0_and_up() {
         for yes in ["1.2.0", "1.2.1", "1.3.0", "2.0.0", "1.2.0-rc1"] {
             assert!(supports_fit(yes), "{yes}");
