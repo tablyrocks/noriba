@@ -1,17 +1,251 @@
 //! Host PC side of fitting a remote terminal to the PC that is using it (#479).
 
-use std::time::Instant;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
-use super::App;
+use super::{App, DeadlineKind};
+use crate::messaging::mirror_fits::{FIT_GRACE, FitSlot};
+use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::project::TerminalStatus;
+
+/// A peer changes the wish in force on a terminal at most once in this interval.
+pub(crate) const FIT_RESIZE_INTERVAL: Duration = Duration::from_millis(200);
+
+/// Who operated a terminal last: its own PC, or the viewing PC of this peer instance.
+pub(crate) enum Operator {
+    Owner,
+    Viewer([u8; 16]),
+}
+
+/// The wish in force on one terminal: what its operator's viewing PC can show.
+#[derive(PartialEq, Eq)]
+pub(super) struct Wish {
+    size: (u16, u16),
+    host: String,
+}
+
+/// A terminal a viewer has operated.
+pub(super) struct Fitted {
+    /// Outlives the connection of the viewer.
+    pub(super) operator: Operator,
+    wish: Option<Wish>,
+    /// When `wish` last changed.
+    changed: Option<Instant>,
+    /// When a change that came too early is applied.
+    held_until: Option<Instant>,
+    /// The size before the wish: what comes back while no layout pass has run yet.
+    unfitted: (u16, u16),
+}
+
+#[derive(Default)]
+pub(super) struct RemoteFits {
+    /// The grid of the main area as of the last layout pass (one per app).
+    pub(super) layout: Option<(u16, u16)>,
+    /// The slots last taken, each with the project whose host had it.
+    pub(super) slots: Vec<(ProjectId, FitSlot)>,
+    pub(super) terminals: HashMap<TerminalId, Fitted>,
+}
+
+impl RemoteFits {
+    /// The terminal is closed: nothing is kept for it.
+    pub(super) fn forget(&mut self, tid: TerminalId) {
+        self.terminals.remove(&tid);
+    }
+}
 
 impl App {
-    /// Phase A: drain every host's fits. No size follows them yet; they are only counted into the trace log.
+    /// Phase A, before `sync_remote_input`: take the fits and resize what changed.
     pub(crate) fn sync_remote_fit(&mut self, now: Instant) {
-        for host in self.messaging.values() {
-            let fits = host.take_remote_fits(now);
-            if !fits.is_empty() {
-                tracing::trace!("mirror: {} viewer fits taken", fits.len());
+        let mut slots = Vec::new();
+        for (&pid, host) in &self.messaging {
+            // A fit of an ended credential epoch is not applied.
+            let epoch = host.guard().live_epoch();
+            let taken = host.take_remote_fits(now).into_iter();
+            slots.extend(taken.filter(|s| s.epoch == epoch).map(|s| (pid, s)));
+        }
+        for (pid, slot) in &slots {
+            if let Some(target) = slot.target.filter(|_| slot.operated)
+                && let Some((tid, host_pid)) = self.fit_terminal(&target.terminal)
+                && host_pid == *pid
+            {
+                self.set_operator(tid, slot.instance);
             }
+        }
+        self.remote_fits.slots = slots;
+        let tids: Vec<TerminalId> = self.remote_fits.terminals.keys().copied().collect();
+        for tid in tids {
+            self.update_fit(tid, now);
+        }
+        self.arm_remote_fit_deadline();
+    }
+
+    /// An input of the viewing PC `instance` for `tid` is about to be applied: that PC operates it now.
+    pub(super) fn note_viewer_operated(
+        &mut self,
+        tid: TerminalId,
+        instance: [u8; 16],
+        now: Instant,
+    ) {
+        self.set_operator(tid, instance);
+        self.update_fit(tid, now);
+        self.arm_remote_fit_deadline();
+    }
+
+    /// The size `tid` has now: `decide` of the layout and the wish in force.
+    pub(super) fn fitted_size(&self, tid: TerminalId, layout: (u16, u16)) -> (u16, u16) {
+        let wish = self.remote_fits.terminals.get(&tid);
+        decide(layout, wish.and_then(|f| f.wish.as_ref()).map(|w| w.size))
+    }
+
+    /// The layout size, else the active session's, else 80 x 24.
+    pub(super) fn spawn_grid_size(&self) -> (u16, u16) {
+        self.remote_fits
+            .layout
+            .or_else(|| self.active_session().map(|s| (s.cols(), s.rows())))
+            .unwrap_or((80, 24))
+    }
+
+    /// The viewing PC `tid` is sized for, while that makes it smaller than the layout.
+    pub(crate) fn sized_for(&self, tid: TerminalId) -> Option<&str> {
+        let fitted = self.remote_fits.terminals.get(&tid)?;
+        let wish = fitted.wish.as_ref()?;
+        let layout = self.remote_fits.layout.unwrap_or(fitted.unfitted);
+        (decide(layout, Some(wish.size)) != layout).then_some(wish.host.as_str())
+    }
+
+    /// Resizes the terminals a viewer's wish holds, in every project: a new layout size caps them too.
+    pub(super) fn resize_fitted_sessions(&mut self) {
+        let fitted = self.remote_fits.terminals.iter();
+        let tids: Vec<TerminalId> = fitted
+            .filter(|(_, f)| f.wish.is_some())
+            .map(|(&tid, _)| tid)
+            .collect();
+        for tid in tids {
+            self.resize_to_fit(tid, None);
+        }
+    }
+
+    /// The terminal with this wire id and the project of the host it shares its screen through.
+    fn fit_terminal(&self, uuid: &[u8; 16]) -> Option<(TerminalId, ProjectId)> {
+        self.messaging.iter().find_map(|(&pid, host)| {
+            host.joined()
+                .find(|(t, info)| info.share_screen && t.into_uuid().as_bytes() == uuid)
+                .map(|(tid, _)| (tid, pid))
+        })
+    }
+
+    fn set_operator(&mut self, tid: TerminalId, instance: [u8; 16]) {
+        let Some(session) = self.sessions.get(&tid) else {
+            return;
+        };
+        let unfitted = (session.cols(), session.rows());
+        let fitted = self.remote_fits.terminals.entry(tid).or_insert(Fitted {
+            operator: Operator::Owner,
+            wish: None,
+            changed: None,
+            held_until: None,
+            unfitted,
+        });
+        fitted.operator = Operator::Viewer(instance);
+    }
+
+    /// Puts the wish that should be in force on `tid` into force, unless a peer changed it too recently.
+    fn update_fit(&mut self, tid: TerminalId, now: Instant) {
+        let alive = self.sessions.contains_key(&tid)
+            && self
+                .state
+                .find_terminal(tid)
+                .is_some_and(|t| t.status == TerminalStatus::Alive);
+        let shared = self.fit_terminal(tid.into_uuid().as_bytes());
+        let Some(fitted) = self.remote_fits.terminals.get_mut(&tid) else {
+            return;
+        };
+        let wish = match (&fitted.operator, shared) {
+            (Operator::Viewer(instance), Some((_, pid))) if alive => self
+                .remote_fits
+                .slots
+                .iter()
+                .filter(|(p, s)| *p == pid && s.instance == *instance)
+                .filter(|(_, s)| {
+                    s.lost_at
+                        .is_none_or(|at| now.saturating_duration_since(at) < FIT_GRACE)
+                })
+                .find_map(|(_, s)| {
+                    let target = s.target?;
+                    (target.terminal == *tid.into_uuid().as_bytes()).then(|| Wish {
+                        size: (target.cols, target.lines),
+                        host: s.host.clone(),
+                    })
+                }),
+            _ => None,
+        };
+        fitted.held_until = None;
+        if wish != fitted.wish {
+            // Giving the size back because sharing, the join or the program ended never waits.
+            let early = fitted
+                .changed
+                .map(|at| at + FIT_RESIZE_INTERVAL)
+                .filter(|&at| now < at && alive && shared.is_some());
+            if early.is_some() {
+                fitted.held_until = early;
+            } else {
+                let previous = std::mem::replace(&mut fitted.wish, wish);
+                fitted.changed = Some(now);
+                // Phase A: the next frame draws the new grid in full. (The layout pass needs neither.)
+                if self.resize_to_fit(tid, previous.map(|w| w.host)) {
+                    self.frame_policy.note_changes(false, true);
+                    if self.state.active_terminal == Some(tid) {
+                        self.invalidate();
+                    }
+                }
+            }
+        }
+        // An exited (or closed) terminal is forgotten once it has its size back.
+        if !alive {
+            self.remote_fits.forget(tid);
+        }
+    }
+
+    /// Gives `tid` the size it has now; `previous` names the viewing PC whose wish just ended, for the log.
+    /// Whether the size changed.
+    fn resize_to_fit(&mut self, tid: TerminalId, previous: Option<String>) -> bool {
+        let Some(fitted) = self.remote_fits.terminals.get(&tid) else {
+            return false;
+        };
+        let layout = self.remote_fits.layout.unwrap_or(fitted.unfitted);
+        let (cols, rows) = self.fitted_size(tid, layout);
+        let Some(session) = self.sessions.get(&tid) else {
+            return false;
+        };
+        if (session.cols(), session.rows()) == (cols, rows) {
+            return false;
+        }
+        // Host and short id only: no screen content.
+        let host = self.sized_for(tid).map(str::to_owned).or(previous);
+        let id = tid.into_uuid().simple().to_string();
+        tracing::info!(host = ?host, terminal = %&id[..8], cols, rows, "remote fit");
+        if let Some(session) = self.sessions.get_mut(&tid)
+            && let Err(err) = session.resize(cols, rows)
+        {
+            tracing::warn!(?err, ?tid, "failed to resize session for a viewer");
+        }
+        true
+    }
+
+    /// The earliest of a held-back resize and the end of a lost viewer's grace.
+    fn arm_remote_fit_deadline(&mut self) {
+        let held = self.remote_fits.terminals.values();
+        let lost = self.remote_fits.slots.iter();
+        let next = held
+            .filter_map(|f| f.held_until)
+            .chain(
+                lost.filter(|(_, s)| s.target.is_some())
+                    .filter_map(|(_, s)| s.lost_at.map(|at| at + FIT_GRACE)),
+            )
+            .min();
+        self.frame_deadlines.disarm(DeadlineKind::RemoteFit);
+        if let Some(at) = next {
+            self.arm_frame_deadline(DeadlineKind::RemoteFit, at);
         }
     }
 }

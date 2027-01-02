@@ -6,6 +6,8 @@ pub struct FakePty {
     outgoing: Vec<u8>,
     alive: bool,
     size: (u16, u16),
+    /// Every resize, with how many bytes had been written before it.
+    resizes: Vec<(u16, u16, usize)>,
     exit_status: Option<ProcessExitStatus>,
 }
 
@@ -16,6 +18,7 @@ impl FakePty {
             outgoing: Vec::new(),
             alive: true,
             size: (80, 24),
+            resizes: Vec::new(),
             exit_status: None,
         }
     }
@@ -30,6 +33,11 @@ impl FakePty {
 
     pub fn size(&self) -> (u16, u16) {
         self.size
+    }
+
+    /// Every resize as `(cols, rows, bytes written before it)`: proves how many there were and their order.
+    pub fn resizes(&self) -> &[(u16, u16, usize)] {
+        &self.resizes
     }
 
     pub fn kill(&mut self) {
@@ -75,6 +83,7 @@ impl Pty for FakePty {
 
     fn resize(&mut self, cols: u16, rows: u16) -> Result<(), PtyError> {
         self.size = (cols, rows);
+        self.resizes.push((cols, rows, self.outgoing.len()));
         Ok(())
     }
 
@@ -121,6 +130,9 @@ mod tests {
         let mut p = FakePty::new();
         p.resize(120, 40).unwrap();
         assert_eq!(p.size(), (120, 40));
+        p.write(b"ab").unwrap();
+        p.resize(100, 30).unwrap();
+        assert_eq!(p.resizes(), [(120, 40, 0), (100, 30, 2)]);
     }
 
     #[test]

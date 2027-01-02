@@ -7,6 +7,8 @@
 //! here for a key, and for a text when its paste is written
 //! (`sync_deliveries`), which the input hold may delay (#438).
 
+use std::time::Instant;
+
 use noriba_messaging::mirror::{InputAction, InputKey, InputOutcome};
 
 use super::App;
@@ -67,6 +69,8 @@ impl App {
         if spec.status != TerminalStatus::Alive || !self.sessions.contains_key(&tid) {
             return InputOutcome::NotRunning;
         }
+        // #479: this viewer operates the terminal now; its size comes before its input.
+        self.note_viewer_operated(tid, input.instance, Instant::now());
 
         let (kind, len, outcome) = match &input.action {
             InputAction::Key(key @ (InputKey::ScrollUp | InputKey::ScrollDown)) => {

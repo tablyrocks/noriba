@@ -362,6 +362,8 @@ pub struct App {
     /// Test seam (#155): when set, `Seen` sends are recorded here instead of
     /// reaching a host. Inert (`None`) in production.
     remote_seen_recorder: Option<Vec<remote_seen::SeenSent>>,
+    /// #479: which terminals are sized for a viewing PC.
+    remote_fits: remote_fit::RemoteFits,
     /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
     /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
     /// can re-derive `integration_enabled` via `compose_integration_enabled`

@@ -76,6 +76,9 @@ pub enum DeadlineKind {
     MessagingNotice,
     /// #397: retry rebuilding a lost GPU device; never ambient.
     DeviceRecovery,
+    /// #479: a resize a viewer caused that `FIT_RESIZE_INTERVAL` held back, or the end of a lost viewer's grace;
+    /// only needs Phase A, which runs whether or not the window is hidden.
+    RemoteFit,
 }
 
 impl DeadlineKind {
@@ -111,6 +114,7 @@ pub struct FrameDeadlines {
     delivery: Option<Instant>,
     messaging_notice: Option<Instant>,
     device_recovery: Option<Instant>,
+    remote_fit: Option<Instant>,
     /// #148: the origin of the ambient grid, set by the first snap.
     ambient_origin: Option<Instant>,
 }
@@ -143,6 +147,7 @@ impl FrameDeadlines {
             DeadlineKind::Delivery => &mut self.delivery,
             DeadlineKind::MessagingNotice => &mut self.messaging_notice,
             DeadlineKind::DeviceRecovery => &mut self.device_recovery,
+            DeadlineKind::RemoteFit => &mut self.remote_fit,
         };
         *slot = Some(match *slot {
             Some(cur) if cur > now => cur.min(at),
@@ -211,6 +216,7 @@ impl FrameDeadlines {
             DeadlineKind::Delivery => &mut self.delivery,
             DeadlineKind::MessagingNotice => &mut self.messaging_notice,
             DeadlineKind::DeviceRecovery => &mut self.device_recovery,
+            DeadlineKind::RemoteFit => &mut self.remote_fit,
         };
         *slot = None;
     }
@@ -237,6 +243,7 @@ impl FrameDeadlines {
             &mut self.rail_auto_scroll,
             &mut self.delivery,
             &mut self.messaging_notice,
+            &mut self.remote_fit,
         ] {
             if slot.is_some_and(|at| at <= now) {
                 *slot = None;
@@ -304,6 +311,7 @@ impl FrameDeadlines {
             DeadlineKind::Delivery => self.delivery,
             DeadlineKind::MessagingNotice => self.messaging_notice,
             DeadlineKind::DeviceRecovery => self.device_recovery,
+            DeadlineKind::RemoteFit => self.remote_fit,
         }
     }
 
@@ -327,6 +335,7 @@ impl FrameDeadlines {
             self.delivery,
             self.messaging_notice,
             self.device_recovery,
+            self.remote_fit,
         ]
         .into_iter()
         .flatten()
@@ -384,7 +393,7 @@ impl InputRouter {
     /// got, a preview card, the #140 / #158 sidebar motion frame), so native modal
     /// windows are not repainted.
     pub fn on_deadline(&mut self, app: &mut App) {
-        // #144 / #154 / #288 / #357: a hidden window presents no frame; the tray age, the publish throttle, a queued delivery and a held-back messaging notice still need Phase A.
+        // #144 / #154 / #288 / #357 / #479: a hidden window presents no frame; the tray age, the publish throttle, a queued delivery, a held-back messaging notice and a remote fit still need Phase A.
         if app.state.window_state.is_hidden()
             && app.wake_hidden_for_phase_a_deadlines(Instant::now())
         {
@@ -683,7 +692,7 @@ mod tests {
                 AmbientOutput | PreviewRefresh | SidebarMotion | StatusLabel => true,
                 EchoFallback | PageRequest | Mirror | SidebarAge | Bounce | Spin
                 | StatusItemAge | BrowserNotice | Tooltip | RailAutoScroll | Delivery
-                | MessagingNotice | DeviceRecovery => false,
+                | MessagingNotice | DeviceRecovery | RemoteFit => false,
             }
         }
         for k in [
@@ -704,6 +713,7 @@ mod tests {
             Delivery,
             MessagingNotice,
             DeviceRecovery,
+            RemoteFit,
         ] {
             assert_eq!(k.is_ambient(), expected(k), "{k:?}");
         }

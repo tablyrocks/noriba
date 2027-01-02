@@ -117,10 +117,7 @@ impl App {
 
         let target_cwd = cwd.or(caller_cwd);
 
-        let (cols, rows) = self
-            .active_session()
-            .map(|s| (s.cols(), s.rows()))
-            .unwrap_or((80, 24));
+        let (cols, rows) = self.spawn_grid_size();
         let (mut pty_spec, init) =
             self.launch_spec(&shell_choice, cols, rows, target_cwd.as_deref());
 

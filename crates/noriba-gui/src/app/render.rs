@@ -260,7 +260,8 @@ impl App {
     /// clip, but still visibly wrong). `Session::resize` itself no-ops
     /// when `(cols, rows)` is unchanged, so no extra delta bookkeeping is
     /// needed to debounce sub-cell layout churn (e.g. during a splitter
-    /// drag).
+    /// drag). #479: a terminal sized for a viewing PC gets `fitted_size`
+    /// instead, in whatever project it is.
     pub(super) fn resize_all_project_sessions_to_layout(&mut self, tree: &WidgetTree) {
         let (cw, ch) = self.painter.cell_size();
         let Some((cols, rows)) = tree.nodes.iter().find_map(|node| match node {
@@ -274,7 +275,9 @@ impl App {
         }) else {
             return;
         };
-        let (cols, rows) = super::remote_fit::decide((cols, rows), None);
+        // #479: recorded before the active project is looked at; fitted terminals keep their viewer's size.
+        self.remote_fits.layout = Some((cols, rows));
+        self.resize_fitted_sessions();
 
         let Some(pid) = self.state.active_project else {
             return;
@@ -282,11 +285,13 @@ impl App {
         let Some(project) = self.state.projects.iter().find(|p| p.id == pid) else {
             return;
         };
-        for terminal in &project.terminals {
-            if let Some(session) = self.sessions.get_mut(&terminal.id)
+        let tids: Vec<_> = project.terminals.iter().map(|t| t.id).collect();
+        for tid in tids {
+            let (cols, rows) = self.fitted_size(tid, (cols, rows));
+            if let Some(session) = self.sessions.get_mut(&tid)
                 && let Err(err) = session.resize(cols, rows)
             {
-                tracing::warn!(?err, tid = ?terminal.id, "failed to resize session to its layout rect");
+                tracing::warn!(?err, ?tid, "failed to resize session to its layout rect");
             }
         }
     }

@@ -147,10 +147,7 @@ impl App {
         init: ShellInit,
         activation: TerminalActivation,
     ) -> Result<TerminalId, AppError> {
-        let (cols, rows) = self
-            .active_session()
-            .map(|s| (s.cols(), s.rows()))
-            .unwrap_or((80, 24));
+        let (cols, rows) = self.spawn_grid_size();
 
         let tid = TerminalId::new();
         self.session_env(&mut pty_spec, tid, &shell_choice);
@@ -209,15 +206,10 @@ impl App {
     /// `TerminalSpec` to the active project, and make it the active
     /// terminal (spec §5.5) — mirrors what `App::new` does for the
     /// startup terminal, just triggered from a `[+ PS7]`-style sidebar
-    /// button instead of process start. Falls back to an 80x24 grid when
-    /// there is no active session to inherit dimensions from (e.g. every
-    /// terminal has been closed).
+    /// button instead of process start. The grid is `spawn_grid_size`.
     pub fn spawn_terminal(&mut self, shell: NewTerminalShell) -> Result<TerminalId, AppError> {
         let shell_choice = ShellChoice::from_new_shell(shell);
-        let (cols, rows) = self
-            .active_session()
-            .map(|s| (s.cols(), s.rows()))
-            .unwrap_or((80, 24));
+        let (cols, rows) = self.spawn_grid_size();
 
         let (pty_spec, init) = self.launch_spec(&shell_choice, cols, rows, None);
         let active_pid = self
@@ -340,6 +332,7 @@ impl App {
         }
         let was_active = self.state.active_terminal == Some(tid);
         self.sessions.remove(&tid);
+        self.remote_fits.forget(tid);
         self.deliveries.remove(&tid);
         self.wsl_distros.remove(&tid);
         self.mirror_terminal_left(tid);
