@@ -250,6 +250,9 @@ pub(crate) struct MirrorPublishers {
     /// recorded.
     #[cfg(test)]
     reserve_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Test seam: runs once, at the start of the next `unregister`, under no lock.
+    #[cfg(test)]
+    unregister_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// The newest screen published per terminal, replayed to a subscriber
     /// whose `Wants` adds that terminal.
     latest: Mutex<HashMap<TerminalUuid, Arc<ScreenSnapshot>>>,
@@ -285,6 +288,8 @@ impl MirrorPublishers {
             commit_hook: Mutex::default(),
             #[cfg(test)]
             reserve_hook: Mutex::default(),
+            #[cfg(test)]
+            unregister_hook: Mutex::default(),
             latest: Mutex::default(),
             sharing: Mutex::default(),
             lists: Mutex::default(),

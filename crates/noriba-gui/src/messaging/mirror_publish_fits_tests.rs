@@ -3,10 +3,11 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
-use noriba_messaging::mirror::{FitTarget, MirrorFrame, TerminalUuid};
+use noriba_messaging::mirror::{FitTarget, InputAction, InputKey, MirrorFrame, TerminalUuid};
 
 use super::MirrorPublishers;
 use crate::messaging::guard::{ProjectGuard, SystemClock};
@@ -17,6 +18,18 @@ use crate::messaging::mirror_test_client::TestMirrorClient;
 use crate::state::ids::TerminalId;
 
 const PEER: [u8; 16] = [7; 16];
+
+/// Test seams of the publisher this file needs.
+impl MirrorPublishers {
+    /// The shared half of the only subscriber: its count drops to one when both of its threads have ended.
+    fn subscriber_handle(&self) -> Arc<super::Shared> {
+        super::lock(&self.inner).subs[0].shared.clone()
+    }
+
+    fn hold_next_unregister(&self, hook: impl FnOnce() + Send + 'static) {
+        *super::lock(&self.unregister_hook) = Some(Box::new(hook));
+    }
+}
 
 struct Fixture {
     host: MessagingHost,
@@ -82,26 +95,44 @@ fn slots(host: &MessagingHost) -> Vec<FitSlot> {
     host.take_remote_fits(Instant::now())
 }
 
-/// Sends a `Seen` behind whatever was sent before and waits for it: the reader has handled all of it.
-fn read_up_to_here(f: &mut Fixture) {
-    let id = f.id();
-    f.client.send(&MirrorFrame::Seen {
-        terminal: id,
-        epoch: 0,
+/// Sends an `Input` for a terminal nobody wants and waits for its refusal, which wakes nobody: the reader has
+/// handled everything sent before it.
+fn read_up_to_here(client: &mut TestMirrorClient) {
+    client.send(&MirrorFrame::Input {
+        seq: 1,
+        terminal: [0xee; 16],
+        action: InputAction::Key(InputKey::Enter),
     });
-    wait_until("the Seen", || !f.host.take_remote_seens().is_empty());
+    let reply = client.wait_for(Duration::from_secs(5), |f| {
+        matches!(f, MirrorFrame::InputResult { .. })
+    });
+    assert!(reply.is_some(), "no answer to the barrier");
+}
+
+/// Connects a second time as the same instance in place of the first, which is closed once the host has replaced it:
+/// on Windows the host's blocked read of a replaced connection returns only when the peer closes (or goes stale).
+fn reconnect(f: &mut Fixture) {
+    let newer = connect(&f.host);
+    let mut older = std::mem::replace(&mut f.client, newer);
+    let (_, closed) = older.frames_until_closed(Duration::from_secs(5));
+    assert!(closed, "the older connection is replaced");
 }
 
 #[test]
 fn a_fit_for_a_wanted_terminal_reaches_the_slots_and_wakes_the_ui() {
     let mut f = Fixture::new(true);
     want(&mut f.client, Some(f.tid));
-    wait_until("the Wants", || !f.host.mirror_wants().is_empty());
+    read_up_to_here(&mut f.client);
     let before = f.woken();
     let id = f.id();
     send_fit(&mut f.client, Some(id));
+    // A take clears `operated`, so the first one that finds the slot is the one to look at.
+    let mut got = Vec::new();
+    wait_until("the fit", || {
+        got = slots(&f.host);
+        !got.is_empty()
+    });
     wait_until("a wake", || f.woken() > before);
-    let got = slots(&f.host);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].instance, PEER);
     assert_eq!(got[0].host, "laptop");
@@ -122,10 +153,8 @@ fn a_fit_for_an_unwanted_or_no_screen_terminal_is_ignored() {
         }
         let id = f.id();
         send_fit(&mut f.client, Some(id));
-        // The empty fit behind it is stored, which proves the ignored one was read and the connection stayed.
-        send_fit(&mut f.client, None);
-        wait_until("the empty fit", || !slots(&f.host).is_empty());
-        assert_eq!(slots(&f.host)[0].target, None, "share={share}");
+        read_up_to_here(&mut f.client);
+        assert!(slots(&f.host).is_empty(), "share={share}");
         assert_eq!(f.host.viewers(), 1);
     }
 }
@@ -152,7 +181,7 @@ fn stopping_to_share_clears_its_fit_at_once() {
     // Still in the subscriber's wants, but no longer shared: a late fit is ignored.
     let id = f.id();
     send_fit(&mut f.client, Some(id));
-    read_up_to_here(&mut f);
+    read_up_to_here(&mut f.client);
     assert_eq!(slots(&f.host)[0].target, None);
 }
 
@@ -179,20 +208,59 @@ fn a_closed_connection_marks_the_slot_lost_and_wakes_the_ui() {
 fn a_replaced_connection_of_the_same_instance_does_not_mark_the_new_one_lost() {
     let mut f = Fixture::new(true);
     f.fitted();
-    let mut newer = connect(&f.host);
-    let (_, closed) = f.client.frames_until_closed(FIT_GRACE);
-    assert!(closed, "the older connection is replaced");
-    // The older reader unregisters after its socket closed: a round trip on the newer one gives it time.
-    want(&mut newer, Some(f.tid));
-    f.client = newer;
+    let older = f.host.publishers.subscriber_handle();
+    // Holds the older reader before it unregisters, until the newer connection's fit is stored.
+    let (entered_tx, entered) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let released = std::sync::Mutex::new(released);
+    f.host.publishers.hold_next_unregister(move || {
+        let _ = entered_tx.send(());
+        let _ = released
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(5));
+    });
+    reconnect(&mut f);
+    entered
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the older reader ends");
+    want(&mut f.client, Some(f.tid));
     let id = f.id();
-    send_fit(&mut f.client, Some(id));
-    read_up_to_here(&mut f);
-    let end = Instant::now() + std::time::Duration::from_millis(300);
-    while Instant::now() < end {
-        assert!(slots(&f.host).iter().all(|s| s.lost_at.is_none()));
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    f.client.send(&MirrorFrame::Fit {
+        target: Some(FitTarget {
+            cols: 150,
+            ..target(id)
+        }),
+        operated: false,
+    });
+    read_up_to_here(&mut f.client);
+    assert_eq!(slots(&f.host)[0].target.map(|t| t.cols), Some(150));
+    release.send(()).unwrap();
+    wait_until("the end of the older connection", || {
+        Arc::strong_count(&older) == 1
+    });
+    assert_eq!(slots(&f.host)[0].lost_at, None);
+}
+
+#[test]
+fn a_replaced_connection_without_a_new_fit_expires_its_fit() {
+    let mut f = Fixture::new(true);
+    f.fitted();
+    let older = f.host.publishers.subscriber_handle();
+    reconnect(&mut f);
+    want(&mut f.client, Some(f.tid));
+    read_up_to_here(&mut f.client);
+    wait_until("the end of the older connection", || {
+        Arc::strong_count(&older) == 1
+    });
+    let got = slots(&f.host);
+    assert!(got[0].target.is_some(), "still wanted");
+    assert!(got[0].lost_at.is_some());
+    assert!(
+        f.host
+            .take_remote_fits(Instant::now() + FIT_GRACE)
+            .is_empty()
+    );
 }
 
 #[test]
@@ -209,9 +277,9 @@ fn a_fit_under_an_ended_epoch_is_not_stored() {
         lost_at: None,
     };
     publishers.set_sharing([1; 16], true);
-    assert!(publishers.push_fit(fit([1; 16]), &host_guard));
+    assert!(publishers.push_fit(fit([1; 16]), 1, &host_guard));
     project.advance_epoch();
-    assert!(!publishers.push_fit(fit([2; 16]), &host_guard));
+    assert!(!publishers.push_fit(fit([2; 16]), 2, &host_guard));
     let stored: HashSet<[u8; 16]> = publishers
         .take_fits(Instant::now())
         .iter()

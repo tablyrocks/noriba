@@ -360,6 +360,7 @@ fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
                             epoch,
                             lost_at: None,
                         },
+                        id,
                         &guard,
                     );
                 }
@@ -415,14 +416,14 @@ fn read_loop(stream: &mut TcpStream, frames: &mut FrameReader, ctx: ReadCtx) {
 impl MirrorPublishers {
     /// Stores a `Fit` and wakes the UI thread; `false` when the connection's credential epoch is over. The stale check
     /// and the insert are one critical section under the `fits` lock, as in `push_input`.
-    pub(crate) fn push_fit(&self, slot: FitSlot, guard: &ProjectGuard) -> bool {
+    pub(crate) fn push_fit(&self, slot: FitSlot, owner: u64, guard: &ProjectGuard) -> bool {
         let terminal = slot.target.map(|t| t.terminal);
         {
             let mut fits = lock(&self.fits);
             if guard.is_stale() {
                 return false;
             }
-            fits.put(slot);
+            fits.put(slot, owner);
         }
         // Sharing may have stopped since the caller looked: `set_sharing` removes the terminal before it drops the
         // fits, so either this sees it gone or that drop comes after the insert above.
@@ -450,35 +451,18 @@ impl MirrorPublishers {
         }
     }
 
-    /// Removes the subscriber `id`. Its instance's slot is marked lost when no other subscriber of that instance is
-    /// registered, unless a newer connection has stored a fit since this looked.
+    /// Removes the subscriber `id`, and marks the fit it put as lost: also when a newer connection of the instance
+    /// has replaced it but sent no fit of its own.
     pub(super) fn unregister(&self, id: u64) {
-        let instance = lock(&self.inner)
-            .subs
-            .iter()
-            .find(|s| s.id == id)
-            .map(|s| s.instance);
-        // Not in the table: a newer connection of the instance replaced this one.
-        let Some(instance) = instance else {
-            return;
-        };
-        let stamp = lock(&self.fits).stamp(&instance);
-        let gone = {
-            let mut table = lock(&self.inner);
-            table.subs.retain(|s| s.id != id);
-            !table.subs.iter().any(|s| s.instance == instance)
-        };
-        if !gone || stamp.is_none() {
-            return;
-        }
-        let marked = {
-            let mut fits = lock(&self.fits);
-            let unchanged = fits.stamp(&instance) == stamp;
-            if unchanged {
-                fits.lost(&instance, Instant::now());
+        #[cfg(test)]
+        {
+            let hook = lock(&self.unregister_hook).take();
+            if let Some(hook) = hook {
+                hook();
             }
-            unchanged
-        };
+        }
+        lock(&self.inner).subs.retain(|s| s.id != id);
+        let marked = lock(&self.fits).lost(id, Instant::now());
         if marked {
             (self.wake)();
         }
