@@ -68,6 +68,8 @@ impl Fixture {
         wait_until("the fit", || {
             slots(&self.host).iter().any(|s| s.target.is_some())
         });
+        // The wake comes a moment after the slot is stored: it must not be counted as a later one.
+        read_up_to_here(&mut self.client);
     }
 }
 
@@ -212,13 +214,9 @@ fn a_replaced_connection_of_the_same_instance_does_not_mark_the_new_one_lost() {
     // Holds the older reader before it unregisters, until the newer connection's fit is stored.
     let (entered_tx, entered) = mpsc::channel();
     let (release, released) = mpsc::channel::<()>();
-    let released = std::sync::Mutex::new(released);
     f.host.publishers.hold_next_unregister(move || {
         let _ = entered_tx.send(());
-        let _ = released
-            .lock()
-            .unwrap()
-            .recv_timeout(Duration::from_secs(5));
+        let _ = released.recv_timeout(Duration::from_secs(5));
     });
     reconnect(&mut f);
     entered
@@ -261,6 +259,49 @@ fn a_replaced_connection_without_a_new_fit_expires_its_fit() {
             .take_remote_fits(Instant::now() + FIT_GRACE)
             .is_empty()
     );
+}
+
+#[test]
+fn a_terminal_that_is_gone_loses_its_fit_at_once() {
+    let mut f = Fixture::new(true);
+    f.fitted();
+    f.host.publish_gone(f.id());
+    assert_eq!(slots(&f.host)[0].target, None);
+}
+
+#[test]
+fn a_fit_stored_after_sharing_stopped_is_cleared() {
+    let guard = ProjectGuard::new(Arc::new(SystemClock)).for_host();
+    let publishers = MirrorPublishers::new(Arc::new(|| {}));
+    // The reader looked while the terminal was shared; sharing stopped before the insert.
+    let late = FitSlot {
+        instance: PEER,
+        host: "h".into(),
+        target: Some(target([1; 16])),
+        operated: true,
+        epoch: 0,
+        lost_at: None,
+    };
+    assert!(publishers.push_fit(late, 1, &guard));
+    assert_eq!(publishers.take_fits(Instant::now())[0].target, None);
+}
+
+#[test]
+fn an_input_carries_the_authenticated_instance_of_its_connection() {
+    let mut f = Fixture::new(true);
+    want(&mut f.client, Some(f.tid));
+    let terminal = f.id();
+    f.client.send(&MirrorFrame::Input {
+        seq: 1,
+        terminal,
+        action: InputAction::Key(InputKey::Enter),
+    });
+    let mut got = Vec::new();
+    wait_until("the input", || {
+        got = f.host.take_remote_inputs();
+        !got.is_empty()
+    });
+    assert_eq!(got[0].instance, PEER);
 }
 
 #[test]

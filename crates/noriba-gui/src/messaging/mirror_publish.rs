@@ -481,9 +481,10 @@ impl MirrorPublishers {
     /// `MAX_PENDING_MIRROR`. Nothing here touches a committed subscriber: a connection that has not said `Hello`
     /// never evicts one.
     fn reserve(self: &Arc<Self>, instance: [u8; 16], shared: &Arc<Shared>) -> Option<Reservation> {
-        let id = NEXT_SUBSCRIBER_ID.fetch_add(1, Ordering::Relaxed);
-        let older = {
+        let (id, older) = {
             let mut table = lock(&self.inner);
+            // Under the table lock, so ids grow in the order the reservations replace each other (`FitSlots::put`).
+            let id = NEXT_SUBSCRIBER_ID.fetch_add(1, Ordering::Relaxed);
             if table.closed {
                 return None;
             }
@@ -511,13 +512,14 @@ impl MirrorPublishers {
                     hook();
                 }
             }
-            table.pending.insert(
+            let older = table.pending.insert(
                 instance,
                 Pending {
                     id,
                     shared: shared.clone(),
                 },
-            )
+            );
+            (id, older)
         };
         if let Some(older) = older {
             older.shared.signal_close();

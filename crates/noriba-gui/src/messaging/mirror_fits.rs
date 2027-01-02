@@ -224,4 +224,17 @@ mod tests {
         fits.put(slot(1, 3, 160, true), 1);
         assert_eq!(fits.take(Instant::now()), vec![slot(1, 2, 150, false)]);
     }
+
+    #[test]
+    fn a_cleared_target_takes_operated_with_it() {
+        let now = Instant::now();
+        let mut fits = FitSlots::default();
+        fits.put(slot(1, 2, 160, true), 1);
+        fits.retain_wanted(&[1; 16], &HashSet::new());
+        fits.put(slot(3, 4, 160, true), 3);
+        fits.drop_terminal(&[4; 16]);
+        let got = fits.take(now);
+        assert_eq!(got.len(), 2);
+        assert!(got.iter().all(|s| s.target.is_none() && !s.operated));
+    }
 }
