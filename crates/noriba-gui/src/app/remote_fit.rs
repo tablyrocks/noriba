@@ -193,7 +193,7 @@ impl App {
                 fitted.changed = Some(now);
                 // Phase A: the next frame draws the new grid in full. (The layout pass needs neither.)
                 if self.resize_to_fit(tid, previous.map(|w| w.host)) {
-                    self.frame_policy.note_changes(false, true);
+                    self.frame_policy.note_external_change();
                     if self.state.active_terminal == Some(tid) {
                         self.invalidate();
                     }
@@ -220,15 +220,16 @@ impl App {
         if (session.cols(), session.rows()) == (cols, rows) {
             return false;
         }
-        // Host and short id only: no screen content.
-        let host = self.sized_for(tid).map(str::to_owned).or(previous);
-        let id = tid.into_uuid().simple().to_string();
-        tracing::info!(host = ?host, terminal = %&id[..8], cols, rows, "remote fit");
         if let Some(session) = self.sessions.get_mut(&tid)
             && let Err(err) = session.resize(cols, rows)
         {
             tracing::warn!(?err, ?tid, "failed to resize session for a viewer");
+            return false;
         }
+        // Host and short id only: no screen content.
+        let host = self.sized_for(tid).map(str::to_owned).or(previous);
+        let id = tid.into_uuid().simple().to_string();
+        tracing::info!(host = ?host, terminal = %&id[..8], cols, rows, "remote fit");
         true
     }
 
@@ -244,8 +245,16 @@ impl App {
             )
             .min();
         self.frame_deadlines.disarm(DeadlineKind::RemoteFit);
-        if let Some(at) = next {
-            self.arm_frame_deadline(DeadlineKind::RemoteFit, at);
+        // Ask for this deadline itself, not the earliest: while the window is hidden a past
+        // deadline of another kind stays armed (only Phase B clears it), and asking for that one
+        // redraws at once on macOS, so Phase A would spin until this deadline is gone.
+        if let Some(at) = next
+            && self
+                .frame_deadlines
+                .arm(DeadlineKind::RemoteFit, at, Instant::now())
+                .is_some()
+        {
+            self.window().request_frame_at(at);
         }
     }
 }

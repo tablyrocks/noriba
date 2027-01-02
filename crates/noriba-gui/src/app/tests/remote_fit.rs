@@ -15,7 +15,7 @@ use crate::messaging::mirror_test_client::TestMirrorClient;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::ProjectPasscode;
 use crate::widget_id::NewTerminalShell;
-use crate::widget_tree::WidgetNode;
+use crate::widget_tree::{WidgetNode, WidgetTree};
 
 const PASS: &str = "fit-test-passcode";
 const HOST_SIZE: (u16, u16) = (400, 100);
@@ -62,6 +62,12 @@ fn join(app: &mut App, tid: TerminalId) {
 
 /// Runs the layout pass with a main area that holds exactly `size` cells.
 fn lay_out(app: &mut App, size: (u16, u16)) {
+    let tree = tree_of(app, size);
+    app.resize_all_project_sessions_to_layout(&tree);
+}
+
+/// A widget tree whose main area holds exactly `size` cells.
+fn tree_of(app: &mut App, size: (u16, u16)) -> WidgetTree {
     app.test_layout_frame();
     let mut tree = app.last_tree.take().expect("a tree");
     let (cw, ch) = app.painter.cell_size();
@@ -73,7 +79,7 @@ fn lay_out(app: &mut App, size: (u16, u16)) {
             rect.height += (f32::from(size.1) + 0.5) * ch - area.height;
         }
     }
-    app.resize_all_project_sessions_to_layout(&tree);
+    tree
 }
 
 fn fx_of(mut app: App) -> Fx {
@@ -482,9 +488,63 @@ fn closing_or_exiting_a_fitted_terminal_forgets_it() {
         },
     );
     assert!(g.app.terminal_is_dead(g.tid));
-    // The frame that reaped it: the size comes back, then nothing is kept.
-    g.sync(ms(1000));
+    // The frame that reaped it: the size comes back, then nothing is kept. Inside the
+    // 200 ms interval: an exit never waits.
+    g.sync(ms(1));
     assert_eq!(g.app.sized_for(g.tid), None);
     assert!(g.app.remote_fits.terminals.is_empty());
     assert_eq!(g.size(), HOST_SIZE);
+}
+
+#[test]
+fn a_remote_fit_asks_for_its_own_time_behind_a_stale_deadline_on_a_hidden_window() {
+    let mut f = fx();
+    let c = f.fitted();
+    let lost = f.lose(c);
+    f.app.state_mut().window_state.minimized = true;
+    let now = Instant::now();
+    let past = now.checked_sub(Duration::from_secs(1)).expect("clock");
+    f.app
+        .frame_deadlines
+        .arm(DeadlineKind::PreviewRefresh, past, now);
+
+    f.app.sync_remote_fit(now);
+
+    let at = lost + FIT_GRACE;
+    assert_eq!(
+        f.app.frame_deadlines.deadline_of(DeadlineKind::RemoteFit),
+        Some(at)
+    );
+    assert_eq!(f.app.window().test_pending_frame_at(), Some(at));
+}
+
+#[test]
+fn a_window_never_laid_out_gives_the_terminals_own_size_back() {
+    let mut f = fx();
+    // As in a window that started minimized.
+    f.app.remote_fits.layout = None;
+    let mut c = f.fitted();
+    fit(&mut c, f.tid, None, false);
+    f.sync(ms(1000));
+    assert_eq!(f.size(), HOST_SIZE);
+}
+
+#[test]
+fn a_layout_pass_with_no_active_project_still_records_the_layout() {
+    let mut f = fx();
+    let tree = tree_of(&mut f.app, (120, 30));
+    f.app.state_mut().active_project = None;
+    f.app.resize_all_project_sessions_to_layout(&tree);
+    assert_eq!(f.app.remote_fits.layout, Some((120, 30)));
+}
+
+#[test]
+fn a_resize_in_phase_a_is_drawn_in_full() {
+    let mut f = fx();
+    let mut c = f.viewer(A);
+    fit(&mut c, f.tid, Some(LAPTOP), true);
+    f.app.frame_policy = Default::default();
+    f.sync(Duration::ZERO);
+    assert_eq!(f.size(), LAPTOP);
+    assert!(f.app.frame_policy.must_be_full());
 }
