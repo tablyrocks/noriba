@@ -293,13 +293,13 @@
   }
   ```
 
-- [ ] **Step 1: Write failing writer tests** (`mirror_watch_fits_tests.rs`, with the fake host of `mirror_watch_fake.rs`):
+- [x] **Step 1: Write failing writer tests** (`mirror_watch_fits_tests.rs`, with the fake host of `mirror_watch_fake.rs`):
   - `wants_then_fit_then_input`: with the writer held, set wants, fit and queue an input; the host reads them in that order.
   - `a_fit_set_after_the_writer_took_an_input_still_goes_first` (drive `next_frame` / the pop path directly)
   - `a_reconnect_sends_the_target_again_as_not_operated`
   - `an_operated_fit_set_while_disconnected_goes_out_operated`; `after_settle_fit_it_goes_out_as_not_operated`
   - `a_peer_at_1_1_0_gets_no_fit`; `a_new_connection_without_a_target_sends_no_fit`
-- [ ] **Step 2: Write failing app tests** (setup style of `remote_seen_viewer.rs`, layout 160x45, explicit `now`):
+- [x] **Step 2: Write failing app tests** (setup style of `remote_seen_viewer.rs`, layout 160x45, explicit `now`):
   - `a_selected_remote_terminal_is_sent_after_300_ms_as_operated` (nothing at 299 ms)
   - `terminals_passed_over_quickly_are_never_sent`; `a_to_b_and_back_within_300_ms_sends_a_again`
   - `a_press_on_the_remote_body_sends_at_once`
@@ -310,10 +310,10 @@
   - `another_terminal_or_minimizing_sends_none_at_once` (minimizing without a frame); `restoring_without_focus_is_not_operated`
   - `occlusion_sends_nothing`; `a_preview_card_alone_sends_nothing`
   - `a_no_screen_terminal_sends_nothing_until_it_shares`
-- [ ] **Step 3: Run** `cargo test -p noriba-gui --lib remote_fit_viewer mirror_watch`; expect failures.
-- [ ] **Step 4: Implement.** `write_loop` takes an input from the queue first, and before writing it writes a changed `Wants` and then a pending `Fit`; the UI sets the fit before it queues the input, so this order is enough. `operated` is cleared once that `rev` is written. `flush_viewer_fit` calls `push_wants` before `set_fit`. A terminal left for another one of the same peer gets `None` at once, then the new target after `FIT_SETTLE`. `set_window_minimized(true)` releases directly, without waiting for a frame.
-- [ ] **Step 5: Verify**: the same command, `cargo test -p noriba-gui`, both checks, fmt.
-- [ ] **Step 6: Commit, push, post the review verdict to the PR**
+- [x] **Step 3: Run** `cargo test -p noriba-gui --lib remote_fit_viewer mirror_watch`; expect failures.
+- [x] **Step 4: Implement.** `write_loop` takes an input from the queue first, and before writing it writes a changed `Wants` and then a pending `Fit`; the UI sets the fit before it queues the input, so this order is enough. `operated` is cleared once that `rev` is written. `flush_viewer_fit` calls `push_wants` before `set_fit`. A terminal left for another one of the same peer gets `None` at once, then the new target after `FIT_SETTLE`. `set_window_minimized(true)` releases directly, without waiting for a frame.
+- [x] **Step 5: Verify**: the same command, `cargo test -p noriba-gui`, both checks, fmt.
+- [x] **Step 6: Commit, push, post the review verdict to the PR**
   Commit: `feat(gui): tell the host PC which size the viewing PC can show (#479)`
 
 ### Task 7: The header label and the preview card
