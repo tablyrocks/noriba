@@ -149,10 +149,12 @@ impl App {
         self.sized_for(tid)
     }
 
-    /// Test seam: `remote_fits.layout` for integration tests.
+    /// Test seam: whether a connected fit slot targeting `size` is currently held after `sync_remote_fit`.
     #[doc(hidden)]
-    pub fn test_fit_layout(&self) -> Option<(u16, u16)> {
-        self.remote_fits.layout
+    pub fn test_has_connected_fit_slot(&self, size: (u16, u16)) -> bool {
+        self.remote_fits.slots.iter().any(|(_, s)| {
+            s.lost_at.is_none() && s.target.is_some_and(|t| (t.cols, t.lines) == size)
+        })
     }
 
     /// Test seam: set the layout grid and resize every project session to its fitted size.

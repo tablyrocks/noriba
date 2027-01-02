@@ -7,10 +7,12 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use noriba_gallery::primitives::Rect;
 use noriba_gui::app::App;
 use noriba_gui::messaging::gethostname;
 use noriba_gui::state::ids::{ProjectId, TerminalId};
 use noriba_gui::state::project::ProjectPasscode;
+use noriba_gui::widget_tree::draw::remote_scale;
 use noriba_input::{KeyCode, KeyEvent, Modifiers};
 use noriba_messaging::discovery::DiscoveredPeer;
 use noriba_messaging::mirror::InputKey;
@@ -92,6 +94,20 @@ impl HostPc {
         self.app.test_sized_for(self.tid)
     }
 
+    fn viewers(&self) -> usize {
+        self.app.messaging_hosts()[&self.pid].viewers()
+    }
+
+    fn sever(&self) {
+        self.app.messaging_hosts()[&self.pid]
+            .registry()
+            .sever_transports();
+    }
+
+    fn has_connected_fit_slot(&self, size: (u16, u16)) -> bool {
+        self.app.test_has_connected_fit_slot(size)
+    }
+
     fn peer_record(&self) -> DiscoveredPeer {
         DiscoveredPeer {
             instance_name: "host-dev".into(),
@@ -132,7 +148,8 @@ impl ViewerPc {
         app.set_window_active_for_test(true);
         app.set_window_focus(true);
         app.test_set_fit_layout(size);
-        // Occluded keeps `render()` in Phase A so the test's viewer size stays intact.
+        // Occluded keeps `render()` in Phase A so each viewer keeps its configured size
+        // without a layout pass overwriting `remote_fits.layout`.
         app.set_window_occluded(true);
         app.render().expect("viewer initial render");
         let vhost = app
@@ -175,9 +192,8 @@ impl ViewerPc {
 
     fn scale_for(&self, layout: (u16, u16)) -> Option<f32> {
         let r = self.app.state().remote.get(self.rid)?;
-        let sx = (layout.0 as f32 * CELL.0) / (r.cols as f32 * CELL.0);
-        let sy = (layout.1 as f32 * CELL.1) / (r.lines as f32 * CELL.1);
-        Some(sx.min(sy).min(1.0))
+        let area = Rect::new(0.0, 0.0, layout.0 as f32 * CELL.0, layout.1 as f32 * CELL.1);
+        Some(remote_scale(area, r.cols, r.lines, CELL))
     }
 }
 
@@ -266,26 +282,41 @@ fn a_woken_viewer_does_not_steal_the_size() {
         |h, vs| h.dims() == VIEWER_A_SIZE && vs[0].remote_dims() == Some(VIEWER_A_SIZE),
     );
 
-    // Cut the connection, then operate the host PC.
+    // Remove the mDNS record and sever the live transport so the connection truly drops.
     viewer.disconnect();
+    host.sever();
+    pump_until(
+        &mut host,
+        &mut [&mut viewer],
+        "host to observe disconnect",
+        |h, _| h.viewers() == 0,
+    );
+
+    // Operate the host PC while disconnected; the size returns to the host layout.
     host.press_key('a');
     pump_until(&mut host, &mut [&mut viewer], "host restore", |h, _| {
-        h.dims() == HOST_SIZE
+        h.dims() == HOST_SIZE && h.sized_for().is_none()
     });
 
-    // Reconnect without touching the viewer: it must not steal the size back.
+    // Reconnect without touching the viewer; wait until the host has both the live
+    // connection and the viewer's re-sent `Fit { operated: false }` slot.
     viewer.reconnect(&host);
-    let settle = Instant::now() + Duration::from_millis(600);
-    while Instant::now() < settle {
-        host.app.render().expect("host render");
-        viewer.app.render().expect("viewer render");
-        assert_eq!(
-            host.dims(),
-            HOST_SIZE,
-            "a woken viewer must not steal the size"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    pump_until(
+        &mut host,
+        &mut [&mut viewer],
+        "viewer reconnect and non-operated Fit slot",
+        |h, vs| {
+            h.viewers() == 1
+                && vs[0].remote_dims() == Some(HOST_SIZE)
+                && h.has_connected_fit_slot(VIEWER_A_SIZE)
+        },
+    );
+    assert_eq!(
+        host.dims(),
+        HOST_SIZE,
+        "a woken viewer must not steal the size"
+    );
+    assert_eq!(host.sized_for(), None);
 
     // A scroll on the viewer operates it and fits the terminal again.
     assert!(viewer.app.test_send_remote_active_key(InputKey::ScrollUp));
@@ -326,6 +357,19 @@ fn the_last_of_two_viewers_wins() {
         },
     );
     assert_eq!(viewer_a.remote_dims(), Some(VIEWER_B_SIZE));
+
+    // Operating viewer A again expands the host back to viewer A's size (last wins, not smallest).
+    assert!(viewer_a.app.test_send_remote_active_key(InputKey::ScrollUp));
+    pump_until(
+        &mut host,
+        &mut [&mut viewer_a, &mut viewer_b],
+        "viewer A to win again after viewer B",
+        |h, vs| {
+            h.dims() == VIEWER_A_SIZE
+                && vs[0].remote_dims() == Some(VIEWER_A_SIZE)
+                && vs[1].remote_dims() == Some(VIEWER_A_SIZE)
+        },
+    );
 }
 
 #[test]
@@ -334,8 +378,7 @@ fn a_waiting_fit_goes_out_in_phase_a_while_the_window_is_occluded() {
     let mut viewer = ViewerPc::new(&host, VIEWER_A_SIZE);
     discover(&mut host, &mut viewer);
 
-    // Keep the viewer occluded (Phase A only, no layout pass).
-    viewer.app.set_window_occluded(true);
+    // `ViewerPc::new` starts occluded, so `render()` runs Phase A only (no layout pass).
     viewer.select_remote();
     // Prime the 300 ms settle timer via Phase A.
     viewer.app.render().expect("viewer Phase A prime");
