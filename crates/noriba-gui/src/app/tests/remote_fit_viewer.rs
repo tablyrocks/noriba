@@ -291,6 +291,53 @@ fn focus_coming_back_is_operated_and_losing_it_sends_no_none() {
 }
 
 #[test]
+fn losing_the_focus_makes_a_waiting_fit_not_operated() {
+    let mut v = setup();
+    v.select(v.rid);
+    v.sync(0);
+    v.app.set_window_focus(false);
+    v.sync(100);
+    v.sync(300);
+    assert_eq!(v.sent(), vec![quiet(REMOTE_ID)]);
+}
+
+#[test]
+fn losing_the_focus_before_any_look_makes_the_fit_not_operated() {
+    let mut v = setup();
+    v.select(v.rid);
+    v.app.set_window_focus(false);
+    v.sync(0);
+    v.sync(300);
+    assert_eq!(v.sent(), vec![quiet(REMOTE_ID)]);
+}
+
+#[test]
+fn losing_the_focus_tells_the_host_about_a_fit_it_still_holds() {
+    let mut v = setup();
+    // No recorder: the fit reaches the watcher, whose peer never connected, so it stays unsent.
+    v.app.viewer_fit.stop_recording();
+    v.select(v.rid);
+    v.sync(0);
+    v.sync(300);
+    let pid = v.app.state().active_project.expect("seeded project");
+    let held = |v: &View| v.app.messaging_hosts()[&pid].test_desired_fit(&peer());
+    assert_eq!(held(&v), Some((target(REMOTE_ID, LAPTOP), true)));
+    v.app.set_window_focus(false);
+    assert_eq!(held(&v), Some((target(REMOTE_ID, LAPTOP), false)));
+}
+
+#[test]
+fn the_terminal_is_wanted_by_the_time_its_fit_is_handed_over() {
+    let mut v = setup();
+    v.select(v.rid);
+    assert!(!v.app.remote_last_wants.contains_key(&peer()));
+    v.sync(0);
+    v.sync(300);
+    assert_eq!(v.sent(), vec![operated(REMOTE_ID)]);
+    assert!(v.app.remote_last_wants[&peer()].1.contains(&REMOTE_ID));
+}
+
+#[test]
 fn another_terminal_or_minimizing_sends_none_at_once() {
     let mut v = View::showing();
     v.select(v.local);

@@ -36,6 +36,12 @@ pub(super) struct ViewerFit {
 }
 
 impl ViewerFit {
+    /// Test seam: hand the fits to the host again.
+    #[cfg(test)]
+    pub(super) fn stop_recording(&mut self) {
+        self.recorder = None;
+    }
+
     pub(super) fn due(&self) -> Option<Instant> {
         self.due
     }

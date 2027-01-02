@@ -165,6 +165,12 @@ impl MessagingHost {
         self.watcher.as_ref()?.peer_last_heard(peer)
     }
 
+    /// Test seam: see `MirrorWatcher::test_desired_fit`.
+    #[cfg(test)]
+    pub(crate) fn test_desired_fit(&self, peer: &PeerKey) -> Option<(Option<FitTarget>, bool)> {
+        self.watcher.as_ref()?.test_desired_fit(peer)
+    }
+
     #[doc(hidden)]
     pub fn test_mirror_desired_len(&self) -> usize {
         self.watcher

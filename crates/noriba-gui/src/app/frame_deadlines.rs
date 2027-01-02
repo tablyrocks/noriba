@@ -76,8 +76,8 @@ pub enum DeadlineKind {
     MessagingNotice,
     /// #397: retry rebuilding a lost GPU device; never ambient.
     DeviceRecovery,
-    /// #479: a resize a viewer caused that `FIT_RESIZE_INTERVAL` held back, or the end of a lost viewer's grace;
-    /// only needs Phase A, which runs whether or not the window is hidden.
+    /// #479: a resize a viewer caused that `FIT_RESIZE_INTERVAL` held back, the end of a lost viewer's grace, or
+    /// this PC's own fit waiting out `FIT_SETTLE`; only needs Phase A, which runs whether or not the window is hidden.
     RemoteFit,
 }
 

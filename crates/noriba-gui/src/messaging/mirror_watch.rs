@@ -693,6 +693,13 @@ impl MirrorWatcher {
         lock(&self.shared.desired).len()
     }
 
+    /// The fit wanted for `peer`, as `(target, operated)` (a test seam).
+    #[cfg(test)]
+    pub(crate) fn test_desired_fit(&self, peer: &PeerKey) -> Option<(Option<FitTarget>, bool)> {
+        let fits = lock(&self.shared.desired_fits);
+        fits.get(peer).map(|f| (f.target, f.operated))
+    }
+
     /// Raises the stop flag; the threads end on their own (nothing is joined).
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);

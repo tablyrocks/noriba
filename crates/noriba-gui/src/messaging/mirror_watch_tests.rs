@@ -55,8 +55,14 @@ fn forgotten_peers_free_their_wants_entry_so_new_peers_always_get_one() {
             Some(&vec![[7; 16]]),
             "peer {n} got no Wants"
         );
+        watcher.set_fit(&peer, None, false);
+        assert!(
+            lock(&watcher.shared.desired_fits).contains_key(&peer),
+            "peer {n} got no Fit"
+        );
         watcher.forget_peer(&peer);
         assert_eq!(watcher.test_desired_len(), 0);
+        assert!(lock(&watcher.shared.desired_fits).is_empty());
     }
 }
 
@@ -99,15 +105,17 @@ fn a_newer_terminal_list_replaces_an_undrained_one_of_the_same_peer() {
 /// queued in the same turn goes out first.
 #[test]
 fn a_changed_wants_goes_out_before_a_queued_seen() {
-    let outbox = Outbox::default();
+    let shared = test_shared();
     let peer = PeerKey { instance: [1; 16] };
-    let conn = outbox.open(&peer, true, true, true);
-    assert!(outbox.send_seen(&peer, [2; 16], 3));
-    let mut last_sent = None;
+    let conn = shared.outbox.open(&peer, true, true, true);
+    assert!(shared.outbox.send_seen(&peer, [2; 16], 3));
+    lock(&shared.desired).insert(peer.clone(), vec![[2; 16]]);
+    let mut sent = Sent::default();
+    let mut next = |idle| next_frame(&shared, &peer, &conn, &mut sent, idle);
 
-    let first = next_frame(&conn, Some(vec![[2; 16]]), &mut last_sent, false);
-    let second = next_frame(&conn, Some(vec![[2; 16]]), &mut last_sent, false);
-    let third = next_frame(&conn, Some(vec![[2; 16]]), &mut last_sent, false);
+    let first = next(false);
+    let second = next(false);
+    let third = next(false);
 
     assert_eq!(
         first,
@@ -123,10 +131,7 @@ fn a_changed_wants_goes_out_before_a_queued_seen() {
         })
     );
     assert_eq!(third, None);
-    assert_eq!(
-        next_frame(&conn, None, &mut last_sent, true),
-        Some(MirrorFrame::Heartbeat)
-    );
+    assert_eq!(next(true), Some(MirrorFrame::Heartbeat));
 }
 
 fn test_shared() -> Shared {

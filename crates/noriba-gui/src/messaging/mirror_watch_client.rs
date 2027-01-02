@@ -615,8 +615,7 @@ pub(super) fn write_loop(
             continue;
         }
         let idle = last_write.elapsed() >= MIRROR_HEARTBEAT;
-        let setup = setup_frame(shared, peer, conn, &mut sent);
-        if let Some(frame) = setup.or_else(|| next_frame(conn, None, &mut sent.wants, idle)) {
+        if let Some(frame) = next_frame(shared, peer, conn, &mut sent, idle) {
             if !write_frame(&mut stream, &mut writer, tx, &frame, &sent) {
                 break;
             }
@@ -629,16 +628,17 @@ pub(super) fn write_loop(
     let _ = ctl.shutdown(Shutdown::Both);
 }
 
-/// The next frame after the queued inputs: a `Wants` when the UI's list
-/// differs from the last one sent (#155: a `Seen` queued in the same turn is
-/// only valid for a wanted terminal), then a queued `Seen`, else a `Heartbeat` when `idle`.
+/// The next frame when no input is queued, in this order: what `setup_frame` owes (#155: a `Seen` is only
+/// valid for a wanted terminal, so a changed `Wants` goes first), then a queued `Seen`, else a `Heartbeat`
+/// when `idle`.
 pub(super) fn next_frame(
+    shared: &Shared,
+    peer: &PeerKey,
     conn: &Conn,
-    wanted: Option<Vec<TerminalUuid>>,
-    last_sent: &mut Option<Vec<TerminalUuid>>,
+    sent: &mut Sent,
     idle: bool,
 ) -> Option<MirrorFrame> {
-    if let Some(frame) = wants_frame(wanted, last_sent) {
+    if let Some(frame) = setup_frame(shared, peer, conn, sent) {
         return Some(frame);
     }
     if let Some((terminal, epoch)) = conn.pop_seen() {
