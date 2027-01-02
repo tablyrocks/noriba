@@ -379,3 +379,11 @@ fn greyed_edit_keys_are_drawn_grey_and_take_no_hover_highlight() {
         "a greyed edit key shows no hover"
     );
 }
+
+#[test]
+fn card_scale_fits_both_axes() {
+    let area = Rect::new(0.0, 0.0, 800.0, 400.0);
+    // 160 x 20 cells: the height alone would give 1.0, the width holds half.
+    assert_eq!(super::preview::card_scale(area, 160, 20, (10.0, 20.0)), 0.5);
+    assert_eq!(super::preview::card_scale(area, 80, 40, (10.0, 20.0)), 0.5);
+}

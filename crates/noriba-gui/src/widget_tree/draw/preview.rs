@@ -207,15 +207,23 @@ fn draw_preview_card(
     }
 }
 
+/// The scale at which a grid of `cols` x `lines` cells of size `cell` fits
+/// `area` in both axes. A terminal sized for a viewing PC (#479) can have
+/// another aspect ratio than the card.
+pub(super) fn card_scale(area: Rect, cols: u16, lines: u16, cell: (f32, f32)) -> f32 {
+    let native_w = f32::from(cols) * cell.0;
+    let native_h = f32::from(lines) * cell.1;
+    (area.width / native_w)
+        .min(area.height / native_h)
+        .max(0.01)
+}
+
 /// A miniature of the session's live grid, shrunk to fit `grid_area_rect`
-/// exactly along its height — the same axis `PreviewCard::HEIGHT_PX` is
-/// fixed on — via `ScaledTerminalRenderer`. Any resulting width mismatch
-/// (the grid's native aspect vs. the card body's) is trimmed by
-/// `ScaledTerminalRenderer::draw`'s own clip to `grid_area_rect`, so this
-/// never needs `main_rect` to hand: it derives the scale from the
-/// session's own `rows` and the painter's cell metrics, matching the
-/// actual pixels the active terminal renders at rather than re-deriving
-/// the aspect ratio `build.rs`'s `card_width()` used to size the card.
+/// in both axes (`card_scale`) via `ScaledTerminalRenderer`, so this never
+/// needs `main_rect` to hand: it derives the scale from the session's own
+/// `cols` / `rows` and the painter's cell metrics, matching the actual
+/// pixels the active terminal renders at rather than re-deriving the aspect
+/// ratio `build.rs`'s `card_width()` used to size the card.
 /// Returns `false` (nothing painted) when `tid` has no live session —
 /// e.g. its terminal closed the same frame — so the caller falls back to
 /// the fake backdrop.
@@ -253,15 +261,14 @@ fn paint_card_grid(
         canvas.pop_clip();
         return painted;
     };
-    let (_, cell_h) = grid.painter.cell_size();
+    let cell = grid.painter.cell_size();
     let lines = session.rows();
-    let native_h = lines as f32 * cell_h;
-    if native_h <= 0.0 {
+    let cols = session.cols();
+    if cell.0 <= 0.0 || cell.1 <= 0.0 || cols == 0 || lines == 0 {
         return false;
     }
-    let scale = (grid_area_rect.height / native_h).max(0.01);
+    let scale = card_scale(grid_area_rect, cols, lines, cell);
     let rows = session.visible_rows();
-    let cols = session.cols();
     let radius_px = GalleryPreviewCard::RADIUS.px(grid_area_rect.height);
     canvas.push_clip(ClipShape::BottomRounded {
         bounds: Bounds::from(grid_area_rect),

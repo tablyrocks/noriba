@@ -3,6 +3,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use noriba_gallery::widgets::{LabelPart, StatusLabel, StatusTone};
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::mirror::{FitTarget, InputAction, InputKey, MirrorFrame};
 use noriba_pty::{FakePty, ProcessExitStatus};
@@ -553,4 +554,77 @@ fn a_resize_in_phase_a_is_drawn_in_full() {
     f.sync(Duration::ZERO);
     assert_eq!(f.size(), LAPTOP);
     assert!(f.app.frame_policy.must_be_full());
+}
+
+/// The main terminal header's status label after the post-pass of the fit.
+fn header_label(app: &mut App, tid: TerminalId) -> Option<StatusLabel> {
+    let mut tree = tree_of(app, HOST_SIZE);
+    for node in &mut tree.nodes {
+        if let WidgetNode::MainTerminalContainer {
+            active_terminal,
+            status_label,
+            ..
+        } = node
+        {
+            *active_terminal = Some(tid);
+            *status_label = Some(StatusLabel::plain("Running", StatusTone::Success));
+        }
+    }
+    app.mark_remote_fit(&mut tree);
+    label_of(tree)
+}
+
+fn label_of(tree: WidgetTree) -> Option<StatusLabel> {
+    tree.nodes.into_iter().find_map(|node| match node {
+        WidgetNode::MainTerminalContainer { status_label, .. } => status_label,
+        _ => None,
+    })
+}
+
+fn last_part(label: &StatusLabel) -> &LabelPart {
+    label.parts.last().expect("a part")
+}
+
+#[test]
+fn a_fitted_terminal_names_its_pc_in_the_header() {
+    let mut f = fx();
+    let _c = f.fitted();
+    let label = header_label(&mut f.app, f.tid).expect("a label");
+    assert_eq!(
+        last_part(&label),
+        &LabelPart::Text(" · Sized for laptop".into())
+    );
+    assert_eq!(label.text(), "Running · Sized for laptop");
+    assert_eq!(label.tone, StatusTone::Success);
+
+    // With no other label it stands alone.
+    let mut tree = tree_of(&mut f.app, HOST_SIZE);
+    for node in &mut tree.nodes {
+        if let WidgetNode::MainTerminalContainer {
+            active_terminal,
+            status_label,
+            ..
+        } = node
+        {
+            *active_terminal = Some(f.tid);
+            *status_label = None;
+        }
+    }
+    f.app.mark_remote_fit(&mut tree);
+    assert_eq!(
+        label_of(tree),
+        Some(StatusLabel::plain("Sized for laptop", StatusTone::Running))
+    );
+
+    assert!(f.app.take_back_size(f.tid));
+    let label = header_label(&mut f.app, f.tid).expect("a label");
+    assert_eq!(label.text(), "Running");
+
+    // A wish no smaller than the layout changes nothing, so nothing is named.
+    let mut g = fx();
+    let mut c = g.viewer(A);
+    fit(&mut c, g.tid, Some(HOST_SIZE), true);
+    g.sync(Duration::ZERO);
+    let label = header_label(&mut g.app, g.tid).expect("a label");
+    assert_eq!(label.text(), "Running");
 }

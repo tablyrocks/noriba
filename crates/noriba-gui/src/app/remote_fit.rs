@@ -7,6 +7,8 @@ use super::{App, DeadlineKind};
 use crate::messaging::mirror_fits::{FIT_GRACE, FitSlot};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::TerminalStatus;
+use crate::widget_tree::{WidgetNode, WidgetTree};
+use noriba_gallery::widgets::{LabelPart, StatusLabel, StatusTone};
 
 /// A peer changes the wish in force on a terminal at most once in this interval.
 pub(crate) const FIT_RESIZE_INTERVAL: Duration = Duration::from_millis(200);
@@ -139,6 +141,28 @@ impl App {
         let wish = fitted.wish.as_ref()?;
         let layout = self.remote_fits.layout.unwrap_or(fitted.unfitted);
         (decide(layout, Some(wish.size)) != layout).then_some(wish.host.as_str())
+    }
+
+    /// Ends the header status of the active terminal with the viewing PC it is sized for.
+    pub(super) fn mark_remote_fit(&self, tree: &mut WidgetTree) {
+        for node in &mut tree.nodes {
+            let WidgetNode::MainTerminalContainer {
+                active_terminal,
+                status_label,
+                ..
+            } = node
+            else {
+                continue;
+            };
+            let Some(host) = active_terminal.and_then(|tid| self.sized_for(tid)) else {
+                continue;
+            };
+            let text = format!("Sized for {host}");
+            match status_label {
+                Some(label) => label.parts.push(LabelPart::Text(format!(" · {text}"))),
+                None => *status_label = Some(StatusLabel::plain(text, StatusTone::Running)),
+            }
+        }
     }
 
     /// Resizes the terminals a viewer's wish holds, in every project: a new layout size caps them too.

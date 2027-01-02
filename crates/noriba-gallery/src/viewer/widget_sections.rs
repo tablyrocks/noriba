@@ -64,6 +64,7 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCarousel
         + CAPTION_HEIGHT + MAIN_TERMINAL_SAMPLE_H + SECTION_GAP       // MainTerminalContainer (baseline)
         + CAPTION_HEIGHT + OSC7501_MAIN_H * 2.0 + OSC7501_MAIN_GAP + SECTION_GAP // MainTerminalContainer (OSC 7501 #112)
+        + CAPTION_HEIGHT + OSC7501_MAIN_H + SECTION_GAP // MainTerminalContainer (sized for a viewing PC #479)
         + CAPTION_HEIGHT + OSC7501_MAIN_H + SECTION_GAP // MainTerminalContainer (dead header #213)
         + CAPTION_HEIGHT + OSC7501_MAIN_H + SECTION_GAP // MainTerminalContainer (held delivery #438)
         + CAPTION_HEIGHT + SCALED_SAMPLE_H + SECTION_GAP              // ScaledTerminalRenderer
@@ -593,6 +594,23 @@ pub fn draw_widgets_page(
             .draw(canvas, fonts, palette, glow);
     }
     y += OSC7501_MAIN_H * 2.0 + OSC7501_MAIN_GAP + SECTION_GAP;
+
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "MainTerminalContainer — sized for a viewing PC (#479)",
+    );
+    y += CAPTION_HEIGHT;
+    MainTerminalContainer::new(Rect::new(CANVAS_PAD_X, y, card_w, OSC7501_MAIN_H), "claude")
+        .with_status_label(Some(StatusLabel::with_dot(
+            StatusDot::Running,
+            "Running — 12s · Sized for laptop",
+            StatusTone::Running,
+        )))
+        .draw(canvas, fonts, palette, glow);
+    y += OSC7501_MAIN_H + SECTION_GAP;
 
     draw_caption(
         canvas,
