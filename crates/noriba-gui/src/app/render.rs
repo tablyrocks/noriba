@@ -274,6 +274,7 @@ impl App {
         }) else {
             return;
         };
+        let (cols, rows) = super::remote_fit::decide((cols, rows), None);
 
         let Some(pid) = self.state.active_project else {
             return;

@@ -118,6 +118,17 @@ pub const EDIT_KEYS_MIN_VERSION: (u64, u64, u64) = (1, 1, 0);
 /// First app version that understands `List` (#474).
 pub const LIST_MIN_VERSION: (u64, u64, u64) = (1, 2, 0);
 
+/// First app version that understands `Fit` (#479).
+pub const FIT_MIN_VERSION: (u64, u64, u64) = (1, 2, 0);
+
+/// The terminal a viewer is using and the grid its main area shows unscaled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FitTarget {
+    pub terminal: TerminalUuid,
+    pub cols: u16,
+    pub lines: u16,
+}
+
 /// A terminal's sidebar list as a viewer sees it: the title and each row's shown text. Never a row's target or inserted text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireList {
@@ -251,6 +262,11 @@ pub fn supports_list(app_version: &str) -> bool {
     version_at_least(app_version, LIST_MIN_VERSION)
 }
 
+/// True when `app_version` is at least `FIT_MIN_VERSION`; same rules as `supports_input`.
+pub fn supports_fit(app_version: &str) -> bool {
+    version_at_least(app_version, FIT_MIN_VERSION)
+}
+
 fn version_at_least(app_version: &str, min: (u64, u64, u64)) -> bool {
     let mut parts = app_version.splitn(3, '.');
     let mut next = |last: bool| -> Option<u64> {
@@ -327,6 +343,12 @@ pub enum MirrorFrame {
         terminal: TerminalUuid,
         list: Option<WireList>,
     },
+    /// #479: the terminal the viewer is using and the size it can show (`None`: it uses none); only sent to hosts that pass `supports_fit`.
+    /// `operated`: a person's action, not a reconnect or a layout change.
+    Fit {
+        target: Option<FitTarget>,
+        operated: bool,
+    },
 }
 
 /// The kind of an OSC 7501 wait, as carried on the mirror wire.
@@ -365,6 +387,7 @@ impl MirrorFrame {
             Self::InputResult { .. } => "InputResult",
             Self::Seen { .. } => "Seen",
             Self::List { .. } => "List",
+            Self::Fit { .. } => "Fit",
         }
     }
 }
@@ -816,6 +839,57 @@ mod tests {
         }
         for no in ["1.1.0", "1.1.9", "0.14.0", "test", "", "1.2"] {
             assert!(!supports_list(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn fit_round_trips_and_is_the_last_variant() {
+        let target = FitTarget {
+            terminal: [5; 16],
+            cols: 160,
+            lines: 45,
+        };
+        for target in [Some(target), None] {
+            for operated in [true, false] {
+                let f = MirrorFrame::Fit { target, operated };
+                assert_eq!(MirrorFrame::decode(&f.encode()).unwrap(), f);
+                assert_eq!(f.encode()[0], 11);
+            }
+        }
+    }
+
+    #[test]
+    fn a_fit_without_a_target_pins_its_bytes() {
+        let f = MirrorFrame::Fit {
+            target: None,
+            operated: false,
+        };
+        assert_eq!(f.encode(), vec![11, 0, 0]);
+    }
+
+    #[test]
+    fn a_fit_with_a_target_pins_its_bytes() {
+        let f = MirrorFrame::Fit {
+            target: Some(FitTarget {
+                terminal: [5; 16],
+                cols: 160,
+                lines: 45,
+            }),
+            operated: true,
+        };
+        let mut expected = vec![11, 1];
+        expected.extend_from_slice(&[5; 16]);
+        expected.extend_from_slice(&[0xa0, 0x01, 45, 1]);
+        assert_eq!(f.encode(), expected);
+    }
+
+    #[test]
+    fn supports_fit_accepts_1_2_0_and_up() {
+        for yes in ["1.2.0", "1.2.1", "1.3.0", "2.0.0", "1.2.0-rc1"] {
+            assert!(supports_fit(yes), "{yes}");
+        }
+        for no in ["1.1.0", "1.1.9", "0.14.0", "test", "", "1.2"] {
+            assert!(!supports_fit(no), "{no}");
         }
     }
 }
