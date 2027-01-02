@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use noriba_messaging::mirror::InputKey;
+use noriba_viewer::list::ListRow;
 use noriba_viewer::protocol::IpcRequest;
 
 use super::remote_fit::{Fx, HOST_SIZE, LAPTOP, fit, fx, fx_of, input, lay_out, ms, size_of};
@@ -11,6 +12,7 @@ use crate::app::{App, DeadlineKind, InputHost, InputRouter};
 use crate::attention::{Attention, AttentionSource};
 use crate::dispatch::WidgetAction;
 use crate::messaging::mirror_test_client::TestMirrorClient;
+use crate::messaging::mirror_watch::{InboxEvent, PeerKey};
 use crate::shortcut::ShortcutAction;
 use crate::state::ids::TerminalId;
 use crate::widget_id::WidgetId;
@@ -141,6 +143,14 @@ fn body_centre(app: &App) -> (i32, i32) {
     )
 }
 
+/// The middle of the terminal as drawn: where the hit map has it.
+fn drawn_centre(app: &App) -> (i32, i32) {
+    let (l, t, r, b) = app
+        .test_widget_rect_px(&WidgetId::MainTerminal)
+        .expect("the terminal was drawn");
+    ((l + r) / 2, (t + b) / 2)
+}
+
 /// A fitted terminal whose window has been drawn once, so presses can be hit-tested.
 fn owned_and_drawn() -> Owned {
     let mut f = fx();
@@ -174,11 +184,7 @@ fn the_first_press_only_restores_the_size() {
                     .push_incoming(b"\x1b[?1000h\x1b[?1006h");
                 o.f.app.test_pump_all_sessions();
             }
-            let (l, t, r, b) =
-                o.f.app
-                    .test_widget_rect_px(&WidgetId::MainTerminal)
-                    .expect("the terminal was drawn");
-            let (x, y) = ((l + r) / 2, (t + b) / 2);
+            let (x, y) = drawn_centre(&o.f.app);
             let mut router = InputRouter::new();
             let mut drag = |app: &mut App| {
                 router.on_mouse_down(app, &mut QuietHost, button, x, y, 0);
@@ -204,6 +210,18 @@ fn the_first_press_only_restores_the_size() {
             }
         }
     }
+}
+
+/// Repeats `step` until `tid` is active: at most once for every terminal of the project.
+fn step_to(app: &mut App, tid: TerminalId, step: ShortcutAction, name: &str) {
+    let pid = app.state().active_project.expect("a project");
+    for _ in 0..app.state().terminal_rows(pid).len() {
+        if app.state().active_terminal == Some(tid) {
+            return;
+        }
+        app.dispatch_shortcut(step);
+    }
+    assert_eq!(app.state().active_terminal, Some(tid), "{name}");
 }
 
 #[test]
@@ -238,17 +256,23 @@ fn selecting_it_by_click_shortcut_or_notification_restores_the_size() {
         (
             "previous terminal shortcut",
             Box::new(move |app| {
-                while app.state().active_terminal != Some(tid) {
-                    app.dispatch_shortcut(ShortcutAction::FocusPrevTerminal);
-                }
+                step_to(
+                    app,
+                    tid,
+                    ShortcutAction::FocusPrevTerminal,
+                    "previous terminal shortcut",
+                );
             }),
         ),
         (
             "next terminal shortcut",
             Box::new(move |app| {
-                while app.state().active_terminal != Some(tid) {
-                    app.dispatch_shortcut(ShortcutAction::FocusNextTerminal);
-                }
+                step_to(
+                    app,
+                    tid,
+                    ShortcutAction::FocusNextTerminal,
+                    "next terminal shortcut",
+                );
             }),
         ),
         (
@@ -355,7 +379,7 @@ fn a_delivered_message_and_a_mouse_move_do_not_restore_it() {
         String::from_utf8_lossy(&o.written()).contains("delivered"),
         "the message was not delivered"
     );
-    let (x, y) = body_centre(&o.f.app);
+    let (x, y) = drawn_centre(&o.f.app);
     InputRouter::new().on_mouse_move(&mut o.f.app, &mut QuietHost, x, y, 0, 0);
     o.f.sync(ms(1000));
     assert_eq!(o.f.size(), LAPTOP);
@@ -366,6 +390,8 @@ fn a_viewers_input_soon_after_the_owner_took_the_size_back_waits_for_the_interva
     let mut o = owned();
     let before = Instant::now();
     assert!(o.f.app.handle_char('a'));
+    // Typing on gives nothing up, so it keeps the time of the size change.
+    assert!(o.f.app.handle_char('b'));
     let after = Instant::now();
     o.restored();
     input(&mut o.viewer, o.f.tid, InputKey::Enter);
@@ -382,4 +408,66 @@ fn a_viewers_input_soon_after_the_owner_took_the_size_back_waits_for_the_interva
     assert!(due >= before + interval && due <= after + interval);
     o.f.app.sync_remote_fit(due);
     assert_eq!(o.f.size(), LAPTOP);
+}
+
+#[test]
+fn a_fallback_activation_does_not_restore_it() {
+    let mut o = owned();
+    let (tid, pid) = (o.f.tid, o.f.pid);
+    o.f.app.test_seed_remote_terminal(pid, 80, 24, b"$ ");
+    let inbox = o.f.app.test_remote_inbox(pid);
+    inbox.lock().unwrap().events.push(InboxEvent::Gone {
+        peer: PeerKey { instance: [7; 16] },
+        terminal: [9; 16],
+    });
+    o.f.app.sync_remote_terminals(Instant::now());
+    assert_eq!(o.f.app.state().active_terminal, Some(tid));
+    assert_eq!(o.f.size(), LAPTOP);
+}
+
+#[test]
+fn a_program_exit_that_activates_it_does_not_restore_it() {
+    let mut f = fx();
+    let (other, _fake) = f.app.test_seed_fake_session();
+    f.app.set_active_terminal(f.tid);
+    let mut o = Owned::new(f);
+    o.f.app.set_active_terminal(other);
+    o.f.app.simulate_session_exit(other, Some(0), true);
+    assert_eq!(o.f.app.state().active_terminal, Some(o.f.tid));
+    assert_eq!(o.f.size(), LAPTOP);
+}
+
+#[test]
+fn inserting_a_list_row_restores_the_size_then_types() {
+    let mut o = owned();
+    let tid = o.f.tid;
+    let resp = o.f.app.handle_ipc_request(IpcRequest::ListSet {
+        terminal: tid.into_uuid().to_string(),
+        title: None,
+        rows: vec![ListRow {
+            label: "main.rs".into(),
+            open: None,
+            insert: "src/main.rs".into(),
+        }],
+        display_only: false,
+    });
+    assert!(resp.ok, "{resp:?}");
+    let rev = o.f.app.state().lists.get(tid).expect("a list").rev;
+    o.f.app
+        .dispatch(WidgetAction::ListInsertRow { rev, index: 0 });
+    o.restored_before_writing(0);
+    assert_eq!(o.written(), b"src/main.rs");
+}
+
+#[test]
+fn the_press_that_restores_the_size_does_not_count_toward_a_double_click() {
+    let mut o = owned_and_drawn();
+    let (x, y) = drawn_centre(&o.f.app);
+    let mut router = InputRouter::new();
+    for _ in 0..2 {
+        router.on_mouse_down(&mut o.f.app, &mut QuietHost, MouseButton::Left, x, y, 0);
+        router.on_mouse_up(&mut o.f.app, &mut QuietHost, MouseButton::Left, x, y);
+    }
+    o.restored();
+    assert_eq!(router.test_click_count(), 1);
 }

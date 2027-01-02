@@ -195,7 +195,8 @@ impl Fx {
         client
     }
 
-    /// What a person using the terminal on its own PC does to it (Task 5 hooks the entry points).
+    /// Sets the owner as the operator only: unlike an entry point (`remote_fit_owner`), it resizes nothing
+    /// and keeps the time of the last size change.
     pub(super) fn owner_operates(&mut self) {
         let entry = self.app.remote_fits.terminals.get_mut(&self.tid);
         entry.expect("an operated terminal").operator = Operator::Owner;
