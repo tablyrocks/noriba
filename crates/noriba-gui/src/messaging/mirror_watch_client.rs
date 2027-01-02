@@ -480,7 +480,8 @@ fn read_loop(
             other @ (MirrorFrame::Hello { .. }
             | MirrorFrame::Wants { .. }
             | MirrorFrame::Input { .. }
-            | MirrorFrame::Seen { .. }) => {
+            | MirrorFrame::Seen { .. }
+            | MirrorFrame::Fit { .. }) => {
                 tracing::debug!(
                     "mirror: unexpected {} frame from the peer",
                     other.kind_name()
