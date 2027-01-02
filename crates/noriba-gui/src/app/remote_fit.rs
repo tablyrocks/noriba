@@ -143,6 +143,39 @@ impl App {
         (decide(layout, Some(wish.size)) != layout).then_some(wish.host.as_str())
     }
 
+    /// Test seam: `sized_for` for integration tests.
+    #[doc(hidden)]
+    pub fn test_sized_for(&self, tid: TerminalId) -> Option<&str> {
+        self.sized_for(tid)
+    }
+
+    /// Test seam: `remote_fits.layout` for integration tests.
+    #[doc(hidden)]
+    pub fn test_fit_layout(&self) -> Option<(u16, u16)> {
+        self.remote_fits.layout
+    }
+
+    /// Test seam: set the layout grid and resize every project session to its fitted size.
+    #[doc(hidden)]
+    pub fn test_set_fit_layout(&mut self, layout: (u16, u16)) {
+        self.remote_fits.layout = Some(layout);
+        let tids: Vec<TerminalId> = self.sessions.keys().copied().collect();
+        for tid in tids {
+            let (cols, rows) = self.fitted_size(tid, layout);
+            if let Some(session) = self.sessions.get_mut(&tid)
+                && (session.cols(), session.rows()) != (cols, rows)
+            {
+                let _ = session.resize(cols, rows);
+            }
+        }
+    }
+
+    /// Test seam: `note_user_selected` for integration tests.
+    #[doc(hidden)]
+    pub fn test_note_user_selected(&mut self) {
+        self.note_user_selected();
+    }
+
     /// Ends the header status of the active terminal with the viewing PC it is sized for.
     /// Runs after `resize_all_project_sessions_to_layout`: `sized_for` compares with the layout of this frame.
     pub(super) fn mark_remote_fit(&self, tree: &mut WidgetTree) {

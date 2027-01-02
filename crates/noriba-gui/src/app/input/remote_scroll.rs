@@ -61,4 +61,10 @@ impl App {
                 .is_some_and(|host| host.send_remote_input(&peer, seq, remote_id, action)),
         }
     }
+
+    /// Test seam: `send_remote_active_key` for integration tests.
+    #[doc(hidden)]
+    pub fn test_send_remote_active_key(&mut self, key: InputKey) -> bool {
+        self.send_remote_active_key(key)
+    }
 }
