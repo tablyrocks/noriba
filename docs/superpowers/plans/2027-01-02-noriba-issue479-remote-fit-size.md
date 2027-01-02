@@ -151,13 +151,13 @@
   // IncomingInput gains: pub instance: [u8; 16]  (the authenticated peer instance)
   ```
 
-- [ ] **Step 1: Write failing unit tests** for `FitSlots`:
+- [x] **Step 1: Write failing unit tests** for `FitSlots`:
   - `a_newer_fit_of_the_same_terminal_keeps_operated`: put `true` at 160x45, then `false` at 150x45 -> one slot, 150x45, `operated`.
   - `a_fit_of_another_terminal_does_not_inherit_operated`.
   - `take_clears_operated_and_keeps_the_target`.
   - `a_lost_slot_stays_for_ten_seconds`: present at 9.9 s, gone at 10 s; a `put` in between clears `lost_at`.
   - `a_full_table_drops_the_longest_lost_slot_first` (65 puts -> 64 slots, connected ones kept).
-- [ ] **Step 2: Write failing tests over a real connection** (fixture style of `mirror_publish_lists_tests.rs`, with `TestMirrorClient`):
+- [x] **Step 2: Write failing tests over a real connection** (fixture style of `mirror_publish_lists_tests.rs`, with `TestMirrorClient`):
   - `a_fit_for_a_wanted_terminal_reaches_the_slots_and_wakes_the_ui`
   - `a_fit_for_an_unwanted_or_no_screen_terminal_is_ignored`
   - `dropping_the_terminal_from_wants_clears_its_fit_and_wakes_the_ui`
@@ -165,10 +165,10 @@
   - `a_closed_connection_marks_the_slot_lost_and_wakes_the_ui`
   - `a_replaced_connection_of_the_same_instance_does_not_mark_the_new_one_lost`
   - `a_fit_under_an_ended_epoch_is_not_stored`
-- [ ] **Step 3: Run** `cargo test -p noriba-gui --lib messaging::mirror_fits messaging::mirror_publish`; expect failures.
-- [ ] **Step 4: Implement.** In `read_loop`: store the `Fit` only when its target is `None` or in `wants`, and `!guard.is_stale()` (checked under the `fits` lock, like `push_input`); then wake. No rate limit here: the slot is one value, and Task 4 limits the resizes. `unregister(id)` marks the slot lost only when no other subscriber of the same instance is registered, then wakes. Lock order: `fits` is never held together with `inner`, `sharing` or a subscriber's `wants`; say so in the field's comment.
-- [ ] **Step 5: Verify**: the same command, `cargo test -p noriba-gui --lib app::tests::remote_input_apply` (the new field), both checks, fmt.
-- [ ] **Step 6: Commit, push, post the review verdict to the PR**
+- [x] **Step 3: Run** `cargo test -p noriba-gui --lib messaging::mirror_fits messaging::mirror_publish`; expect failures.
+- [x] **Step 4: Implement.** In `read_loop`: store the `Fit` only when its target is `None` or in `wants`, and `!guard.is_stale()` (checked under the `fits` lock, like `push_input`); then wake. No rate limit here: the slot is one value, and Task 4 limits the resizes. `unregister(id)` marks the slot lost only when no other subscriber of the same instance is registered, then wakes. Lock order: `fits` is never held together with `inner`, `sharing` or a subscriber's `wants`; say so in the field's comment.
+- [x] **Step 5: Verify**: the same command, `cargo test -p noriba-gui --lib app::tests::remote_input_apply` (the new field), both checks, fmt.
+- [x] **Step 6: Commit, push, post the review verdict to the PR**
   Commit: `feat(gui): keep the newest fit of each viewing PC in the publisher (#479)`
 
 ### Task 4: The host PC applies the size
