@@ -358,10 +358,10 @@
 - Create: `docs/adr/0053-last-operating-pc-sizes-a-terminal.md` (format of `docs/adr/README.md`; alternatives B, C and local re-wrapping from spec section 3)
 - Modify: `docs/adr/README.md` (index), `docs/adr/0003-*.md` and `0004-*.md` ("Later changes", dated 2027-01-02, and the Status lines), `.agents/rules/invariants.md` section 13 (frame and gate, slots and grace, last operator, Phase A order, the 200 ms interval, which entry points count as a person, `Wants` -> `Fit` -> `Input`), `docs/security/threat-model.md` (what a passcode holder can do: change a shared terminal's size, within its layout), `docs/guide/en/messaging.md` section 8 (a new subsection: when the size changes, `Sized for`, the first click, up to about 25 s after a PC vanishes, both PCs need 1.2.0), `docs/qa/messaging.toml`
 
-- [ ] **Step 1: Write the documents** in plain English.
-- [ ] **Step 2: Register QA items** from `MSG-211` on, `introduced = "v1.2.0"`, both OSes: one `auto` item each for the wire, the slots, the host size, the owner's take-back, the viewer's sending, the label and preview, and the e2e; list every test of Tasks 2-8. Add one `manual` item with the steps of Task 10.
-- [ ] **Step 3: Run** `cargo xtask qa lint`; expect no errors.
-- [ ] **Step 4: Commit, push, post the review verdict to the PR**
+- [x] **Step 1: Write the documents** in plain English.
+- [x] **Step 2: Register QA items** from `MSG-211` on, `introduced = "v1.2.0"`, both OSes: one `auto` item each for the wire, the slots, the host size, the owner's take-back, the viewer's sending, the label and preview, and the e2e; list every test of Tasks 2-8. Add one `manual` item with the steps of Task 10.
+- [x] **Step 3: Run** `cargo xtask qa lint`; expect no errors.
+- [x] **Step 4: Commit, push, post the review verdict to the PR**
   Commit: `docs: describe sizing a remote terminal for the PC in use (#479)`
 
 ### Task 10: Look at it on the real PCs (needs 洋一郎さん)
