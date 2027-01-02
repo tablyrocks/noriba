@@ -327,13 +327,13 @@
 - Consumes: `sized_for`
 - Produces: `pub(super) fn mark_remote_fit(&self, tree: &mut WidgetTree)`; in `preview.rs`, `fn card_scale(area: Rect, cols: u16, lines: u16, cell: (f32, f32)) -> f32` (the smaller of the two axes, at least 0.01).
 
-- [ ] **Step 1: Write failing tests**:
+- [x] **Step 1: Write failing tests**:
   - `a_fitted_terminal_names_its_pc_in_the_header`: the label's last text part is ` · Sized for laptop`; with no other label it is `Sized for laptop`, tone `Running`; gone after `take_back_size`; absent when the wish does not make it smaller than the layout.
   - `card_scale_fits_both_axes`: an 800 x 400 area, 10 x 20 cells: 160 x 20 gives 0.5 (the height alone would give 1.0); 80 x 40 gives 0.5.
-- [ ] **Step 2: Run** `cargo test -p noriba-gui --lib`; expect these to fail.
-- [ ] **Step 3: Implement**, including the gallery sample.
-- [ ] **Step 4: Verify**: the same command, `cargo test -p noriba-gallery`, both checks, fmt. The gallery page changes, so Gate 1 needs a bless on both OSes (not here).
-- [ ] **Step 5: Commit, push, post the review verdict to the PR**
+- [x] **Step 2: Run** `cargo test -p noriba-gui --lib`; expect these to fail.
+- [x] **Step 3: Implement**, including the gallery sample.
+- [x] **Step 4: Verify**: the same command, `cargo test -p noriba-gallery`, both checks, fmt. The gallery page changes, so Gate 1 needs a bless on both OSes (not here).
+- [x] **Step 5: Commit, push, post the review verdict to the PR**
   Commit: `feat(gui): name the PC a terminal is sized for in its header (#479)`
 
 ---
