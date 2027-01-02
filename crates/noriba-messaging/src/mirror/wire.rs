@@ -726,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    fn list_round_trips_and_is_the_last_variant() {
+    fn list_round_trips_and_pins_its_tag() {
         let title = WireList {
             title: Some("SDD PROGRESS".into()),
             labels: vec!["Task 1".into(), "Task 2".into()],

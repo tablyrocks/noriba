@@ -4721,12 +4721,12 @@ expect = """
 
 [[item]]
 id = "MSG-201"
-title = "Mirror List frame (#474): it is the last variant (tag 10) and round-trips with a title, without one and with no list, its bytes are pinned, and supports_list accepts 1.2.0 and later only"
+title = "Mirror List frame (#474): tag 10 round-trips with a title, without one and with no list, its bytes are pinned, and supports_list accepts 1.2.0 and later only"
 introduced = "v1.2.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-messaging[lib]::mirror::wire::tests::list_round_trips_and_is_the_last_variant",
+  "noriba-messaging[lib]::mirror::wire::tests::list_round_trips_and_pins_its_tag",
   "noriba-messaging[lib]::mirror::wire::tests::a_list_with_no_list_pins_its_bytes",
   "noriba-messaging[lib]::mirror::wire::tests::a_list_with_a_title_and_a_label_pins_its_bytes",
   "noriba-messaging[lib]::mirror::wire::tests::supports_list_accepts_1_2_0_and_up",
@@ -4898,5 +4898,196 @@ expect = """
 5. The pane disappears on the viewing PC.
 6. The viewing PC shows only the labels; the clicks do nothing; the tooltip shows the full label and no target.
 7. With --no-screen there is no list on the viewing PC; after joining again the screen and the list both appear without selecting again.
+8. The same in both directions.
+"""
+
+[[item]]
+id = "MSG-211"
+title = "Mirror Fit frame (#479): it is the last variant (tag 11) and round-trips with and without a target and operated flag, its bytes are pinned, and supports_fit accepts 1.2.0 and later only"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::mirror::wire::tests::fit_round_trips_and_is_the_last_variant",
+  "noriba-messaging[lib]::mirror::wire::tests::a_fit_without_a_target_pins_its_bytes",
+  "noriba-messaging[lib]::mirror::wire::tests::a_fit_with_a_target_pins_its_bytes",
+  "noriba-messaging[lib]::mirror::wire::tests::supports_fit_accepts_1_2_0_and_up",
+]
+
+[[item]]
+id = "MSG-212"
+title = "Publisher FitSlots (#479): newest fit per peer instance, operated merging and clearing, 10 s loss grace, bounded eviction, owner-only loss marking, and publisher checks (wanted, sharing, gone, epoch)"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::mirror_fits::tests::a_newer_fit_of_the_same_terminal_keeps_operated",
+  "noriba-gui[lib]::messaging::mirror_fits::tests::a_fit_of_another_terminal_does_not_inherit_operated",
+  "noriba-gui[lib]::messaging::mirror_fits::tests::take_clears_operated_and_keeps_the_target",
+  "noriba-gui[lib]::messaging::mirror_fits::tests::a_lost_slot_stays_for_ten_seconds",
+  "noriba-gui[lib]::messaging::mirror_fits::tests::a_full_table_drops_the_longest_lost_slot_first",
+  "noriba-gui[lib]::messaging::mirror_fits::tests::a_second_loss_does_not_restart_the_grace",
+  "noriba-gui[lib]::messaging::mirror_fits::tests::the_end_of_a_subscriber_that_is_no_longer_the_owner_marks_nothing",
+  "noriba-gui[lib]::messaging::mirror_fits::tests::a_late_fit_of_a_replaced_connection_is_dropped",
+  "noriba-gui[lib]::messaging::mirror_fits::tests::a_cleared_target_takes_operated_with_it",
+  "noriba-gui[lib]::messaging::mirror_publish::fits_tests::a_fit_for_a_wanted_terminal_reaches_the_slots_and_wakes_the_ui",
+  "noriba-gui[lib]::messaging::mirror_publish::fits_tests::a_fit_for_an_unwanted_or_no_screen_terminal_is_ignored",
+  "noriba-gui[lib]::messaging::mirror_publish::fits_tests::dropping_the_terminal_from_wants_clears_its_fit_and_wakes_the_ui",
+  "noriba-gui[lib]::messaging::mirror_publish::fits_tests::stopping_to_share_clears_its_fit_at_once",
+  "noriba-gui[lib]::messaging::mirror_publish::fits_tests::a_closed_connection_marks_the_slot_lost_and_wakes_the_ui",
+  "noriba-gui[lib]::messaging::mirror_publish::fits_tests::a_replaced_connection_of_the_same_instance_does_not_mark_the_new_one_lost",
+  "noriba-gui[lib]::messaging::mirror_publish::fits_tests::a_replaced_connection_without_a_new_fit_expires_its_fit",
+  "noriba-gui[lib]::messaging::mirror_publish::fits_tests::a_terminal_that_is_gone_loses_its_fit_at_once",
+  "noriba-gui[lib]::messaging::mirror_publish::fits_tests::a_fit_stored_after_sharing_stopped_is_cleared",
+  "noriba-gui[lib]::messaging::mirror_publish::fits_tests::an_input_carries_the_authenticated_instance_of_its_connection",
+  "noriba-gui[lib]::messaging::mirror_publish::fits_tests::a_fit_under_an_ended_epoch_is_not_stored",
+]
+
+[[item]]
+id = "MSG-213"
+title = "Host remote fit size application (#479): decide clamping, Phase A order, hidden-window RemoteFit deadlines, 200 ms rate limit, 10 s loss grace, epoch check, new terminal sizing and leave/close cleanup"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::remote_fit::tests::decide_keeps_the_wish_within_the_layout_and_the_minimum",
+  "noriba-gui[lib]::app::tests::remote_fit::an_operated_fit_resizes_the_terminal_in_phase_a_while_minimized",
+  "noriba-gui[lib]::app::tests::remote_fit::the_layout_pass_keeps_the_fitted_size",
+  "noriba-gui[lib]::app::tests::remote_fit::a_host_window_resize_caps_the_fit_and_is_what_comes_back",
+  "noriba-gui[lib]::app::tests::remote_fit::a_fit_that_is_not_operated_never_takes_over_from_the_owner",
+  "noriba-gui[lib]::app::tests::remote_fit::a_reconnect_within_ten_seconds_causes_no_resize",
+  "noriba-gui[lib]::app::tests::remote_fit::ten_seconds_after_the_connection_is_lost_the_size_comes_back",
+  "noriba-gui[lib]::app::tests::remote_fit::a_reconnect_after_the_owner_operated_does_not_take_the_size",
+  "noriba-gui[lib]::app::tests::remote_fit::a_second_viewer_that_operates_takes_the_size",
+  "noriba-gui[lib]::app::tests::remote_fit::input_from_a_viewer_takes_the_size_back",
+  "noriba-gui[lib]::app::tests::remote_fit::a_scroll_right_after_a_fit_is_not_cancelled",
+  "noriba-gui[lib]::app::tests::remote_fit::twenty_fits_in_200_ms_resize_once_and_the_newest_wins_at_the_deadline",
+  "noriba-gui[lib]::app::tests::remote_fit::a_due_remote_fit_deadline_runs_on_a_hidden_window",
+  "noriba-gui[lib]::app::tests::remote_fit::a_fit_from_an_ended_epoch_is_not_applied",
+  "noriba-gui[lib]::app::tests::remote_fit::leaving_messaging_restores_the_size_at_once",
+  "noriba-gui[lib]::app::tests::remote_fit::a_terminal_of_a_project_never_shown_is_fitted_within_the_window_layout",
+  "noriba-gui[lib]::app::tests::remote_fit::a_new_terminal_starts_at_the_layout_size_while_the_active_one_is_fitted",
+  "noriba-gui[lib]::app::tests::remote_fit::closing_or_exiting_a_fitted_terminal_forgets_it",
+  "noriba-gui[lib]::app::tests::remote_fit::a_remote_fit_asks_for_its_own_time_behind_a_stale_deadline_on_a_hidden_window",
+  "noriba-gui[lib]::app::tests::remote_fit::a_window_never_laid_out_gives_the_terminals_own_size_back",
+  "noriba-gui[lib]::app::tests::remote_fit::a_layout_pass_with_no_active_project_still_records_the_layout",
+  "noriba-gui[lib]::app::tests::remote_fit::a_resize_in_phase_a_is_drawn_in_full",
+]
+
+[[item]]
+id = "MSG-214"
+title = "Owner take-back hooks (#479): local key, IME commit, paste, drop, wheel, list row insert, first body press (swallowed, no double-click), user tab/project selection and focus regain restore the host layout; deliveries, mouse move, CLI open/close, fallback activation and program exit do not"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_fit_owner::a_local_key_restores_the_size_then_reaches_the_pty_once",
+  "noriba-gui[lib]::app::tests::remote_fit_owner::ime_commit_paste_drop_and_wheel_restore_the_size",
+  "noriba-gui[lib]::app::tests::remote_fit_owner::the_first_press_only_restores_the_size",
+  "noriba-gui[lib]::app::tests::remote_fit_owner::selecting_it_by_click_shortcut_or_notification_restores_the_size",
+  "noriba-gui[lib]::app::tests::remote_fit_owner::window_focus_coming_back_restores_the_active_terminal",
+  "noriba-gui[lib]::app::tests::remote_fit_owner::cli_open_and_close_that_activate_it_do_not_restore_it",
+  "noriba-gui[lib]::app::tests::remote_fit_owner::a_delivered_message_and_a_mouse_move_do_not_restore_it",
+  "noriba-gui[lib]::app::tests::remote_fit_owner::a_viewers_input_soon_after_the_owner_took_the_size_back_waits_for_the_interval",
+  "noriba-gui[lib]::app::tests::remote_fit_owner::a_fallback_activation_does_not_restore_it",
+  "noriba-gui[lib]::app::tests::remote_fit_owner::a_program_exit_that_activates_it_does_not_restore_it",
+  "noriba-gui[lib]::app::tests::remote_fit_owner::inserting_a_list_row_restores_the_size_then_types",
+  "noriba-gui[lib]::app::tests::remote_fit_owner::the_press_that_restores_the_size_does_not_count_toward_a_double_click",
+]
+
+[[item]]
+id = "MSG-215"
+title = "Viewer fit sending and writer order (#479): Wants -> Fit -> Input order, 300 ms settle timer, immediate send on press/scroll/reply, immediate release on switch/minimize, operated vs non-operated transitions, focus loss, occlusion, preview cards, --no-screen and 1.1.0 peers"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::messaging::mirror_watch::fits_tests::wants_then_fit_then_input",
+  "noriba-gui[lib]::messaging::mirror_watch::fits_tests::a_fit_set_after_the_writer_took_an_input_still_goes_first",
+  "noriba-gui[lib]::messaging::mirror_watch::fits_tests::a_reconnect_sends_the_target_again_as_not_operated",
+  "noriba-gui[lib]::messaging::mirror_watch::fits_tests::an_operated_fit_set_while_disconnected_goes_out_operated",
+  "noriba-gui[lib]::messaging::mirror_watch::fits_tests::after_settle_fit_it_goes_out_as_not_operated",
+  "noriba-gui[lib]::messaging::mirror_watch::fits_tests::a_peer_at_1_1_0_gets_no_fit",
+  "noriba-gui[lib]::messaging::mirror_watch::fits_tests::a_new_connection_without_a_target_sends_no_fit",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::a_selected_remote_terminal_is_sent_after_300_ms_as_operated",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::a_waiting_fit_arms_its_own_deadline_and_a_sent_one_clears_it",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::terminals_passed_over_quickly_are_never_sent",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::a_to_b_and_back_within_300_ms_sends_a_again",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::a_press_on_the_remote_body_sends_at_once",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::a_scroll_or_reply_sends_the_waiting_fit_first",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::a_scroll_with_nothing_waiting_sends_no_fit",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::a_layout_change_is_sent_after_300_ms_as_not_operated",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::an_automatic_switch_to_a_remote_terminal_is_not_operated",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::focus_coming_back_is_operated_and_losing_it_sends_no_none",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::losing_the_focus_makes_a_waiting_fit_not_operated",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::losing_the_focus_before_any_look_makes_the_fit_not_operated",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::losing_the_focus_tells_the_host_about_a_fit_it_still_holds",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::the_terminal_is_wanted_by_the_time_its_fit_is_handed_over",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::another_terminal_or_minimizing_sends_none_at_once",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::restoring_without_focus_is_not_operated",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::occlusion_sends_nothing",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::a_preview_card_alone_sends_nothing",
+  "noriba-gui[lib]::app::tests::remote_fit_viewer::a_no_screen_terminal_sends_nothing_until_it_shares",
+]
+
+[[item]]
+id = "MSG-216"
+title = "Host header Sized for label and preview card scale (#479): header names the viewing PC after the layout pass of the same frame, and card_scale fits both axes"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::remote_fit::a_fitted_terminal_names_its_pc_in_the_header",
+  "noriba-gui[lib]::app::tests::remote_fit::a_built_tree_carries_the_sized_for_label",
+  "noriba-gui[lib]::app::tests::remote_fit::the_label_follows_the_layout_of_the_same_frame",
+  "noriba-gui[lib]::widget_tree::draw::tests::card_scale_fits_both_axes",
+]
+
+[[item]]
+id = "MSG-217"
+title = "Remote fit loopback end-to-end (#479): selecting shrinks and a host key restores, a woken viewer does not steal the size, the last of two viewers wins, and a waiting fit goes out in Phase A while occluded"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:remote_fit_e2e]::selecting_shrinks_and_a_host_key_restores",
+  "noriba-gui[test:remote_fit_e2e]::a_woken_viewer_does_not_steal_the_size",
+  "noriba-gui[test:remote_fit_e2e]::the_last_of_two_viewers_wins",
+  "noriba-gui[test:remote_fit_e2e]::a_waiting_fit_goes_out_in_phase_a_while_the_window_is_occluded",
+]
+
+[[item]]
+id = "MSG-218"
+title = "Remote terminal fit size on real PCs (#479): host shrinks when viewed from a smaller PC and shows Sized for <host>, first click restores size, reconnect/minimize/two-viewer handoff work cleanly in both Windows and macOS directions"
+introduced = "v1.2.0"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/remote_fit.rs",
+  "crates/noriba-gui/src/app/remote_fit_viewer.rs",
+  "crates/noriba-gui/src/messaging/mirror_fits.rs",
+  "crates/noriba-gui/src/messaging/mirror_watch_fits.rs",
+]
+steps = """
+Each PC runs the branch build with its own throwaway profile: NORIBA_DEV_PROFILE=<absolute folder> cargo run -p noriba-gui. Give both profiles the same project name and passcode.
+1. Gallery: cargo run -p noriba-gallery, Header section, verify the 'Sized for laptop' header sample renders cleanly.
+2. On the host PC (4K or larger), maximize the window and run Claude Code or Antigravity CLI in a joined terminal. On the smaller viewing PC, select that remote terminal.
+3. On the host PC, check the terminal is centered and the header ends with 'Sized for <viewer-host>'. Check the preview card does not clip the right edge.
+4. Click once inside the terminal body on the host PC. Check it restores immediately without selecting text or sending the click to the app.
+5. Select the remote terminal on the viewing PC again, then minimize the viewing PC's window (and separately switch to another tab). Check the host PC restores immediately.
+6. With a third PC (or swapped roles), select from the second viewer and confirm the last operating PC wins.
+7. Disconnect the viewing PC abruptly (e.g. kill the process) and verify the host restores within ~25 s.
+8. Repeat with Windows and macOS roles swapped (Windows hosts, macOS views; then macOS hosts, Windows views).
+"""
+expect = """
+1. The header sample shows 'Sized for laptop' clearly without truncation or overlap.
+2. The remote terminal resizes to fit the viewing PC at normal font size without scaling down.
+3. The host shows the fitted terminal centered with 'Sized for <viewer-host>' in the header and an unclipped preview card.
+4. The first click restores the host layout immediately and does nothing else.
+5. Minimizing or switching away on the viewing PC restores the host layout immediately.
+6. The last operating viewer decides the size.
+7. The host restores after the stale detection plus the 10 s grace (~25 s total).
 8. The same in both directions.
 """

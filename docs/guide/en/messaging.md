@@ -395,6 +395,17 @@ While you have a remote terminal selected, the [sidebar list](list.md) it has on
 - Both PCs need noriba v1.2.0 or later. Otherwise no list appears, and no message says why.
 - While the connection is lost (🔌) the last list stays, until the terminal disappears.
 
+### 8.4 Fitting a remote terminal to the PC in use (v1.2.0)
+
+When you select a remote terminal on another PC, that terminal resizes to fit your window (never larger than its own PC's layout, and never smaller than 40×10 unless the host layout itself is smaller), so you can read it at normal font size instead of scaled down.
+
+- **Who decides the size**: the PC that last operated the terminal. Selecting it, clicking it, typing into it, scrolling it, or bringing its window back to focus makes your PC the one in use. Reconnecting after sleep or resizing a window does not steal control from someone actively using the host PC.
+- **Label on the host PC**: while a terminal is sized for another PC, the host header ends with `Sized for <host>`.
+- **First click on the host PC**: clicking the body of a terminal sized for another PC restores it to the host's full size right away. That first click only restores the size; it does not start a selection, trigger a double-click, or send a click to the program inside. Pressing a key, pasting, switching to that terminal, or returning focus to its window also restores it.
+- **When the viewing PC leaves**: switching to another terminal or minimizing the window restores the host size right away. If the viewing PC vanishes unexpectedly, the host waits for a 10 s grace after noticing the disconnect (up to about 25 s in total) before restoring its size.
+- **Preview cards** alone never resize a terminal, and `--no-screen` terminals are never resized.
+- Both PCs need noriba v1.2.0 or later. With an older peer, the remote terminal stays scaled down as before.
+
 ## 9. Using noriba over Tailscale
 
 mDNS does not cross the Internet, so machines on different networks never find each other on their own. With **Tailscale** (or another VPN that gives each PC its own address) you tell each noriba the names of the other PCs, and they are found without mDNS. Everything after that is the same as on a LAN: the project passcode is still what lets a PC join (the handshake, `msg list` / `send` / roles and the remote terminal view are unchanged), and a PC you list is not trusted until it proves the passcode.

@@ -49,8 +49,8 @@ the `noriba-spec` skill while writing the spec.
 |---|---|---|---|
 | [0001](0001-ui-framework-not-adopted.md) | Adopt no UI framework; build on a single Direct2D render path and our own widget layer | 2026-09-11 | Accepted (partly narrowed by [ADR 0009](0009-macos-native-objc2-metal-coretext.md) / 0010 / 0011 / 0016 / 0018; see "Later changes" below) |
 | [0002](0002-msrv-pin-removed-toolchain-file-adopted.md) | Drop the MSRV declaration and pin the toolchain with `rust-toolchain.toml` instead | 2026-09-11 | Accepted (later changes noted below, 2026-12-06) |
-| [0003](0003-gui-shows-remote-terminals.md) | The GUI shows terminals on other machines (widening messaging's "the GUI only shows read-only status") | 2026-10-20 | Accepted (later changes noted below, 2026-12-06 / 2026-12-15 / 2027-01-01) |
-| [0004](0004-gui-sends-replies-to-remote-terminals.md) | The GUI sends replies to terminals on other machines (widening v0.5.15's "read-only", but from the GUI only) | 2026-10-22 | Accepted (later changes noted below, 2026-12-06 / 2026-12-29) |
+| [0003](0003-gui-shows-remote-terminals.md) | The GUI shows terminals on other machines (widening messaging's "the GUI only shows read-only status") | 2026-10-20 | Accepted (later changes noted below, 2026-12-06 / 2026-12-15 / 2027-01-01 / 2027-01-02) |
+| [0004](0004-gui-sends-replies-to-remote-terminals.md) | The GUI sends replies to terminals on other machines (widening v0.5.15's "read-only", but from the GUI only) | 2026-10-22 | Accepted (later changes noted below, 2026-12-06 / 2026-12-29 / 2027-01-02) |
 | [0005](0005-single-process-no-session-daemon.md) | One process: terminals live and die with the GUI, and there is no session daemon (noribasvc) | 2026-09-05 | Accepted |
 | [0006](0006-own-vt-engine-single-buffer-cluster-width.md) | Keep our own VT engine (one `VecDeque<Row>` + a live viewport, widths from our own grapheme cluster width) | 2026-09-30 | Accepted |
 | [0007](0007-render-on-demand-on-ui-thread.md) | Draw on the UI thread, only when something asks for it (no render thread) | 2026-09-11 | Accepted |
@@ -99,3 +99,4 @@ the `noriba-spec` skill while writing the spec.
 | [0050](0050-panic-hook-records-only-static-messages.md) | The panic hook records a panic message only when it is a compile-time text; a message built at run time is withheld from the log, the crash report and the fatal-error dialog | 2026-12-23 | Accepted |
 | [0051](0051-deliveries-wait-for-unfinished-input.md) | A delivery waits while a program that sends OSC 7501 may have unfinished input (cleared only by a confirmed submit, ended also 3 minutes after the input stops, by `Deliver` or by a pile-up limit; a mitigation, not a guarantee) | 2026-12-30 | Accepted |
 | [0052](0052-mirror-sidebar-lists-view-only.md) | A terminal's sidebar list is mirrored view-only: only its title and shown row text, only while the terminal shares its screen, only to 1.2.0+ subscribers that want the terminal | 2027-01-01 | Accepted |
+| [0053](0053-last-operating-pc-sizes-a-terminal.md) | The last PC that operated a remote terminal decides its size, within the host layout | 2027-01-02 | Accepted |

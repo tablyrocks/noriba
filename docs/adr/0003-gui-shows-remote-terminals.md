@@ -1,6 +1,6 @@
 # ADR 0003: The GUI shows terminals on other machines (widening messaging's "the GUI only shows read-only status")
 
-**Status:** Accepted (later changes noted below, 2026-12-06 / 2026-12-15 / 2027-01-01)
+**Status:** Accepted (later changes noted below, 2026-12-06 / 2026-12-15 / 2027-01-01 / 2027-01-02)
 **Date:** 2026-10-20
 **Deciders:** Yoichiro
 **Consulted:** Claude Code (brainstorming, code research, fact check / builder check subagents)
@@ -47,3 +47,7 @@ The decision to widen display into the GUI itself has not changed. The contents 
 ## Later changes (added 2027-01-01, Issue #474)
 
 A viewer now also sees the title and the row text of the sidebar list of a terminal that shares its screen, view-only ([ADR 0052](0052-mirror-sidebar-lists-view-only.md)). `--no-screen` keeps the list on its PC. The decision of this ADR is unchanged.
+
+## Later changes (added 2027-01-02, Issue #479)
+
+The viewing PC that last operated a shared terminal now also sizes it, capped by the host layout and with a 40×10 floor ([ADR 0053](0053-last-operating-pc-sizes-a-terminal.md)). `--no-screen` prevents resizing. The display decision of this ADR is unchanged.

@@ -1,6 +1,6 @@
 # ADR 0004: The GUI sends replies to terminals on other machines (widening v0.5.15's "read-only", but from the GUI only)
 
-**Status:** Accepted (later changes noted below, 2026-12-06 / 2026-12-29)
+**Status:** Accepted (later changes noted below, 2026-12-06 / 2026-12-29 / 2027-01-02)
 **Date:** 2026-10-22
 **Deciders:** Yoichiro
 **Consulted:** Claude Code (brainstorming, code research, fact check / builder check subagents)
@@ -44,3 +44,7 @@ Where the entry point for sending replies is built changes safety. If it is buil
 
 - **Backspace, Delete, Home and End (added 2026-12-29, v1.1.0, #452)**: the panel's logical keys grow from twelve to sixteen, appended to `InputKey`; `MIRROR_VERSION` is unchanged. The four are sent only to a peer whose `app_version` is 1.1.0 or later, and only from the GUI, as in D5 / D6. Like the arrows and Enter, a delivered one acknowledges a wait ([`2026-12-29-noriba-issue452-remote-edit-keys-design.md`](../superpowers/specs/2026-12-29-noriba-issue452-remote-edit-keys-design.md)).
 - **A text reply can wait for unfinished input (added 2026-12-30, v1.1.0, #438)**: reply text is held like any other delivery while the destination terminal has unfinished input, a viewer's own keys do not hold that viewer's reply, and the wait is acknowledged when the paste is written, not when the reply is accepted ([ADR 0051](0051-deliveries-wait-for-unfinished-input.md)).
+
+## Later changes (added 2027-01-02, Issue #479)
+
+The v0.5.17 design boundary "no remote resize" (D2) is reversed: a viewing PC (1.2.0+) sends `MirrorFrame::Fit` so the last operating PC sizes the shared terminal within the host layout ([ADR 0053](0053-last-operating-pc-sizes-a-terminal.md)). Any `Input` from a viewer also counts as operating that terminal. Like replies, `Fit` is sent only from the GUI, never from `noriba-cli` / IPC.
